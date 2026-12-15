@@ -453,11 +453,11 @@ mod tests {
     /// Keys of the legacy pipelines that `obc data` does not write.
     const OLD: [&str; 3] = ["cell-catalog/cells/a.obcm", "planner/objects/a", "reference/v1/a.tif"];
 
-    /// A dir target that serves a release with a rollback, and has `planner/next.json` and [`OLD`].
+    /// A dir target that serves a release with a rollback, and has [`OLD`].
     fn served(name: &str) -> (crate::store::tests::Scratch, Target) {
         let scratch = crate::store::tests::Scratch::new(name);
         let target = Target::Dir(scratch.0.join("local"));
-        for key in OLD.into_iter().chain([release::NEXT]) {
+        for key in OLD {
             target.put(key, b"{}", &crate::target::Condition::Any).unwrap();
         }
         assert_eq!(unused(("local", &target), &[], None).err().map(|e| e.code), Some(Code::Blocked), "no cutover");
@@ -514,8 +514,8 @@ mod tests {
         let held = store.try_lock(&deleting("local")).unwrap().unwrap();
         assert_eq!(remove(&store, &target, &args(&"0".repeat(64))).unwrap_err().code, Code::Blocked, "one at a time");
         drop(held);
-        let next = (vec![release::NEXT.to_string()], None, true);
-        let refused = delete(&Bucket::local(&scratch.0.join("local")), next, None, "test", true, true).unwrap_err();
+        let pointer = (vec![release::POINTERS[1].to_string()], None, true);
+        let refused = delete(&Bucket::local(&scratch.0.join("local")), pointer, None, "test", true, true).unwrap_err();
         assert!(refused.message.starts_with("the bucket has `release.json`"), "{}", refused.message);
         let digest = unused(("local", &target), &[], Some("planner")).unwrap().digest;
         remove(&store, &target, &args(&digest)).unwrap();

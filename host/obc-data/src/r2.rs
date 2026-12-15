@@ -526,10 +526,10 @@ pub fn refuse_older_publish(bucket: &Bucket) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether `obc data` writes `key`: `release.json`, `lock.json`, `planner/next.json`, a pointer, or
-/// a key under `objects/` or `releases/`.
+/// Whether `obc data` writes `key`: `release.json`, `lock.json`, a pointer, or a key under
+/// `objects/` or `releases/`.
 pub fn owned(key: &str) -> bool {
-    ["release.json", "lock.json", crate::release::NEXT].contains(&key)
+    ["release.json", "lock.json"].contains(&key)
         || crate::release::POINTERS.contains(&key)
         || ["objects/", "releases/"].iter().any(|prefix| key.starts_with(prefix))
 }

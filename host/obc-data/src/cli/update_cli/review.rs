@@ -342,7 +342,7 @@ pub fn review(parts: Parts) -> Review {
         .collect();
     let decisions = serde_json::json!({
         "target": target,
-        "base": base.map(|(_, tag)| &tag.0),
+        "base": base.map(|(base, _)| base.reviewed()),
         "settings": settings,
         "layers": &changes,
         "work": plan.work.iter().map(|b| (&b.step, &b.recipe, &b.key, b.again, &b.digest)).collect::<Vec<_>>(),

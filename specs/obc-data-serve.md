@@ -46,38 +46,38 @@ of the peer, or for a peer on loopback, such as Caddy on the VPS, the last addre
 `X-Forwarded-For`. An IPv6 client is its `/64` network. An answer that a service does not give,
 such as after its restart, is 503 with the code `busy`.
 
-Serve reads `release.json` and `planner/next.json` of a `dir` target each second, and of an R2
+Serve reads `release.json` of a `dir` target each second, and of an R2
 target every 30 seconds. It reads the manifest, the pointers and the list of the named files of a
-release once: a rollback reads nothing else. It reads no other list. A `planner/next.json` that cannot be read, or whose release cannot be read,
+release once: a rollback reads nothing else. It reads no other list. A `next` of `release.json` that cannot be read, or whose release cannot be read,
 names no release: serve writes why, reads it again at each look, and loads the other releases.
 The planner release of a release is `active.id` of its planner pointer. Serve orders the releases
-current, serving, release of `planner/next.json`, rollback, and counts each planner release once:
+current, serving, `next`, rollback, and counts each planner release once:
 
 1. One fetch runs at a time, on a thread of its own. It is for the first planner release of the
-   order that has no install and does not wait after a failure. While `planner/next.json` names a
-   release, the rollback does not fetch; a fetch of the rollback that runs when the file appears
-   stops between two files, and goes on after the file goes. A fetch first compares the formats of
+   order that has no install and does not wait after a failure. While `release.json` names a
+   `next`, the rollback does not fetch; a fetch of the rollback that runs when `next` appears
+   stops between two files, and goes on after `next` goes. A fetch first compares the formats of
    the layers of the release with the formats that the services read (see
    [Service runtimes](obc-data-products.md#service-runtimes)). A layer in another format fails the planner release
    before anything downloads: `needs a routing service that reads planner/routing format 10; it
-   reads 9`. Then the fetch downloads the objects and installs the files. Serve keeps reading the
-   two files and checking the services meanwhile.
+   reads 9`. Then the fetch downloads the objects and installs the files. Serve keeps reading
+   `release.json` and checking the services meanwhile.
 2. The services of the first two planner releases of the order that have an install run. The
    services of each other installed planner release stop, and its files stay.
 3. Clients get the serving release once each service of its planner release answers: routing
    `GET /health`, search `GET /api/planner-search/status` with `parser.ready` true, and downloads
    `GET /catalog`. Until then clients keep the current release. No client gets the release of
-   `planner/next.json`.
+   `next`.
 4. Each service has its own state and wait. A service fails when its start fails, when it stops
    within 60 seconds after its first answer, or when it does not answer within 120 seconds after
    it starts. It starts again after 60 seconds, after each later failure in a row twice the wait
    before, up to 30 minutes. A service that stops 60 seconds or more after its first answer starts
    again at the next check, and its wait is 60 seconds again. The other services of its planner
    release keep answering, and clients keep the current release.
-5. A fetch that fails waits as a failed service does. It fetches again at once only when the two
-   files name other releases.
+5. A fetch that fails waits as a failed service does. It fetches again at once only when
+   `release.json` names other releases.
 6. The services of a planner release that neither the serving release, the rollback, the release
-   of `planner/next.json` nor the current release names stop.
+   of `next` nor the current release names stop.
 
 When the serving release and the rollback fail one after the other, clients keep a release that
 `release.json` no longer names, and the services of its planner release keep answering. Serve
@@ -136,10 +136,10 @@ Else the fetch fails with `the disk has <free> GB free; the install needs <need>
 
 An install stays when serve starts and stops, and when a service stops: a restart installs
 nothing again. Serve deletes an install only when neither a planner release that it follows nor
-a release that the two files name has it, after its services stopped, and only after a look
-read the two files and each release that they name: a start without a network deletes nothing.
+a release that `release.json` names has it, after its services stopped, and only after a look
+read `release.json` and each release that it names: a start without a network deletes nothing.
 `obc data clean` does not touch the installs. The objects are in a store of serve alone, `<store>/follower/<target>/`. After the
-releases that the two files name change, and after fetches, serve deletes there each object and
+releases that `release.json` names change, and after fetches, serve deletes there each object and
 each unfinished download that the services of none of them read, once no fetch runs. A `gzip`
 object and a file of the routing package of format 10 of a planner release with an install go
 too: the install holds the decoded file. A fetch

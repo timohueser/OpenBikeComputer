@@ -1,6 +1,6 @@
 //! The publisher side of [`crate::serve`]: before an R2 target switches to a new release,
-//! `planner/next.json` names it, so the follower of the target starts its planner release, and the
-//! run waits until the follower says that it serves it.
+//! `release.json` names it as `next`, so the follower of the target starts its planner release, and
+//! the run waits until the follower says that it serves it.
 
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -9,8 +9,8 @@ use serde_json::Value;
 
 use crate::fetch::http::Http;
 use crate::lock::Held;
-use crate::release::{Role, NEXT};
-use crate::target::{Condition, Target};
+use crate::release::{self, Role, Serving, SERVING};
+use crate::target::{Condition, Tag, Target};
 
 /// How often a run asks the follower whether it serves the next release.
 pub const EVERY: Duration = Duration::from_secs(10);
@@ -61,40 +61,48 @@ pub fn ask(http: &Http, url: &str) -> Option<String> {
     }
 }
 
-/// `planner/next.json` of a target while a run that holds its lock waits for its release. Dropped,
-/// it is gone, unless the run lost the lock: then it belongs to the run that took it.
+/// `next` of `release.json` of a target while a run that holds its lock waits for its release.
+/// Dropped without a switch, `next` is gone, unless the run lost the lock or `release.json` changed:
+/// then the file belongs to the run that wrote it.
 pub struct Next<'a> {
     target: &'a Target,
     held: &'a Held,
-    id: String,
+    /// What the target serves, with the tag of the write that named the release.
+    base: (Serving, Tag),
+    /// Whether a switch answered: it wrote the file, or found the one of another run.
+    done: bool,
 }
 
 impl<'a> Next<'a> {
-    /// Name the release `id` in `planner/next.json` of `target`, in place of what a run that
-    /// stopped left there.
-    pub fn name(target: &'a Target, held: &'a Held, id: &str) -> Result<Self, String> {
-        let role = Role { id: id.into(), since: crate::date::timestamp(target.now()?) };
-        let bytes = serde_json::to_vec_pretty(&role).map_err(|e| e.to_string())?;
-        let condition = target.get_tagged(NEXT)?.map_or(Condition::Absent, |(_, tag)| Condition::Match(tag));
-        match target.put(NEXT, &bytes, &condition)? {
-            Some(_) => Ok(Self { target, held, id: id.into() }),
-            None => Err(format!("{NEXT} changed while this run wrote it")),
-        }
+    /// Name the release `id` as `next` in `release.json` of `target`, in place of what a run that
+    /// stopped left there. `None` when the file is no longer the one of `base`.
+    pub fn name(target: &'a Target, held: &'a Held, base: &(Serving, Tag), id: &str) -> Result<Option<Self>, String> {
+        let next = Role { id: id.into(), since: crate::date::timestamp(target.now()?) };
+        let named = Serving { next: Some(next), ..base.0.clone() };
+        let tag = named.write(target, &Condition::Match(base.1.clone()))?;
+        Ok(tag.map(|tag| Self { target, held, base: (Serving { next: None, ..named }, tag), done: false }))
+    }
+
+    /// [`release::switch`] to the release `id`, on the tag of the write that named it: nothing
+    /// changed `release.json` since the base of the run.
+    pub fn switch(mut self, id: &str) -> Result<bool, String> {
+        let switched = release::switch(self.target, Some(&self.base), id)?;
+        self.done = true;
+        Ok(switched)
     }
 }
 
 impl Drop for Next<'_> {
-    /// Delete `planner/next.json` while it names this release: a run that took the lock since can
-    /// have named another.
+    /// Write `release.json` without `next` again, on the tag of the write that named it.
     fn drop(&mut self) {
-        if self.held.lost() {
+        if self.done || self.held.lost() {
             return;
         }
-        let named = self.target.get(NEXT).map(|bytes| {
-            bytes.and_then(|bytes| serde_json::from_slice::<Role>(&bytes).ok()).is_some_and(|role| role.id == self.id)
-        });
-        if let Err(e) = named.and_then(|named| if named { self.target.remove(NEXT) } else { Ok(()) }) {
-            eprintln!("obc data: {NEXT} stays: {e}; the follower keeps its release until a run deletes it");
+        if let Err(e) = self.base.0.write(self.target, &Condition::Match(self.base.1.clone())) {
+            eprintln!(
+                "obc data: `next` of {SERVING} stays: {e}; the follower runs its planner release until a run \
+                 switches or names another"
+            );
         }
     }
 }

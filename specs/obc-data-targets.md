@@ -3,7 +3,7 @@
 The targets that serve data, the releases that they serve, and the update, the rollback and the
 collection that change them.
 
-- Version: release manifest format 3. A follower reads its format and the one before, see
+- Version: release manifest format 4. A follower reads its format and each one before, see
   [Release manifest](#release-manifest).
 - Writers: `host/obc-data` (targets, releases, locks).
 - Readers: `host/obc-data`, the device, the web and iOS planners, the planner services.
@@ -44,8 +44,8 @@ a small document through the S3 API, signed with AWS Signature Version 4, and th
 release with rclone. `OBC_R2_BUCKET` must be the `bucket` of the target. A command that writes an
 R2 target without these variables refuses (`blocked`); so do a publish and a rollback without
 rclone, which uploads and checks the files of a release. A tagged read and a review need the
-credentials too: the review id holds the tag of `release.json`, the ETag of the S3 API, and the
-public origin can give another form of it.
+credentials too: the switch of a run is conditional on the tag of the `release.json` that its
+review read, the ETag of the S3 API, and the public origin can give another form of it.
 
 ## Target layout
 
@@ -54,9 +54,8 @@ control characters.
 
 | Key | Holds |
 | --- | --- |
-| `release.json` | The release that the target serves, and its rollback. A switch writes it first |
+| `release.json` | The release that the target serves, its rollback and, while a publish waits, the next release. A switch writes it first |
 | `lock.json` | The [lock](#lock): the run that changes the target, or free |
-| `planner/next.json` | Optional: a release whose planner services [serve](obc-data-serve.md#serve) loads before a switch to it, see [Router ready](#router-ready) |
 | `releases/<id>.json` | The [manifest](#release-manifest) of a release. Immutable |
 | `releases/<folder>/<path>` | A file that a client finds by name. `<folder>` is the [digest](obc-data-layers.md#keys) of the files of the folder, listed by `<path>`. Immutable |
 | `objects/<sha256>` | A client file of an output, or a list of a release. Immutable |
@@ -70,10 +69,13 @@ from the store of the machine.
 ## Release manifest
 
 `releases/<id>.json` is compact JSON with the keys of each object in byte order. The id is the
-SHA-256 of these bytes. The manifest has format 3. A change that a follower of the format before
-cannot read raises the format. A follower reads its own format and the one before. It says its format at `/planner-api/version`, and the review
-of a publish to prod names a follower that cannot read the release. The settings of a manifest of
-format 2 have `refresh`, a policy of each source that nothing reads now: a reader ignores it.
+SHA-256 of these bytes. The manifest has format 4. A change of the manifest or of `release.json`
+that a follower of the format before cannot read raises the format. A follower reads the manifests
+of its own format and of each one before. It says its format at `/planner-api/version`, and the review
+of a publish to prod names a follower that cannot read the release. A manifest of format 3 is as
+one of format 4: a follower of format 3 reads no `release.json` with `next`. The settings of a
+manifest of format 2 have `refresh`, a policy of each source that nothing reads now: a reader
+ignores it.
 
 A list is an object of its own at `objects/<sha256>` of the target: compact JSON with the keys of
 each object in byte order. The manifest names each list as `{size, sha256}`, so the id proves each
@@ -121,6 +123,10 @@ step.
   "rollback": {
     "id": "<id>",
     "since": "2026-10-12T08:00:00Z"
+  },
+  "next": {
+    "id": "<id>",
+    "since": "2026-10-12T08:00:00Z"
   }
 }
 ```
@@ -129,8 +135,8 @@ step.
 a switch to the serving release wrote its pointers again. `rollback` is `null` until the target switches
 to a different release.
 
-`planner/next.json` names one more release with the same fields as `serving`: a published release
-that the target does not serve yet. [Serve](obc-data-serve.md#serve) starts the services of its planner release
+`next` is there only while a publish waits as [Router ready](#router-ready) says. It names a
+published release that the target does not serve yet. [Serve](obc-data-serve.md#serve) starts the services of its planner release
 beside the others, and gives it to no client.
 
 ## Publish and switch
@@ -142,6 +148,7 @@ beside the others, and gives it to no client.
    catalogue object it names. A missing or corrupt object stops the switch.
 3. A conditional write replaces `release.json` only if the version used for the decision still
    matches, including absence on the first switch. The serving release becomes the rollback.
+   The write names `serving` and `rollback` alone, so no switch leaves a `next`.
    A failed condition leaves all serving keys unchanged.
 
 For a directory this completes the switch. `obc data serve` answers the catalogue URLs from the
@@ -160,7 +167,7 @@ place.
 
 On an R2 target the tag is the ETag. A conditional write is a PUT with `If-None-Match: *` for an
 absent key, or `If-Match: <tag>`. Only HTTP 412 says that the condition fails; another answer
-that is not 2xx is an error. `release.json`, `planner/next.json` and `lock.json` get
+that is not 2xx is an error. `release.json` and `lock.json` get
 `Cache-Control: no-store`, a pointer `public, max-age=60, must-revalidate`, and every other key
 `public, max-age=31536000, immutable`. A document is `application/json`.
 
@@ -275,27 +282,33 @@ An update that stops keeps what it baked in the store, and the next update reuse
 
 The follower of an R2 target, [serve](obc-data-serve.md#serve) on the machine that serves its API, must run the
 planner release of a release before a client gets the release. So between the upload and the
-switch to a new release, a publish to an R2 target does this; a `dir` target skips it.
+switch to a new release, a publish to an R2 target does this. A `dir` target skips it. So does a
+target without `release.json`: no client has a release that the switch could break, and the
+follower loads the release after the switch.
 
-1. `planner/next.json` gets `{"id": "<release>", "since": "<time>"}`, with a conditional write
-   on what the run read there.
+1. `release.json` gets `"next": {"id": "<release>", "since": "<time>"}`, in place of a `next`
+   that a run that stopped left, with a conditional write on the tag that the review of the run
+   read. A failed condition ends the run as a failed switch does.
 2. Every 10 seconds (`EVERY` in `ready.rs`), the run asks `GET
    <api_origin>/planner-api/releases/<planner>/ready`, with `api_origin` and `active.id` of the
    planner pointer of the new release. Only 200 with `{"state": "ready"}` ends the wait. Any
    other answer, also 404, another 200 and no answer, is a reason to wait: the reason of the
    answer, or its status. Each new reason goes to the log and the status of the run. The next
    phase clears it.
-3. After the switch, the run deletes `planner/next.json`.
+3. The switch is conditional on the tag of the write of step 1, so nothing changed `release.json`
+   since the review. It takes `next` out.
 
-While `planner/next.json` names a release, the follower runs the services of the serving release
+While `release.json` names a `next`, the follower runs the services of the serving release
 and of that release. Once that release has an install, the services of the rollback stop, and its
-`ready` answers 503 with `{"state": "installed"}` until the file goes.
+`ready` answers 503 with `{"state": "installed"}` until `next` goes.
 
 The run waits at most 24 hours (`GIVE_UP` in `ready.rs`). After that, or when the run stops or
-another run takes the lock, it fails with `<target> unchanged: <last reason>`. `release.json` and
-the pointers stay as they were. The keys of the release stay on the target, and the next publish finds them there.
-The run deletes `planner/next.json` at each end, but only while the file names its release, and never
-after it lost the lock: then the file belongs to the run that took it.
+another run takes the lock, it fails with `<target> unchanged: <last reason>`. `serving`,
+`rollback` and the pointers stay as they were. The keys of the release stay on the target, and the next publish finds them there.
+A wait that ends without a switch takes `next` out, with a conditional write on the tag of the
+write of step 1, and never after the run lost the lock: then the file belongs to the run that took it. A `next` that a run left,
+such as one that was killed, voids no review: the next publish replaces it, and a rollback takes
+it out.
 
 ## Any machine
 
@@ -368,8 +381,8 @@ the store only, and it never writes to the target.
   the command that gives it. A note does not stop the update.
 
 The id is the first 12 hex digits of the SHA-256 of the canonical JSON, as for the release id, of
-an object containing the target name, the tag of `release.json` (`null` for an empty target),
-the settings, layer changes, and each selected step in plan order with its name, recipe,
+an object containing the target name, `serving` and `rollback` of `release.json` (`null` for an
+empty target), the settings, layer changes, and each selected step in plan order with its name, recipe,
 resolved key, force flag and reused output digest. It includes the source, version and
 parameters of each snapshot read and the files of each planned fetch. It excludes costs,
 timestamps and machine limits. `--expect ID` starts the update
@@ -415,8 +428,8 @@ The review compares the release with what the target serves.
 - `args`: the arguments after `obc data` that start the publish of this review.
 
 The id is the first 12 hex digits of the SHA-256 of the canonical JSON of the name of the target,
-the tag of its `release.json` (`null` while it serves nothing) and the id of the release. A
-publish with a format change starts only with `--accept-format-change`.
+`serving` and `rollback` of its `release.json` (`null` while it serves nothing) and the id of the
+release. A publish with a format change starts only with `--accept-format-change`.
 
 One run does each phase in this order, while it holds the [lock](#lock) of the target: it makes the
 review again and refuses another id; each product checks the release (Verify); it uploads what the

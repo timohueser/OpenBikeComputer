@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::release::{File, Release, Role, Serving, NEXT, POINTERS, SERVING};
+use crate::release::{File, Release, Role, Serving, POINTERS, SERVING};
 use crate::target::Target;
 
 /// The pointer that names the planner release of a release.
@@ -47,52 +47,39 @@ pub struct Served {
     pub formats: BTreeMap<String, u32>,
 }
 
-/// The bytes of `release.json` and of `planner/next.json` of a target: the releases that it names.
-type Names = [Option<Vec<u8>>; 2];
-
 /// The releases that a target names.
 #[derive(Default, PartialEq)]
 pub struct Wanted {
     /// The release that it serves, then its rollback.
     pub serving: Vec<Served>,
-    /// The release of `planner/next.json`, unless it is one of `serving`. No client gets it.
+    /// Its next release, unless it is one of `serving`. No client gets it.
     pub next: Option<Served>,
 }
 
-fn names(target: &Target) -> Result<Names, String> {
-    Ok([target.get_public(SERVING)?, target.get_public(NEXT)?])
-}
-
-/// The releases that `names` of `target` name, and why the release of `planner/next.json` cannot
-/// be read: it is then no release, and never holds back the others. `known` gives a release that
-/// the follower read before, so a rollback reads nothing but `release.json`.
+/// The releases that `named`, the bytes of `release.json` of `target`, names, and why its `next`
+/// cannot be read: it is then no release, and never holds back the others. `known` gives a release
+/// that the follower read before, so a rollback reads nothing but `release.json`.
 fn wanted(
     target: &Target,
-    names: &Names,
+    named: Option<&[u8]>,
     known: impl Fn(&str) -> Option<Served>,
 ) -> Result<(Wanted, Option<String>), String> {
+    let Some(bytes) = named else { return Ok((Wanted::default(), None)) };
     let read = |id: &str| known(id).map_or_else(|| served(target, id), Ok);
-    let mut wanted = Wanted::default();
-    if let Some(bytes) = &names[0] {
-        let roles: Serving = serde_json::from_slice(bytes).map_err(|e| format!("{SERVING}: {e}"))?;
-        let ids = std::iter::once(&roles.serving).chain(&roles.rollback);
-        wanted.serving = ids.map(|role| read(&role.id)).collect::<Result<_, _>>()?;
-    }
-    let next = names[1].as_ref().map(|bytes| {
-        let next: Role = serde_json::from_slice(bytes).map_err(|e| format!("{NEXT}: {e}"))?;
-        match wanted.serving.iter().any(|served| served.id == next.id) {
-            true => Ok(None),
-            false => read(&next.id).map(Some).map_err(|e| format!("{NEXT}: {e}")),
-        }
+    let mut roles: Value = serde_json::from_slice(bytes).map_err(|e| format!("{SERVING}: {e}"))?;
+    let next = roles.as_object_mut().and_then(|roles| roles.remove("next"));
+    let roles: Serving = serde_json::from_value(roles).map_err(|e| format!("{SERVING}: {e}"))?;
+    let ids = std::iter::once(&roles.serving).chain(&roles.rollback);
+    let serving: Vec<Served> = ids.map(|role| read(&role.id)).collect::<Result<_, _>>()?;
+    let next = next.map_or(Ok(None), |next| {
+        let next: Option<Role> = serde_json::from_value(next).map_err(|e| e.to_string())?;
+        next.filter(|next| !serving.iter().any(|served| served.id == next.id)).map(|next| read(&next.id)).transpose()
     });
-    let problem = match next.transpose() {
-        Ok(next) => {
-            wanted.next = next.flatten();
-            None
-        }
-        Err(e) => Some(e),
+    let (next, problem) = match next {
+        Ok(next) => (next, None),
+        Err(e) => (None, Some(format!("next of {SERVING}: {e}"))),
     };
-    Ok((wanted, problem))
+    Ok((Wanted { serving, next }, problem))
 }
 
 /// The release `id` of `target`, as its clients read it.
@@ -128,15 +115,16 @@ impl Served {
 /// What the follower read of its target last.
 #[derive(Default)]
 pub struct Seen {
-    names: Option<Names>,
-    /// Whether it read each release that they name.
+    /// The bytes of `release.json`: `Some(None)` of a target without one.
+    named: Option<Option<Vec<u8>>>,
+    /// Whether the follower read each release that the file names.
     whole: bool,
     error: Option<String>,
 }
 
 /// Read what `target` names. When it named other releases since `seen`, the follower wants them;
 /// else it polls. An error leaves the releases as they are, and the next look reads again: also a
-/// release of `planner/next.json` that cannot be read.
+/// `next` that cannot be read.
 pub fn look<P: Process>(
     follower: &mut Follower<P>,
     target: &Target,
@@ -144,16 +132,16 @@ pub fn look<P: Process>(
     load: &mut dyn Load<Process = P>,
     now: &dyn Fn() -> Instant,
 ) {
-    let read = names(target).and_then(|names| match seen.whole && seen.names.as_ref() == Some(&names) {
+    let read = target.get_public(SERVING).and_then(|named| match seen.whole && seen.named.as_ref() == Some(&named) {
         true => Ok(None),
-        false => wanted(target, &names, |id| follower.known(id)).map(|wanted| Some((names, wanted))),
+        false => wanted(target, named.as_deref(), |id| follower.known(id)).map(|wanted| Some((named, wanted))),
     });
     let problem = match read {
-        Ok(Some((names, (wanted, problem)))) => {
-            if names[0].is_none() && seen.names.as_ref().is_none_or(|seen| seen[0].is_some()) {
+        Ok(Some((named, (wanted, problem)))) => {
+            if named.is_none() && seen.named != Some(None) {
                 say("the target names no release yet".into());
             }
-            (seen.names, seen.whole, follower.read) = (Some(names), problem.is_none(), problem.is_none());
+            (seen.named, seen.whole, follower.read) = (Some(named), problem.is_none(), problem.is_none());
             if follower.wanted != wanted {
                 follower.want(wanted, load, now);
             } else {
@@ -1042,6 +1030,16 @@ pub(crate) mod tests {
         port
     }
 
+    /// Set `next` of `release.json` of `target`, as a run that waits does, or take it out.
+    fn name_next(target: &Target, next: Option<Value>) {
+        let mut roles: Value = serde_json::from_slice(&target.get(SERVING).unwrap().unwrap()).unwrap();
+        match next {
+            Some(next) => roles["next"] = next,
+            None => drop(roles.as_object_mut().unwrap().remove("next")),
+        }
+        target.put(SERVING, &serde_json::to_vec(&roles).unwrap(), &Condition::Any).unwrap();
+    }
+
     /// A case whose follower reads its target over HTTP, installs the files of each release that it
     /// starts, and whose services read the layer `test` in format 1. `api` answers HTTP requests
     /// as `obc data serve` does, from `view`.
@@ -1084,10 +1082,9 @@ pub(crate) mod tests {
             *self.view.write().unwrap() = self.case.follower.view();
         }
 
-        /// Name `id` in `planner/next.json`.
+        /// Name `id` as `next` in `release.json`.
         fn next(&mut self, id: &str) {
-            let next = serde_json::to_vec(&Role { id: id.into(), since: "2026-10-12T00:00:00Z".into() }).unwrap();
-            self.case.target.put(NEXT, &next, &Condition::Any).unwrap();
+            name_next(&self.case.target, Some(json!({"id": id, "since": "2026-10-12T00:00:00Z"})));
             self.follow();
         }
 
@@ -1137,13 +1134,8 @@ pub(crate) mod tests {
         published.gets.lock().unwrap().clear();
         published.case.switch(&a);
         assert_eq!(published.case.current(), a);
-        assert_eq!(
-            *published.gets.lock().unwrap(),
-            ["/release.json", "/planner/next.json"],
-            "a rollback reads no object"
-        );
+        assert_eq!(*published.gets.lock().unwrap(), ["/release.json"], "a rollback reads no object");
 
-        published.case.target.remove(NEXT).unwrap();
         let (c, pc) = publish(&published.case.target, "device c", b"routing c");
         published.follow();
         published.answers(&pc);
@@ -1201,9 +1193,7 @@ pub(crate) mod tests {
         let failed = published.case.planner(&ps).unwrap().status;
         assert!(matches!(failed, http::Status::Failed(_)), "and a service that stops");
 
-        // The publish gives up during the download: its release never starts.
-        published.case.target.remove(NEXT).unwrap();
-        published.follow();
+        // The switch took `next` out during the download: its release never starts.
         published.case.release(&pn, held);
         while !published.case.follower.abandoned.iter().all(JoinHandle::is_finished) {
             std::thread::sleep(Duration::from_millis(1));
@@ -1217,19 +1207,15 @@ pub(crate) mod tests {
     fn a_next_release_that_cannot_be_read_holds_back_nothing() {
         let mut case = Case::new("serve-bad-next");
         let (s, ps) = publish(&case.target, "device s", b"routing s");
-        for next in
-            [b"not json".to_vec(), serde_json::to_vec(&Role { id: "f".repeat(64), since: String::new() }).unwrap()]
-        {
-            case.target.put(NEXT, &next, &Condition::Any).unwrap();
+        for next in [json!("no role"), json!({"id": "f".repeat(64), "since": ""})] {
+            name_next(&case.target, Some(next));
             case.follow();
             case.answers(&ps);
             assert_eq!(case.current(), s, "the serving release loads");
             assert_eq!(case.log.borrow().starts(), std::slice::from_ref(&ps), "and no next release");
         }
         let (n, pn) = release(&case.target, "device n", b"routing n", 1);
-        case.target
-            .put(NEXT, &serde_json::to_vec(&Role { id: n, since: String::new() }).unwrap(), &Condition::Any)
-            .unwrap();
+        name_next(&case.target, Some(json!({"id": n, "since": ""})));
         case.follow();
         assert_eq!(case.log.borrow().starts(), [ps, pn], "a next release that can be read loads");
     }
@@ -1275,12 +1261,9 @@ pub(crate) mod tests {
         let (d, pd) = publish(&target, "device d", b"routing d");
         published.follow();
         published.answers(&pd);
-        assert_eq!(held(), reads(&[(&b, b"routing b"), (&c, b"routing c"), (&d, b"routing d")]), "not those of a");
+        let kept = reads(&[(&b, b"routing b"), (&d, b"routing d")]);
+        assert_eq!(held(), kept, "not those of a, nor of c: the switch took `next` out");
         assert!(partial.join(&part).exists() && !partial.join("0123.part").exists());
-
-        target.remove(NEXT).unwrap();
-        published.follow();
-        assert_eq!(held(), reads(&[(&b, b"routing b"), (&d, b"routing d")]));
     }
 
     #[test]
@@ -1433,7 +1416,7 @@ pub(crate) mod tests {
         assert_eq!(ready(&published, &pc).0, 200);
         assert_eq!(ready(&published, &pa).0, 404, "the rollback does not fetch during the update");
 
-        published.case.target.remove(NEXT).unwrap();
+        name_next(&published.case.target, None);
         published.follow();
         published.answers(&pa);
         assert_eq!(ready(&published, &pa).0, 200, "after it the rollback starts");
@@ -1511,7 +1494,7 @@ pub(crate) mod tests {
         published.answers(&pn);
 
         published.case.restart();
-        published.case.target.put(NEXT, b"not json", &Condition::Any).unwrap();
+        name_next(&published.case.target, Some(json!("no role")));
         published.follow();
         assert!(services::installed(&published.case.install(&pn)), "a look that cannot read a release deletes nothing");
 
