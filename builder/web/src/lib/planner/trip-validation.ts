@@ -1,4 +1,5 @@
-import { allStay, maxRidingDays, type RoutePoint, type Trip } from './editor';
+import type { RoutePoint, Trip } from './editor';
+import { allStay, maxRidingDays } from './trip';
 import type { Coordinate } from './geo';
 import { ridingProfiles } from './riding-profiles';
 

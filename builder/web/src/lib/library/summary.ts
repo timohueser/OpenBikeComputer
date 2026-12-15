@@ -1,5 +1,5 @@
 /** Makes the summary of a route or a ride: its line simplified to about 1,000 points, its bounds and its numbers. */
-import type { Bike, RideRecord, RideSummary, RouteRecord, Summary } from './records';
+import type { Bike, CoverItem, RideSummary, RouteRecord, Summary } from './records';
 
 /** One recorded point of a ride: Unix seconds and microdegrees. `segmentStart` marks the first point and the first
  * point after a pause. */
@@ -19,7 +19,7 @@ function hash(text: string): string {
 }
 
 /** A hash of the summary line, and for a ride of its start time, as hex. A new name keeps it. */
-export const lineKey = (item: RouteRecord | RideRecord) => hash(`${item.summary?.line.join(',')}@${'key' in item ? item.summary.start : ''}`);
+export const lineKey = (item: CoverItem) => hash(`${item.summary?.line.join(',')}@${'key' in item ? item.summary.start : ''}`);
 
 /** A hash of what the device file of a route is made from: its name and its plan (`trip`), which give the line, the
  * waypoints, the days and the bike. A route whose key differs from the key in `sent` changed since it was sent. */

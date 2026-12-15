@@ -181,7 +181,7 @@ describe('library store', () => {
         const factory = new IDBFactory(), library = new Library(factory);
         await library.saveRoute(route('a'));
         await new Promise<void>((resolve, reject) => {
-            const request = factory.open('obc-library', 5);
+            const request = factory.open('obc-library', 6);
             request.onsuccess = () => { request.result.close(); resolve(); };
             request.onerror = request.onblocked = () => reject(new Error('The upgrade did not run.'));
         });
