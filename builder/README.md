@@ -95,6 +95,10 @@ and `routes.test.js` fail there too.
   `--no-opt` for a local run (the lines of `build-wasm-bridges.sh`). Debian's `wasm-opt` 108
   builds a core bridge that stops the planner at start with `WebAssembly.Table.grow(): failed
   to grow table by 4`.
+- The planner starts without the builder core and without TrailView's engine. Planner code that calls
+  `core()` awaits `initCore()` first, as the GPX import does, and a static import of a module that
+  reaches `trailview/gpu/wgsl.ts` puts every shader in its start. `web/src/lib/platform/bundle.test.ts`
+  and `web/tests/browser/planner/startup.test.js` hold this.
 - The simulated device (`web/test-support/flat-device/`, `lib/usb/flat-device.ts`,
   `loopback.ts`) must never ship. `lib/platform/bundle.test.ts` holds this. Nothing under
   `web/test-support/` may be imported by a shipped build.
