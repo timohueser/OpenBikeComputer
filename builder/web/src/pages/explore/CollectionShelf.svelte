@@ -1,5 +1,12 @@
-<!-- A collection of the day routes: its heading and three cards. A card holds its cover only while a part of it is in the
-     view, so a list of shelves loads the covers that the rider sees. -->
+<!-- A collection of the day routes: its heading and three cards. A card holds its cover only while it is near the view, so a
+     list of shelves loads the covers that the rider sees and those of the next step. -->
+<script module lang="ts">
+    /** A card is near from one step of a mouse wheel above and below the view, so its cover loads a step before the card
+     * shows. `scrollMargin` moves the edges of the list, which `rootMargin` does not reach; a browser without it takes the
+     * list as it is. */
+    const NEAR = { rootMargin: '100px 0px', scrollMargin: '100px 0px' } as IntersectionObserverInit;
+</script>
+
 <script lang="ts">
     import { onDestroy } from 'svelte';
     import type { CatalogRecord, FactsPlace } from '../../lib/planner/signed-routes';
@@ -21,15 +28,15 @@
         onall: () => void;
     } = $props();
 
-    /** The cards in the view, by the id of their line. The list and a row of cards on a phone cut a card as the screen does. */
-    let seen = $state<Record<string, boolean>>({});
+    /** The cards near the view, by the id of their line. The list and a row of cards on a phone cut a card as the screen does. */
+    let near = $state<Record<string, boolean>>({});
     const observer = new IntersectionObserver(entries => {
-        for (const { target, isIntersecting } of entries) seen[(target as HTMLElement).dataset.line!] = isIntersecting;
-    });
+        for (const { target, isIntersecting } of entries) near[(target as HTMLElement).dataset.line!] = isIntersecting;
+    }, NEAR);
     onDestroy(() => observer.disconnect());
     function watch(node: HTMLElement) {
         observer.observe(node);
-        return { destroy: () => { observer.unobserve(node); delete seen[node.dataset.line!]; } };
+        return { destroy: () => { observer.unobserve(node); delete near[node.dataset.line!]; } };
     }
 </script>
 
@@ -51,7 +58,7 @@
             <button type="button" class="row" data-line={item.id} aria-current={current} onclick={() => onopen(row)} use:watch>
                 <span class="picture">
                     <!-- The selected card holds its cover wherever it is. -->
-                    <SignedPicture {item} {oncover} row held={seen[item.id] || current} />
+                    <SignedPicture {item} {oncover} row held={near[item.id] || current} />
                     {#if row.record.made}<span class="generated">Generated</span>{/if}
                     {#if row.record.kind !== 'bicycle'}<span class="grade">{grade ?? 'Ungraded'}</span>{/if}
                 </span>

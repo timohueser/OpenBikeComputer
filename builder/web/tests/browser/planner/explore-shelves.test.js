@@ -68,27 +68,29 @@ const countBitmaps = page => page.addInitScript(() => {
 const openCovers = page => page.evaluate(() => window.openCovers);
 
 const list = page => page.locator('.cards > .list ul');
-/** The names of the cards of the shelves: those with a part in the list, in their row of cards and on the screen, those that
- * show a picture, and those whose picture is a cover. */
-const cards = page => list(page).evaluate(list => {
-  const meets = (box, other) => box.right > other.left && box.left < other.right && box.bottom > other.top && box.top < other.bottom;
-  const screen = { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, seen = [], pictured = [], covered = [];
+/** `NEAR` of `CollectionShelf.svelte`: a card is near from this far above and below the view. */
+const NEAR_PX = 100;
+/** The names of the cards of the shelves: those near the list and the screen and in their row of cards, those that show a
+ * picture, and those whose picture is a cover. */
+const cards = page => list(page).evaluate((list, margin) => {
+  const meets = (box, other) => box.right > other.left && box.left < other.right && box.bottom + margin > other.top && box.top - margin < other.bottom;
+  const screen = { left: 0, top: 0, right: innerWidth, bottom: innerHeight }, near = [], pictured = [], covered = [];
   for (const card of list.querySelectorAll('.previews .row')) {
     const box = card.getBoundingClientRect(), name = card.querySelector('strong').textContent;
-    if ([list.getBoundingClientRect(), card.parentElement.getBoundingClientRect(), screen].every(clip => meets(box, clip))) seen.push(name);
+    if ([list.getBoundingClientRect(), card.parentElement.getBoundingClientRect(), screen].every(clip => meets(box, clip))) near.push(name);
     if (card.querySelector('.picture .cover')) pictured.push(name);
     if (card.querySelector('.picture canvas')) covered.push(name);
   }
-  return { seen, pictured, covered };
-});
-/** Waits until the cards in the view, and no others, show a cover and hold an open bitmap; gives their names. */
+  return { near, pictured, covered };
+}, NEAR_PX);
+/** Waits until the cards near the view, and no others, show a cover and hold an open bitmap; gives their names. */
 async function settled(page) {
   await expect(async () => {
-    const { seen, covered } = await cards(page);
-    expect(covered).toEqual(seen);
-    expect(await openCovers(page)).toBe(seen.length);
+    const { near, covered } = await cards(page);
+    expect(covered).toEqual(near);
+    expect(await openCovers(page)).toBe(near.length);
   }).toPass();
-  return (await cards(page)).seen;
+  return (await cards(page)).near;
 }
 const rowImage = name => { const hike = HIKES.find(hike => hike.name === name); return `covers/${hike.id}/${hike.key}-0715-1000-row.webp`; };
 const fullImage = name => rowImage(name).replace('-row', '');
@@ -109,16 +111,17 @@ async function wheel(page, steps, by) {
   for (let i = 0; i < steps; i++) await page.mouse.wheel(0, by);
 }
 
-// The window of a laptop shows two shelves; a phone shows two shelves with two cards each.
-for (const [device, viewport, deviceScaleFactor, still] of [['a laptop', { width: 1366, height: 820 }, 1, 6], ['a phone', { width: 390, height: 844 }, 2, 4]]) {
+// The window of a laptop shows two shelves, and the third is a few pixels under them. A small phone shows two shelves with two
+// cards each, and the third is two wheel steps under them.
+for (const [device, viewport, deviceScaleFactor, still] of [['a laptop', { width: 1366, height: 820 }, 1, 9], ['a phone', { width: 360, height: 740 }, 2, 4]]) {
   test.describe(device, () => {
     test.use({ viewport, deviceScaleFactor });
-    test(`on ${device}, the shelves load the covers of the cards in the view, and a scroll to the end and back holds no other`, async ({ page }) => {
+    test(`on ${device}, the shelves load the covers of the cards near the view, and a scroll to the end and back holds no other`, async ({ page }) => {
       const asked = [];
       await open(page, asked);
       const first = await settled(page);
       expect(first).toHaveLength(still);
-      // One image and one points file for each card in the view, of the 12 cards.
+      // One image and one points file for each card near the view, of the 12 cards.
       expect(images(asked).sort()).toEqual(first.map(rowImage).sort());
       expect(asked).toHaveLength(2 * still);
       // Each card shows its line before its cover, and without one.
@@ -151,8 +154,8 @@ test.describe('a laptop', () => {
     const asked = [], held = [], stopped = [];
     page.on('requestfailed', request => stopped.push(new URL(request.url()).pathname.slice('/route-pictures/'.length)));
     await open(page, asked, held);
-    await expect.poll(() => held.length).toBe(6);
-    const first = (await cards(page)).seen;
+    const first = (await cards(page)).near;
+    await expect.poll(() => held.length).toBe(first.length);
     await wheel(page, 10, 100);
     const gone = first.filter(name => name.startsWith('By the water'));
     await expect.poll(() => stopped.filter(path => path.endsWith('.webp')).sort()).toEqual(gone.map(rowImage).sort());
@@ -169,7 +172,7 @@ test.describe('a laptop', () => {
       return held.splice(held.findIndex(one => one.path === path), 1)[0];
     };
     await open(page, asked, held);
-    await expect.poll(() => held.length).toBe(6);
+    await expect.poll(async () => held.length === (await cards(page)).near.length).toBe(true);
     while (held.length) held.pop().release();
     const still = await settled(page);
     const card = name => page.getByRole('region', { name });
@@ -233,9 +236,8 @@ test.describe('a phone', () => {
     const box = await page.locator('.routes-map canvas').boundingBox(), y = latitude => Math.log(Math.tan(Math.PI / 4 + latitude * Math.PI / 360));
     await page.mouse.click(box.x + (7.864 - west) / (east - west) * box.width, box.y + (y(north) - y(47.972)) / (y(north) - y(south)) * box.height);
     await expect(page.getByRole('region', { name: 'By the water 3' })).toBeVisible();
-    // The list is over the screen now: only the selected card holds its row cover, beside the cover of the open card.
-    await expect.poll(() => images(asked)).toContain(rowImage('By the water 3'));
-    await expect.poll(() => openCovers(page)).toBe(2);
+    // Its row of cards still cuts the card off.
     await expect(shelfCard(page, 'By the water 3').locator('.picture canvas')).toBeAttached();
+    expect((await cards(page)).near).not.toContain('By the water 3');
   });
 });
