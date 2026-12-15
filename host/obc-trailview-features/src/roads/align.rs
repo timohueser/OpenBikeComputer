@@ -3,7 +3,7 @@
 //!
 //! Ways that run on from each other chain into a stroke. The samples of a stroke, about every
 //! SAMPLE_M, fit its line within the `plan_tol_m` of their class by a third-difference penalty. A
-//! junction, a vertex of OSM on a bridge or in a tunnel, the end of an approach and the ends of a
+//! junction, a tunnel portal, each OSM vertex on a bridge, the end of an approach and the ends of a
 //! stroke stay where they are. The tangent, the banking and the widening come from the fit, the grade
 //! from the heights of the solve, which are smooth on its vertices. Between two kept vertices the
 //! curve is the cubic Hermite curve of `specs/trailview-features.md`, so a way keeps few of them.
@@ -142,7 +142,12 @@ fn marks(net: &Network, links: &[[Option<(usize, bool)>; 2]], classes: &Classes)
         let (w, v) = (net.osm_way[o], net.osm_position[o]);
         (v == net.way_first[w] || v == net.way_last[w]).then_some((w, v == net.way_last[w]))
     };
-    let onward = |o: usize, other: usize| end(o).is_some_and(|(w, last)| links[w][usize::from(last)] == end(other));
+    // A portal stays even where the stroke runs on into the tunnel.
+    let onward = |o: usize, other: usize| {
+        end(o).is_some_and(|(w, last)| {
+            links[w][usize::from(last)] == end(other) && net.tunnel[w] == net.tunnel[net.osm_way[other]]
+        })
+    };
     let road = |rule: usize| rule < classes.path && !classes.rows[rule].rail;
     for occurrences in at.values() {
         for &o in occurrences {
@@ -154,8 +159,9 @@ fn marks(net: &Network, links: &[[Option<(usize, bool)>; 2]], classes: &Classes)
             }
         }
     }
+    // Bridge piers, decks and mapped areas still follow the OSM line.
     for (o, &w) in net.osm_way.iter().enumerate() {
-        if net.free[w] {
+        if net.free[w] && !net.tunnel[w] {
             pin[net.osm_position[o]] = true;
         }
     }
@@ -203,6 +209,8 @@ struct Samples {
     /// Whether a sample lies on a bed, and whether it is level with the way beside it (`Plan::level`).
     bed: Vec<bool>,
     level: Vec<bool>,
+    /// On a shared tunnel bed, thinning the two height profiles independently pulls them apart.
+    bed_stop: Vec<bool>,
     /// The top of the ground band, linear between the vertices of the solve.
     rim: Vec<Option<f64>>,
 }
@@ -479,6 +487,7 @@ pub(crate) fn align(
                         samples.push([a[0] + d[0] * t, a[1] + d[1] * t], b + (z - b) * t, false, free, false, rule);
                         samples.bed.push(bed.held[net.vertex_var[u]] && bed.held[net.vertex_var[v]]);
                         samples.level.push(!free && bed.level[u] && bed.level[v]);
+                        samples.bed_stop.push(false);
                         let (ru, rv) = (rims[net.vertex_var[u]], rims[net.vertex_var[v]]);
                         samples.rim.push(Some(ru + (rv - ru) * t).filter(|r| r.is_finite()));
                         meets.push(false);
@@ -494,6 +503,7 @@ pub(crate) fn align(
                 samples.push(xy, z, pin, calm, wet, rule);
                 samples.bed.push(bed.held[net.vertex_var[v]]);
                 samples.level.push(!free && bed.level[v]);
+                samples.bed_stop.push(net.tunnel[w] && net.vertex_osm[v] && bed.level[v]);
                 samples.rim.push(Some(rims[net.vertex_var[v]]).filter(|r| r.is_finite()));
             }
             if !forward {
@@ -586,6 +596,7 @@ fn place(net: &Network, classes: &Classes, stroke: &Stroke, ways: &mut [Way]) {
                 k == 0
                     || k + 1 == order.len()
                     || samples.pin[order[k]]
+                    || samples.bed_stop[order[k]]
                     || entries.contains(&order[k])
                     || unknown(k - 1) != unknown(k)
                     || unknown(k + 1) != unknown(k)

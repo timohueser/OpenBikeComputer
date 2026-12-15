@@ -1,6 +1,6 @@
 //! The alignment of the road solver on synthetic ways.
 
-use super::tests::{bridge, engelberg, plain, run, table, way, Place, KEEP_M};
+use super::tests::{bridge, engelberg, plain, run, table, tunnel, way, Place, KEEP_M};
 use super::*;
 use crate::tiles::{rounded_grade, rounded_tangent};
 use crate::{SIDE_BACK, SIDE_ON};
@@ -58,6 +58,66 @@ fn a_stroke_runs_on_with_one_tangent_where_osm_splits_it_and_stays_near_its_line
     let (e, n) = place.east_north(a.points[end]);
     assert!(e.hypot(n) <= 1.0 + 1e-6, "within the class's tolerance");
     assert_eq!(solved.joins, [[(0, 0, true), (1, 0, true)]]);
+}
+
+#[test]
+fn a_tunnel_fits_the_same_line_as_the_ground_within_its_class_tolerance() {
+    let place = engelberg();
+    let line: Vec<_> = [0.0, 0.5, -0.5, 0.5, -0.5, 0.5, 0.0]
+        .into_iter()
+        .enumerate()
+        .map(|(i, n)| place.at(i as f64 * SAMPLE_M, n))
+        .collect();
+    for class in ["secondary", "rail"] {
+        let (_, mut classes) = table();
+        let road = way(class, line.clone(), tunnel);
+        let rule = &mut classes.rows[road.rule];
+        let tolerance = rule.plan_tol_m;
+        // Keep every sample to measure the fit before the tile drops vertices.
+        rule.keep_m = 0.0;
+        let fit = |road: &Feature| solve(&[road], &flat, &Near::default(), &classes, None).ways[0][0].take().unwrap();
+        let bore = fit(&road);
+        assert_eq!(fit(&way(class, line.clone(), bridge)).points, line);
+        assert_eq!(bore.points, fit(&way(class, line.clone(), plain)).points);
+        assert_eq!(bore.points.len(), line.len());
+        assert_eq!(bore.points.first(), line.first());
+        assert_eq!(bore.points.last(), line.last());
+        for (a, b) in line.iter().zip(&bore.points) {
+            let moved = (a[0] - b[0]).hypot(a[1] - b[1]) / place.unit;
+            assert!(moved <= tolerance, "{class} moved {moved} m");
+        }
+        // Rail cannot cross the centreline within 0.3 m. The road can turn just one way.
+        assert!(bore.points.iter().all(|&p| place.east_north(p).1.abs() < 0.5));
+        if class == "secondary" {
+            assert!(bore.plan.windows(2).all(|p| p[0].tangent < p[1].tangent));
+        }
+    }
+}
+
+#[test]
+fn a_tunnel_keeps_its_portals_junction_and_pass_but_rounds_an_osm_split() {
+    let place = engelberg();
+    let line = |corners: &[(f64, f64)]| place.line(corners, None);
+    let bore = line(&[(-100.0, 0.0), (-50.0, 1.0), (-4.0, 0.5), (4.0, -0.5), (50.0, 1.0), (100.0, 0.0)]);
+    let features = [
+        way("secondary", line(&[(-200.0, -20.0), (-100.0, 0.0)]), plain),
+        way("secondary", bore[..=4].to_vec(), tunnel),
+        way("secondary", bore[4..].to_vec(), tunnel),
+        way("secondary", line(&[(100.0, 0.0), (200.0, 20.0)]), plain),
+        way("service", line(&[(-50.0, 1.0), (-50.0, 100.0)]), tunnel),
+        way("primary", line(&[(0.0, -100.0), (0.0, 100.0)]), plain),
+    ];
+    let solved = run(&features, &flat, &[]);
+    let points = |w: usize| &solved.ways[w][0].as_ref().unwrap().points;
+    assert_eq!(solved.joins.len(), 3);
+    assert_eq!(points(1).first(), bore.first());
+    assert_eq!(points(2).last(), bore.last());
+    assert_eq!(points(1).last(), points(2).first());
+    assert_ne!(points(2)[0], bore[4]);
+    assert!(points(1).contains(&bore[1]) && points(4)[0] == bore[1]);
+    // The centre and both edges of the crossing road fall between the same two anchors.
+    assert_eq!((solved.metrics.passes, solved.metrics.passes_near_cm), (3, 0));
+    assert!(points(1).contains(&bore[2]) && points(1).contains(&bore[3]));
 }
 
 #[test]
@@ -220,6 +280,8 @@ fn a_tight_bend_banks_to_its_inside_and_widens_away_from_a_junction() {
     let last = corners[corners.len() - 1];
     let turned = 150f64.to_radians();
     corners.push((last.0 + 300.0 * turned.cos(), last.1 + 300.0 * turned.sin()));
+    let under = run(&[way("secondary", place.line(&corners, Some(10.0)), tunnel)], &flat, &[]);
+    assert!(under.ways[0][0].as_ref().unwrap().plan.iter().all(|p| p.bank == 0.0 && p.widen == 0.0));
     let solved = run(&[way("secondary", place.line(&corners, Some(10.0)), plain)], &flat, &[]);
     let way = solved.ways[0][0].as_ref().unwrap();
     let apex = (0..way.points.len()).max_by(|&a, &b| way.plan[a].widen.total_cmp(&way.plan[b].widen)).unwrap();

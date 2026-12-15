@@ -94,7 +94,7 @@ pub(super) fn bridge(feature: &mut Feature) {
     feature.free = true;
 }
 
-fn tunnel(feature: &mut Feature) {
+pub(super) fn tunnel(feature: &mut Feature) {
     feature.free = true;
     feature.tunnel = true;
 }
