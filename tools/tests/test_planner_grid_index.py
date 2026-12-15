@@ -34,7 +34,7 @@ def write_indexes(root):
         "routing-cells": {"files": package, "metadata": {"bounds": bounds, "region": "test",
             "source_sha256": ["o" * 64, "t" * 64], "profiles": ["road"]}},
         "terrain": {"files": files(*tiles("terrain", "9-267-177", "9-269-177", "13/9-267-177")),
-                    "metadata": {"bounds": [7, 47, 10, 49], "source_sha256": json.dumps(["t" * 64]), "attribution": "GLO-30"}},
+                    "metadata": {"bounds": [7, 47, 10, 49], "attribution": "GLO-30"}, "source_sha256": ["t" * 64]},
         "assets": {"files": files("maps/assets/sprites/v4.json")},
         "model": {"files": files("search/model/model.bin")},
         "fonts": {"files": files("offline/fonts/Sans.pbf"), "aliases": {"maps/assets/fonts/Sans/0-255.pbf": "offline/fonts/Sans.pbf"}},
@@ -89,6 +89,12 @@ class PlannerGridIndex(unittest.TestCase):
             grid_index.compose(indexes, OPTIONS)
             del indexes["pois"]["files"]["search/pois/test.sqlite"]
             self.assertRaisesRegex(ValueError, "Missing search database of pois", grid_index.compose, indexes, OPTIONS)
+
+    def test_the_routing_reads_only_height_inputs_that_the_terrain_index_lists(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            indexes, _ = grid_index.read(write_indexes(Path(temporary)))
+            indexes["terrain"]["source_sha256"] = ["u" * 64]
+            self.assertRaisesRegex(ValueError, "different terrain sources", grid_index.compose, indexes, OPTIONS)
 
     def test_the_cells_of_an_area_are_those_of_grid_cells_in_of_the_router_build(self):
         # The bounds and the cells of `the_cells_of_freiburg_are_the_zoom_9_tiles_it_overlaps_clipped_to_it`.

@@ -71,7 +71,9 @@ Before you add a step or a product:
 - A changed producer does not rebuild its layer. Raise `revision` of the `Layer` in the same
   change. Raise `format` when readers need new data. A step key holds no code, no `outputs` and
   no `client`, so a step that gains an output also needs the raise. A change of a step's
-  options needs none: the layer is already stale ("options changed").
+  options needs none: the layer is already stale ("options changed"). A change of how
+  `tools/planner_grid_maps.py` packs raises `PACKING` of `obc-data-steps/src/planner/grids.rs`,
+  an option of the steps that pack: the grids pack again and no producer runs.
 - A test binary that runs a Rust step needs a `#[test] fn obc_data_step()` that calls
   `obc_data::engine::child`. Without it the step "did not write its output".
 - One binary links every product, so Cargo unifies features. A step crate enables every feature

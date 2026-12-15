@@ -90,8 +90,7 @@ def compose(indexes, options):
         if kind == "overlays" and info["routing_package"] != package:
             raise ValueError("Overlay tiles use another routing package")
     terrain = indexes["terrain"]
-    identities = json.loads(terrain["metadata"]["source_sha256"])
-    if not set(data["source_sha256"][1:]) <= set(identities):
+    if not set(data["source_sha256"][1:]) <= set(terrain["source_sha256"]):
         raise ValueError("Routing and maps use different terrain sources")
     for name in (name for cell in cells.values() for name in cell["files"]):
         if name not in files:
