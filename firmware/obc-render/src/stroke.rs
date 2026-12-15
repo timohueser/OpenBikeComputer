@@ -4,7 +4,7 @@ use heapless::Vec;
 
 use embedded_graphics::{
     prelude::*,
-    primitives::{Polyline, PrimitiveStyle, Rectangle},
+    primitives::{Line, Rectangle},
 };
 
 use crate::collect::ScreenPoint;
@@ -276,7 +276,7 @@ impl<'a, D: DrawTarget> Stroker<'a, D> {
 
     /// Rasterise the accumulated run, then clear it.
     ///
-    /// A 1 px stroke goes through a thin Bresenham `Polyline`, the one width the span path cannot
+    /// A 1 px stroke goes through a thin Bresenham line, the one width the span path cannot
     /// do, because a zero-width rectangle has no scanline crossings. From 2 px up it is spans: a
     /// filled rectangle per segment plus a round join or cap disc at the run ends and at every
     /// vertex that bends sharply enough to show a notch. The eg thick path measured about ten
@@ -299,9 +299,9 @@ impl<'a, D: DrawTarget> Stroker<'a, D> {
     fn flush_run_solid(&mut self) {
         if self.run.len() >= 2 {
             if self.weight <= 1 {
-                let _ = Polyline::new(self.run)
-                    .into_styled(PrimitiveStyle::with_stroke(self.color, self.weight))
-                    .draw(self.target);
+                for (i, pair) in self.run.windows(2).enumerate() {
+                    thin_segment(self.target, pair[0], pair[1], self.color, i != 0);
+                }
             } else {
                 // The body half-width is the integer disc radius, not `weight/2`, so rectangle and
                 // disc come out the same thickness and an odd `weight` lands on its nominal width.
@@ -339,7 +339,7 @@ impl<'a, D: DrawTarget> Stroker<'a, D> {
                 return; // an on-interval that rounded onto a single pixel
             }
             if weight <= 1 {
-                let _ = Polyline::new(&[a, b]).into_styled(PrimitiveStyle::with_stroke(color, weight)).draw(target);
+                thin_segment(target, a, b, color, false);
             } else {
                 fill_butt_quad(target, a, b, hw, color, w, h);
             }
@@ -364,7 +364,7 @@ impl<'a, D: DrawTarget> Stroker<'a, D> {
                 return;
             }
             if weight <= 1 {
-                let _ = Polyline::new(&[a, b]).into_styled(PrimitiveStyle::with_stroke(color, 1)).draw(target);
+                thin_segment(target, a, b, color, false);
             } else {
                 fill_butt_quad(target, a, b, (weight / 2) as f32, color, w, h);
             }
@@ -402,6 +402,14 @@ impl<'a, D: DrawTarget> Stroker<'a, D> {
             row(cy + dy, hw);
         }
     }
+}
+
+fn thin_segment<D: DrawTarget>(target: &mut D, a: Point, b: Point, color: D::Color, joined: bool) {
+    let mut points = Line::new(a, b).points();
+    if joined {
+        points.next();
+    }
+    let _ = target.draw_iter(points.map(|p| Pixel(p, color)));
 }
 
 /// The four-point quad a thick-stroke segment sweeps: the endpoints offset ±`hw` px along the
@@ -832,6 +840,18 @@ mod tests {
             let (g, s) = draw_both(quad);
             assert!(g.px == s.px, "pixel drift for degenerate quad {quad:?}");
         }
+    }
+
+    #[test]
+    fn thin_run_paints_each_join_once() {
+        use embedded_graphics::{mock_display::MockDisplay, primitives::Polyline};
+
+        let points = [Point::new(1, 2), Point::new(9, 6), Point::new(6, 12)];
+        let mut expected = MockDisplay::new();
+        let mut actual = MockDisplay::new();
+        expected.draw_iter(Polyline::new(&points).points().map(|p| Pixel(p, BinaryColor::On))).unwrap();
+        Stroker::new(&mut actual, &mut Vec::new(), BinaryColor::On, 1, 64, 64).stroke(points);
+        assert_eq!(actual, expected);
     }
 
     /// Stroke `pts` through the real [`Stroker`] into a [`Grid`], styled as `line`.
