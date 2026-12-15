@@ -23,7 +23,10 @@ fn tag<'a>(tags: &'a Tags, name: &str) -> &'a str {
 
 fn eligible(kind: &str, tags: &Tags, w: Widths, path: bool, spans: usize) -> bool {
     let structure = tag(tags, "bridge:structure");
-    let sidewalk = tag(tags, "footway") == "sidewalk" && tag(tags, "highway") == "footway";
+    let sidewalk = tag(tags, "footway") == "sidewalk"
+        && tag(tags, "highway") == "footway"
+        && tag(tags, "material") != "wood"
+        && tag(tags, "bridge:material") != "wood";
     let deck = Deck::of(structure, tag(tags, "bridge") == "covered", path, false, w.finish.name(), sidewalk);
     deck.build == DeckBuild::Concrete
         && if path {

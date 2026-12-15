@@ -1228,7 +1228,18 @@ mod tests {
         crossing[2].2[0].plan.as_mut().unwrap()[0].walk = 0;
         crossing[0].1.insert("sidewalk".into(), "left".into());
         crossing[1].1.insert("layer".into(), "0".into());
-        for independent in ["separate", "footbridge", "lower", "layer", "offset", "one end", "rival", ""] {
+        for independent in [
+            "separate",
+            "footbridge",
+            "material",
+            "bridge:material",
+            "lower",
+            "layer",
+            "offset",
+            "one end",
+            "rival",
+            "",
+        ] {
             let mut ways = crossing.to_vec();
             let mut decks = vec![0, 1];
             match independent {
@@ -1237,6 +1248,12 @@ mod tests {
                 }
                 "footbridge" => {
                     ways[1].1.remove("footway");
+                }
+                "material" | "bridge:material" => {
+                    ways[1].1.insert(independent.into(), "wood".into());
+                    if independent == "bridge:material" {
+                        ways[1].1.insert("surface".into(), "asphalt".into());
+                    }
                 }
                 "lower" => ways[1].2[0].z = Some(vec![-1.2; 2]),
                 "layer" => {
