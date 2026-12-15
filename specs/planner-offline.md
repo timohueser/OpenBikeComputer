@@ -73,9 +73,8 @@ A pack that holds one tile does not split. No pack file is larger than 15 MiB: o
 fails the bake. Map packs are stored without compression, so these are stored sizes. 15 MiB is the
 wait of a cold read: a cold range read straight from `maps.` waits until Cloudflare has read the
 pack from R2 up to the range, at about 17–25 MB/s, so the last tile of a cold 15 MiB pack waits
-about 1 s. 2 MiB is the size of an offline area: an area takes each low-zoom pack over its cells
-whole, and such a pack covers far more ground than the area. With the smaller split, the low zooms
-of an area do not grow with the release.
+about 1 s. 2 MiB keeps an offline area small: an area takes each low-zoom pack over its cells
+whole, and such a pack covers far more ground than the area.
 
 The bytes of a pack follow from its tiles alone, so a pack whose tiles did not change keeps its
 SHA-256 from one release to the next. Its PMTiles header has the tile type and the compression of
