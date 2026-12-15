@@ -56,5 +56,5 @@ run.release = origin.release ?? origin.log.map(entry => entry.path.match(/^\/rel
 run.seconds = Math.round((Date.now() - started) / 1000);
 writeFileSync(join(out, 'run.json'), JSON.stringify(run));
 console.log(`${run.seconds} s, ${out}/run.json`);
-await room.close();
-await origin.close();
+// A browser that died in the run does not answer a close, and the run is written: leave.
+process.exit(0);

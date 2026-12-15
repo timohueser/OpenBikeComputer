@@ -12,6 +12,7 @@ const CLOCK = 'obc-perf-clock';
  * A screen is still, and a line quiet, after this long with no frame and no transfer; a phase that never rests ends at the cap.
  * On the slow line the megabytes of a cold visit take most of a minute.
  */
+const PART = 24;
 const STILL_MS = 500, CAP_MS = 20_000, SLOW_CAP_MS = 90_000, IDLE_MS = 1000;
 /** An answer after which the same request is a retry; after any other answer it is a duplicate. */
 const REFUSED = new Set([0, 429, 503]);
@@ -36,9 +37,7 @@ function launch(origin) {
 /** A second browser that compares frames, so the measured one does no work for the measure. */
 export async function darkroom() {
   const browser = await chromium.launch(), page = await browser.newPage();
-  return {
-    /** The times of the frames that differ from the frame before them inside `clip` (CSS pixels of a viewport `width` wide). */
-    changes: (frames, clip, width) => page.evaluate(async ({ frames, clip, width }) => {
+  const compare = ({ frames, clip, width }) => page.evaluate(async ({ frames, clip, width }) => {
       const canvas = new OffscreenCanvas(1, 1), context = canvas.getContext('2d', { willReadFrequently: true });
       const changed = [];
       let before;
@@ -58,7 +57,15 @@ export async function darkroom() {
         before = pixels;
       }
       return changed;
-    }, { frames, clip, width }),
+    }, { frames, clip, width });
+  return {
+    /** The times of the frames that differ from the frame before them inside `clip` (CSS pixels of a viewport `width` wide). */
+    async changes(frames, clip, width) {
+      // A long phase has more pictures than one message to the page carries: a part starts with the last frame of the part before.
+      const changed = [];
+      for (let at = 0; at < frames.length; at += PART) changed.push(...await compare({ frames: frames.slice(Math.max(0, at - 1), at + PART), clip, width }));
+      return changed;
+    },
     close: () => browser.close(),
   };
 }

@@ -28,17 +28,19 @@ const visit = first => async ({ page, phase, emptyCache, address }) => {
 /** The pinned Explore view around Engelberg: small enough for day results, also at the width of a phone. */
 const DAY_VIEW = '#/explore?view=8.25,46.95,8.45,47.08';
 
-/** Planning: look around, set a start and a finish, drag the route, undo, change the activity, highlight places, open a callout. */
+/** Planning: a callout, a start and a finish, a dragged finish, undo, another activity, then a look around and highlighted places. */
 async function plan({ page, phase, address }) {
   const canvas = PAGES.planner.map(page), probes = { map: canvas };
   const at = async (fx, fy) => {
     const { x, y, width, height } = await canvas.boundingBox();
     return [x + width * fx, y + height * fy];
   };
-  const drag = async (from, to) => {
+  const drag = async (from, to, steps = 8) => {
     await page.mouse.move(...from);
     await page.mouse.down();
-    await page.mouse.move(...to, { steps: 8 });
+    await page.mouse.move(...to, { steps });
+    // A held pointer throws nothing: the map stops where it was let go, the same in every run.
+    await page.waitForTimeout(200);
     await page.mouse.up();
   };
   const wheel = async delta => {
@@ -52,20 +54,13 @@ async function plan({ page, phase, address }) {
   };
 
   await phase('plan: cold', () => page.goto(address + PAGES.planner.hash, { waitUntil: 'commit' }), { cache: 'cold', reach: { controls: PAGES.planner.controls(page), map: canvas } });
-  await phase('plan: pan out and back', async () => {
-    await drag(await at(0.5, 0.5), await at(0.2, 0.4));
-    await drag(await at(0.5, 0.5), await at(0.8, 0.6));
-  }, { probes });
-  // The contour lines change their step with the zoom: three steps in pass their thresholds, and three steps out come back.
-  for (const [name, delta] of [['in', -500], ['out', 500]]) {
-    await phase(`plan: zoom ${name}`, async () => { for (let step = 0; step < 3; step++) { await wheel(delta); await page.waitForTimeout(400); } }, { probes });
-  }
   await phase('plan: open the map callout', async () => page.mouse.click(...await at(0.3, 0.5)), { probes: { callout: page.locator('.map-area') }, service: ['reverse'] });
   await phase('plan: set the start', () => callout.getByRole('button', { name: /Start here/ }).click(), { probes });
   await phase('plan: set the finish', () => choose(0.7, 0.45, /Finish here/), { probes, service: ['route'] });
   await phase('plan: drag the finish', async () => {
     const { x, y, width, height } = await page.getByRole('button', { name: /^Finish:/ }).boundingBox();
-    await drag([x + width / 2, y + height / 2], [x + width / 2 - 60, y + height / 2 + 40]);
+    // Two steps: the router is asked on the way, and each place on the way is a question the capture must hold.
+    await drag([x + width / 2, y + height / 2], [x + width / 2 - 60, y + height / 2 + 40], 2);
   }, { probes, service: ['route'] });
   await phase('plan: undo', () => page.getByRole('button', { name: 'Undo', exact: true }).click(), { probes, service: ['route'] });
   await phase('plan: switch the activity', async () => {
@@ -73,6 +68,15 @@ async function plan({ page, phase, address }) {
     await page.getByRole('combobox', { name: 'Activity' }).click();
     await page.getByRole('option', { name: /Gravel/ }).click();
   }, { probes, service: ['route'] });
+  // The look around comes last: the questions to the router above start from the view of the visit, the same in every run.
+  await phase('plan: pan out and back', async () => {
+    await drag(await at(0.5, 0.5), await at(0.2, 0.4));
+    await drag(await at(0.5, 0.5), await at(0.8, 0.6));
+  }, { probes });
+  // The contour lines change their step with the zoom: three steps in pass their thresholds, and three steps out come back.
+  for (const [name, delta] of [['in', -500], ['out', 500]]) {
+    await phase(`plan: zoom ${name}`, async () => { for (let step = 0; step < 3; step++) { await wheel(delta); await page.waitForTimeout(1000); } }, { probes });
+  }
   await phase('plan: highlight a kind of place', async () => {
     await page.getByRole('button', { name: 'Kinds of places' }).click();
     await page.getByRole('button', { name: 'Highlight Water' }).click();
