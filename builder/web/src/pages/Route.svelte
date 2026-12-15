@@ -67,21 +67,32 @@
 
     $effect(() => {
         const target = id;
-        let live = true;
+        let revision = 0;
         record = undefined;
         [share, deleting, sharing, failure, part, hover, day] = [undefined, false, false, '', null, null, null];
         [routePlaces, litPlaces, openPlaceId] = [[], [], null];
         const load = async () => {
-            const [item, ids, copies, draft] = await Promise.all([library.item(target), library.state('waiting'), library.state('sent'), library.draft(target)]);
-            if (!live) return;
+            const run = ++revision;
+            const [item, draft] = await Promise.all([library.item(target), library.draft(target)]);
+            if (run !== revision) return;
             record = item && 'id' in item ? item : null;
-            [waiting, sent, drafted] = [ids, copies, !!draft];
+            drafted = !!draft;
         };
         void load();
-        const stop = library.onChange((store, changedKey) => {
-            if (changedKey === target || (store === 'state' && (changedKey === 'waiting' || changedKey === 'sent'))) void load();
-        });
-        return () => { live = false; stop(); };
+        const stop = library.onChange((store, key) => { if (store === 'routes' && key === target) void load(); }, true);
+        return () => { revision++; stop(); };
+    });
+
+    $effect(() => {
+        let revision = 0;
+        const load = async () => {
+            const run = ++revision;
+            const state = await Promise.all([library.state('waiting'), library.state('sent')]);
+            if (run === revision) [waiting, sent] = state;
+        };
+        void load();
+        const stop = library.onChange((store, key) => { if (store === 'state' && (key === 'waiting' || key === 'sent')) void load(); }, true);
+        return () => { revision++; stop(); };
     });
 
     $effect(() => {

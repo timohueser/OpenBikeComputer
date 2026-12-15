@@ -1,6 +1,6 @@
 <script lang="ts">
     import { untrack } from 'svelte';
-    import type { CoverPoints, CoverRecord, RideRecord, RouteRecord, Summary } from '../library/records';
+    import type { CoverPoints, CoverRecord, CoverItem, Summary } from '../library/records';
     import type { Library } from '../library/store';
     import { appearance } from '../theme.svelte';
     import { lineKey } from '../library/summary';
@@ -31,7 +31,7 @@
 
     /** The image that the part shows, with the points of its line, and the summary that the points belong to. */
     interface Shown { bitmap: ImageBitmap; points: CoverPoints; summary?: Summary }
-    let item = $state<RouteRecord | RideRecord>(), shown = $state<Shown>();
+    let item = $state.raw<CoverItem>(), shown = $state<Shown>();
     /** The address of the copy of the chosen photo of a ride. */
     let photo = $state<string>();
     /** The theme of the map picture that a record with no cover image shows; a cover does not depend on the theme. */
@@ -40,7 +40,7 @@
     const look = $derived(item && 'key' in item ? 'ride' : 'route');
 
     /** The cover, else on a row or a card the map picture of the theme for the line. */
-    function source(item: RouteRecord | RideRecord, cover: CoverRecord, dark: boolean) {
+    function source(item: CoverItem, cover: CoverRecord, dark: boolean) {
         const current = cover.lineKey === coverKey(item), summary = item.summary ?? undefined;
         // The points of a cover of an earlier line draw no mark and no part.
         if (cover.image && cover.points) return { image: cover.image, points: cover.points, summary: current && cover.state === 'done' ? summary : undefined, credits: cover.credits };
@@ -50,14 +50,18 @@
 
     $effect(() => {
         const target = id;
-        let live = true;
+        item = shown = photo = undefined;
+        credits = [];
+        pictureDark = undefined;
+        let revision = 0;
         const load = async (first: boolean) => {
+            const run = ++revision;
             const dark = place !== 'page' && untrack(() => appearance.dark);
-            const [nextItem, nextCover] = await Promise.all([library.item(target), library.cover(target)]);
+            const [nextItem, nextCover] = await Promise.all([library.coverItem(target), library.cover(target)]);
             const chosen = place !== 'page' && nextItem && 'key' in nextItem && nextItem.photo ? await library.photo(nextItem.photo) : undefined;
             const from = chosen ? undefined : nextItem && nextCover && source(nextItem, nextCover, dark);
             const bitmap = from ? await createImageBitmap(from.image).catch(() => undefined) : undefined;
-            if (!live) return bitmap?.close();
+            if (run !== revision) return bitmap?.close();
             [item, shown, photo] = [nextItem, from && bitmap && { bitmap, points: from.points, summary: from.summary }, chosen && URL.createObjectURL(chosen.image)];
             credits = shown ? from?.credits ?? [] : [];
             pictureDark = place !== 'page' && !chosen && !nextCover?.image ? dark : undefined;
@@ -66,8 +70,8 @@
         };
         reload = () => void load(true);
         void load(true);
-        const stop = library.onChange((store, key) => { if (key === target && store !== 'state') void load(false); });
-        return () => { live = false; stop(); };
+        const stop = library.onChange((store, key) => { if (key === target && store !== 'state') void load(false); }, true);
+        return () => { revision++; stop(); };
     });
 
     // A map picture loads again after a change of the theme, and asks for the picture of the new theme.

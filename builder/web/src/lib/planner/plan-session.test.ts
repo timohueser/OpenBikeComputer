@@ -134,6 +134,7 @@ describe('plan session', () => {
         await session.rename(session.plan, 'Lake round');
         await vi.waitFor(() => expect(session.plan.name).toBe('Lake round'));
         const other = (await library.saveRoute({ ...newPlan(plan, 'Older'), updatedAt: 0 })).id;
+        await session.listPlans();
         const undo = await session.remove(session.plan);
         expect([await library.route(id), session.plans.map(p => p.name)]).toEqual([undefined, ['Older']]);
         // The empty plan after a delete is a one-day route, also when the deleted route was a multi-day trip.
@@ -152,6 +153,51 @@ describe('plan session', () => {
         await library.removeRoute(second);
         await vi.waitFor(() => expect(session.plan.id).not.toBe(second));
         expect([session.trip.points, session.trip.mode, session.saveError]).toEqual([[], 'route', '']);
+        session.close();
+    });
+
+    it('drops late picker reads after a rename or close, and opens only the latest selection', async () => {
+        const session = new PlanSession(), library = new Library(new IDBFactory());
+        await session.start(library);
+        const first = await library.saveRoute(newPlan(emptyTrip(), 'First'));
+        const second = await library.saveRoute(newPlan(emptyTrip(), 'Second'));
+        const snapshot = await library.routeList();
+        let release!: () => void;
+        const delayedList = () => new Promise<typeof snapshot>(resolve => release = () => resolve(snapshot));
+        const list = vi.spyOn(library, 'routeList').mockImplementationOnce(delayedList);
+        const opening = session.listPlans();
+        await vi.waitFor(() => expect(list).toHaveBeenCalledOnce());
+        await library.renameRoute(first.id, 'Latest');
+        await vi.waitFor(() => expect(session.plans[0].name).toBe('Latest'));
+        release();
+        await opening;
+        expect(session.plans[0]).not.toHaveProperty('trip');
+        expect(session.plans[0].name).toBe('Latest');
+
+        list.mockImplementationOnce(delayedList);
+        const reopening = session.listPlans();
+        await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(3));
+        session.closeList();
+        release();
+        await reopening;
+        expect(session.plans).toEqual([]);
+
+        const read = vi.spyOn(library, 'route').mockImplementationOnce(() => new Promise(resolve => release = () => resolve(first)));
+        const previous = session.open(first.id);
+        await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+        expect(await session.open(second.id)).toBe(true);
+        release();
+        expect(await previous).toBe(false);
+        expect(session.plan.id).toBe(second.id);
+        expect(await library.state('active')).toBe(second.id);
+
+        read.mockImplementationOnce(() => new Promise(resolve => release = () => resolve(first)));
+        const stale = session.open(first.id);
+        await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+        await library.renameRoute(first.id, 'Changed again');
+        release();
+        expect(await stale).toBe(false);
+        expect(session.plan.id).toBe(second.id);
         session.close();
     });
 
@@ -184,7 +230,7 @@ describe('plan session', () => {
         expect(await session.listPlans()).toBe(true);
         expect(session.unreadable).toBe(2);
         expect(await session.removeUnreadable()).toBe(true);
-        expect([session.unreadable, await library.unreadableRoutes(), await library.routes()]).toEqual([0, [], []]);
+        expect([session.unreadable, (await library.routeList()).unreadable, await library.routes()]).toEqual([0, [], []]);
         session.close();
     });
 

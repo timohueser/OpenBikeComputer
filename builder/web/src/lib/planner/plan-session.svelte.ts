@@ -2,7 +2,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import { anchorMarker, emptyTrip, endpointLabel, guessedTrip, hasEndpoints, pinNight, planTitle, routeLegsAround, type RoutePoint, type Trip } from './editor';
 import type { Coordinate } from './geo';
 import { importedTrip, planOnRoads, readTracks, type ImportedLine } from './gpx-import';
-import type { RouteSummary } from '../library/records';
+import type { RouteListing, RouteSummary } from '../library/records';
 import { OUTDATED, type Library, type Restore } from '../library/store';
 import { downloadPlan, importPlan, isPlan, newPlan, planSummary, type Plan } from './library';
 import { coordinateName, visitName } from './point-names';
@@ -92,7 +92,10 @@ export class PlanSession {
     /** A library action runs. */
     busy = $state(false);
     saveError = $state('');
-    plans = $state.raw<Plan[]>([]);
+    plans = $state.raw<RouteListing[]>([]);
+    private listing?: Promise<void>;
+    private opening?: { id: string };
+    private following = 0;
     /** Records of the library that are not valid plans; `plans` leaves them out. */
     unreadable = $state(0);
     libraryError = $state('');
@@ -157,7 +160,12 @@ export class PlanSession {
      * tab writes stays with that tab. It follows the changes of the open route by other pages. */
     async start(library: Library): Promise<void> {
         this.library = library;
-        this.stopFollowing = library.onChange((store, key) => { if (store === 'routes' && key === this.plan.id) void this.follow(key); });
+        this.stopFollowing = library.onChange((store, key) => {
+            if (store !== 'routes') return;
+            if (this.opening?.id === key) this.opening = undefined;
+            if (key === this.plan.id) void this.follow(key);
+            if (this.listing) this.list(library);
+        }, true);
         try {
             const own = ownDraft(), mine = own ? await library.draft(own) : undefined;
             if (mine && isTrip(mine.trip)) return await this.resume(library, mine.id, { trip: mine.trip });
@@ -177,6 +185,8 @@ export class PlanSession {
 
     close(): void {
         this.closed = true;
+        this.closeList();
+        this.opening = undefined;
         this.release();
         this.stopFollowing();
         this.cancelPreview();
@@ -243,10 +253,7 @@ export class PlanSession {
      * line that arrives during the save writes no draft. A failed save gives the flags of before back. True when the
      * route is stored. */
     save(name = ''): Promise<boolean> {
-        return this.store(() => ({ ...this.snapshot(), ...!this.stored && { name: name.trim().slice(0, 120) } }), saved => {
-            this.plan = saved;
-            this.plans = this.plans.map(p => p.id === saved.id ? saved : p);
-        });
+        return this.store(() => ({ ...this.snapshot(), ...!this.stored && { name: name.trim().slice(0, 120) } }), saved => this.plan = saved);
     }
 
     /** Stores the open state as a new route named `name`, and opens it with the Undo history. The first route stays as
@@ -281,61 +288,90 @@ export class PlanSession {
     }
 
     /** Downloads a plan of the library; the open plan with its latest edits, also when the library fails. */
-    download(plan: Plan = this.plan): void {
-        downloadPlan(plan.id === this.plan.id ? this.snapshot() : plan);
+    download({ id }: { id: string } = this.plan): void {
+        if (id === this.plan.id) return downloadPlan(this.snapshot());
+        void this.act(async library => downloadPlan(await this.storedPlan(library, id)));
     }
 
     listPlans(): Promise<boolean> {
+        this.listing = Promise.resolve();
         return this.act(async library => {
             await this.lastWrite.catch(() => {});
-            await this.list(library);
+            if (!this.listing) return false;
+            this.list(library);
+            await this.listing;
+            return !this.libraryError;
         });
+    }
+
+    /** The shell keeps the planner mounted even after the rider leaves it. */
+    closeList(): void {
+        this.listing = undefined;
+        this.plans = [];
+        this.unreadable = 0;
     }
 
     /** Opens plan `id` of the library with its draft. The draft of the open route stays. */
     open(id: string): Promise<boolean> {
+        const request = this.opening = { id };
         return this.act(async library => {
-            const latest = await this.get(library, id);
-            if (!latest) throw new Error('This route was deleted. Open another with “Open route…” in “More”.');
-            await library.setState('active', latest.id);
-            this.install(latest, true, await this.claimDraft(library, id));
+            let draft: Draft | undefined;
+            try {
+                const latest = await this.storedPlan(library, id);
+                if (this.opening !== request) return false;
+                draft = await this.claimDraft(library, id);
+                if (this.opening !== request) return false;
+                await library.setState('active', id);
+                if (this.opening !== request) return false;
+                this.install(latest, true, draft);
+                draft = undefined;
+            } catch (error) {
+                if (this.opening !== request) return false;
+                throw error;
+            } finally {
+                draft?.release?.();
+                if (this.opening === request) this.opening = undefined;
+            }
         });
     }
 
     /** `follow` gives the open plan its new name. The changes and the draft of the open plan stay. */
-    rename(plan: Plan, name: string): Promise<boolean> {
+    rename(plan: { id: string }, name: string): Promise<boolean> {
         return this.act(async library => {
             await library.renameRoute(plan.id, name);
-            await this.list(library);
+            await this.listing;
         });
     }
 
     /** Stores a copy of the stored record `plan`, also when it is open with changes: "My routes" shows the stored route. */
-    duplicate(plan: Plan): Promise<boolean> {
-        return this.create(() => ({ ...newPlan(plan.trip, `${plan.name || planTitle(plan.trip)} (copy)`), summary: plan.summary }));
+    duplicate({ id }: { id: string }): Promise<boolean> {
+        return this.create(async library => {
+            const plan = await this.storedPlan(library, id);
+            return { ...newPlan(plan.trip, `${plan.name || planTitle(plan.trip)} (copy)`), summary: plan.summary };
+        });
     }
 
     /** Deletes the records of the library that are not valid plans. */
     removeUnreadable(): Promise<boolean> {
         return this.act(async library => {
-            for (const id of await this.unreadableIds(library)) await library.removeRoute(id);
-            await this.list(library);
+            for (const id of (await library.routeList()).unreadable) await library.removeRoute(id, true);
+            await this.listing;
         });
     }
 
     /** Deletes a plan; deleting the open plan opens a new empty one. Resolves with its Undo, which puts the plan back in
      * the list as it was stored, with its draft, and leaves the open plan open; null when the delete failed. */
-    async remove(plan: Plan): Promise<(() => Promise<boolean>) | null> {
+    async remove(plan: { id: string }): Promise<(() => Promise<boolean>) | null> {
         let restore: Restore = async () => {};
         const removed = await this.act(async library => {
             await this.lastWrite.catch(() => {});
             restore = await library.removeRoute(plan.id);
             if (plan.id === this.plan.id) this.install(newPlan(emptyTrip()), false);
-            await this.list(library);
+            await this.listing;
         });
-        return removed ? () => this.act(async library => {
+        return removed ? () => this.act(async () => {
             await restore();
-            await this.list(library);
+            await this.listing;
         }) : null;
     }
 
@@ -383,9 +419,10 @@ export class PlanSession {
     /** Takes the stored name of the open plan after a write of this tab; a removed plan gives a new empty plan, and its
      * failed save shows no error, as the error belongs to another plan. */
     private async follow(id: string): Promise<void> {
+        const run = ++this.following;
         await this.saving;
-        const record = await this.library!.item(id).catch(() => null);
-        if (this.closed || this.plan.id !== id || record === null) return;
+        const record = await this.library!.route(id).catch(() => null);
+        if (run !== this.following || this.closed || this.plan.id !== id || record === null) return;
         if (!record) this.install(newPlan(emptyTrip()), false);
         else if (record.name !== this.plan.name) this.plan = { ...this.plan, name: record.name };
     }
@@ -529,26 +566,32 @@ export class PlanSession {
     }
 
     /** Stores a route that the rider adds, such as an import or a copy, and opens it. */
-    private create(make: () => Plan | Promise<Plan>): Promise<boolean> {
+    private create(make: (library: Library) => Plan | Promise<Plan>): Promise<boolean> {
         return this.act(async library => {
-            const plan = await make();
+            const plan = await make(library);
             const saved = await library.saveRoute(plan);
             await library.setState('active', saved.id);
             this.install(saved, true);
-            await this.list(library);
+            await this.listing;
         });
     }
 
     /** The routes of the library that are plans, most recently edited first, and the number of the others. */
-    private async list(library: Library): Promise<void> {
-        const routes = await library.routes();
-        this.plans = routes.filter(isPlan).sort((a, b) => b.updatedAt - a.updatedAt);
-        this.unreadable = routes.length - this.plans.length + (await library.unreadableRoutes()).length;
+    private list(library: Library): void {
+        // A restore emits a change for each saved route. Read once after all its notifications.
+        const read = this.listing = Promise.resolve().then(async () => {
+            if (read !== this.listing) return;
+            const { routes, unreadable } = await library.routeList();
+            if (read !== this.listing) return;
+            this.plans = routes.filter(route => route.plan).sort((a, b) => b.updatedAt - a.updatedAt);
+            this.unreadable = unreadable.length;
+        }).catch(error => { if (read === this.listing) this.libraryError = storageError(error); });
     }
 
-    /** The ids of the records that are no route, and of the routes that are no plan. */
-    private async unreadableIds(library: Library): Promise<string[]> {
-        return [...await library.unreadableRoutes(), ...(await library.routes()).filter(route => !isPlan(route)).map(route => route.id)];
+    private async storedPlan(library: Library, id: string): Promise<Plan> {
+        const plan = await this.get(library, id);
+        if (!plan) throw new Error('This route was deleted. Open another with “Open route…” in “More”.');
+        return plan;
     }
 
     private async get(library: Library, id: string): Promise<Plan | undefined> {
@@ -561,6 +604,7 @@ export class PlanSession {
      * to go back to, so its draft is the only step: an Undo would delete the only copy. The tab then writes the draft of
      * `plan` only. */
     private install(plan: Plan, stored: boolean, opened?: Draft): void {
+        this.following++;
         const draft = opened?.trip;
         this.cancelPreview();
         this.plan = plan;
@@ -581,6 +625,7 @@ export class PlanSession {
     }
 
     private show(history: Step[], at: number): void {
+        this.opening = undefined;
         this.history = history;
         this.at = at;
         const trip = this.trip, line = this.line;

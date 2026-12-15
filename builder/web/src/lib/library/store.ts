@@ -53,13 +53,17 @@ function changeList<K extends 'waiting' | 'leaving' | 'deleted'>(tx: IDBTransact
 export class Library {
     private database?: Promise<IDBDatabase>;
     private listeners = new Set<(store: StoreName, key: string) => void>();
+    private channel?: BroadcastChannel;
     private written = false;
     private cleared = false;
     /** Another tab changed the version of the database; each later call fails. */
     private outdated = false;
 
     /** Without `factory`, `open` reads `indexedDB`, so a browser that blocks storage gives a rejected promise. */
-    constructor(private factory?: IDBFactory) {}
+    constructor(private factory?: IDBFactory) {
+        // Storage may be blocked. Notifications carry keys only, never rider data.
+        try { if (!factory) this.channel = new BroadcastChannel('obc-library'); } catch { /* local changes only */ }
+    }
 
     private open(): Promise<IDBDatabase> {
         if (this.outdated) return Promise.reject(Object.assign(new Error('The app was updated in another tab. Reload the page.'), { name: OUTDATED }));
@@ -116,6 +120,7 @@ export class Library {
         const changes: [StoreName, string][] = [];
         if (stores.includes('routes') && !stores.includes('route-list')) stores = [...stores, 'route-list'];
         const value = await this.run(stores, 'readwrite', (tx, fail) => work(tx, fail, (store, key) => changes.push([store, key])), durability);
+        if (changes.length) this.channel?.postMessage(changes);
         for (const [store, key] of changes) for (const listener of this.listeners) listener(store, key);
         if (!this.written) { this.written = true; void this.persist(); }
         return value;
@@ -126,10 +131,17 @@ export class Library {
         try { return await navigator.storage?.persist?.() ?? false; } catch { return false; }
     }
 
-    /** Calls `listener` after each record that this tab writes or removes. Returns the function that stops it. */
-    onChange(listener: (store: StoreName, key: string) => void): () => void {
+    /** Views can also follow commits in other tabs. Device jobs only follow this instance. */
+    onChange(listener: Changed, external = false): () => void {
         this.listeners.add(listener);
-        return () => this.listeners.delete(listener);
+        const receive = (event: MessageEvent<[StoreName, string][]>) => {
+            for (const [store, key] of event.data) listener(store, key);
+        };
+        if (external) this.channel?.addEventListener('message', receive);
+        return () => {
+            this.listeners.delete(listener);
+            this.channel?.removeEventListener('message', receive);
+        };
     }
 
     async routes(): Promise<RouteRecord[]> {
@@ -161,12 +173,6 @@ export class Library {
                 return { routes, unreadable };
             };
         });
-    }
-
-    async unreadableRoutes(): Promise<string[]> {
-        const { routes, unreadable } = await this.routeList();
-        const valid = new Set(routes.map(route => route.id));
-        return unreadable.filter(id => !valid.has(id));
     }
 
     async coverItem(id: string): Promise<RouteListing | RideRecord | undefined> {
@@ -289,8 +295,15 @@ export class Library {
     /** Removes a route with its draft and its cover, and takes it out of the routes that wait for the device. A route on
      * the device goes into `leaving`, so the next sync removes it there. Its Undo puts the route, its draft and its cover
      * back, at its place among the waiting routes and out of `leaving`; the active route stays. */
-    removeRoute(id: string): Promise<Restore> {
-        return this.write(['routes', 'drafts', 'covers', 'state'], (tx, _, changed) => {
+    removeRoute(id: string, onlyUnreadable = false): Promise<Restore> {
+        return this.write(['routes', 'drafts', 'covers', 'state'], (tx, fail, changed) => {
+            // Another tab may have replaced a bad record since the picker offered to remove it.
+            if (onlyUnreadable) {
+                const current = tx.objectStore('routes').get(id);
+                current.onsuccess = () => {
+                    if (listing(current.result)?.plan) fail(new Error('This route has changed. Open My routes again.'));
+                };
+            }
             const state = tx.objectStore('state'), taken = take(tx, ['routes', 'drafts', 'covers'], id);
             tx.objectStore('route-list').delete(id);
             changed('routes', id);
@@ -599,5 +612,9 @@ export class Library {
         return cleared.catch(error => { if (first) this.cleared = false; throw error; });
     }
 
-    async close(): Promise<void> { (await this.database)?.close(); }
+    async close(): Promise<void> {
+        this.channel?.close();
+        this.channel = undefined;
+        (await this.database)?.close();
+    }
 }
