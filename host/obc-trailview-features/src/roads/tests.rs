@@ -105,6 +105,15 @@ pub(super) fn run(features: &[Feature], terrain: &dyn Terrain, rivers: &[River])
     solve(&refs, terrain, &near, &table().1, None)
 }
 
+/// `run` with kept vertices whose curve holds the fit and the solve within 5 mm: the solver's own heights, which
+/// the tiles keep within `keep_m`.
+fn run_solved(features: &[Feature], terrain: &dyn Terrain) -> Solved {
+    let (_, mut tight) = table();
+    tight.rows.iter_mut().for_each(|row| row.keep_m = 0.005);
+    let refs: Vec<&Feature> = features.iter().collect();
+    solve(&refs, terrain, &Near::default(), &tight, None)
+}
+
 fn height_at(part: &Option<Way>, point: [f64; 2]) -> f64 {
     let way = part.as_ref().unwrap();
     way.z[way.points.iter().position(|&p| p == point).unwrap()]
@@ -186,6 +195,119 @@ fn a_side_road_between_two_near_junctions_holds_its_grade() {
 }
 
 #[test]
+fn a_shallow_fork_stays_on_the_road_through_its_shoulder_then_leaves_at_grade() {
+    let place = engelberg();
+    let through = way("secondary", place.line(&[(-60., 0.), (0., 0.), (6., 0.), (80., 0.)], None), |w| w.outer = 4.);
+    // The overlap ends on the second segment of each way, where the side's cross-section leaves the 4 m band:
+    // 4 m + 1 m · cos 14° off the through road, past ROUND_RUN_M, which holds the corner round 14° wide. Draw the side
+    // backwards.
+    let side = way("residential", place.line(&[(100., 25.), (8., 2.), (0., 0.)], None), |w| w.half = 1.);
+    let terrain = place.terrain(|e, n| 1000. + 0.02 * e + 1.2 * n);
+    let solved = run(&[through, side], &terrain, &[]);
+    let fork = solved.ways[1][0].as_ref().unwrap();
+    let n_end = 4. + 4. / 17f64.sqrt();
+    let e_end = 8. + 4. * (n_end - 2.);
+    let end = fork
+        .points
+        .iter()
+        .position(|&p| {
+            let (e, n) = place.east_north(p);
+            (e - e_end).hypot(n - n_end) < 0.01
+        })
+        .expect("the alignment keeps the cut");
+    let (along, z) = place.profile(&solved.ways[0][0]);
+    assert!((fork.z[end] - interp(60. + e_end, &along, &z)).abs() < KEEP_M);
+    let rise = fork.z[end - 1] - fork.z[end];
+    let span = hypot(sub(fork.points[end - 1], fork.points[end])) / place.unit;
+    assert!(rise > 0. && rise <= 0.2 * span + 0.01, "{rise} over {span}");
+}
+
+#[test]
+fn a_fork_ends_at_first_separation_or_the_bed_distance_and_never_extends_across_levels() {
+    let place = engelberg();
+    let extent = |corners: &[(f64, f64)], side: &[(f64, f64)], layer: i64, deck: Option<&[(f64, f64)]>| {
+        let road = way("residential", place.line(corners, None), plain);
+        let path = way("path", place.line(side, None), |w| {
+            w.half = 1.;
+            w.layer = layer;
+        });
+        let deck = deck.map(|d| way("path", place.line(d, None), bridge));
+        let ways: Vec<&Feature> = [&road, &path].into_iter().chain(&deck).collect();
+        let net = Network::new(&ways, &table().1).unwrap();
+        let i = (0..net.sides.occurrence.len()).find(|&i| net.osm_way[net.sides.occurrence[i]] == 1).unwrap();
+        net.sides.fork[i].map(|f| f.length)
+    };
+    let along = [(0., 0.), (60., 0.)];
+    // A bend parts the arms and brings them together again within one segment of the path. The path's round, 1 m
+    // across and 2 m off its line, clears the 3 m carriageway of the bend's first segment, which climbs 12 in 8.
+    let bend = [(-40., 0.), (0., 0.), (8., 0.), (16., 12.), (24., 0.), (60., 0.)];
+    let clear = 8. + (4. * 208f64.sqrt() + 2. * 8.) / 12.;
+    assert!((extent(&bend, &along, 0, None).unwrap() - clear).abs() < 0.01);
+    // Where the bend leaves too little room for the round, the arms never part: the side holds to the bed distance.
+    let tight = [(-40., 0.), (0., 0.), (8., 0.), (14., 8.), (20., 0.), (60., 0.)];
+    assert_eq!(extent(&tight, &along, 0, None), Some(BESIDE_MIN_M));
+    let straight = [(-40., 0.), (0., 0.), (60., 2.)];
+    assert_eq!(extent(&straight, &along, 0, None), Some(BESIDE_MIN_M));
+    assert_eq!(extent(&straight, &along, 1, None), None);
+    // The band of a road that ends at the junction ends there: a path straight on keeps its approach.
+    assert_eq!(extent(&[(-40., 0.), (0., 0.)], &along, 0, None), None);
+    // OSM draws the side's first 3 m across the road; then it runs on 3 m beside it.
+    let kinked = [(0., 0.), (0., 3.), (60., 3.)];
+    assert!((extent(&straight, &kinked, 0, None).unwrap() - BESIDE_MIN_M).abs() < 0.01);
+    // The side ends on a bridge: its approach stops at the vertex before the bridge's end.
+    let onto = [(0., 0.), (0., 3.), (10., 3.), (20., 3.)];
+    assert!((extent(&straight, &onto, 0, Some(&[(20., 3.), (40., 3.)])).unwrap() - 13.).abs() < 0.01);
+}
+
+#[test]
+fn two_paths_hold_only_while_their_bands_overlap() {
+    let place = engelberg();
+    let path = |points: &[(f64, f64)]| {
+        way("path", place.line(points, None), |w| {
+            w.half = 1.;
+            w.outer = 1.;
+        })
+    };
+    let through = path(&[(-40., 0.), (0., 0.), (60., 0.)]);
+    let side = path(&[(0., 0.), (60., 10.)]);
+    let net = Network::new(&[&through, &side], &table().1).unwrap();
+    // At separation the near edge of the side is one metre from the through line.
+    let length = net.sides.fork[0].as_ref().unwrap().length;
+    assert!((length - (37f64.sqrt() + 6.)).abs() < 0.01);
+}
+
+#[test]
+fn the_round_run_is_the_ground_plans_arm_extent() {
+    let plan: serde_json::Value = serde_json::from_str(include_str!("../../../../data/trailview/plan.json")).unwrap();
+    assert_eq!(plan["extent_m"].as_f64(), Some(ROUND_RUN_M));
+}
+
+#[test]
+fn opposing_approaches_pin_only_their_own_end_of_a_sparse_link() {
+    let place = engelberg();
+    let line = |p: &[(f64, f64)]| place.line(p, None);
+    let south = way("primary", line(&[(-60., 0.), (0., 0.), (60., 0.)]), plain);
+    let north = way("primary", line(&[(-60., 3.), (12., 3.), (60., 3.)]), plain);
+    let link = way("service", line(&[(0., 0.), (12., 3.)]), plain);
+    let classes = table().1;
+    let net = Network::new(&[&south, &north, &link], &classes).unwrap();
+    let (pins, _, _) = rows::approaches(&net, &classes);
+    let (a, b) = (net.way_first[2], net.way_last[2]);
+    let heights: Vec<_> = (a..=b)
+        .filter_map(|v| {
+            let row = pins.variables.iter().find(|row| row[0] == net.vertex_var[v])?;
+            Some((v, row[1]))
+        })
+        .collect();
+    assert_eq!(heights.len(), 2);
+    for &(v, leader) in &heights {
+        let on_south = place.east_north(net.vertex_xy[v]).0 < 6.;
+        let w = if on_south { 0 } else { 1 };
+        assert!((net.way_first[w]..=net.way_last[w]).any(|i| net.vertex_var[i] == leader));
+    }
+}
+
+#[test]
 fn a_path_leaves_a_road_as_a_ramp_and_climbs_on_with_the_terrain() {
     // A road on a terrace 2 m over flat ground, with its edge 1 m beside it, and a path that leaves it
     // north: past the approach, the path runs down as a ramp. On a hillside of 50 % instead, the path
@@ -196,7 +318,7 @@ fn a_path_leaves_a_road_as_a_ramp_and_climbs_on_with_the_terrain() {
     for (terrain, steep) in [(&terrace as &dyn Terrain, false), (&hill, true)] {
         let road = way("residential", place.line(&[(-100.0, 0.0), (100.0, 0.0)], Some(20.0)), plain);
         let path = way("path", place.line(&[(0.0, 0.0), (0.0, 60.0)], Some(2.0)), plain);
-        let (along, z) = place.profile(&run(&[road, path], terrain, &[]).ways[1][0]);
+        let (along, z) = place.profile(&run_solved(&[road, path], terrain).ways[1][0]);
         if steep {
             for (&a, &z) in along.iter().zip(&z).filter(|(&a, _)| a >= RAMP_M) {
                 assert!((z - 1000.0 - 0.5 * a).abs() < 0.3, "{} m at {a} m", z - 1000.0 - 0.5 * a);
@@ -282,9 +404,10 @@ fn a_side_road_meets_the_through_road_flat_and_on_one_height() {
     let junction = place.at(0.0, 0.0);
     let heights: Vec<f64> = (0..3).map(|f| height_at(&solved.ways[f][0], junction)).collect();
     assert!(heights.iter().all(|&h| (h - heights[0]).abs() < 1e-9));
-    // The side road's first metres lie on the through road's surface, which is level across it.
+    // The side road's first metres lie on the through road's surface, which is level across it, to the foot of the
+    // round of the residential's 4 m radius past the secondary's 3 m half.
     let (along, z) = place.profile(&solved.ways[2][0]);
-    let approach: Vec<usize> = (0..along.len()).filter(|&i| (along[i] - APPROACH_M).abs() <= 0.01).collect();
+    let approach: Vec<usize> = (0..along.len()).filter(|&i| (along[i] - 7.0).abs() <= 0.01).collect();
     assert_eq!(approach.len(), 1);
     assert!((z[approach[0]] - z[0]).abs() < 0.01);
     assert!(solved.metrics.approaches > 0);
@@ -586,7 +709,7 @@ fn a_path_keeps_its_ground_by_its_own_portal_round_a_corner() {
             way("footway", line(&[far, (0.0, 5.0)]), |f| (f.free, f.tunnel, f.half) = (true, true, 1.0)),
             way("footway", line(&[(0.0, 5.0), (240.0, 5.0)]), |f| f.half = 1.0),
         ];
-        let solved = run(&features, &terrain, &[]);
+        let solved = run_solved(&features, &terrain);
         let (along, z) = place.profile(&solved.ways[2][0]);
         for e in [5.0, 20.0] {
             assert!((interp(e, &along, &z) - 495.0).abs() < 0.3, "tunnel at {degrees}°: at {e} m east");
@@ -756,6 +879,23 @@ fn a_path_tunnel_beside_a_road_tunnel_lies_at_the_road_where_a_bed_on_the_ground
     assert!(pairs.len() >= 10);
     assert!(pairs.iter().all(|(road, foot)| (road - foot).abs() < 0.01), "{pairs:?}");
     assert!(interp(55.0, &ra, &rz) <= 500.0 - BORE_M - COVER_M + 0.01);
+}
+
+#[test]
+fn a_bed_of_two_ways_beside_each_other_keeps_its_bits() {
+    let place = engelberg();
+    // A footway 3 m beside a road on a slope across them: their carriageways overlap, and the solve levels them.
+    let slope = place.terrain(|e, n| 1000.0 + 0.02 * e + 0.05 * n);
+    let features = [
+        way("residential", place.line(&[(-100.0, 0.0), (300.0, 0.0)], Some(10.0)), |f| f.half = 2.5),
+        way("footway", place.line(&[(0.0, 3.0), (200.0, 3.0)], Some(10.0)), |f| f.half = 1.0),
+    ];
+    let solved = run(&features, &slope, &[]);
+    for way in [0, 1].map(|f| solved.ways[f][0].as_ref().unwrap()) {
+        assert!(way.plan.windows(2).any(|p| p[0].level && p[1].level));
+    }
+    assert!(solved.metrics.bed_m > 0.0);
+    assert_eq!(solved.metrics.beside_apart, 0);
 }
 
 #[test]

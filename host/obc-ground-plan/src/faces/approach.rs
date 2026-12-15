@@ -189,7 +189,7 @@ fn along(p: &[[i32; 2]], at: usize) -> Vec<f64> {
     s
 }
 
-/// A vertex at share x of segment i, with the segment's offsets there and its first vertex's key and walk.
+/// A vertex at share x of segment i, with the segment's offsets there and its first vertex's key, walk and level.
 fn insert(line: &mut WayLine, i: usize, x: f64) {
     let (a, b) = (line.p[i], line.p[i + 1]);
     let q = [0, 1].map(|c| a[c] + libm::round(x * f64::from(b[c] - a[c])) as i32);
@@ -200,6 +200,7 @@ fn insert(line: &mut WayLine, i: usize, x: f64) {
     line.bands.insert(i + 1, bands);
     line.key.insert(i + 1, line.key[i]);
     line.walk.insert(i + 1, line.walk[i]);
+    line.level.insert(i + 1, line.level[i]);
     let spans = line.spans.iter_mut().flat_map(|(a, b)| [a, b]);
     for k in line.index.iter_mut().chain(line.cuts.iter_mut()).chain(spans).filter(|k| **k > i) {
         *k += 1;

@@ -294,6 +294,8 @@ pub struct Alignment {
     /// The sides of the segment from the vertex on with a sidewalk: 1 left, 2 right. 0 at the last vertex.
     pub walk: Vec<u8>,
     pub landed: [bool; 2],
+    /// Whether the vertex lies on a bed: a segment whose two ends have it lies at grade with the way beside it.
+    pub level: Vec<bool>,
 }
 
 /// The features of a zoom-13 tile's bytes after gzip, in the tile's order, with no vertex changed.
@@ -337,6 +339,7 @@ fn alignment(plan: RawPlan) -> Alignment {
         side: plan.side,
         landed: plan.landed,
         walk,
+        level: plan.level,
     }
 }
 

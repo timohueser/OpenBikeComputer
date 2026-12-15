@@ -136,8 +136,8 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
   `highway`. The class of a track is its `railway`, or `rack` when it has a `rack` tag other than
   `no`. The class of another way is its `highway`.
 - The options of the step hold, in the order of the table, the grade, smoothing length, half-width,
-  shoulder, sidewalk width and margin, snap distance (`snap_m`) and alignment fields of each class. They also hold the
-  half-width and shoulder caps of each finish in
+  shoulder, sidewalk width and margin, snap distance (`snap_m`), corner radius and alignment fields
+  of each class. They also hold the half-width and shoulder caps of each finish in
   [`data/trailview/finishes.json`](../data/trailview/finishes.json) and the fields used by Levels.
 - The carriageway half-width of a non-track way with a numeric `width` prefix is half that
   number, clamped to 0.4–15 m. Otherwise the half-width is `half_m` of its class, capped by
@@ -171,6 +171,15 @@ region included, on the ground (no bridge, tunnel or indoor way, see Levels), of
 The junction rules of the solver then give each such vertex one height (rule 6 of the Road solver). The metrics
 count the crossings (`at_grade.crossings`), the ends of rule 4 (`at_grade.ends`) and of rule 5 (`at_grade.feet`), and
 the bake's log lists the first 100 vertices with their rule and place.
+
+#### Beside
+
+Two segments of other ways are a pair where both lie on a bed (their four vertices have `level`, see Alignment), their
+carriageways overlap, their ways are on one `layer`, and the two ways do not connect within 20 m along them through
+shared vertices (`obc_ground_plan::beside`). The ground plan blends every pair but a rail's, where a platform stands.
+After the solve, the bake runs the same test on its own vertices: a pair where an end of one segment beside the other lies more than `APART_M` (5 cm) off it
+(with no end beside, the nearest ends), or reads an unknown height, loses the bits of its four vertices
+(`beside_apart`).
 
 #### Road solver
 
@@ -219,6 +228,22 @@ the bake's log lists the first 100 vertices with their rule and place.
    to vertices at least 1 m nearer to that junction than to the next, and exclude side tunnels.
    The through road is the first class of the table at the junction; of two ways of that class,
    the pair that runs most nearly straight on.
+
+   A side road or path on the ground extends the approach while its carriageway overlaps the outer
+   band of a through arm on the same layer, including shoulders and sidewalks; of the two arms, the
+   one it overlaps longer. The carriageway is the side's cross-section, and the band ends flat at
+   the junction: a side square to the road leaves the band where its centre line does, and a side
+   straight on from the end of a through road keeps its approach. The angle at the junction does not
+   matter: OSM often draws a side's first metres across the road before it runs on beside it. At a
+   fork of two paths the approach ends at separation. Where the through arm is a road, the
+   side also extends the approach while the ground plan's corner round reaches it: a
+   circle of the lesser `corner_radius_m` of their classes that touches the side's carriageway edge
+   overlaps the arm's carriageway, within the first 20 m of the side, where the ground plan fits its
+   rounds (`extent_m` of `plan.json`). The approach ends at the first gap, the next junction, the
+   vertex before one that a bridge or a tunnel shares, the middle of a link that is a side road at
+   its next junction too, or 30 m, where the bed rule takes over if applicable. The side takes the
+   height at its foot on that arm. The end stays in the alignment. On leaving the overlap the grade
+   limit applies, or the ramp of rule 5 runs from the end of the extended approach.
 7. Beds: ways side by side lie on one bed (rule 8).
 8. A vertex of a way is beside the nearest way that meets each of these conditions:
    1. That way runs within 26° of the way, it is not of the way's stroke (see Alignment), and the
@@ -466,7 +491,7 @@ The fields follow the direction of the part:
 | `walk` | The sides of the segment from the vertex on that have a sidewalk: 1 for the left of the direction, 2 for the right, 3 for both. At the last vertex of a part no segment starts: a reader ignores its `walk`, which the cut of a tile can leave set |
 | `side` | The ways out of the vertex that leave its junction as a side: 1 for the way back along the part, 2 for the way on, 3 for both |
 | `landed` | 1 at a ground path end placed on a deck sidewalk. Keep that end in place through snapping and corner rounding. A tile cut does not create a landing |
-| `level` | 1 for a vertex of a way on the ground on a bed (Road solver, rules 7–8): of two neighbouring vertices of a follower's run whose heights lie within `APART_M` (5 cm) of their leader, both, and the leader's own vertices from the segment under the one's foot to the segment under the other's, on one leader way. A vertex that the way shares with another way is the way's own: a way that crosses a bed takes none. A segment whose two ends have it lies at grade with the way beside it. The widening stays under 2^16 cm, so the bit lies over it |
+| `level` | 1 for a vertex of a way on the ground on a bed (Road solver, rules 7–8): of two neighbouring vertices of a follower's run whose heights lie within `APART_M` (5 cm) of their leader, both, and the leader's own vertices from the segment under the one's foot to the segment under the other's, on one leader way. A vertex that the way shares with another way is the way's own: a way that crosses a bed takes none. A segment whose two ends have it lies at grade with the way beside it, and the bake clears it at a pair of segments it did not level (Beside). The widening stays under 2^16 cm, so the bit lies over it |
 
 The metres along run on through a stroke across tiles and ways.
 
