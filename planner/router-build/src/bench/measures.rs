@@ -27,6 +27,8 @@ pub struct Measures {
     pub slow_main_m: f64,
     /// On a signed route of the activity of the profile.
     pub signed_m: f64,
+    pub pushing_m: f64,
+    pub ferry_m: f64,
     /// By `Surface`, from `Unknown`.
     pub surface_m: [f64; 6],
 }
@@ -41,6 +43,8 @@ impl Measures {
         self.fast_main_m += other.fast_main_m;
         self.slow_main_m += other.slow_main_m;
         self.signed_m += other.signed_m;
+        self.pushing_m += other.pushing_m;
+        self.ferry_m += other.ferry_m;
         for (sum, metres) in self.surface_m.iter_mut().zip(other.surface_m) {
             *sum += metres;
         }
@@ -58,6 +62,8 @@ impl Measures {
             ("fast main road %", percent(self.fast_main_m)),
             ("slow main road %", percent(self.slow_main_m)),
             ("signed route %", percent(self.signed_m)),
+            ("pushing %", percent(self.pushing_m)),
+            ("ferry %", percent(self.ferry_m)),
             ("ascent m per km", self.ascent_m / km),
         ];
         rates.extend(surfaces.into_iter().zip(self.surface_m.map(percent)));
@@ -101,6 +107,11 @@ pub fn measure(net: &Net, roads: &[u32]) -> Measures {
             measures.signalled += u32::from(net.junctions.enters(graph, road));
             measures.turns += u32::from(turns(net, road, next));
         }
+        if all.class(id) == 6 {
+            measures.ferry_m += length;
+        } else if !net.profile.walking && all.access.values()[id] & planner_router::model::BIKE == 0 {
+            measures.pushing_m += length;
+        }
         if all.class(id) == 2 {
             let track = traffic::protection(&way.tags, reversed, way.facts.country()) == Protection::Track;
             match limit(&way.tags, reversed) {
@@ -110,7 +121,7 @@ pub fn measure(net: &Net, roads: &[u32]) -> Measures {
             }
         }
         let text = |key: &str| way.tags.get(key).filter(|value| !value.is_empty());
-        let routes = net.routes.get(&row(i)).map_or(&[][..], Vec::as_slice);
+        let routes = net.routes.get(&row(i)).map_or(&[][..], |ids| ids[usize::from(reversed)].as_slice());
         if !routes.is_empty() {
             measures.signed_m += length;
         }

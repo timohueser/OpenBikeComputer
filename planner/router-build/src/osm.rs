@@ -490,14 +490,13 @@ pub(crate) fn cycle_ranks(relations: &Table<Relations>) -> impl Iterator<Item = 
         let Some(relation) = relations.get(id) else {
             continue;
         };
-        if relation.tags.contains("state", "proposed") {
+        if !source::active_route(&relation.tags) {
             continue;
         }
         for (member, role) in relation.members() {
             match member {
                 Id::Way(id) => {
-                    // A `forward` or `backward` role follows the way's node order.
-                    let ranks = [role != "backward", role != "forward"].map(|on| if on { rank } else { 0 });
+                    let ranks = source::directions(role).map(|on| if on { rank } else { 0 });
                     ways.push((id, ranks));
                 }
                 Id::Relation(id) => pending.push((id, rank)),
@@ -515,9 +514,33 @@ pub(crate) fn cycle_ranks(relations: &Table<Relations>) -> impl Iterator<Item = 
     })
 }
 
+/// Direct main members only, as in the catalog. Keep the two activities independent on shared ways.
+fn trail_members(relations: &Table<Relations>) -> impl Iterator<Item = (i64, [u8; 2])> {
+    let mut members = Column::default();
+    for relation in relations.iter() {
+        let tags = &relation.tags;
+        let mode = if crate::junction::signed(tags, &["hiking", "foot"]) {
+            FOOT
+        } else if crate::junction::signed(tags, &["mtb"]) {
+            BIKE
+        } else {
+            continue;
+        };
+        for (member, role) in relation.members() {
+            if let Id::Way(id) = member {
+                if crate::catalog::assemble::is_main(role) {
+                    members.push((id, source::directions(role).map(|on| if on { mode } else { 0 })));
+                }
+            }
+        }
+    }
+    sort::sorted(members)
+}
+
 /// One scan of the ways in ID order: what the tags of each way give with no profile.
 fn facts(osm: &Data, sets: &mut Sets, counts: &mut Counts) -> Column<WayFacts> {
     let mut ranks = cycle_ranks(&osm.relations).peekable();
+    let mut trails = trail_members(&osm.relations).peekable();
     osm.ways
         .iter()
         .map(|way| {
@@ -531,6 +554,12 @@ fn facts(osm: &Data, sets: &mut Sets, counts: &mut Counts) -> Column<WayFacts> {
             while ranks.next_if(|(id, _)| *id < way.id).is_some() {}
             if let Some((_, found)) = ranks.next_if(|(id, _)| *id == way.id) {
                 facts.ranks = found;
+            }
+            while let Some((id, modes)) = trails.next_if(|(id, _)| *id <= way.id) {
+                if id == way.id {
+                    facts.trails[0] |= modes[0];
+                    facts.trails[1] |= modes[1];
+                }
             }
             // The country changes the modes of a road class, never whether it is one.
             let known = source::highway_access(way.tags.get("highway").unwrap_or(""), Country::default());
@@ -1011,6 +1040,67 @@ mod tests {
         assert_eq!(members(20), Some(vec![(Id::Way(10), "forward")]));
         assert_eq!(members(21), Some(vec![(Id::Relation(20), "section")]));
         assert_eq!(members(22), None);
+    }
+
+    #[test]
+    fn only_a_matching_trail_in_the_travel_direction_helps_a_profile() {
+        let path = [("highway", "path"), ("surface", "ground")];
+        let ways = [way(10, &[1, 2], &path), way(20, &[2, 3], &path)];
+        let mut relations = Builder::<Relations>::default();
+        for (id, kind, direction) in [(1, "hiking", "forward"), (2, "mtb", "backward"), (3, "foot", "forward")] {
+            let route = tags(&[("type", "route"), ("route", kind)]);
+            relations.push(id, &route, [(Id::Way(10), direction), (Id::Way(20), "alternative")]);
+        }
+        let proposed = tags(&[("type", "route"), ("route", "mtb"), ("state", "proposed")]);
+        relations.push(4, &proposed, [(Id::Way(20), "")]);
+        let graph = fixture(&ways, &[1, 2, 3], &[], relations.finish().0);
+        let signed = graph.osm.ways.get(10).unwrap();
+        let other = graph.osm.ways.get(20).unwrap();
+        assert_eq!(signed.facts.trails, [FOOT, BIKE]);
+        assert_eq!(other.facts.trails, [0, 0]);
+        for profile in Profile::presets() {
+            for reversed in [false, true] {
+                let factor = |way: &Way| cost::way_basis(way, reversed, &profile).unwrap().factor;
+                let credit = factor(&other) - factor(&signed);
+                let expected = match (profile.name.as_str(), reversed) {
+                    ("mtb" | "mtb/technical", true) => 0.10,
+                    ("hiking" | "hiking/alpine", false) => 0.05,
+                    _ => 0.0,
+                };
+                assert!((credit - expected).abs() < 1e-9, "{} {reversed}", profile.name);
+            }
+        }
+    }
+
+    #[test]
+    fn a_trail_sign_never_waives_access_or_the_skill_limit() {
+        let ways = [
+            way(10, &[1, 2], &[("highway", "track"), ("access", "private")]),
+            way(20, &[2, 3], &[("highway", "path"), ("bicycle", "dismount")]),
+            way(30, &[3, 4], &[("highway", "path"), ("mtb:scale", "3"), ("sac_scale", "alpine_hiking")]),
+            way(40, &[4, 5], &[("highway", "primary")]),
+        ];
+        let mut relations = Builder::<Relations>::default();
+        for (id, kind) in [(1, "hiking"), (2, "mtb")] {
+            let route = tags(&[("type", "route"), ("route", kind)]);
+            relations.push(id, &route, ways.iter().map(|(way, ..)| (Id::Way(*way), "forward")));
+        }
+        let graph = fixture(&ways, &[1, 2, 3, 4, 5], &[], relations.finish().0);
+        for profile in crate::profiles(&["mtb", "hiking"]).unwrap() {
+            let costs = |id| {
+                let way = graph.osm.ways.get(id).unwrap();
+                [false, true].map(|reverse| cost::way_basis(&way, reverse, &profile).map(|cost| cost.factor))
+            };
+            for id in [10, 40] {
+                let [forward, backward] = costs(id);
+                assert!(forward.is_some() && forward == backward);
+            }
+            assert_eq!(costs(30), [None; 2]);
+            if !profile.walking {
+                let [forward, backward] = costs(20);
+                assert!(forward.is_some() && forward == backward);
+            }
+        }
     }
 
     #[test]

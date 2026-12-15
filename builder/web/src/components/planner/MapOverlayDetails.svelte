@@ -17,7 +17,7 @@
     const access: Record<string, { title: string; detail: string }> = {
         construction: { title: 'Under construction', detail: 'OSM maps this section as construction. The router excludes it.' },
         private: { title: 'Private access', detail: 'Permission is required. The router avoids this road where it can, and the route notes it.' },
-        limited: { title: 'Limited access', detail: 'Access is limited, for example to destinations, farm traffic or permit holders. The router avoids this road where it can, and the route notes it.' },
+        limited: { title: 'Limited access', detail: 'Check local signs. The router usually avoids restricted roads. For farm and forestry restrictions it still warns you, but only avoids the road when walking or pushing a bike.' },
         push: { title: 'Dismount and push', detail: 'Riding is not allowed here. You can push your bike; the router can include this as a walking section.' },
         no_bikes: { title: 'No bicycles', detail: 'Walking is allowed, but taking a bicycle through is restricted, including pushing.' },
         directional: { title: 'Directional access', detail: 'Access differs by direction. Check the mapped rules below.' },

@@ -26,8 +26,8 @@ pub const HEADING_M: f64 = 15.0;
 /// The cycle routes and the signal groups of a graph, for all profiles. It holds no table of the
 /// size of all roads or all junctions.
 pub struct Junctions {
-    /// (way row, relation ID) for each way that a cycle route lists as its own member, sorted.
-    routes: Vec<(u32, i64)>,
+    /// (way row, relation ID, directions) for each way that a cycle route lists as its own member, sorted.
+    routes: Vec<(u32, i64, [bool; 2])>,
     /// (junction, group) for each junction of a signal group, sorted. A group is named by its
     /// first signal node.
     groups: Vec<(u32, u32)>,
@@ -38,10 +38,12 @@ impl Junctions {
         let ways = &graph.osm.ways;
         let relations = graph.osm.relations.iter().filter(|relation| signed(&relation.tags, &["bicycle"]));
         // A way of a route inside a superroute belongs to that route only.
-        let mut routes: Vec<(u32, i64)> = relations
+        let mut routes: Vec<_> = relations
             .flat_map(|relation| {
                 let id = relation.id;
-                relation.members().filter_map(move |(member, _)| Some((ways.index(member.way()?)? as u32, id)))
+                relation.members().filter_map(move |(member, role)| {
+                    Some((ways.index(member.way()?)? as u32, id, crate::source::directions(role)))
+                })
             })
             .collect();
         routes.sort_unstable();
@@ -65,8 +67,12 @@ impl Junctions {
         self.group(roads.to(road as usize)).is_some_and(|group| self.group(roads.from(road as usize)) != Some(group))
     }
 
-    fn routes(&self, row: u32) -> &[(u32, i64)] {
-        &self.routes[self.routes.partition_point(|&(r, _)| r < row)..self.routes.partition_point(|&(r, _)| r <= row)]
+    fn routes(&self, row: u32, side: usize) -> impl Iterator<Item = i64> + '_ {
+        let start = self.routes.partition_point(|&(r, ..)| r < row);
+        self.routes[start..]
+            .iter()
+            .take_while(move |&&(r, ..)| r == row)
+            .filter_map(move |&(_, id, directions)| directions[side].then_some(id))
     }
 
     /// The share of the turn cost that the turn from `before` onto `after` pays, which is not the
@@ -80,9 +86,10 @@ impl Junctions {
         }
         let (wa, wb) = (graph.osm.ways.row(a as usize), graph.osm.ways.row(b as usize));
         let name = wa.tags.get("name").filter(|name| !name.is_empty());
-        let routed = wa.facts.ranks != [0, 0] && wb.facts.ranks != [0, 0];
+        let side = |road| usize::from(roads.reversed(road as usize));
+        let routed = wa.facts.ranks[side(before)] != 0 && wb.facts.ranks[side(after)] != 0;
         let through = name.is_some() && name == wb.tags.get("name")
-            || routed && self.routes(a).iter().any(|&(_, id)| self.routes(b).iter().any(|&(_, other)| other == id));
+            || routed && self.routes(a, side(before)).any(|id| self.routes(b, side(after)).any(|other| other == id));
         if through {
             THROUGH_SHARE
         } else {
@@ -106,11 +113,11 @@ impl Junctions {
 }
 
 /// Whether `tags` are those of a signed route whose `route` is one of `kinds`: `type=route` or
-/// `superroute`, not proposed.
+/// `superroute`, with no inactive state.
 pub fn signed(tags: &Tags, kinds: &[&str]) -> bool {
     tags.get("route").is_some_and(|route| kinds.contains(&route))
         && matches!(tags.get("type"), Some("route" | "superroute"))
-        && !tags.contains("state", "proposed")
+        && crate::source::active_route(tags)
 }
 
 /// Whether `after` is the road back from `before`: the other direction of the same piece of a way.
@@ -356,6 +363,19 @@ pub(crate) mod tests {
         graph.osm.ways.set_facts(facts);
         assert_eq!(turn(&graph, [0, 1, 3]), 50);
         assert_eq!(turn(&graph, [2, 1, 3]), 100);
+    }
+
+    #[test]
+    fn unrelated_routes_in_the_other_direction_do_not_make_a_turn_through() {
+        let mut graph = graph(&CROSS, &[(1, &[0, 1], STREET), (2, &[1, 2], STREET), (3, &[1, 3], STREET)]);
+        let route = Tags::from_pairs([("type", "route"), ("route", "bicycle")]);
+        let mut relations = Builder::<Relations>::default();
+        relations.push(10, &route, [(Id::Way(1), ""), (Id::Way(3), "forward")]);
+        relations.push(11, &route, [(Id::Way(3), "backward")]);
+        graph.osm.relations = relations.finish().0;
+        graph.osm.ways.set_facts(crate::column::Column::filled(3, WayFacts { ranks: [1, 1], ..Default::default() }));
+        assert_eq!(turn(&graph, [0, 1, 3]), 50);
+        assert_eq!(turn(&graph, [3, 1, 0]), 100);
     }
 
     #[test]

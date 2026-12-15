@@ -201,6 +201,17 @@ MTB and road). So touring follows a signed route on any kind of road. It leaves 
 main road for a cycleway or a signed quiet way, and for a quiet road with no route only where
 that road is shorter.
 
+Hiking and MTB prefer the main members of marked trails in the travel direction. On tracks and
+paths a hiking or foot route saves the walking profiles 5 m of cost per 100 m. An MTB route
+saves both MTB profiles 10 m per 100 m of riding. This applies once even when several signs
+overlap. It leaves the extra costs of surface, grade, visibility and climb intact. There is
+no credit on streets, when pushing or when access is doubtful. A sign never grants access.
+Both walking profiles give local roads a factor of 1.5 to limit detours around a short road
+link. Main roads retain a factor of 8.
+
+On a cycleway or a designated bike path or track without `surface`, road bikes use
+`cycleway:surface`. Flattened cobbles have the same minimum cost as setts.
+
 Touring, gravel and MTB read the surface and the class of a way for a rider (`src/suitability.rs`).
 The package keeps the surface class of the import, which the planner shows.
 
@@ -233,7 +244,7 @@ tracker. No road has a cost for a bend inside it.
 | Rule | Cost |
 | --- | --- |
 | Turn | 100 m × (1 − cosine of the change of heading): onto the road back always, which is 200 m, and elsewhere where two or more roads other than the road back depart and the next road is of another way. The headings are taken over the last and the first 15 m |
-| Through road | A turn onto another way costs half where the two ways have the same `name` or are members of one signed cycle route. The next road of the same way costs nothing. The road back always pays in full |
+| Through road | A turn onto another way costs half where the two ways have the same `name` or are members of one signed cycle route in the travel direction. The next road of the same way costs nothing. The road back always pays in full |
 | Signalled junction | 30 m where a road enters a signal group from outside it. A group is the signal nodes that roads of at most 40 m in total join, in any direction, with the junctions on those roads; the joins chain |
 
 ## Route bench
@@ -260,22 +271,31 @@ osmium sort first.osm.pbf second.osm.pbf -o region.osm.pbf
 | `--bounds W,S,E,N` | The region, in degrees |
 | `--out DIR` | The folder of the output files |
 | `--profiles NAME,…` | The profiles, or `all`. The default is `touring` |
+| `--weights FILE` | JSON overrides for selected profiles in this run only. The resolved profiles are in `bench.json` under `inputs.presets` |
 | `--town W,S,E,N` | A draw has the set `town`: both ends of its pairs lie inside this box |
 | `--pairs FILE` | The file with the sets of pairs, as coordinates. The run draws the sets into a missing file. With an existing file it draws nothing: it reads each set, so each run with the file routes the same pairs. Adds `routes.json` |
 | `--pairs-box W,S,E,N` | Both ends of a drawn pair of the set `compare` lie inside this box. The default is the bounds |
+
+To try weights without rebuilding the executable, run the same pairs with a different output
+folder and `--weights trial.json`. For example, `{"hiking":{"climb":6},"gravel":{"route_bonus":0.1}}`
+changes only those two presets. For weighted profiles use `climb`, the six `surface` weights or
+the seven `road` weights in the order of `Profile::presets`. All cycling profiles accept
+`route_bonus`. The bench validates the weights and rejects any change to permissions or skill.
+Compare route counts before reading the panel totals. Check the longest detours, fast main roads,
+pushing and ferries alongside the signed share.
 
 | Output | Content |
 | --- | --- |
 | `bench.json` | Each number of the run |
 | `bench.md` | The same numbers as tables: for each profile the signed routes and the panels, then the price list |
 | `routes.json` | For each pair of the set `compare` and each profile the line, the km, the ascent and the measures of the route, or `null` for no route. For each profile the overlay: the lines of the ways of each overlay kind in the box of those pairs, with a margin of about 1 km |
-| The page of `compare` | The two routes of a pair on a map of live tiles, in a random order that stays the same. Under them it draws the overlay of the first run, with one checkbox for each kind. It takes one answer for each pair and gives the answers as text. It leaves out a pair with no route in a run, and a pair with the same routes |
+| The page of `compare` | The two routes of a pair on a map of live tiles, in a random order that stays the same. Under them it draws the overlay of the first run, with one checkbox for each kind. It takes one answer for each pair and gives the answers as text. It skips missing and identical routes and pairs whose snapped starts or finishes differ by over 30 m. The command reports those pair numbers separately and sums the km over all matched pairs, including identical routes |
 
 | Measure | Definition |
 | --- | --- |
 | Route | The cheapest roads from a junction to a junction, by an exact search of the bench over the road and turn costs of the bake. The production router snaps a point to a place on a road, so a short route can differ at its two ends |
 | Price list | The factor of `cost::way_basis` for a fixed list of tags, with the worldwide access defaults: the cost of 1 m of flat road. A cycling profile also has the factor on a regional and a national cycle route |
-| Signed route | A relation with `route=bicycle` for a cycling profile, `route=hiking` or `route=foot` for a walking profile, `type=route` or `superroute`, not `state=proposed` |
+| Signed route | A relation with `route=mtb` for MTB, `route=hiking` or `route=foot` for walking and `route=bicycle` otherwise. Its type is `route` or `superroute`. Proposed, planned, disused and abandoned routes and those under construction do not count |
 | Signed line | The route catalog orders the in-bounds main members, prunes forks and places side trips. The bench skips a relation if this ordering fails or its ordered runs total under 5 km. Runs that meet at the same node join. A gap, an inaccessible road or turn, or the wrong direction of a cycling one-way cuts the line. The bench measures pieces of at least 1 km on directed roads |
 | Leg | The signed line between two points at junctions about every 5 km. One search runs for each leg |
 | `near %` | The share of the signed length of the legs within 30 m of the router's line |
@@ -292,7 +312,9 @@ osmium sort first.osm.pbf second.osm.pbf -o region.osm.pbf
 | Signalled junction | A road inside the route that enters a signal group ([junction costs](#junction-costs)), not at its two ends |
 | Fast main road | Class 2 with a limit over 50 km/h or no tagged limit, and no cycle track by `traffic::protection` |
 | Slow main road | Class 2 with a tagged limit of 50 km/h or less |
-| `signed route %` | The length on a way of a signed route |
+| `signed route %` | Length on the main members of signed routes in the travel direction |
+| `pushing %` | Length a cyclist must push, excluding ferries |
+| `ferry %` | Length travelled by ferry |
 | Overlay kind | `cycle path`: a cycleway, or a `highway=path` or `highway=footway` with `bicycle=designated`. `cycle lane or track`: `traffic::protection` gives a lane or a track in one of the two directions. `signed route`: a way of a signed route. A walking profile has only the last kind |
 | Same routes | Each route has at most 10 % of its length farther than 30 m from the other |
 

@@ -16,7 +16,10 @@ pub fn way(road: &Road, tags: &Tags, country: Country, pushing: bool) -> Option<
     {
         return None;
     }
-    let surface = tag(tags, "surface");
+    let surface = match tag(tags, "surface") {
+        "" if !pushing && crate::suitability::made_for_cycling(tags) => tag(tags, "cycleway:surface"),
+        surface => surface,
+    };
     let smoothness = tag(tags, "smoothness");
     let paved = matches!(
         surface,
@@ -108,7 +111,7 @@ pub fn way(road: &Road, tags: &Tags, country: Country, pushing: bool) -> Option<
     };
     // Explicit poor surfaces also matter on roads whose highway class implies paving.
     let surface_floor: f64 = match surface {
-        "sett" => 1.5,
+        "sett" | "cobblestone:flattened" => 1.5,
         "cobblestone" | "unhewn_cobblestone" => 2.0,
         "compacted" | "fine_gravel" => 3.0,
         "gravel" | "pebblestone" => 10.0,
@@ -226,6 +229,19 @@ mod tests {
         let sett = tags(&[("highway", "residential"), ("surface", "sett")]);
         assert!((way(&road(), &sett, false).unwrap().factor - 1.8).abs() < 1e-9);
         assert!(way(&road(), &tags(&[("highway", "path"), ("smoothness", "impassable")]), false).is_none());
+    }
+
+    #[test]
+    fn a_cycleway_surface_counts_on_the_bike_path_without_overriding_the_road() {
+        let cost = |pairs: &[(&str, &str)]| way(&road(), &tags(pairs), false).unwrap().factor;
+        let gravel = ("cycleway:surface", "gravel");
+        let cycleway = ("highway", "cycleway");
+        assert_eq!(cost(&[cycleway, gravel]), 10.0);
+        assert_eq!(cost(&[("highway", "path"), ("bicycle", "designated"), gravel]), 10.0);
+        assert_eq!(cost(&[cycleway, gravel, ("surface", "asphalt")]), 1.0);
+        let road = ("highway", "primary");
+        assert_eq!(cost(&[road, gravel]), cost(&[road]));
+        assert_eq!(cost(&[cycleway, ("surface", "cobblestone:flattened")]), 1.5);
     }
 
     #[test]

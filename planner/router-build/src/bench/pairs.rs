@@ -135,7 +135,7 @@ fn line(route: &Value) -> Vec<P> {
 /// The data of the compare page for two runs of the same pairs, `{"pairs": …, "routes": …}` each,
 /// with the names `names`: for each profile of both runs, the pairs with a route in both runs
 /// whose two routes are not the same, and the overlay of the first run. Also returns the count
-/// of pairs with no route in a run.
+/// of pairs with no route in a run. Report different snapped ends separately.
 pub fn compare(runs: [&Value; 2], names: [&str; 2]) -> Result<(Value, usize), String> {
     if runs[0]["pairs"] != runs[1]["pairs"] {
         return Err("the two runs have different pairs".into());
@@ -145,6 +145,9 @@ pub fn compare(runs: [&Value; 2], names: [&str; 2]) -> Result<(Value, usize), St
     for (profile, first) in runs[0]["routes"].as_object().ok_or("a run has no routes")? {
         let Some(second) = runs[1]["routes"].get(profile) else { continue };
         let mut kept = Vec::new();
+        let mut different_ends = Vec::new();
+        let mut km = [0.0; 2];
+        let mut matched = 0;
         for (i, ends) in pairs.iter().enumerate() {
             let routes = [&first[i], &second[i]];
             if routes.iter().any(|route| route.is_null()) {
@@ -152,11 +155,31 @@ pub fn compare(runs: [&Value; 2], names: [&str; 2]) -> Result<(Value, usize), St
                 continue;
             }
             let lines = routes.map(line);
+            let [a, b] = &lines;
+            if a.len() < 2 || b.len() < 2 {
+                return Err(format!("{profile} pair {} has no line", i + 1));
+            }
+            if shape::distance(a[0], b[0]) > shape::NEAR_M
+                || shape::distance(a[a.len() - 1], b[b.len() - 1]) > shape::NEAR_M
+            {
+                different_ends.push(i + 1);
+                continue;
+            }
+            matched += 1;
+            for (sum, route) in km.iter_mut().zip(routes) {
+                *sum += route["km"].as_f64().ok_or_else(|| format!("{profile} pair {} has no distance", i + 1))?;
+            }
             let same = |a: usize| shape::far(&lines[a], &Near::new(&lines[1 - a])) <= SAME * shape::length(&lines[a]);
             if !(same(0) && same(1)) {
                 kept.push(json!({"id": i + 1, "ends": ends, "routes": routes}));
             }
         }
+        eprintln!(
+            "{profile}: {matched} matched, {} different lines, {:.1} vs {:.1} km, different ends {different_ends:?}",
+            kept.len(),
+            km[0],
+            km[1]
+        );
         sets.push(json!({"profile": profile, "pairs": kept, "overlay": runs[0]["overlay"][profile]}));
     }
     if sets.is_empty() {

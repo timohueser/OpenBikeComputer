@@ -20,9 +20,9 @@ use crate::{functions, python};
 /// change of their content their revision: of the import rules the source, of the split, the order
 /// or the terrain the roads, of the cost code the costs. `cost::doubts` gives the source the doubts
 /// of its ways and the roads those of their junctions, so a change of it raises both.
-pub static PLANNER_ROUTING_SOURCE: Layer = Layer { revision: 3, ..work(step::SOURCE) };
+pub static PLANNER_ROUTING_SOURCE: Layer = Layer { revision: 4, ..work(step::SOURCE) };
 pub static PLANNER_ROUTING_ROADS: Layer = Layer { revision: 3, ..work(step::ROADS) };
-pub static PLANNER_ROUTING_COSTS: Layer = Layer { revision: 5, ..work(step::COSTS) };
+pub static PLANNER_ROUTING_COSTS: Layer = Layer { revision: 6, ..work(step::COSTS) };
 /// `ways.sqlite` holds no router types: its format is its `user_version`.
 pub static PLANNER_ROUTING_WAYS: Layer = Layer { format: 1, ..work(step::WAYS) };
 /// The routing package, its grid and the route network overlays.

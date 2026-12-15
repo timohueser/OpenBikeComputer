@@ -15,15 +15,17 @@ use crate::Graph;
 use net::Net;
 use obc_dem::planner::Terrain;
 use panel::{Pair, Panel, Spec};
+use planner_router::model::{Profile, Weighting};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
 
 const USAGE: &str = "Usage: route_bench run --pbf FILE --dem DIR --bounds W,S,E,N --out DIR [--town W,S,E,N] \
-                     [--profiles NAME,…] [--pairs FILE [--pairs-box W,S,E,N]]\n       \
+                     [--profiles NAME,…] [--weights FILE] [--pairs FILE [--pairs-box W,S,E,N]]\n       \
                      route_bench compare A/routes.json B/routes.json --names X,Y --out FILE.html";
-const OPTIONS: [&str; 9] = ["pbf", "dem", "bounds", "out", "town", "profiles", "pairs", "pairs-box", "names"];
+const OPTIONS: [&str; 10] =
+    ["weights", "pbf", "dem", "bounds", "out", "town", "profiles", "pairs", "pairs-box", "names"];
 /// The distance between the points on a signed route.
 const STEP_M: f64 = 5_000.0;
 /// The set of the pairs file with the pairs of the blind comparison. Each other set is a panel.
@@ -128,6 +130,31 @@ fn panel_row(name: &str, panel: &Panel) -> Row {
     cells
 }
 
+/// Change only numeric preferences on a copy of the selected presets. The access rules,
+/// difficulty limits and profile identities stay the same between runs.
+fn weights(profiles: &mut [Profile], overrides: &Value) -> Result<(), String> {
+    for (name, changes) in overrides.as_object().ok_or("Expected weights by profile")? {
+        let profile =
+            profiles.iter_mut().find(|p| &p.name == name).ok_or_else(|| format!("Unselected profile {name}"))?;
+        for (key, value) in changes.as_object().ok_or("Expected a weight object")? {
+            let number = || value.as_f64().ok_or_else(|| format!("Expected a number for {name} {key}"));
+            match (key.as_str(), &mut profile.weighting) {
+                ("surface", Weighting::Weighted { surface, .. }) => {
+                    *surface = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+                }
+                ("road", Weighting::Weighted { road, .. }) => {
+                    *road = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
+                }
+                ("climb", Weighting::Weighted { climb, .. }) => *climb = number()?,
+                ("route_bonus", _) if !profile.walking => profile.route_bonus = number()?,
+                _ => return Err(format!("Unsupported weight {name} {key}")),
+            }
+        }
+        profile.validate()?;
+    }
+    Ok(())
+}
+
 fn run(options: &HashMap<&str, &str>) -> Result<(), String> {
     let need = |name: &str| options.get(name).copied().ok_or(USAGE);
     let (pbf, dem, out) = (Path::new(need("pbf")?), Path::new(need("dem")?), Path::new(need("out")?));
@@ -135,7 +162,11 @@ fn run(options: &HashMap<&str, &str>) -> Result<(), String> {
     let town = options.get("town").map(|text| area(text)).transpose()?;
     let pairs_box = options.get("pairs-box").map_or(Ok(bounds), |text| area(text))?;
     let names: Vec<&str> = options.get("profiles").map_or(vec!["touring"], |names| names.split(',').collect());
-    let profiles = crate::profiles(&names)?;
+    let mut profiles = crate::profiles(&names)?;
+    if let Some(path) = options.get("weights") {
+        let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+        weights(&mut profiles, &serde_json::from_slice(&bytes).map_err(|e| format!("{path}: {e}"))?)?;
+    }
     let mut specs = vec![("panel", Spec { classes: panel::PANEL, inside: None })];
     if town.is_some() {
         specs.push(("town", Spec { classes: panel::TOWN, inside: town }));
@@ -201,7 +232,7 @@ fn run(options: &HashMap<&str, &str>) -> Result<(), String> {
         eprintln!("Profile {}: {:.0} s", profile.name, clock.elapsed().as_secs_f64());
     }
     text += &format!("## Price list\n\nThe cost of 1 m of flat road:\n\n{}", table(&prices));
-    let inputs = json!({"pbf": pbf, "dem": dem, "bounds": bounds, "town": town, "pairs": options.get("pairs")});
+    let inputs = json!({"pbf": pbf, "dem": dem, "bounds": bounds, "town": town, "pairs": options.get("pairs"), "presets": profiles});
     let bench = json!({"inputs": inputs, "profiles": results, "prices": objects(&prices)});
     write(&out.join("bench.json"), &format!("{bench:#}\n"))?;
     write(&out.join("bench.md"), &text)?;

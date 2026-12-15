@@ -130,7 +130,7 @@ impl Profile {
                 walking: true,
                 weighting: Weighting::Weighted {
                     surface: [1.2, 1.3, 1.1, 1.0, 1.0, 1.5],
-                    road: [1.4, 2.0, 8.0, 1.1, 1.0, 1.2, 2.0],
+                    road: [1.4, 1.5, 8.0, 1.1, 1.0, 1.2, 2.0],
                     climb: 4.0,
                 },
                 mtb_pace: false,

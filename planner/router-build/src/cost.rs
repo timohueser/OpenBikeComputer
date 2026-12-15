@@ -148,7 +148,8 @@ fn basis(road: &Road, way: &Way, profile: &Profile) -> Option<CostBasis> {
         Weighting::Weighted { .. } => suitability::way(road, &way.tags, facts.country(), profile),
     }?;
     let (mut cost, mut minimum_factor) = (suitability.basis, suitability.minimum_factor);
-    let rank = facts.ranks[usize::from(road.reversed)];
+    let side = usize::from(road.reversed);
+    let rank = facts.ranks[side];
     if mode == BIKE && !cost.ferry {
         // A signed route in the direction of the road, or a way made for cycling, vouches for the
         // surface.
@@ -164,8 +165,17 @@ fn basis(road: &Road, way: &Way, profile: &Profile) -> Option<CostBasis> {
             cost.factor = minimum_factor + preference * kept.max(0.0);
         }
     }
-    if facts.doubts[usize::from(road.reversed)] & mode != 0 {
+    if facts.doubts[side] & mode != 0 {
         cost.factor *= UNCERTAIN_ACCESS;
+    } else if matches!(road.class, 3 | 4)
+        && facts.trails[side] & mode != 0
+        && (profile.walking || profile.name.split('/').next() == Some("mtb"))
+    {
+        // Credit only the first metre of cost per metre. Roughness, grade and visibility
+        // still add their full penalties, even when several signs share the same trail.
+        // Walking gets less credit to limit extra climbing on a marked detour.
+        let credit = if profile.walking { 0.05 } else { 0.10 };
+        cost.factor -= credit * cost.factor.min(1.0);
     }
     Some(cost)
 }

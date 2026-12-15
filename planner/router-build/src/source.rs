@@ -328,6 +328,16 @@ impl NodeRef {
     }
 }
 
+/// Only active routes can appear on the network overlay or affect a routing preference.
+pub fn active_route(tags: &Tags) -> bool {
+    !matches!(tags.get("state"), Some("proposed" | "planned" | "construction" | "disused" | "abandoned"))
+}
+
+/// A direction in a route relation follows the member way's node order.
+pub fn directions(role: &str) -> [bool; 2] {
+    [role != "backward", role != "forward"]
+}
+
 /// What the tags of a way give with no profile. Each field is a byte or a `u32`, so a stored
 /// column holds it; the methods decode them.
 #[repr(C)]
@@ -355,7 +365,8 @@ pub struct WayFacts {
     /// The highest cycle route rank forward and backward, 0 for none. A way in a cycle route has a
     /// rank in at least one direction.
     pub ranks: [u8; 2],
-    pub padding: [u8; 2],
+    /// Main members of signed hiking (FOOT) and MTB (BIKE) routes, forward and backward.
+    pub trails: [u8; 2],
 }
 
 const _: () = assert!(size_of::<WayFacts>() == 8 + 1 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 2 + 2 + 2);
@@ -376,7 +387,7 @@ impl Default for WayFacts {
             left_hand,
             doubts: [0; 2],
             ranks: [0; 2],
-            padding: [0; 2],
+            trails: [0; 2],
         }
     }
 }

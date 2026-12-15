@@ -205,11 +205,72 @@ fn the_overlay_has_the_cycle_paths_and_the_signed_ways_and_no_ordinary_street() 
 
 #[test]
 fn compare_keeps_the_pairs_with_two_different_routes() {
-    let route = |lat: f64| json!({"line": [[lat, 7.0], [lat, 7.02]]});
+    let route = |lat: f64| json!({"km": 1.5, "line": [[48.0, 7.0], [lat, 7.01], [48.0, 7.02]]});
     let run = |routes: [Value; 3]| json!({"pairs": [1, 2, 3], "routes": {"touring": routes}});
-    // Pair 1 has two routes 100 m apart, pair 2 the same route twice, pair 3 no route in a run.
+    // Pair 1 has two routes 100 m apart in the middle, pair 2 the same route twice, pair 3 no route in a run.
     let runs = [run([route(48.0), route(48.0), Value::Null]), run([route(48.0009), route(48.0), route(48.0)])];
     let (data, missing) = compare([&runs[0], &runs[1]], ["a", "b"]).unwrap();
     let kept: Vec<&Value> = data["sets"][0]["pairs"].as_array().unwrap().iter().map(|pair| &pair["id"]).collect();
     assert_eq!((kept, missing), (vec![&json!(1)], 1));
+}
+
+#[test]
+fn compare_skips_mismatched_starts_and_finishes_even_when_the_requested_pairs_match() {
+    let run = |start, end| json!({"pairs": [1], "routes": {"road": [{"km": 2.5, "line": [[start, 7.0], [48.01, 7.01], [end, 7.02]]}]}});
+    let reference = run(48.0, 48.0);
+    for other in [run(48.001, 48.0), run(48.0, 48.001)] {
+        let (data, missing) = compare([&reference, &other], ["a", "b"]).unwrap();
+        assert_eq!(data["sets"][0]["pairs"], json!([]));
+        assert_eq!(missing, 0);
+    }
+}
+
+#[test]
+fn mountain_bike_bench_measures_mountain_bike_routes() {
+    let route = |kind| Tags::from_pairs([("type", "route"), ("route", kind)]);
+    for profile in crate::profiles(&["all"]).unwrap() {
+        let signed = |kind| super::net::signed(&profile, &route(kind));
+        assert_eq!(signed("mtb"), profile.name.starts_with("mtb"));
+        assert_eq!(signed("hiking"), profile.walking);
+        for state in ["proposed", "planned", "construction", "disused", "abandoned"] {
+            let inactive = Tags::from_pairs([("type", "route"), ("route", "bicycle"), ("state", state)]);
+            assert!(!super::net::signed(&profile, &inactive));
+        }
+        assert_eq!(signed("bicycle"), !profile.walking && !profile.name.starts_with("mtb"));
+    }
+}
+
+#[test]
+fn the_panel_counts_pushing_only_in_the_direction_that_requires_it() {
+    let region = region();
+    let net = region.net();
+    let mut total = measure(&net, &region.roads(&[33, 32]));
+    assert_eq!(total.pushing_m, 0.0);
+    total.add(&measure(&net, &region.roads(&[32, 33])));
+    assert_eq!(total.pushing_m, 600.0);
+    assert!(total.rates().contains(&("pushing %", 50.0)));
+}
+
+#[test]
+fn weight_trials_are_validated_and_cannot_change_skill_or_access() {
+    let trial = |values: Value| {
+        let mut profiles = crate::profiles(&["hiking", "road"]).unwrap();
+        super::weights(&mut profiles, &values)?;
+        Ok::<_, String>(profiles)
+    };
+    let profiles =
+        trial(json!({"hiking": {"climb": 6, "road": [1, 1.5, 8, 1.1, 1, 1.2, 2]}, "road": {"route_bonus": 0.1}}))
+            .unwrap();
+    let super::Weighting::Weighted { road, climb, .. } = profiles[1].weighting else { panic!() };
+    assert_eq!((road[1], climb, profiles[0].route_bonus), (1.5, 6.0, 0.1));
+    for invalid in [
+        json!({"mtb": {"climb": 1}}),
+        json!({"hiking": {"max_difficulty": 6}}),
+        json!({"hiking": {"walking": false}}),
+        json!({"hiking": {"surface": [1, 1]}}),
+        json!({"hiking": {"climb": -1}}),
+        json!({"road": {"road": [1, 1, 1, 1, 1, 1, 1]}}),
+    ] {
+        assert!(trial(invalid).is_err());
+    }
 }

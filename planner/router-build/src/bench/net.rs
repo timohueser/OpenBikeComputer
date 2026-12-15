@@ -22,16 +22,23 @@ pub struct Net<'a> {
     /// The road ends at each junction; the two directions of a piece of a way are one end.
     pub ends: Vec<u8>,
     /// The signed routes of the profile that list each way row.
-    pub routes: HashMap<u32, Vec<i64>>,
+    pub routes: HashMap<u32, [Vec<i64>; 2]>,
     /// For each road its length as its cost, and for each turn 0, or `u32::MAX` where the profile
     /// may not take it.
     lengths: (Vec<u32>, Vec<u32>),
 }
 
 /// Whether `tags` are those of a signed route of the activity of `profile`: a hiking route for a
-/// walking profile, else a cycle route.
+/// walking profile, a mountain-bike route for MTB, a bicycle route otherwise.
 pub fn signed(profile: &Profile, tags: &Tags) -> bool {
-    junction::signed(tags, if profile.walking { &["hiking", "foot"] } else { &["bicycle"] })
+    let kinds: &[&str] = if profile.walking {
+        &["hiking", "foot"]
+    } else if profile.name.split('/').next() == Some("mtb") {
+        &["mtb"]
+    } else {
+        &["bicycle"]
+    };
+    junction::signed(tags, kinds)
 }
 
 impl<'a> Net<'a> {
@@ -61,10 +68,14 @@ impl<'a> Net<'a> {
         for (junction, ..) in pieces {
             ends[junction as usize] = ends[junction as usize].saturating_add(1);
         }
-        let mut routes = HashMap::<u32, Vec<i64>>::new();
+        let mut routes = HashMap::<u32, [Vec<i64>; 2]>::new();
         for relation in graph.osm.relations.iter().filter(|relation| signed(profile, &relation.tags)) {
-            for row in relation.members().filter_map(|(member, _)| graph.osm.ways.index(member.way()?)) {
-                routes.entry(row as u32).or_default().push(relation.id);
+            for (member, role) in relation.members().filter(|(_, role)| crate::catalog::assemble::is_main(role)) {
+                let Some(row) = member.way().and_then(|id| graph.osm.ways.index(id)) else { continue };
+                let directions = routes.entry(row as u32).or_default();
+                for (ids, _) in directions.iter_mut().zip(crate::source::directions(role)).filter(|(_, on)| *on) {
+                    ids.push(relation.id);
+                }
             }
         }
         Net {

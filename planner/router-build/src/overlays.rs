@@ -27,10 +27,6 @@ fn tag<'a>(tags: &'a Tags, key: &str) -> &'a str {
     tags.get(key).unwrap_or("")
 }
 
-fn active(tags: &Tags) -> bool {
-    !matches!(tag(tags, "state"), "proposed" | "planned" | "construction" | "disused" | "abandoned")
-}
-
 fn kind(tags: &Tags) -> Option<&'static str> {
     match tag(tags, "route") {
         "bicycle" => Some("cycling"),
@@ -76,7 +72,7 @@ fn access_zoom(status: &str) -> Option<f64> {
 fn memberships(relations: &Table<Relations>) -> (Sorted<(i64, i64)>, BTreeMap<i64, Value>) {
     let mut members = Column::default();
     let mut routes = BTreeMap::new();
-    for relation in relations.iter().filter(|r| active(&r.tags)) {
+    for relation in relations.iter().filter(|r| crate::source::active_route(&r.tags)) {
         let Some(activity) = kind(&relation.tags) else { continue };
         if !matches!(tag(&relation.tags, "type"), "route" | "superroute") {
             continue;
@@ -93,7 +89,7 @@ fn memberships(relations: &Table<Relations>) -> (Sorted<(i64, i64)>, BTreeMap<i6
                 continue;
             }
             let Some(child) = relations.get(id) else { continue };
-            if !active(&child.tags) || kind(&child.tags).is_some_and(|k| k != activity) {
+            if !crate::source::active_route(&child.tags) || kind(&child.tags).is_some_and(|k| k != activity) {
                 continue;
             }
             for (member, _) in child.members() {
