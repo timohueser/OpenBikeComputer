@@ -23,7 +23,7 @@ use embedded_graphics::prelude::Point;
 use obc_map_scene::{Candidate, Feature, FeatureError, FeatureToken, Kind, MapScene, ReadFailures, SelectedFeatures};
 
 use crate::{
-    viewport::{point_in_rect, segment_intersects_rect},
+    viewport::{point_in_rect, ray_toggle, segment_intersects_rect},
     RenderStats, Viewport, MAX_DECODE_POINTS, MAX_DECODE_RINGS, MAX_FRAME_POINTS, MAX_FRAME_RINGS, MAX_LINE_PX,
     MAX_SPANS,
 };
@@ -57,13 +57,6 @@ impl ScreenPoint {
 
 const _: () = assert!(core::mem::size_of::<ScreenPoint>() == 4, "frame screen points must stay packed");
 
-#[inline]
-fn ray_toggle(a: (i32, i32), b: (i32, i32), point: (i32, i32)) -> bool {
-    let (px, py) = (point.0 as f64, point.1 as f64);
-    let (ax, ay, bx, by) = (a.0 as f64, a.1 as f64, b.0 as f64, b.1 as f64);
-    (ay > py) != (by > py) && px < (bx - ax) * (py - ay) / (by - ay) + ax
-}
-
 /// Whether `b` lies on the closed screen-space segment `a..c`. Removing such a vertex is exactly
 /// raster-lossless. Widen before subtracting, so hostile off-panel coordinates cannot overflow.
 #[inline]
@@ -72,22 +65,6 @@ fn point_on_screen_segment(a: (i32, i32), b: (i32, i32), c: (i32, i32)) -> bool 
     let (bx, by) = (i64::from(b.0), i64::from(b.1));
     let (cx, cy) = (i64::from(c.0), i64::from(c.1));
     (bx - ax) * (cy - ay) == (by - ay) * (cx - ax) && (bx - ax) * (bx - cx) + (by - ay) * (by - cy) <= 0
-}
-
-fn ring_affects_rect(viewport: &Viewport, ring: &[(i32, i32)], rect: (i32, i32, i32, i32), probe: (i32, i32)) -> bool {
-    let Some(&last) = ring.last() else { return false };
-    let mut previous = viewport.to_screen(last.0, last.1);
-    let mut contains_probe = false;
-    for &(lon, lat) in ring {
-        let current = viewport.to_screen(lon, lat);
-        if point_in_rect(current, rect) || segment_intersects_rect(previous, current, rect) {
-            return true;
-        }
-        contains_probe ^= ray_toggle(previous, current, probe);
-        previous = current;
-    }
-    // With no boundary entering the connected rectangle, containment is uniform across it.
-    contains_probe
 }
 
 /// Append a polygon after removing only corner vertices whose two old edges and replacement chord
@@ -107,7 +84,7 @@ fn append_visible_polygon(
     for (ring_index, &len) in ring_lens.iter().enumerate() {
         let ring = points.get(offset..offset + len).ok_or(())?;
         offset += len;
-        if ring_index > 0 && !ring_affects_rect(viewport, ring, rect, probe) {
+        if ring_index > 0 && !viewport.geometry_might_be_visible(ring, &[len], true, margin_px) {
             continue;
         }
         if ring.len() <= 4 {
@@ -129,7 +106,8 @@ fn append_visible_polygon(
             let remaining = ring.len() - index - 1;
             let kept = out_points.len() - start;
             let screen_redundant = point_on_screen_segment(a, b, c);
-            let outside_equivalent = !point_in_rect(b, rect)
+            let outside_equivalent = !screen_redundant
+                && !point_in_rect(b, rect)
                 && !segment_intersects_rect(a, b, rect)
                 && !segment_intersects_rect(b, c, rect)
                 && !segment_intersects_rect(a, c, rect)
