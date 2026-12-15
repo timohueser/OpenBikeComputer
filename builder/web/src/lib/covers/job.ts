@@ -5,6 +5,7 @@ import type { Library } from '../library/store';
 import { lineKey } from '../library/summary';
 import { loadTrailView } from '../planner/trailview';
 import { appearance } from '../theme.svelte';
+import { canRenderStills } from '../trailview/gpu/adapter';
 import type { Still, StillJob } from '../trailview/still';
 import { TIME_ZONE, type View } from '../trailview/view';
 import { pack } from './line';
@@ -23,8 +24,6 @@ const LOCK = 'obc-cover';
 
 /** What the job uses of TrailView. A test gives fakes. */
 export interface Renderer {
-    /** False with no WebGPU or with a software renderer (`canRenderStills`). */
-    canRender(): Promise<boolean>;
     /** The cover view of a line (`coverView`), or undefined when no view holds it or TrailView has no data there. */
     view(line: [number, number][], when: Pick<View, 'date' | 'time' | 'weather'>): Promise<View | undefined>;
     /** A still on the page's GPU device; it rejects with the named errors of `still`. */
@@ -73,7 +72,7 @@ export function wantCover(id: string, place: Place): void {
  * picture does not. Covers are off with no WebGPU or a coarse pointer and, once the job learns it, with a software renderer or after a still
  * that reached its time limit. Returns the function that stops the job.
  */
-export function startCoverJob(library: Library, renderer: () => Promise<Renderer> = trailView, picture: () => Promise<MapPictureMaker> = mapPicture): () => void {
+export function startCoverJob(library: Library, renderer: () => Promise<Renderer | undefined> = trailView, picture: () => Promise<MapPictureMaker> = mapPicture): () => void {
     if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) {
         asked = () => {};
         early.length = 0;
@@ -125,8 +124,8 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
     };
 
     // The renderer loads at the first cover, so a page that asks for none does not load the engine.
-    const load = () => engine ??= renderer().then(async loaded => {
-        if (!await loaded.canRender()) return undefined;
+    const load = () => engine ??= renderer().then(loaded => {
+        if (!loaded) return undefined;
         stops.push(loaded.onTrailViewOpen(() => {
             if (loaded.trailViewOpen()) return rendering?.abort();
             for (const id of parked) requeue(id, false);
@@ -265,12 +264,13 @@ function when(item: RouteRecord | RideRecord): Pick<View, 'date' | 'time' | 'wea
     return { date, time: ride ? time : '10:00', weather: 'sunny' };
 }
 
-async function trailView(): Promise<Renderer> {
-    const [start, { canRenderStills, still }, { coverView }, { config }] = await Promise.all([
+/** Undefined with no WebGPU or a software renderer, which loads no engine. */
+async function trailView(): Promise<Renderer | undefined> {
+    if (!await canRenderStills()) return undefined;
+    const [start, { still }, { coverView }, { config }] = await Promise.all([
         loadTrailView(), import('../trailview/still'), import('../trailview/still-view'), import('../planner/map-data'),
     ]);
     return {
-        canRender: () => canRenderStills(),
         view: (line, conditions) => coverView([line], config, { width: WIDTH, height: HEIGHT, ...conditions }),
         async still(job, signal) {
             const gpu = await start.requestGpu();
