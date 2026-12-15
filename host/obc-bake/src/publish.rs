@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 use obc_pack::catalog::DEFAULT_MANIFEST_NAME;
 
-use crate::util::human_bytes;
+use crate::util::{human_bytes, sorted_dir};
 
 /// Cache lifetime for the manifest: at most 60 s, because a consumer cannot compensate for an
 /// over-cached manifest — a fresh bake stays invisible for as long as the cache says it is.
@@ -115,28 +115,17 @@ pub struct PublishReport {
 /// The manifest is appended by this function rather than found in the tree, so "last" is a property
 /// of the plan's construction and not of a sort order someone could change. Dotfiles are skipped:
 /// the bake state files live beside the artifacts and are local bookkeeping, never published.
-fn collect(
-    tree: &Path,
-    dir: &Path,
-    kind: ObjectKind,
-    skipped: &BTreeSet<String>,
-    out: &mut Vec<PlannedObject>,
-) -> Result<(), String> {
+fn collect(tree: &Path, dir: &Path, skipped: &BTreeSet<String>, out: &mut Vec<PlannedObject>) -> Result<(), String> {
     if !dir.is_dir() {
         return Ok(());
     }
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .map(|e| e.map(|e| e.path()).map_err(|e| format!("{}: {e}", dir.display())))
-        .collect::<Result<_, _>>()?;
-    entries.sort();
-    for path in entries {
+    for path in sorted_dir(dir)? {
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
         if name.starts_with('.') {
             continue;
         }
         if path.is_dir() {
-            collect(tree, &path, kind, skipped, out)?;
+            collect(tree, &path, skipped, out)?;
             continue;
         }
         let rel = path.strip_prefix(tree).map_err(|_| format!("{}: outside the tree", path.display()))?;
@@ -145,7 +134,7 @@ fn collect(
             continue;
         }
         let bytes = std::fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?.len();
-        out.push(PlannedObject { key: format!("{ROOT_DIR}/{key}"), path, bytes, kind });
+        out.push(PlannedObject { key: format!("{ROOT_DIR}/{key}"), path, bytes, kind: ObjectKind::Mutable });
     }
     Ok(())
 }
@@ -193,23 +182,17 @@ pub fn publish(tree: &Path, store: &dyn ObjectStore, publish_opts: PublishOption
     obc_pack::catalog::write_all_atomic(tree, &generated)?;
 
     let objects = plan(tree, &generated)?;
-    let total: u64 = objects.iter().map(|o| o.bytes).sum();
-    let cells: u32 = generated.root.cell_index.iter().map(|c| c.cell_count).sum();
-    let warnings = generated.warnings;
-    let report = |warnings: Vec<String>| PublishReport {
+    if !publish_opts.dry_run {
+        publish_planned_objects(store, &objects, publish_opts.verbose)?;
+    }
+    Ok(PublishReport {
         regions: generated.root.regions.iter().map(|r| r.id.clone()).collect(),
-        cells,
+        cells: generated.root.cell_index.iter().map(|c| c.cell_count).sum(),
         skins: generated.root.skins.len(),
         objects: objects.len(),
-        bytes: total,
-        warnings,
-    };
-    if publish_opts.dry_run {
-        return Ok(report(warnings));
-    }
-
-    publish_planned_objects(store, &objects, publish_opts.verbose)?;
-    Ok(report(warnings))
+        bytes: objects.iter().map(|o| o.bytes).sum(),
+        warnings: generated.warnings,
+    })
 }
 
 fn publish_planned_objects(store: &dyn ObjectStore, objects: &[PlannedObject], verbose: bool) -> Result<(), String> {
@@ -283,8 +266,7 @@ fn eta(elapsed: std::time::Duration, done: u64, total: u64) -> String {
     if elapsed.as_secs() < 3 {
         return "calculating…".to_string();
     }
-    let elapsed_secs = elapsed.as_secs().max(1);
-    let bytes_per_second = done / elapsed_secs;
+    let bytes_per_second = done / elapsed.as_secs();
     match (total - done).checked_div(bytes_per_second) {
         Some(seconds) => duration(std::time::Duration::from_secs(seconds)),
         None => "—".to_string(),
@@ -311,36 +293,20 @@ fn duration(value: std::time::Duration) -> String {
 /// Root-referenced cells, previews and satellites leave that walk for `objects/<sha256>`.
 pub fn plan(tree: &Path, generated: &obc_pack::catalog::GeneratedCatalog) -> Result<Vec<PlannedObject>, String> {
     let mut objects = Vec::new();
-    let skipped: BTreeSet<String> = generated
-        .pinned_artifacts
-        .iter()
-        .map(|artifact| artifact.rel_path.clone())
-        .chain(generated.satellites.iter().map(|satellite| satellite.rel_path.clone()))
+    let pins: Vec<(&String, u64, &String)> = (generated.pinned_artifacts.iter())
+        .map(|a| (&a.rel_path, a.bytes, &a.sha256))
+        .chain(generated.satellites.iter().map(|s| (&s.rel_path, s.bytes, &s.sha256)))
         .collect();
+    let skipped: BTreeSet<String> = pins.iter().map(|(rel_path, _, _)| rel_path.to_string()).collect();
     // `landmarks/` rides with the rest: its objects are producer records on stable keys, because
     // no root pins them and no consumer fetches one — a cell already carries its landmark sections.
     for dir in ["cells", "regions", "skins", crate::previews::PREVIEWS_DIR, obc_pack::catalog::LANDMARKS_DIR] {
-        collect(tree, &tree.join(dir), ObjectKind::Mutable, &skipped, &mut objects)?;
+        collect(tree, &tree.join(dir), &skipped, &mut objects)?;
     }
-    for artifact in &generated.pinned_artifacts {
-        let path = tree.join(artifact.rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
-        let bytes = verify_generated_pin(&path, artifact.bytes, &artifact.sha256)?;
-        objects.push(PlannedObject {
-            key: format!("objects/{}", artifact.sha256),
-            path,
-            bytes,
-            kind: ObjectKind::Pinned,
-        });
-    }
-    for satellite in &generated.satellites {
-        let path = tree.join(satellite.rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
-        let bytes = verify_generated_pin(&path, satellite.bytes, &satellite.sha256)?;
-        objects.push(PlannedObject {
-            key: format!("objects/{}", satellite.sha256),
-            path,
-            bytes,
-            kind: ObjectKind::Pinned,
-        });
+    for (rel_path, bytes, sha256) in pins {
+        let path = tree.join(rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        let bytes = verify_generated_pin(&path, bytes, sha256)?;
+        objects.push(PlannedObject { key: format!("objects/{sha256}"), path, bytes, kind: ObjectKind::Pinned });
     }
     // The producer records: `schema.json` because the generator reads the style-id assignment out
     // of it and a re-generation on another machine needs it, and `terrain.json` for the same reason

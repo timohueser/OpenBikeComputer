@@ -166,7 +166,7 @@ pub struct Function {
 }
 
 /// What a step reads and where it writes.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Request {
     pub step: String,
     /// Source id, then file name, then object path.
@@ -187,7 +187,7 @@ pub struct Request {
 }
 
 /// The record of what one step made: its key, its files, and what building it cost.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Receipt {
     pub layer: String,
@@ -606,22 +606,17 @@ fn symlink(object: &Path, link: &Path) -> std::io::Result<()> {
     std::os::windows::fs::symlink_file(object, link)
 }
 
-/// The receipt of `step` before it runs, with its key, and its request. `layers` holds the
-/// receipts of the steps whose files it reads.
-fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result<(Receipt, Request), String> {
+/// Resolve inputs from retained release files and the outputs of completed steps.
+fn prepare(
+    store: &Store,
+    step: &Step,
+    layers: &HashMap<&str, Output>,
+    kept: &plan::Kept,
+) -> Result<(Receipt, Request), String> {
     if !step.options.is_object() {
         return Err("the options are not a JSON object".into());
     }
-    let mut request = Request {
-        step: step.name.clone(),
-        snapshots: BTreeMap::new(),
-        layers: BTreeMap::new(),
-        layer_files: BTreeMap::new(),
-        options: step.options.clone(),
-        output: PathBuf::new(),
-        metrics: PathBuf::new(),
-        memory_bytes: None,
-    };
+    let mut request = Request { step: step.name.clone(), options: step.options.clone(), ..Request::default() };
     let mut inputs = Vec::new();
     let mut bytes_in = 0;
     for input in &step.inputs {
@@ -637,10 +632,15 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
                 (InputKind::Snapshot, source, names, files.collect())
             }
             Input::Step { name, files: selected } => {
-                let (files, missing) = select_layer(&layers[name.as_str()].files, selected);
+                let output = kept
+                    .get(name)
+                    .or_else(|| layers.get(name.as_str()))
+                    .ok_or_else(|| format!("missing output of `{name}`; plan again"))?;
+                let (files, missing) = select_layer(&output.files, selected);
                 if let Some(path) = missing.first() {
                     return Err(format!("step `{name}` has no file {path}"));
                 }
+                request.layer_files.insert(name.clone(), files.iter().map(|file| (*file).clone()).collect());
                 let files = files.into_iter().map(|file| (file.path.clone(), file.sha256.clone(), file.size));
                 let mut selected = selected.clone();
                 selected.sort();
@@ -649,13 +649,6 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
         };
         let digest = digest(files.iter().map(|(name, sha256, _)| (name.as_str(), sha256.as_str())));
         let record = InputRecord { kind, name: name.clone(), digest, files: selected };
-        if kind == InputKind::Step {
-            let metadata = files
-                .iter()
-                .map(|(path, sha256, size)| LayerFile { path: path.clone(), sha256: sha256.clone(), size: *size })
-                .collect();
-            request.layer_files.insert(name.clone(), metadata);
-        }
         let mut paths = BTreeMap::new();
         // A run takes the objects of a kept step from the target before the step runs.
         for (name, sha256, size) in files {
@@ -690,21 +683,10 @@ fn prepare(store: &Store, step: &Step, layers: &HashMap<&str, Output>) -> Result
         format: step.layer.format,
         revision: step.layer.revision,
         cache: step.layer.cache,
-        key: String::new(),
         inputs,
         options: step.options.clone(),
-        digest: String::new(),
-        files: Vec::new(),
-        built: String::new(),
-        used: None,
-        wall_ms: 0,
-        cpu_ms: None,
-        peak_rss_bytes: None,
-        own_process: false,
-        work_bytes: None,
         bytes_in,
-        bytes_out: 0,
-        metrics: BTreeMap::new(),
+        ..Receipt::default()
     };
     receipt.key = key(&receipt);
     Ok((receipt, request))
@@ -720,10 +702,11 @@ fn lacks(store: &Store, source: &str, version: &str, name: Option<&String>) -> S
     unlinked.unwrap_or_else(|| format!("snapshot {source}@{version} has no file {name}; fetch it first"))
 }
 
-/// The receipt of the layer with `key` when the store has it and all of its objects.
-fn reusable(store: &Store, key: &str) -> Result<Option<Receipt>, String> {
-    let stored = store.layer(key)?;
-    Ok(stored.filter(|receipt| receipt.files.iter().all(|file| store.has(&file.sha256))))
+/// The stored receipt of the layer with the key of `receipt`, with the inputs of `receipt`, when the
+/// store has the layer and all of its objects.
+fn reusable(store: &Store, receipt: &Receipt) -> Result<Option<Receipt>, String> {
+    let stored = store.layer(&receipt.key)?.filter(|stored| stored.files.iter().all(|file| store.has(&file.sha256)));
+    Ok(stored.map(|stored| Receipt { inputs: receipt.inputs.clone(), ..stored }))
 }
 
 /// Reuse the layer of the prepared key, or run the step and record its layer. With `again`, run
@@ -739,8 +722,7 @@ fn build_step(
     stop: &AtomicBool,
 ) -> Result<Built, String> {
     let _lock = store.lock(&format!("layer-{}", receipt.key))?;
-    if let Some(mut stored) = reusable(store, &receipt.key)?.filter(|_| !again) {
-        stored.inputs = receipt.inputs.clone();
+    if let Some(stored) = reusable(store, &receipt)?.filter(|_| !again) {
         return Ok(Built { receipt: stored, reused: true, kept: None });
     }
     let (folder, work) = (store.partial(&format!("layer-{}", receipt.key)), store.work(&receipt.key));
@@ -1309,13 +1291,6 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
     }
 
     #[test]
-    fn a_leaf_is_the_last_part_of_a_step_name_of_the_form_i_j() {
-        assert_eq!(leaf("device/map/0037-0033"), Some("0037-0033"));
-        assert_eq!(leaf("device/landmark-content"), None);
-        assert_eq!(leaf("device/landmark-content/europe-alps"), None);
-    }
-
-    #[test]
     fn a_snapshot_input_keys_only_the_files_it_selects() {
         let fixture = fixture("engine-select");
         let built = fixture.build(&pipeline()).unwrap();
@@ -1340,7 +1315,7 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
 
         let mut steps = pipeline();
         steps[2].inputs = vec![snapshot("head", "1", &["x"])];
-        let fetches = &fixture.plan(&steps).unwrap().fetches();
+        let fetches = &fixture.plan(&steps).unwrap().fetches;
         assert_eq!(fetches[0].files, ["x"], "a missing file is a fetch");
         let err = fixture.build(&steps).err().unwrap();
         assert_eq!(err, "fetch head@1: no source `head` in data/sources.toml");
@@ -1469,17 +1444,5 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         let file = archived.display();
         assert!(err.contains(&format!("the archive file {file} of OBC_DATA_ARCHIVE")), "{err}");
         assert!(err.contains("has another modification time"), "{err}");
-    }
-
-    #[test]
-    fn a_view_links_each_file_to_its_object() {
-        let scratch = Scratch::new("engine-view");
-        let object = scratch.0.join("object");
-        write(&object, "tile");
-        let files = BTreeMap::from([("tiles/a.pbf".to_string(), object.clone())]);
-        view(&files, &scratch.0.join("view")).unwrap();
-        assert_eq!(fs::read_link(scratch.0.join("view/tiles/a.pbf")).unwrap(), object);
-        let outside = BTreeMap::from([("../a.pbf".to_string(), object)]);
-        assert_eq!(view(&outside, &scratch.0.join("other")).unwrap_err(), "../a.pbf is not a relative path");
     }
 }

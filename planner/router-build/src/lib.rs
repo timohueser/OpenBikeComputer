@@ -97,14 +97,12 @@ impl Graph {
         layout.save("forbidden", self.forbidden)?;
         layout.save("forbidden_foot", self.forbidden_foot)?;
         self.cells.save(layout)?;
-        let path = layout.path(SETS)?;
-        std::fs::write(&path, self.sets.to_bytes()).map_err(|e| format!("{}: {e}", path.display()))
+        layout.write(SETS, &self.sets.to_bytes())
     }
 
     /// The graph that `save` saved, over the source objects `osm`.
     pub(crate) fn open(layout: &Layout, osm: source::Data, warnings: Vec<String>) -> Result<Self, String> {
-        let path = layout.path(SETS)?;
-        let sets = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let sets = layout.bytes(SETS)?;
         Ok(Graph {
             points: layout.open("points")?,
             node_ids: layout.open("node_ids")?,
@@ -547,13 +545,9 @@ impl Costs {
     /// Saves the dictionary, the columns of profile `i` as `<i>.bases`, `<i>.totals`, `<i>.turns`
     /// and `<i>.snap`, and `costs.json` with the profile IDs in their order.
     pub(crate) fn save(self, layout: &mut Layout) -> Result<(), String> {
-        let write = |name: &str, bytes: Vec<u8>| {
-            let path = layout.path(name)?;
-            std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))
-        };
-        write(Self::DICTIONARY, postcard::to_allocvec(&self.dictionary).expect("cost bases encode"))?;
+        layout.write(Self::DICTIONARY, &postcard::to_allocvec(&self.dictionary).expect("cost bases encode"))?;
         let ids: Vec<&str> = self.profiles.iter().map(|profile| profile.name.as_str()).collect();
-        write(Self::FILE, serde_json::to_vec(&serde_json::json!({"profiles": ids})).expect("JSON values"))?;
+        layout.write(Self::FILE, &serde_json::to_vec(&serde_json::json!({"profiles": ids})).expect("JSON values"))?;
         for (i, (costs, snap)) in self.roads.into_iter().zip(self.snap).enumerate() {
             layout.save(&format!("{i}.bases"), costs.bases)?;
             layout.save(&format!("{i}.totals"), costs.totals)?;
@@ -614,12 +608,9 @@ impl Costs {
     }
 
     pub(crate) fn open(layout: &Layout) -> Result<Self, String> {
-        let read = |name: &str| {
-            let path = layout.path(name)?;
-            std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
-        };
-        let dictionary = postcard::from_bytes(&read(Self::DICTIONARY)?).map_err(|e| format!("cost bases: {e}"))?;
-        let ids: serde_json::Value = serde_json::from_slice(&read(Self::FILE)?).map_err(|e| e.to_string())?;
+        let dictionary =
+            postcard::from_bytes(&layout.bytes(Self::DICTIONARY)?).map_err(|e| format!("cost bases: {e}"))?;
+        let ids: serde_json::Value = serde_json::from_slice(&layout.bytes(Self::FILE)?).map_err(|e| e.to_string())?;
         let ids = ids["profiles"].as_array().ok_or("costs.json lists no profiles")?;
         let names: Vec<&str> = ids.iter().filter_map(serde_json::Value::as_str).collect();
         let profiles = profiles(&names)?;
@@ -717,23 +708,18 @@ pub fn costs(graph: &Graph, topology: &Topology, profiles: &[Profile]) -> Result
     Ok(Costs { profiles: profiles.to_vec(), roads: costs, snap, dictionary: dictionary.into_values() })
 }
 
-/// The transitions of the roads with the (from, to) junctions `ends`: the roads that arrive at
-/// each junction times those that depart.
-pub fn turns(ends: impl Iterator<Item = (u32, u32)>, junctions: usize) -> u64 {
-    let [mut arriving, mut departing] = [(); 2].map(|_| Column::filled(junctions, 0u32));
-    for (from, to) in ends {
-        arriving.values_mut()[to as usize] += 1;
-        departing.values_mut()[from as usize] += 1;
-    }
-    arriving.values().iter().zip(departing.values()).map(|(&a, &d)| u64::from(a) * u64::from(d)).sum()
-}
-
 /// Prints the counts of the import, and fails when the 32-bit IDs of the package cannot number the
 /// roads and the transitions. The import checks them after walk 1, before the roads and their
 /// terrain. `ways` and `references` are the counts of the ways, `ends` the (from, to) junction of
 /// each road.
 pub fn check_counts((ways, references): (usize, usize), ends: &[(u32, u32)], junctions: usize) -> Result<(), String> {
-    let turns = turns(ends.iter().copied(), junctions);
+    // The transitions: the roads that arrive at each junction times those that depart.
+    let [mut arriving, mut departing] = [(); 2].map(|_| Column::filled(junctions, 0u32));
+    for &(from, to) in ends {
+        arriving.values_mut()[to as usize] += 1;
+        departing.values_mut()[from as usize] += 1;
+    }
+    let turns: u64 = arriving.values().iter().zip(departing.values()).map(|(&a, &d)| u64::from(a) * u64::from(d)).sum();
     let (r, j) = (ends.len() as u64, junctions as u64);
     eprintln!("Imported: {ways} ways, {references} node references, {r} directed roads, {turns} turns, {j} junctions");
     if r >= u64::from(u32::MAX) {

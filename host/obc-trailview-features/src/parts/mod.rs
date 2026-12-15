@@ -323,10 +323,6 @@ impl Opening {
         let dir = if self.end == 0 { d } else { [-d[0], -d[1]] };
         Opening { shift, s, p: q.p, dir, floor: q.z, ..self.clone() }
     }
-
-    pub fn heading(&self) -> f64 {
-        self.dir[1].atan2(self.dir[0])
-    }
 }
 
 /// The metres of the stretch of the chain from its end `end` that lies on the way there.
@@ -359,12 +355,32 @@ fn junction_shift(o: &Opening, tube: &Tube, others: &[(f64, Vec<[f64; 2]>)], b: 
     most
 }
 
-/// Metres from q to the segment a-b.
-pub(crate) fn segment_m(q: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+/// The metres from q to the segment a-b, and the share along it of the nearest point.
+pub(crate) fn nearest(q: [f64; 2], a: [f64; 2], b: [f64; 2]) -> (f64, f64) {
     let d = [b[0] - a[0], b[1] - a[1]];
     let l2 = d[0] * d[0] + d[1] * d[1];
     let t = if l2 > 0.0 { (((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / l2).clamp(0.0, 1.0) } else { 0.0 };
-    distance(q, [a[0] + t * d[0], a[1] + t * d[1]])
+    (distance(q, [a[0] + t * d[0], a[1] + t * d[1]]), t)
+}
+
+/// Metres from q to the segment a-b.
+pub(crate) fn segment_m(q: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    nearest(q, a, b).0
+}
+
+/// The root of i in a union-find forest, with its path halved.
+pub(crate) fn find(root: &mut [usize], mut i: usize) -> usize {
+    while root[i] != i {
+        root[i] = root[root[i]];
+        i = root[i];
+    }
+    i
+}
+
+/// A world point as latitude and longitude to five decimals, for a metric.
+pub(crate) fn lat_lon(p: [f64; 2]) -> String {
+    let [lat, lon] = crate::degrees(p);
+    format!("{lat:.5},{lon:.5}")
 }
 
 /// A number of metres to the millimetre, as a seam's holes hold it.
@@ -456,7 +472,7 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
                 at_end.get(&key(vertex)).into_iter().flatten().copied().filter(|w| w.0 != way_id as usize).collect();
             let arms: u32 = others.iter().map(|w| w.1).sum();
             tees += usize::from(others.iter().any(|w| w.1 >= 2));
-            let o = Opening {
+            let mut o = Opening {
                 tube: ti,
                 end: e,
                 way,
@@ -466,10 +482,9 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
                 p: vertex,
                 dir: [1.0, 0.0],
                 floor: 0.0,
-                others: 0,
-            };
-            let mut o = o.at(t, 0.0);
-            o.others = arms as usize;
+                others: arms as usize,
+            }
+            .at(t, 0.0);
             if t.heights && arms >= 2 {
                 let lines: Vec<(f64, Vec<[f64; 2]>)> = (others.iter())
                     .flat_map(|&(w, _)| {
@@ -479,7 +494,7 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
                     })
                     .collect();
                 let shift = junction_shift(&o, t, &lines, b);
-                o = Opening { others: o.others, ..o.at(t, shift) };
+                o = o.at(t, shift);
             }
             openings.push(o);
         }
@@ -496,9 +511,7 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
     let mut pushed = vec![0.0f64; openings.len()];
     let (rooms, mut decided, placed, not_whole, stands, at_rooms) = loop {
         let moved: Vec<Opening> = (openings.iter().zip(&pushed))
-            .map(
-                |(o, &m)| if m > o.shift { Opening { others: o.others, ..o.at(&tubes[o.tube], m) } } else { o.clone() },
-            )
+            .map(|(o, &m)| if m > o.shift { o.at(&tubes[o.tube], m) } else { o.clone() })
             .collect();
         let (rooms, mut openings) = rooms::rooms(tubes.clone(), moved, &lone, input);
         // A room draws only where its line lies in the bake's region, whose tiles hold its records; a tunnel of one way
@@ -576,22 +589,15 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
             .filter_map(|f| Some((f.1.get("front")?.split(' ').filter(|&x| x == "0").count(), f.2.points[0])))
             .filter(|f| f.0 > 0);
         let (count, places) = fronts.fold((0, Vec::new()), |(n, mut p), (k, at)| {
-            let [lat, lon] = crate::degrees(at);
-            p.push(format!("{lat:.5},{lon:.5}"));
+            p.push(lat_lon(at));
             (n + k, p)
         });
         m.insert("fronts_not_clear".into(), count.into());
         m.insert("fronts_not_clear_places".into(), places.into_iter().take(10).collect::<Vec<_>>().join("; ").into());
-        let places = stands.iter().take(10).map(|s| {
-            let [lat, lon] = crate::degrees(s.at);
-            format!("{lat:.5},{lon:.5}")
-        });
+        let places = stands.iter().take(10).map(|s| lat_lon(s.at));
         m.insert("heads_in_rooms_places".into(), places.collect::<Vec<_>>().join("; ").into());
         let touching = rooms::touching(&rooms, (&decided.floors, &decided.draws), &decided.half, input);
-        let places = touching.iter().take(10).map(|&p| {
-            let [lat, lon] = crate::degrees(p);
-            format!("{lat:.5},{lon:.5}")
-        });
+        let places = touching.iter().take(10).map(|&p| lat_lon(p));
         m.insert("rooms_that_touch".into(), touching.len().into());
         m.insert("rooms_that_touch_places".into(), places.collect::<Vec<_>>().join("; ").into());
         // The largest step of each room of lanes: the most that a lane's floor lies over the room's, and where.
@@ -610,10 +616,7 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
             "largest_steps".into(),
             json!({"to 0.5 m": band(-1.0, 0.5), "to 1.5 m": band(0.5, 1.5), "to 3 m": band(1.5, 3.0), "to 5 m": band(3.0, 5.0), "over 5 m": band(5.0, f64::INFINITY)}),
         );
-        let places = steps.iter().take(10).map(|&(up, p)| {
-            let [lat, lon] = crate::degrees(p);
-            format!("{lat:.5},{lon:.5} {up:.2} m")
-        });
+        let places = steps.iter().take(10).map(|&(up, p)| format!("{} {up:.2} m", lat_lon(p)));
         m.insert("largest_step_places".into(), places.collect::<Vec<_>>().join("; ").into());
     }
     Placed { metrics: decided.metrics, ..placed }
@@ -1052,11 +1055,6 @@ fn room(
         let part = Part { outer: false, points: vec![a.0.p, b.0.p], z: Some(vec![floors[0], floors[1]]), plan: None };
         features.push(("tunnel-tube", tube_tags, part));
     }
-}
-
-/// The openings of the rooms that draw: those that the device opens.
-pub(crate) fn built_openings(openings: &[Opening], draws: &[bool]) -> Vec<Opening> {
-    (openings.iter()).filter(|o| draws[o.tube]).cloned().collect()
 }
 
 /// The open ends of the openings: each way of an opening moved in along it, for the ground plan's `graph::build_open`.

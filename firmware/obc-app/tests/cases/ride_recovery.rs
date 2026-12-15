@@ -128,7 +128,7 @@ fn the_failed_repair_card_retries_without_a_reboot() {
     let mut outcomes = OutcomeSlots::new();
     outcomes.recorder.try_put(RecorderOutcome::Failed { token, error: RecorderError::Write }).unwrap();
     let mut facts = ExternalFacts::NONE;
-    let plan = crate::common::pass(&mut app, 2, &mut outcomes, &mut facts, None);
+    let plan = crate::common::pass(&mut app, 2, &mut outcomes, &mut facts);
     assert!(plan.effects.recorder.is_empty(), "the failure ordered nothing behind itself");
     assert!(matches!(app.top_screen(), Screen::RideRecovery(_)), "the card is back, with no warning over it");
 
@@ -172,7 +172,7 @@ fn the_failed_repair_card_retries_without_a_reboot() {
     let mut outcomes = OutcomeSlots::new();
     outcomes.recorder.try_put(RecorderOutcome::Discarded { token: retry.token() }).unwrap();
     let mut facts = ExternalFacts::NONE;
-    crate::common::pass(&mut app, 100_002, &mut outcomes, &mut facts, None);
+    crate::common::pass(&mut app, 100_002, &mut outcomes, &mut facts);
 
     // The same visible Start action records at once after repair, in the same boot.
     start_from_home(&mut app);

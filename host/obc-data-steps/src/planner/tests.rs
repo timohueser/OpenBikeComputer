@@ -99,27 +99,6 @@ fn multiple_areas_keep_each_request_and_use_the_union_bounds() {
 }
 
 #[test]
-fn a_partial_planner_is_refused_before_it_reads_inputs() {
-    let temp = temp("planner-parts");
-    let store = store(&temp, &[]);
-    for (parts, missing) in [
-        (&["routing"][..], "map, search"),
-        (&["device", "map", "search"][..], "routing"),
-        (&["trailview-features"][..], "map, routing, search"),
-    ] {
-        let mut inputs = inputs(AREA, &[]);
-        inputs.settings.layers = parts.iter().map(|part| part.to_string()).collect();
-        assert!(Planner.on(&inputs.settings));
-        let Err(Unplanned::Invalid(reason)) = Planner.status_steps(&root(), &inputs, &regions(), &store) else {
-            panic!("a partial planner must fail before asking for fetches");
-        };
-        assert!(reason.contains(&format!("This target lacks {missing}.")), "{reason}");
-        assert!(reason.contains("--add"), "{reason}");
-        assert!(inputs.requests.borrow().is_empty());
-    }
-}
-
-#[test]
 fn a_geofabrik_region_reads_its_newest_extract_and_the_tiles_of_its_bounds() {
     let temp = temp("planner-steps");
     let Err(Unplanned::NeedsFetch(wanted)) = Planner.steps(&root(), &inputs(AREA, &[]), &regions(), &store(&temp, &[]))
@@ -272,12 +251,74 @@ fn a_geofabrik_region_reads_its_newest_extract_and_the_tiles_of_its_bounds() {
 }
 
 #[test]
+fn road_updates_follow_navigation_while_scenery_can_catch_up_independently() {
+    use obc_data::engine::state::{state, Verdict};
+    let temp = temp("release-roads");
+    let store = store(&temp, &["2026-10-01"]);
+    let inputs = resolved(
+        inputs(AREA, &["trailview-features", "trailview-ground", "trailview-rules", "trailview-colour"]),
+        &regions(),
+        &store,
+    );
+    let steps = Planner.steps_with_tool(&root(), &inputs, &regions(), &store, Ok(())).unwrap().steps;
+    let mut served: std::collections::BTreeMap<_, _> =
+        steps.iter().map(|s| (s.name.clone(), crate::device::tests::declared(s, s.layer.format))).collect();
+    let empty = Store::at(temp.0.join("empty"));
+    let rules = Planner.refreshes();
+    let check = |states: &[obc_data::engine::state::LayerState], name: &str, expected, refresh: Option<&str>| {
+        let layer = states.iter().find(|s| s.layer == name).unwrap();
+        assert_eq!((layer.state, layer.refresh.as_deref()), (expected, refresh), "{name}: {:?}", layer.text);
+    };
+    let mut previous = served.clone();
+    for output in previous.values_mut() {
+        if let Some(read) = output.snapshots.get_mut(EXTRACTS) {
+            read.version = "2026-09-01".into();
+        }
+    }
+    let roads = state(&empty, &steps, &previous, rules).unwrap();
+    let release = previous.iter().map(|(name, output)| (name.as_str(), output)).collect();
+    let update = obc_data::engine::changes::update(&empty, &steps, &release, &[], rules).unwrap();
+    assert_eq!(update.plan.work.iter().filter(|b| b.step == "planner/osm/bounds").count(), 1);
+    for step in &steps {
+        if rules.iter().any(|rule| rule.layers.contains(&step.layer.name)) {
+            assert!(update.kept.contains_key(&step.name), "roads alone should keep {}", step.name);
+        }
+    }
+    for name in ["planner/basemap", "planner/routing", "planner/search", "planner/places", "planner/index"] {
+        check(&roads, name, Verdict::Stale, None);
+    }
+    check(&roads, "planner/terrain", Verdict::Ok, Some("terrain"));
+    for name in ["planner/trailview-features", "planner/trailview-ground"] {
+        check(&roads, name, Verdict::Ok, Some("trailview"));
+    }
+
+    // The release now has new roads, but its retained outputs still record the older input.
+    for rule in rules {
+        for output in served.values_mut().filter(|o| rule.layers.contains(&o.layer.as_str())) {
+            for input in output.inputs.iter_mut().filter(|i| i.name == rule.input) {
+                input.digest = "a".repeat(64);
+            }
+        }
+    }
+    assert!(state(&empty, &steps, &served, rules).unwrap().iter().all(|l| l.state == Verdict::Ok));
+    let terrain: Vec<_> = rules.iter().copied().filter(|r| r.name == "terrain").collect();
+    let refresh = state(&empty, &steps, &served, &terrain).unwrap();
+    check(&refresh, "planner/terrain", Verdict::Ok, Some("terrain"));
+    check(&refresh, "planner/routing", Verdict::Ok, None);
+    check(&refresh, "planner/trailview-features", Verdict::Stale, None);
+    check(&refresh, "planner/trailview-ground", Verdict::Stale, None);
+}
+
+#[test]
 fn each_step_belongs_to_the_layer_of_its_producer() {
     let temp = temp("planner-layers");
     let store = store(&temp, &["2026-10-01"]);
     let inputs = resolved(inputs(AREA, &OPTIONAL), &regions(), &store);
     crate::device::tests::with_model_areas(&store);
     let mut steps = Planner.steps(&root(), &inputs, &regions(), &store).unwrap().steps;
+    let routing = steps.iter().find(|step| step.name == "planner/routing").unwrap();
+    assert!(routing.inputs.iter().any(|i| matches!(i, Input::Step { name, .. } if name == "planner/osm/bounds")));
+    assert!(routing.inputs.iter().any(|i| matches!(i, Input::Snapshot { source, .. } if source == GLO30)));
     steps.extend(Device.steps_with_tool(&root(), &inputs, &regions(), &store, Ok(())).unwrap().steps);
     let layer = |name: &str| {
         let parts: Vec<&str> = name.split('/').collect();
@@ -332,7 +373,9 @@ fn each_step_belongs_to_the_layer_of_its_producer() {
     // landmark and peak content is compiled again from the `wiki` shards, which the target
     // holds; the TrailView ruleset step reads only the repository; the routing grid holds the
     // catalog cells of the route facts in another form, and the snow grid the snow archive of
-    // the route facts.
+    // the route facts; the landmark links come out of the ingest of the map of the leaf, and a
+    // new OSM bakes that map and its landmarks together, so only new landmark content alone
+    // bakes the map again.
     let mut unheld = Vec::new();
     for step in &steps {
         for input in &step.inputs {
@@ -357,6 +400,7 @@ fn each_step_belongs_to_the_layer_of_its_producer() {
         ("planner/trailview-region", "planner/trailview-rules"),
         ("planner/route-facts", "planner/routing"),
         ("planner/route-facts", "planner/snow"),
+        ("device/landmarks/0037-0032", "device/map/0037-0032"),
     ];
     assert_eq!(unheld, exempt, "a step reads files of another layer that no client reads");
 }
@@ -475,4 +519,58 @@ fn two_areas_far_apart_read_and_cut_only_their_ground() {
     let poly = "a\n1\n 179.5 51\n 180 51\n 180 52\n 179.5 52\n 179.5 51\nEND\n2\n -180 51\n -179.5 51\n -179.5 52\n -180 52\n -180 51\nEND\nEND\n";
     let areas = reach(&[Coverage::parse_poly(poly).unwrap()], [-180., 51., 180., 52.], 15_000.);
     assert!(areas.iter().all(|area| area[2] <= -179.0 || area[0] >= 179.0), "{areas:?}");
+}
+
+#[test]
+fn trailview_bake_uses_the_release_producers_without_the_other_products() {
+    let dir = temp("trailview-bake");
+    let store = store(&dir, &["2026-10-01"]);
+    let mut inputs = resolved(
+        inputs(AREA, &["trailview-features", "trailview-ground", "trailview-rules", "trailview-colour"]),
+        &regions(),
+        &store,
+    );
+    inputs.requests.borrow_mut().clear();
+    let plain = Planner::build(&root(), &inputs, &regions(), &store, Ok(()), Goal::TrailView).unwrap();
+    assert!(!inputs
+        .requests
+        .borrow()
+        .iter()
+        .any(|(s, _)| matches!(s.as_str(), "forest" | "snow" | "wiki" | "query-model" | "protomaps-basemaps")));
+    assert!(!plain.steps.iter().any(|s| matches!(s.name.as_str(), "planner/snow" | "planner/trailview-canopy")));
+
+    let forest = fixtures::prepared_manifest(
+        "forest",
+        crate::forest_reference::FORMAT,
+        [crate::forest_reference::path((534, 355))],
+    );
+    fetched(
+        &store,
+        "forest",
+        fixtures::DAY,
+        &[],
+        &[(obc_data::prepared::MANIFEST.into(), String::from_utf8(forest.canonical()).unwrap())],
+    );
+    inputs.settings.layers.extend(["trailview-canopy".into(), "snow".into()]);
+    let release = Planner.steps_with_tool(&root(), &inputs, &regions(), &store, Ok(())).unwrap();
+    inputs.settings.layers = vec!["canopy".into(), "snow".into()];
+    let mut preview = Planner::build(&root(), &inputs, &regions(), &store, Ok(()), Goal::TrailView).unwrap();
+    assert_eq!(preview.steps.len(), plain.steps.len() + 2);
+    for name in ["planner/snow", "planner/trailview-canopy"] {
+        assert!(preview.steps.iter().any(|s| s.name == name));
+    }
+    for &(name, files) in bake::PREVIEW_FILES {
+        let step = preview.steps.iter().find(|step| step.name == name).unwrap();
+        assert!(files.iter().all(|file| step.outputs.iter().any(|out| out == file)), "{name}");
+    }
+    for step in &mut preview.steps {
+        let name = step.name.as_str();
+        assert!(!name.starts_with("planner/routing") && !name.starts_with("planner/search"));
+        assert!(!name.ends_with("/grid") || name == "planner/terrain/grid");
+        let same = release.steps.iter().find(|s| s.name == name).unwrap();
+        // The release publishes grids rather than their source archives.
+        step.client = same.client.clone();
+        assert_eq!(obc_data::engine::recipe(same), obc_data::engine::recipe(step), "{name}");
+    }
+    obc_data::engine::plan::plan(&store, &preview.steps).unwrap();
 }

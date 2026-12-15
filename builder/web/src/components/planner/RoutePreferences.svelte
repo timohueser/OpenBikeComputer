@@ -28,7 +28,6 @@
 
     onMount(() => { regionProfiles().then(found => profiles = found, () => {}); });
 
-    export function focus() { button.focus(); }
 
     // All kinds on is any place, which the plan stores as no choice.
     function toggleStay(kind: Stay) {

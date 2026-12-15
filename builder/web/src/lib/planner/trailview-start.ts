@@ -9,6 +9,7 @@ import type { View } from '../trailview/view';
 import type { PlannerConfig } from './config';
 import { firstView, type Near } from './trailview-first';
 
+export { landmarkNames } from '../trailview/names';
 export { coverView } from '../trailview/still-view';
 
 let device: Promise<Gpu | undefined> | undefined;
@@ -64,7 +65,7 @@ export async function startTrailView(canvas: HTMLCanvasElement, config: PlannerC
     const gpu = await requestGpu();
     closed.throwIfAborted();
     if (!gpu) return undefined;
-    const engine = await TrailView.start(canvas, gpu, config, view, scaleOf(''), { ...pointer, tier, signal: closed, features });
+    const engine = await TrailView.start(canvas, gpu, config, view, scaleOf(''), { ...pointer, readDepth: true, tier, signal: closed, features });
     const moved = await first;
     closed.throwIfAborted();
     if (moved) engine.view = { ...engine.view, ...moved };

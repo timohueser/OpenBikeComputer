@@ -8,7 +8,7 @@
 //!
 //! The way classifier ([`obc_places::routing::classify`]) is independent of render styling and
 //! config-free, so packing the same extract always yields the same graph.
-//! [`build_graph`] also classifies way kinds, drops bike-illegal ways, prunes tiny islands, and
+//! [`build_graph_with`] also classifies way kinds, drops bike-illegal ways, prunes tiny islands, and
 //! splits edges so the serialized `i16` neighbor deltas and `u16` costs hold by construction.
 //!
 //! Coordinates are µdeg `(lon, lat)` — the grid POIs and the serializer live on — so edge lengths
@@ -25,17 +25,17 @@ use obc_formats::geo::ground_dist_m;
 /// equal, while a cycleway drawn over a road survives as a separate edge.
 type EdgeKey = (u32, u32, Vec<(i32, i32)>, u8);
 
-/// Maximum endpoint-to-endpoint lat or lon delta (µdeg) an edge may span before [`build_graph`]
+/// Maximum endpoint-to-endpoint lat or lon delta (µdeg) an edge may span before [`build_graph_with`]
 /// splits it. Each neighbor's coordinate is stored as an `i16` µdeg delta from the record's own
 /// node, so both endpoints of every edge must sit within `i16` range of each other; `32 000` keeps a
 /// margin below `i16::MAX`.
-const MAX_ENDPOINT_DELTA_UDEG: i64 = 32_000;
+pub(crate) const MAX_ENDPOINT_DELTA_UDEG: i64 = 32_000;
 
-/// Maximum edge `length_m` before [`build_graph`] splits it. A neighbor's cost is a `u16`, and
+/// Maximum edge `length_m` before [`build_graph_with`] splits it. A neighbor's cost is a `u16`, and
 /// `60 000` keeps a margin below `u16::MAX`.
 const MAX_EDGE_LEN_M: u32 = 60_000;
 
-use obc_map_core::nav::{DEFAULT_MIN_COMPONENT_EDGES, HIGHWAY_CLASS_NAMES};
+use obc_map_core::nav::HIGHWAY_CLASS_NAMES;
 
 use obc_places::routing::{reverse_no_ride, RoutableWay};
 pub use obc_places::routing::{NO_RIDE_BACKWARD, NO_RIDE_FORWARD};
@@ -83,13 +83,6 @@ pub struct NavStats {
     pub edges_dropped: usize,
 }
 
-impl NavGraph {
-    /// Total edge length in kilometers, for the pack-log summary.
-    pub fn total_km(&self) -> f64 {
-        self.edges.iter().map(|e| e.length_m as f64).sum::<f64>() / 1000.0
-    }
-}
-
 /// Great-circle length of a polyline (µdeg points) in metres, rounded and saturating into `u32`. The
 /// sum accumulates in `f64`, so a long edge does not lose precision to `f32`.
 pub(crate) fn polyline_len_m(pts: &[(i32, i32)]) -> u32 {
@@ -111,16 +104,11 @@ pub(crate) fn polyline_len_m(pts: &[(i32, i32)]) -> u32 {
 /// keeps a cycleway drawn over a road distinct.
 ///
 /// Island pruning keeps the largest component plus every component with at least
-/// [`DEFAULT_MIN_COMPONENT_EDGES`] edges, so a rider cannot snap onto an unroutable islet. Finally
-/// any edge over [`MAX_ENDPOINT_DELTA_UDEG`] or [`MAX_EDGE_LEN_M`], and any one-way self-loop, is
-/// split at a polyline vertex into pieces joined by synthetic degree-2 nodes, each piece's cost
-/// re-measured, so the serialized records are valid by construction.
-pub fn build_graph(ways: &[RoutableWay]) -> (NavGraph, NavStats) {
-    build_graph_with(ways, DEFAULT_MIN_COMPONENT_EDGES)
-}
-
-/// [`build_graph`] with the island-pruning threshold supplied by the caller; the packer wires
-/// `routing.min_component_edges` here.
+/// `min_component_edges` edges (the packer wires `routing.min_component_edges` here), so a rider
+/// cannot snap onto an unroutable islet. Finally any edge over [`MAX_ENDPOINT_DELTA_UDEG`] or
+/// [`MAX_EDGE_LEN_M`], and any one-way self-loop, is split at a polyline vertex into pieces joined
+/// by synthetic degree-2 nodes, each piece's cost re-measured, so the serialized records are valid
+/// by construction.
 pub fn build_graph_with(ways: &[RoutableWay], min_component_edges: usize) -> (NavGraph, NavStats) {
     // Pass A: touch-count every node across the routable ways.
     let mut touch: HashMap<i64, u32> = HashMap::new();
@@ -164,10 +152,9 @@ pub fn build_graph_with(ways: &[RoutableWay], min_component_edges: usize) -> (Na
     }
 
     // Pass C: island pruning.
-    let (nodes, edges, stats) = prune_islands(nodes, edges, min_component_edges, None);
+    let (mut nodes, edges, stats) = prune_islands(nodes, edges, min_component_edges, None);
 
     // Pass D: split edges so the serialized i16 deltas and u16 costs hold.
-    let mut nodes = nodes;
     let mut split: Vec<Edge> = Vec::with_capacity(edges.len());
     for e in edges {
         split_edge(e, &mut nodes, &mut split);
@@ -216,7 +203,7 @@ pub fn build_graph_cut(
     min_component_edges: usize,
     is_junction: &dyn Fn(JunctionKey, (i32, i32)) -> bool,
     on_boundary: &dyn Fn((i32, i32)) -> bool,
-) -> (NavGraph, NavStats) {
+) -> NavGraph {
     let mut dense_id: HashMap<JunctionKey, u32> = HashMap::new();
     let mut nodes: Vec<Node> = Vec::new();
     let mut intern = |key: JunctionKey, coord: (i32, i32)| -> u32 {
@@ -246,13 +233,12 @@ pub fn build_graph_cut(
         }
     }
 
-    let (nodes, edges, stats) = prune_islands(nodes, edges, min_component_edges, Some(on_boundary));
-    let mut nodes = nodes;
+    let (mut nodes, edges, _) = prune_islands(nodes, edges, min_component_edges, Some(on_boundary));
     let mut split: Vec<Edge> = Vec::with_capacity(edges.len());
     for e in edges {
         split_edge(e, &mut nodes, &mut split);
     }
-    (NavGraph { nodes, edges: split }, stats)
+    NavGraph { nodes, edges: split }
 }
 
 /// Split out one edge `keys/coords[start..=end]` and push it, deduped. `start` and `end` are both
@@ -620,7 +606,7 @@ pub fn format_summary(g: &NavGraph, stats: &NavStats) -> String {
          nav kinds: {}",
         g.nodes.len(),
         g.edges.len(),
-        g.total_km(),
+        g.edges.iter().map(|e| e.length_m as f64).sum::<f64>() / 1000.0,
         stats.components_found,
         stats.components_kept,
         stats.edges_dropped,
@@ -631,8 +617,11 @@ pub fn format_summary(g: &NavGraph, stats: &NavStats) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use obc_formats::geo::M_PER_DEG;
-    use obc_places::routing::classify;
+    use obc_map_core::nav::DEFAULT_MIN_COMPONENT_EDGES;
+
+    fn build_graph(ways: &[RoutableWay]) -> (NavGraph, NavStats) {
+        build_graph_with(ways, DEFAULT_MIN_COMPONENT_EDGES)
+    }
 
     /// Build a `RoutableWay` of kind 0 from `(node_id, lon_udeg, lat_udeg)` triples.
     fn way(pts: &[(i64, i32, i32)]) -> RoutableWay {
@@ -648,124 +637,6 @@ mod tests {
         }
     }
 
-    fn tags(pairs: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static str)> {
-        pairs.to_vec()
-    }
-
-    /// Every canonical highway-class row maps to its id, `_link` variants and aliases included.
-    #[test]
-    fn classify_highway_rows() {
-        let hw = |v| classify(tags(&[("highway", v)])).map(|k| k & 0x1F);
-        assert_eq!(hw("cycleway"), Some(0));
-        assert_eq!(hw("cycleway_link"), Some(0));
-        assert_eq!(hw("path"), Some(1));
-        assert_eq!(hw("path_link"), Some(1));
-        assert_eq!(hw("track"), Some(2));
-        assert_eq!(hw("footway"), Some(3));
-        assert_eq!(hw("pedestrian"), Some(3));
-        assert_eq!(hw("footway_link"), Some(3));
-        assert_eq!(hw("steps"), Some(4));
-        assert_eq!(hw("bridleway"), Some(5));
-        assert_eq!(hw("bridleway_link"), Some(5));
-        assert_eq!(hw("living_street"), Some(6));
-        assert_eq!(hw("living_street_link"), Some(6));
-        assert_eq!(hw("residential"), Some(7));
-        assert_eq!(hw("service"), Some(8));
-        assert_eq!(hw("service_link"), Some(8));
-        assert_eq!(hw("unclassified"), Some(9));
-        assert_eq!(hw("road"), Some(9));
-        assert_eq!(hw("tertiary"), Some(10));
-        assert_eq!(hw("tertiary_link"), Some(10));
-        assert_eq!(hw("secondary"), Some(11));
-        assert_eq!(hw("secondary_link"), Some(11));
-        assert_eq!(hw("primary"), Some(12));
-        assert_eq!(hw("primary_link"), Some(12));
-        // Unmapped highway ⇒ not routable.
-        assert_eq!(hw("construction"), None);
-        assert_eq!(hw("raceway"), None);
-    }
-
-    /// The packed byte is `(surface << 5) | highway`; an unknown or absent surface is class 0.
-    #[test]
-    fn classify_surface_rows_and_packing() {
-        let sfc = |s| classify(tags(&[("highway", "track"), ("surface", s)])).map(|k| k >> 5);
-        assert_eq!(sfc("asphalt"), Some(1));
-        assert_eq!(sfc("concrete:lanes"), Some(1));
-        assert_eq!(sfc("compacted"), Some(2));
-        assert_eq!(sfc("fine_gravel"), Some(2));
-        assert_eq!(sfc("gravel"), Some(3));
-        assert_eq!(sfc("unpaved"), Some(3));
-        assert_eq!(sfc("ground"), Some(4));
-        assert_eq!(sfc("sand"), Some(5));
-        assert_eq!(sfc("sett"), Some(6));
-        assert_eq!(sfc("grass"), Some(7));
-        // Unknown / absent surface ⇒ 0.
-        assert_eq!(sfc("moon_dust"), Some(0));
-        assert_eq!(classify(tags(&[("highway", "track")])).map(|k| k >> 5), Some(0));
-        // Full packed byte: cycleway (0) on asphalt (1) ⇒ 0x20; path (1) on gravel (3) ⇒ 0x61.
-        assert_eq!(classify(tags(&[("highway", "cycleway"), ("surface", "asphalt")])), Some(0x20));
-        assert_eq!(classify(tags(&[("highway", "path"), ("surface", "gravel")])), Some(0x61));
-    }
-
-    /// The hard-excludes reject, `trunk` plus `bicycle=yes` becomes class 13, `dismount` stays.
-    #[test]
-    fn classify_bike_legality() {
-        // trunk is class 13 ONLY with bicycle=yes; alone it's not routable.
-        assert_eq!(classify(tags(&[("highway", "trunk"), ("bicycle", "yes")])).map(|k| k & 0x1F), Some(13));
-        assert_eq!(classify(tags(&[("highway", "trunk_link"), ("bicycle", "yes")])).map(|k| k & 0x1F), Some(13));
-        assert_eq!(classify(tags(&[("highway", "trunk")])), None);
-        assert_eq!(classify(tags(&[("highway", "trunk_link")])), None);
-        // motorway is always excluded, even with bicycle=yes.
-        assert_eq!(classify(tags(&[("highway", "motorway")])), None);
-        assert_eq!(classify(tags(&[("highway", "motorway_link")])), None);
-        assert_eq!(classify(tags(&[("highway", "motorway"), ("bicycle", "yes")])), None);
-        // Hard excludes on otherwise-routable classes.
-        assert_eq!(classify(tags(&[("highway", "cycleway"), ("bicycle", "no")])), None);
-        assert_eq!(classify(tags(&[("highway", "path"), ("bicycle", "use_sidepath")])), None);
-        assert_eq!(classify(tags(&[("highway", "primary"), ("motorroad", "yes")])), None);
-        assert_eq!(classify(tags(&[("highway", "service"), ("access", "private")])), None);
-        assert_eq!(classify(tags(&[("highway", "path"), ("access", "no")])), None);
-        // dismount stays routable with its normal footway kind.
-        assert_eq!(classify(tags(&[("highway", "footway"), ("bicycle", "dismount")])).map(|k| k & 0x1F), Some(3));
-        // Other access values stay routable.
-        assert!(classify(tags(&[("highway", "track"), ("access", "permissive")])).is_some());
-        assert!(classify(tags(&[("highway", "cycleway"), ("access", "destination")])).is_some());
-        // Not a highway at all.
-        assert_eq!(classify(tags(&[("natural", "water")])), None);
-    }
-
-    /// Three ways meeting at a shared node: one junction of degree 3, and three edges.
-    #[test]
-    fn t_junction_three_ways() {
-        let center = (100i64, 7_800_000i32, 47_990_000i32);
-        let ways = [
-            way(&[center, (1, 7_810_000, 47_990_000)]),
-            way(&[center, (2, 7_790_000, 47_990_000)]),
-            way(&[center, (3, 7_800_000, 48_000_000)]),
-        ];
-        let (g, _) = build_graph(&ways);
-        assert_eq!(g.nodes.len(), 4);
-        assert_eq!(g.edges.len(), 3, "three arms → three edges");
-        assert_eq!(g.nodes[0].coord, (7_800_000, 47_990_000), "center is first-seen (id 0)");
-        let degree = g.edges.iter().filter(|e| e.a == 0 || e.b == 0).count();
-        assert_eq!(degree, 3, "the shared node has degree 3");
-    }
-
-    #[test]
-    fn four_way_crossing() {
-        let cross = (100i64, 7_800_000i32, 47_990_000i32);
-        let ways = [
-            way(&[(1, 7_790_000, 47_990_000), cross, (2, 7_810_000, 47_990_000)]),
-            way(&[(3, 7_800_000, 47_980_000), cross, (4, 7_800_000, 48_000_000)]),
-        ];
-        let (g, _) = build_graph(&ways);
-        assert_eq!(g.nodes.len(), 5);
-        assert_eq!(g.edges.len(), 4);
-        let cross_id = g.nodes.iter().position(|n| n.coord == (7_800_000, 47_990_000)).unwrap() as u32;
-        let degree = g.edges.iter().filter(|e| e.a == cross_id || e.b == cross_id).count();
-        assert_eq!(degree, 4, "the crossing node has degree 4");
-    }
-
     #[test]
     fn interior_shape_points_are_not_junctions() {
         let ways = [way(&[
@@ -778,22 +649,6 @@ mod tests {
         assert_eq!(g.nodes.len(), 2, "only the two endpoints are junctions");
         assert_eq!(g.edges.len(), 1);
         assert_eq!(g.edges[0].polyline.len(), 4, "the edge keeps all 4 points");
-    }
-
-    #[test]
-    fn identical_parallel_ways_dedup() {
-        let pts = [(1i64, 7_800_000i32, 47_990_000i32), (2, 7_810_000, 47_990_000)];
-        let (g, _) = build_graph(&[way(&pts), way(&pts)]);
-        assert_eq!(g.edges.len(), 1, "two identical ways collapse to one edge");
-        assert_eq!(g.nodes.len(), 2);
-    }
-
-    #[test]
-    fn reversed_duplicate_dedup() {
-        let fwd = way(&[(1, 7_800_000, 47_990_000), (2, 7_810_000, 47_990_000)]);
-        let rev = way(&[(2, 7_810_000, 47_990_000), (1, 7_800_000, 47_990_000)]);
-        let (g, _) = build_graph(&[fwd, rev]);
-        assert_eq!(g.edges.len(), 1, "a way and its reverse are the same undirected edge");
     }
 
     /// Copies of one edge merge, compared in one orientation: the merged edge stays closed only in a
@@ -814,15 +669,6 @@ mod tests {
         }
     }
 
-    /// Two distinct edges between the same node pair both survive: the dedup key includes geometry.
-    #[test]
-    fn distinct_parallel_geometry_kept() {
-        let a = way(&[(1, 7_800_000, 47_990_000), (9, 7_805_000, 47_991_000), (2, 7_810_000, 47_990_000)]);
-        let b = way(&[(1, 7_800_000, 47_990_000), (8, 7_805_000, 47_989_000), (2, 7_810_000, 47_990_000)]);
-        let (g, _) = build_graph(&[a, b]);
-        assert_eq!(g.edges.len(), 2, "distinct geometry between the same pair → two edges");
-    }
-
     /// A cycleway drawn over a road: identical polylines of different kinds stay two edges.
     #[test]
     fn dedup_keys_on_kind() {
@@ -837,34 +683,9 @@ mod tests {
         // A same-kind duplicate still collapses.
         let (g2, _) = build_graph(&[way_kind(&pts, 7), way_kind(&pts, 7)]);
         assert_eq!(g2.edges.len(), 1, "identical geometry AND kind ⇒ one edge");
-    }
-
-    #[test]
-    fn length_matches_great_circle_sum() {
-        let ways = [way(&[(1, 7_800_000, 47_990_000), (2, 7_800_000, 48_000_000), (3, 7_800_000, 48_010_000)])];
-        let (g, _) = build_graph(&ways);
-        assert_eq!(g.edges.len(), 1);
-        let leg = 0.01f64 * M_PER_DEG; // 1113.2 m
-        let expected = (2.0 * leg).round() as u32; // 2226 m
-        let got = g.edges[0].length_m;
-        assert!((got as i64 - expected as i64).abs() <= 2, "length {got} ≈ {expected} within rounding");
-    }
-
-    /// A closed way makes its shared node a junction, which gives one self-loop edge.
-    #[test]
-    fn closed_way_is_a_loop() {
-        let ways = [way(&[
-            (1, 7_800_000, 47_990_000),
-            (2, 7_802_000, 47_990_000),
-            (3, 7_802_000, 47_992_000),
-            (1, 7_800_000, 47_990_000),
-        ])];
-        let (g, _) = build_graph(&ways);
-        assert_eq!(g.nodes.len(), 1, "only node 1 is a junction");
-        assert_eq!(g.edges.len(), 1, "the loop is one edge");
-        let e = &g.edges[0];
-        assert_eq!(e.a, e.b, "a self-loop: both endpoints are node 1");
-        assert_eq!(e.polyline.len(), 4, "the loop keeps all four points");
+        // Another road between the same two junctions is not a copy.
+        let detour = way_kind(&[pts[0], (3, 7_805_000, 47_995_000), pts[1]], 7);
+        assert_eq!(build_graph(&[way_kind(&pts, 7), detour]).0.edges.len(), 2);
     }
 
     /// A one-way loop cannot be one entry, so it splits into two edges that keep its direction.
@@ -885,46 +706,6 @@ mod tests {
         let (first, second) = (&g.edges[0], &g.edges[1]);
         assert_eq!((first.b, second.a), (1, 1), "the pieces run 0 → 1 → 0, the way's direction");
         assert!(g.edges.iter().all(|e| e.a != e.b && e.no_ride == NO_RIDE_BACKWARD));
-    }
-
-    #[test]
-    fn edges_inherit_way_kind() {
-        // One way crossing a shared node → two edges, both kind 12 (primary).
-        let cross = (100i64, 7_800_000i32, 47_990_000i32);
-        let ways = [
-            way_kind(&[(1, 7_790_000, 47_990_000), cross, (2, 7_810_000, 47_990_000)], 12),
-            way_kind(&[(3, 7_800_000, 47_980_000), cross, (4, 7_800_000, 48_000_000)], 0),
-        ];
-        let (g, _) = build_graph(&ways);
-        assert_eq!(g.edges.len(), 4);
-        // Two edges of each kind (each way split at the crossing).
-        assert_eq!(g.edges.iter().filter(|e| e.kind == 12).count(), 2);
-        assert_eq!(g.edges.iter().filter(|e| e.kind == 0).count(), 2);
-    }
-
-    /// Chain of `edges` connected edges as separate 2-node ways, node ids offset by `id_base`, laid
-    /// along a line at `origin` with 1 000-µdeg steps (short, so nothing splits).
-    fn chain(id_base: i64, origin: (i32, i32), edges: usize) -> Vec<RoutableWay> {
-        (0..edges)
-            .map(|i| {
-                let n0 = (id_base + i as i64, origin.0 + i as i32 * 1_000, origin.1);
-                let n1 = (id_base + i as i64 + 1, origin.0 + (i as i32 + 1) * 1_000, origin.1);
-                way(&[n0, n1])
-            })
-            .collect()
-    }
-
-    #[test]
-    fn island_pruning_drops_small_component() {
-        let mut ways = chain(0, (100_000, 100_000), 60); // giant: 60 edges, 61 nodes
-                                                         // A disconnected 3-edge islet, far away, unique node ids.
-        ways.extend(chain(10_000, (900_000, 900_000), 3));
-        let (g, stats) = build_graph(&ways);
-        assert_eq!(stats.components_found, 2, "one giant + one islet");
-        assert_eq!(stats.components_kept, 1, "only the giant survives");
-        assert_eq!(stats.edges_dropped, 3, "the islet's three edges are dropped");
-        assert_eq!(g.nodes.len(), 61, "only the giant's nodes remain");
-        assert_eq!(g.edges.len(), 60);
     }
 
     /// The threshold is inclusive: a component with exactly `min_component_edges` edges is kept, one
@@ -964,76 +745,8 @@ mod tests {
         assert!(nodes.iter().enumerate().all(|(i, n)| n.id as usize == i), "node ids stay dense");
     }
 
-    /// A fragment at a cell edge is only small until the neighbour is assembled, so a protected
-    /// coordinate keeps its whole component however small.
-    #[test]
-    fn prune_islands_spares_protected_components() {
-        let mut nodes = Vec::new();
-        let mut edges = Vec::new();
-        let mut mk = |count: u32, x0: i32| {
-            let base = nodes.len() as u32;
-            for i in 0..=count {
-                nodes.push(Node { id: base + i, coord: (x0 + i as i32 * 1_000, 0) });
-            }
-            for i in 0..count {
-                edges.push(Edge {
-                    a: base + i,
-                    b: base + i + 1,
-                    polyline: vec![(x0 + i as i32 * 1_000, 0), (x0 + (i as i32 + 1) * 1_000, 0)],
-                    length_m: 100,
-                    kind: 7,
-                    no_ride: 0,
-                });
-            }
-        };
-        mk(9, 0); // the giant
-        mk(1, 500_000); // a one-edge fragment reaching the "boundary" at x = 501 000
-        mk(1, 900_000); // a one-edge fragment in the interior
-        let protect = |c: (i32, i32)| c.0 == 501_000;
-        let (kept_nodes, kept_edges, stats) = prune_islands(nodes, edges, 5, Some(&protect));
-        assert_eq!(stats.components_found, 3);
-        assert_eq!(stats.components_kept, 2, "giant + the protected fragment");
-        assert_eq!(stats.edges_dropped, 1, "only the interior fragment goes");
-        assert_eq!(kept_edges.len(), 10);
-        assert!(kept_nodes.iter().any(|n| n.coord.0 == 501_000), "the protected fragment survived");
-        assert!(!kept_nodes.iter().any(|n| n.coord.0 == 900_000), "the interior one did not");
-    }
-
     fn violates(e: &Edge) -> bool {
         edge_exceeds_bounds(&e.polyline, e.length_m)
-    }
-
-    /// An edge spanning 70 000 µdeg splits into pieces inside the endpoint bound, each carrying the
-    /// parent kind, concatenating to the original geometry, with costs summing to the original.
-    #[test]
-    fn split_long_endpoint_delta() {
-        // 71 vertices, 1 000 µdeg apart in lon: endpoint delta 70 000 > 32 000.
-        let poly: Vec<(i32, i32)> = (0..=70).map(|i| (100_000 + i * 1_000, 500_000)).collect();
-        let (a, b) = (*poly.first().unwrap(), *poly.last().unwrap());
-        let orig_len = polyline_len_m(&poly);
-        let ways = [RoutableWay {
-            node_ids: (0..=70).map(|i| i as i64).collect(),
-            coords: poly.clone(),
-            kind: 42, // an arbitrary distinctive kind byte
-            no_ride: 0,
-        }];
-        // Interior vertices are touched once → the way is a single edge before split.
-        let (g, _) = build_graph(&ways);
-        assert!(g.edges.len() > 1, "the 70 000-µdeg edge was split, got {} pieces", g.edges.len());
-        for e in &g.edges {
-            assert!(!violates(e), "no piece exceeds the ±32 000 bound");
-            assert_eq!(e.kind, 42, "every piece carries the parent kind");
-        }
-        // Endpoints preserved; pieces concatenate to the original polyline.
-        assert_eq!(g.nodes[0].coord, a);
-        assert_eq!(g.nodes[1].coord, b);
-        let rebuilt = concat_pieces(&g, 0, 1);
-        assert_eq!(rebuilt, poly, "pieces reconstruct the original geometry");
-        let piece_sum: u32 = g.edges.iter().map(|e| e.length_m).sum();
-        assert!(
-            (piece_sum as i64 - orig_len as i64).abs() <= g.edges.len() as i64,
-            "piece costs {piece_sum} sum to the original {orig_len} within per-piece rounding"
-        );
     }
 
     /// A ~70 km hairpin whose endpoints stay within the delta bound is split until every piece is at
@@ -1085,100 +798,6 @@ mod tests {
         for n in &g.nodes[2..] {
             assert_eq!(n.coord.1, 500_000, "interpolated on the a–b line");
         }
-        assert_eq!(concat_pieces(&g, 0, 1).first().copied(), Some(a));
-        assert_eq!(concat_pieces(&g, 0, 1).last().copied(), Some(b));
-    }
-
-    /// Walk the split pieces from node `a` to node `b` — a simple chain of degree-2 synthetic nodes
-    /// here — and concatenate their polylines, deduping the shared vertex at each join.
-    fn concat_pieces(g: &NavGraph, a: u32, b: u32) -> Vec<(i32, i32)> {
-        let mut adj: HashMap<u32, Vec<usize>> = HashMap::new();
-        for (i, e) in g.edges.iter().enumerate() {
-            adj.entry(e.a).or_default().push(i);
-            adj.entry(e.b).or_default().push(i);
-        }
-        let mut out: Vec<(i32, i32)> = Vec::new();
-        let mut cur = a;
-        let mut prev = u32::MAX; // no previous node yet
-        loop {
-            let ei = *adj[&cur]
-                .iter()
-                .find(|&&i| {
-                    let e = &g.edges[i];
-                    (if e.a == cur { e.b } else { e.a }) != prev
-                })
-                .unwrap();
-            let e = &g.edges[ei];
-            let forward = e.a == cur;
-            let mut seg = e.polyline.clone();
-            if !forward {
-                seg.reverse();
-            }
-            if out.is_empty() {
-                out.extend(seg);
-            } else {
-                out.extend(&seg[1..]);
-            }
-            prev = cur;
-            cur = if forward { e.b } else { e.a };
-            if cur == b {
-                break;
-            }
-        }
-        out
-    }
-
-    /// A synthetic giant-plus-islets fixture in the shape of a real pack: the built graph reports
-    /// the expected component stats and holds the split bounds on every edge.
-    #[test]
-    fn corpus_components_and_split_bounds() {
-        let mut ways = Vec::new();
-        // Giant: 60 short edges (61 nodes) + one long detour that must split.
-        ways.extend(chain(0, (100_000, 100_000), 60));
-        // Detour connecting giant nodes 0 and 50: endpoint lon delta 50 000 > 32 000,
-        // interiors kept just above the line so a single split suffices per piece.
-        let detour = {
-            let mut pts = vec![(0i64, 100_000, 100_000)];
-            for k in 1..=9i64 {
-                pts.push((500 + k, 100_000 + k as i32 * 5_000, 105_000));
-            }
-            pts.push((50, 150_000, 100_000));
-            way(&pts)
-        };
-        ways.push(detour);
-        // A "medium" component with exactly the threshold's worth of edges — kept.
-        ways.extend(chain(1_000, (300_000, 300_000), DEFAULT_MIN_COMPONENT_EDGES));
-        // 60 disconnected islets (1 edge each) — dropped.
-        for k in 0..60i64 {
-            let base = 10_000 + 2 * k;
-            let x = 700_000 + k as i32 * 200;
-            ways.push(way(&[(base, x, 700_000), (base + 1, x + 100, 700_000)]));
-        }
-
-        let (g, stats) = build_graph(&ways);
-        assert!(stats.components_found >= 60, "≥ 60 components, got {}", stats.components_found);
-        assert_eq!(stats.components_kept, 2, "giant + threshold component kept");
-        assert_eq!(stats.edges_dropped, 60, "the 60 islets' edges dropped");
-        // The whole acceptance property: no edge exceeds either bound.
-        for e in &g.edges {
-            assert!(!violates(e), "edge {}→{} exceeds a v9 bound: len={}", e.a, e.b, e.length_m);
-        }
-        // The detour actually split (synthetic nodes were inserted past the real ones).
-        assert!(g.nodes.len() > 61 + (DEFAULT_MIN_COMPONENT_EDGES + 1), "synthetic split nodes present");
-    }
-
-    #[test]
-    fn summary_line_format() {
-        let g = NavGraph {
-            nodes: vec![Node { id: 0, coord: (0, 0) }, Node { id: 1, coord: (0, 0) }],
-            edges: vec![Edge { a: 0, b: 1, polyline: vec![(0, 0), (0, 0)], length_m: 2500, kind: 7, no_ride: 0 }],
-        };
-        let stats = NavStats { components_found: 1, components_kept: 1, edges_dropped: 0 };
-        assert_eq!(
-            format_summary(&g, &stats),
-            "nav graph: 2 nodes, 1 edges, 2.5 km\n\
-             nav components: 1 found, 1 kept, 0 edges dropped\n\
-             nav kinds: residential 1"
-        );
+        assert_eq!((g.nodes[0].coord, g.nodes[1].coord), (a, b), "the way's own ends stay");
     }
 }

@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
-import { dispatcher, lastStep, placesOf } from '../dispatch.mjs';
+import { dispatcher, lastStep } from '../dispatch.mjs';
 import { PIXEL, folder, service } from './support.mjs';
 
 const CLI = new URL('../cli.mjs', import.meta.url).pathname;
@@ -77,10 +77,10 @@ test('the dispatcher fills its slots, and rests after a session that ends withou
         await hub.owner('POST', '/api/units/region/alps/start', {});
         await hub.owner('POST', '/api/units/region/taiga/start', { model: 'astra-high' });
         // A session that blocks its unit did its work; one that only ends did not.
-        const works = ['node', '-e', `fetch('${hub.origin}/api/units/{unit}/block', { method: 'POST', headers: { authorization: 'Basic ${btoa('x:agent')}' }, body: JSON.stringify({ by: process.env.OBC_TUNE_BY, reason: '{prompt} ' + process.env.OBC_TUNE_TARGET }) })`];
+        const works = ['node', '-e', `fetch('${hub.origin}/api/units/{unit}/block', { method: 'POST', headers: { authorization: 'Basic ${btoa('x:agent')}' }, body: JSON.stringify({ by: process.env.OBC_TUNE_BY, reason: '{prompt}' }) })`];
         let clock = 0;
         const dirs = [];
-        const { tick, running } = dispatcher({ slots: 2, places: placesOf('tune-1=http://127.0.0.1:8720/planner/catalog.json tune-2=http://127.0.0.1:8730/planner/catalog.json'), agents: { claude: { run: ['node', '-e', '0'] }, 'astra-high': { run: works } }, now: () => clock, worktree: unit => (dirs.push(unit), folder()) });
+        const { tick, running } = dispatcher({ slots: 2, agents: { claude: { run: ['node', '-e', '0'] }, 'astra-high': { run: works } }, now: () => clock, worktree: unit => (dirs.push(unit), folder()) });
         /** One round of the dispatcher at `minutes`, then the end of each session that it started. */
         const round = async minutes => {
             clock = minutes * 60_000;
@@ -100,7 +100,7 @@ test('the dispatcher fills its slots, and rests after a session that ends withou
 
         assert.deepEqual(await round(1), [], 'a session ended early: no session starts for five minutes');
         const taiga = (await units())['region/taiga'];
-        assert.deepEqual([taiga.status, taiga.reason], ['blocked', 'Work on tune unit region/taiga with the tune skill. tune-2'], 'the Codex row ran, with the prompt of the unit and the target of its slot');
+        assert.deepEqual([taiga.status, taiga.reason], ['blocked', 'Work on tune unit region/taiga with the tune skill. Use the scene directory from the brief for any bakes.'], 'the Codex row ran, with the prompt of the unit');
         assert.match(taiga.by, /^astra-high in slot 2 of the dispatcher$/);
         assert.equal((await units())['region/alps'].status, 'queued');
 
@@ -134,7 +134,7 @@ test('the dispatcher starts a waiting region before an older unit of another kin
 });
 
 test('countries run in the light slots beside the regions, and Claude checks the round that Codex wrote', async () => {
-    const hub = await service();
+    const hub = { ...(await service()), scratch: folder() };
     process.env.OBC_TUNE_HUB = hub.origin;
     process.env.OBC_TUNE_TOKEN = 'agent';
     try {
@@ -144,7 +144,10 @@ test('countries run in the light slots beside the regions, and Claude checks the
         await first.tick();
         assert.deepEqual([...first.running].map(([unit, session]) => [unit, session.agent, session.slot]),
             [['region/alps', 'claude', 1], ['country/ch', 'astra-high', 2], ['country/at', 'astra-high', 3]], 'one region in its slot, and two countries beside it');
-        assert.equal((await hub.owner('GET', '/api/state')).units['region/taiga'].status, 'queued', 'a free light slot takes no region: it has no data target');
+        assert.equal((await hub.owner('GET', '/api/state')).units['region/taiga'].status, 'queued', 'a light slot takes no region');
+        const brief = (sessions, unit) => tune(hub, sessions.running.get(unit).by, 'brief', unit);
+        assert.doesNotMatch(await brief(first, 'country/ch'), /Scene directory/);
+        assert.ok((await brief(first, 'region/alps')).includes(join(hub.scratch, 'region-alps/scenes')));
 
         const by = first.running.get('country/ch').by;
         await hub.agent('POST', '/api/units/country/ch/rounds', { by, notes: 'swissTLM3D, open.', images: [] });
@@ -158,6 +161,7 @@ test('countries run in the light slots beside the regions, and Claude checks the
         assert.deepEqual([...third.running].map(([unit, session]) => [unit, session.agent, session.slot]).sort(),
             [['country/ch', 'claude', 1], ['region/taiga', 'claude', 2]], 'the check keeps number 1 and fills the one light slot; a region takes the number that is free, and no second one shares a number');
         assert.equal((await hub.owner('GET', '/api/state')).units['country/ch'].phase, 'check');
+        assert.ok((await brief(third, 'region/taiga')).includes(join(hub.scratch, 'region-taiga/scenes')));
     } finally {
         await hub.close();
     }

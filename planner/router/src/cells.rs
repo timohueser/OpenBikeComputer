@@ -45,7 +45,7 @@ const KINDS: [Kind; 9] = [
     Kind::Unclear,
 ];
 
-fn invalid(what: &str) -> Error {
+pub(crate) fn invalid(what: impl std::fmt::Display) -> Error {
     Error::InvalidData(format!("Invalid route cell data: {what}"))
 }
 
@@ -269,10 +269,6 @@ impl<'a> Directory<'a> {
             return Err(invalid("cell records out of order"));
         }
         Ok(directory)
-    }
-
-    pub fn bytes(&self) -> &'a [u8] {
-        self.bytes
     }
 
     pub fn len(&self) -> usize {
@@ -506,7 +502,6 @@ pub struct Topology<'a> {
     bytes: &'a [u8],
     pub cells: u32,
     pub roads: u32,
-    pub turns: u32,
     pub upper: u32,
     upper_at: u32,
 }
@@ -514,8 +509,7 @@ pub struct Topology<'a> {
 impl<'a> Topology<'a> {
     pub fn new(bytes: &'a [u8]) -> Result<Self> {
         let field = |k: u64| u32_at(bytes, 4 * k);
-        let view =
-            Self { bytes, cells: field(0)?, roads: field(1)?, turns: field(2)?, upper: field(3)?, upper_at: field(4)? };
+        let view = Self { bytes, cells: field(0)?, roads: field(1)?, upper: field(3)?, upper_at: field(4)? };
         within(bytes, PART_HEADER as u64, view.cells.into(), TOPOLOGY_RECORD as u64)?;
         within(bytes, view.upper_at.into(), view.upper.into(), UPPER_RECORD as u64)?;
         Ok(view)

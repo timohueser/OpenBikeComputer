@@ -17,11 +17,12 @@ use obc_app::dfu::{clamp, DfuFailure, DfuInstallError, DfuScanError, DfuScanRepo
 use obc_app::navigator::NavigatorOutcome;
 use obc_app::screen::Screen;
 use obc_app::{App, AppState, Gesture, Mode, RecorderIntent, RideSummary, RouteSummary, TripInput};
-use obc_formats::io::{ByteSink, SliceSource};
+use obc_formats::io::SliceSource;
 use obc_host_core::trace::{
-    FeederCall, FeederKind, NormalizationSeed, ObjectKey, ObjectKind, RevisionKey, ScenarioStep, TimeKey, TraceInput,
-    TraceRecorder, TraceScenario, TraceSink,
+    FeederCall, FeederKind, ObjectKey, ObjectKind, RevisionKey, ScenarioStep, TraceInput, TraceRecorder, TraceScenario,
+    TraceSink,
 };
+use obc_host_core::VecSink;
 use obc_map_scene::BBox;
 use obc_ports::{Fix, InputClock, LocationSource, RideClock, Sensors};
 use obc_route::{gpx_to_obcr, NavError, RouteIndex, RouteReader};
@@ -406,10 +407,8 @@ impl CorpusState {
         self.app.tick(RideClock(0), Sensors::new(&mut location), Some(&reader));
     }
 
-    /// Report the card this fixture's repositories are, through one real pass — the level that
-    /// admits a catalog mutation, a route plan and a ride recording. A fresh `App` has never been
-    /// told it has a store, and `Capabilities` is the pass before's level, so this has to run before
-    /// any gesture that depends on one.
+    /// Report the card this fixture's repositories are, through one real pass. A fresh `App` has
+    /// never been told it has a store, so this has to run before any gesture that depends on one.
     pub fn mount_store(&mut self) {
         struct NoFix;
         impl LocationSource for NoFix {
@@ -741,9 +740,8 @@ pub fn visible_state(app: &App, settings_revision: u16, delete_attempts: u16) ->
     }
 }
 
-/// Every platform capability — the fixture device implements all of them.
-pub const EVERY_CAPABILITY: PlatformSupport =
-    PlatformSupport { detour: true, settings_persistence: true, dfu: true, bonding: true, storage_space_report: true };
+/// The fixture device implements everything the platform support names.
+pub const EVERY_CAPABILITY: PlatformSupport = PlatformSupport { bonding: true };
 
 /// The identity the fixture store commits a finalized ride under. It never joins the resident
 /// catalog — the corpus's repositories are a fixed set — so it is only ever the `ride` a
@@ -791,22 +789,6 @@ pub fn ride(name: &str) -> RideSummary {
     summary
 }
 
-#[derive(Default)]
-struct TestSink(Vec<u8>);
-
-impl ByteSink for TestSink {
-    fn write(&mut self, bytes: &[u8]) -> Result<(), obc_formats::io::Error> {
-        self.0.extend_from_slice(bytes);
-        Ok(())
-    }
-
-    fn patch_at(&mut self, offset: u32, bytes: &[u8]) -> Result<(), obc_formats::io::Error> {
-        let start = offset as usize;
-        self.0[start..start + bytes.len()].copy_from_slice(bytes);
-        Ok(())
-    }
-}
-
 pub fn road_obcr() -> Vec<u8> {
     let mut gpx = String::from("<gpx><trk><trkseg>");
     for index in 0..=10 {
@@ -814,9 +796,9 @@ pub fn road_obcr() -> Vec<u8> {
         gpx.push_str(&format!("<trkpt lat=\"43.5000000\" lon=\"{lon:.7}\"><ele>100</ele></trkpt>"));
     }
     gpx.push_str("</trkseg></trk></gpx>");
-    let mut sink = TestSink::default();
+    let mut sink = VecSink::default();
     gpx_to_obcr(&SliceSource(gpx.as_bytes()), "Trace road", &mut sink).unwrap();
-    sink.0
+    sink.into_bytes()
 }
 
 pub fn road_fix(fraction: f64) -> Fix {
@@ -910,9 +892,7 @@ pub const SCENARIOS: &[Scenario] = &[
             Requirement::RecorderDiscard,
             Requirement::RecorderCheckpointCadence,
         ],
-        // `StoreChanged` first, and it is not scenery: a ride needs somewhere to put it, and
-        // `Capabilities::recorder` is the pass before's level, so the card has to be reported one
-        // action ahead of the rider asking to record.
+        // `StoreChanged` first, and it is not scenery: a ride needs somewhere to put it.
         actions: &[
             Action::StoreChanged,
             Action::StartRecorder,
@@ -1107,20 +1087,5 @@ pub fn definition(scenario: &Scenario) -> TraceScenario<Action> {
             .copied()
             .map(|action| ScenarioStep::new(TraceInput::Named(action_name(action)), action))
             .collect(),
-    }
-}
-
-pub fn normalization_seed() -> NormalizationSeed {
-    NormalizationSeed {
-        objects: vec![
-            (ObjectKind::Route, 10, ObjectKey(0)),
-            (ObjectKind::Route, 20, ObjectKey(1)),
-            (ObjectKind::Route, 30, ObjectKey(2)),
-            (ObjectKind::Ride, 70, ObjectKey(3)),
-            (ObjectKind::Ride, 90, ObjectKey(4)),
-            (ObjectKind::Trip, 50, ObjectKey(5)),
-        ],
-        revisions: vec![(1, RevisionKey(0)), (2, RevisionKey(1))],
-        times: vec![(1_720_000_000, TimeKey(0)), (1_720_000_060, TimeKey(1)), (1_720_000_120, TimeKey(2))],
     }
 }

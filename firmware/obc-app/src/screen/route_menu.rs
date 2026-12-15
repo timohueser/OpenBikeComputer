@@ -4,7 +4,7 @@
 
 use core::fmt::Write;
 
-use embedded_graphics::{prelude::Point, primitives::Rectangle};
+use embedded_graphics::prelude::Point;
 use obc_render::{
     rect,
     text::{text_width, Font, TextAlign},
@@ -17,13 +17,13 @@ use crate::trip::{TripProgress, TripSummary};
 use crate::{t as tr, Msg};
 
 use super::vocab::art::{self, Sign};
-use super::vocab::chrome::{at_cap, empty_state, fit_font, name_frame, row_check, title_frame};
+use super::vocab::chrome::{at_cap, empty_state, row_check, Title};
 use super::vocab::library::{
-    self, climb_group, FOLDER_H, FOLDER_LINE3_CAP, FOLDER_NAME_CAP, TAB_LINE1_CAP, TAB_LINE2_CAP, TAB_ROW_H,
+    self, climb_group, line_room, row_name, Cursor, FOLDER_H, FOLDER_LINE3_CAP, FOLDER_NAME_CAP, GAP, TAB_LINE1_CAP,
+    TAB_LINE2_CAP, TAB_ROW_H, TOP,
 };
-use super::vocab::list;
-use super::vocab::marquee::{fit, Fitted, MarqueeFrame};
-use super::vocab::rows::{raised, sub_ink, window_by_height, Guard, ROW_GAP, ROW_X, TEXT_DX};
+use super::vocab::marquee::fit;
+use super::vocab::rows::{raised, sub_ink, Guard, ROW_X, TEXT_DX};
 use super::{
     palette, Ctx, MapScreen, Render, RouteOverviewScreen, RouteSwapScreen, Screen, Transition, TripDeleteScreen,
 };
@@ -56,7 +56,7 @@ enum Row {
 
 /// The identity of the highlighted row, so the highlight can follow it across a live catalog
 /// rescan. Routes, days and folders keep their durable object ids.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SelId {
     Folder(crate::CatalogObjectId),
     Route(crate::CatalogObjectId),
@@ -68,14 +68,6 @@ impl Row {
         match self {
             Row::Folder(ti) => trips.get(ti).map(|t| SelId::Folder(t.id)),
             Row::Route(ri) | Row::Day { route: ri, .. } => route_ids.get(ri).copied().map(SelId::Route),
-        }
-    }
-
-    fn is(self, id: SelId, trips: &[TripSummary], route_ids: &[crate::CatalogObjectId]) -> bool {
-        match (self, id) {
-            (Row::Folder(ti), SelId::Folder(tid)) => trips.get(ti).is_some_and(|t| t.id == tid),
-            (Row::Route(ri) | Row::Day { route: ri, .. }, SelId::Route(i)) => route_ids.get(ri) == Some(&i),
-            _ => false,
         }
     }
 }
@@ -92,10 +84,7 @@ enum RouteMenuScope {
 
 #[derive(Debug)]
 pub struct RouteMenuScreen {
-    selected: usize,
-    /// Pinned each `handle` and `draw`, so a live rescan can follow the highlight to its new row.
-    /// `None` before the first frame; a rescan then only clamps.
-    sel_id: Option<SelId>,
+    cursor: Cursor<SelId>,
     scope: RouteMenuScope,
 }
 
@@ -108,36 +97,25 @@ impl Default for RouteMenuScreen {
 impl RouteMenuScreen {
     /// The top-level menu (trip folders + unfiled routes).
     pub fn new() -> Self {
-        RouteMenuScreen { selected: 0, sel_id: None, scope: RouteMenuScope::TopLevel }
+        RouteMenuScreen { cursor: Cursor::new(0), scope: RouteMenuScope::TopLevel }
     }
 
     /// The day list of trip `t`, with the cursor on the next day. A done trip opens on its first
     /// day.
     pub fn trip(t: &TripSummary, progress: Option<&TripProgress>) -> Self {
         let selected = t.next_day(progress).map_or(0, |next| t.days().take_while(|&(day, _)| day < next).count());
-        RouteMenuScreen { selected, sel_id: None, scope: RouteMenuScope::Trip { trip_id: t.id } }
+        RouteMenuScreen { cursor: Cursor::new(selected), scope: RouteMenuScope::Trip { trip_id: t.id } }
     }
-    /// Resolve the highlighted subject in the rebuilt rows. A removed subject clamps the cursor.
+
     pub(crate) fn refresh_rows(
         &mut self,
         route_ids: &[crate::CatalogObjectId],
         trips: &[TripSummary],
-        routes_len: usize,
         internal_routes: u64,
     ) {
-        let mapped = self.sel_id;
-        let mut rows: heapless::Vec<Row, ROW_CAP> = heapless::Vec::new();
-        self.build_rows(trips, routes_len, internal_routes, &mut rows);
-        self.selected = match mapped.and_then(|id| rows.iter().position(|r| r.is(id, trips, route_ids))) {
-            Some(row) => row,
-            None => self.selected.min(rows.len().saturating_sub(1)),
-        };
-        self.sel_id = rows.get(self.selected).and_then(|r| r.identity(trips, route_ids));
-    }
-
-    /// Pin the identity of the current selection, so rebuilt rows can restore the cursor.
-    fn pin(&mut self, rows: &[Row], trips: &[TripSummary], route_ids: &[crate::CatalogObjectId]) {
-        self.sel_id = rows.get(self.selected).and_then(|r| r.identity(trips, route_ids));
+        let mut rows = heapless::Vec::new();
+        self.build_rows(trips, route_ids.len(), internal_routes, &mut rows);
+        self.cursor.refresh(&rows, |r| r.identity(trips, route_ids));
     }
 
     /// Build the current scope's rows into `out`. Internal Assistant routes are omitted, but the
@@ -152,13 +130,16 @@ impl RouteMenuScreen {
         out.clear();
         match self.scope {
             RouteMenuScope::TopLevel => {
-                for ti in 0..trips.len() {
+                // Filed routes appear only inside their folder.
+                let mut hidden = internal_routes;
+                for (ti, trip) in trips.iter().enumerate() {
                     let _ = out.push(Row::Folder(ti));
+                    for &ri in &trip.stage_indices {
+                        hidden |= 1 << ri;
+                    }
                 }
                 for ri in 0..routes_len {
-                    // A filed route shows only inside its folder — skip it at the top level.
-                    let filed = trips.iter().any(|t| t.stage_indices.contains(&(ri as u16)));
-                    if !filed && internal_routes & (1 << ri) == 0 {
+                    if hidden & (1 << ri) == 0 {
                         let _ = out.push(Row::Route(ri));
                     }
                 }
@@ -176,36 +157,20 @@ impl RouteMenuScreen {
     }
 
     pub fn handle(&mut self, g: Gesture, cx: &mut Ctx) -> Transition {
-        let mut rows: heapless::Vec<Row, ROW_CAP> = heapless::Vec::new();
+        let mut rows = heapless::Vec::new();
         self.build_rows(cx.trips, cx.routes.len(), cx.navigator.internal_routes(), &mut rows);
-        let len = rows.len();
-        if len > 0 {
-            self.selected = self.selected.min(len - 1);
-        }
-        self.pin(&rows, cx.trips, cx.route_ids);
-        match g {
-            Gesture::Step(n) => {
-                let t = list::on_step(&mut self.selected, n, len);
-                self.pin(&rows, cx.trips, cx.route_ids);
-                t
+        let row = self.cursor.handle(g, &rows, |r| r.identity(cx.trips, cx.route_ids));
+        match (g, row) {
+            (Gesture::Press, Some(Row::Folder(ti))) => {
+                let t = &cx.trips[ti];
+                Transition::Push(Screen::RouteMenu(RouteMenuScreen::trip(t, t.progress_in(cx.trip_progress))))
             }
-            Gesture::Press if len > 0 => match rows[self.selected.min(len - 1)] {
-                Row::Folder(ti) => {
-                    let t = &cx.trips[ti];
-                    Transition::Push(Screen::RouteMenu(RouteMenuScreen::trip(t, t.progress_in(cx.trip_progress))))
-                }
-                Row::Route(ri) | Row::Day { route: ri, .. } => self.press_route(ri, cx),
-            },
-            // A long-press on a folder opens the cascade-delete confirm; on a route or a day it
-            // does nothing, because a route is deleted from the Route overview.
-            Gesture::Hold if len > 0 => match rows[self.selected.min(len - 1)] {
-                Row::Folder(ti) => {
-                    let t = &cx.trips[ti];
-                    Transition::Push(Screen::TripDelete(TripDeleteScreen::new(t.id, &t.name)))
-                }
-                Row::Route(_) | Row::Day { .. } => Transition::None,
-            },
-            Gesture::Back => Transition::Pop, // top level → Home/Menu; day list → top level
+            (Gesture::Press, Some(Row::Route(ri) | Row::Day { route: ri, .. })) => self.press_route(ri, cx),
+            (Gesture::Hold, Some(Row::Folder(ti))) => {
+                let t = &cx.trips[ti];
+                Transition::Push(Screen::TripDelete(TripDeleteScreen::new(t.id, &t.name)))
+            }
+            (Gesture::Back, _) => Transition::Pop,
             _ => Transition::None,
         }
     }
@@ -232,31 +197,19 @@ impl RouteMenuScreen {
         let routes = rx.routes;
         let trips = rx.trips;
 
-        let mut rows: heapless::Vec<Row, ROW_CAP> = heapless::Vec::new();
+        let mut rows = heapless::Vec::new();
         self.build_rows(trips, routes.len(), rx.internal_routes, &mut rows);
-        let total = rows.len();
-        // The window helper spaces rows by the kit's gap; these rows stand further apart.
-        let heights: heapless::Vec<i32, ROW_CAP> = rows.iter().map(|row| row.height() + GAP - ROW_GAP).collect();
-        let sel = self.selected.min(total.saturating_sub(1));
-        let avail = h - TOP - 8;
-        let (first, end) = window_by_height(&heights, sel, avail);
-
-        // The title is "ROUTES" at the top level and the trip's name in a day list.
+        let sel = self.cursor.selected(rows.len());
         let trip = match self.scope {
             RouteMenuScope::TopLevel => None,
             RouteMenuScope::Trip { trip_id } => trips.iter().find(|t| t.id == trip_id),
         };
-        let counter = list::counter(if total == 0 { 0 } else { sel + 1 }, total, end - first);
-        match trip {
-            Some(t) => {
-                // The title and the counter both keep 14 px from the bar's ends, and 8 px apart.
-                let counter_w = if counter.is_empty() { 0 } else { text_width(&counter, Font::Label) as i32 + 8 };
-                name_frame(cv, w, h, &fit(&t.name, w - 28 - counter_w, Font::Body), &counter);
-            }
-            None => title_frame(cv, w, h, rx.t(Msg::RouteMenuTitle), &counter),
-        }
-
-        if total == 0 {
+        let title = match trip {
+            Some(t) => Title::Name(&t.name),
+            None => Title::Screen(rx.t(Msg::RouteMenuTitle)),
+        };
+        let visible = library::frame(cv, rx, title, TOP, rows.len(), sel, |i| rows[i].height());
+        if rows.is_empty() {
             let sub = match self.scope {
                 RouteMenuScope::TopLevel => rx.t(Msg::RouteMenuNoRoutesSub),
                 RouteMenuScope::Trip { .. } => rx.t(Msg::RouteMenuFolderEmptySub),
@@ -265,12 +218,10 @@ impl RouteMenuScreen {
             return;
         }
 
-        if trip.is_some() && end > first {
-            // The itinerary line joins the visible days' markers.
-            let top = TOP + DAY_H / 2;
-            let bottom =
-                TOP + heights[first..end].iter().sum::<i32>() + (end - first) as i32 * ROW_GAP - GAP - DAY_H / 2;
-            cv.vline(MARK_X, top, bottom - top, 2, palette::SUBTEXT);
+        if trip.is_some() && !visible.is_empty() {
+            // The itinerary line joins the first and last visible day markers.
+            let span = (visible.len() as i32 - 1) * (DAY_H + GAP);
+            cv.vline(MARK_X, TOP + DAY_H / 2, span, 2, palette::SUBTEXT);
         }
         let lang = rx.settings.language;
         // A route's last line: its stats, or the word that it is not accepted yet.
@@ -279,7 +230,7 @@ impl RouteMenuScreen {
             false => Last::Stats { km, climb_m: routes[ri].climb_m },
         };
         let mut y = TOP;
-        for i in first..end {
+        for i in visible {
             let selected = i == sel;
             // Each kind draws its face and its lead; the name and the last line are common.
             let (area, ink, x, name, caps, last) = match rows[i] {
@@ -319,8 +270,7 @@ impl RouteMenuScreen {
                 }
             };
             let room = line_room(w, x);
-            let (name, font) = row_name(&rx.marquee, name, room, selected.then_some(area));
-            at_cap(cv, &name, x, y + caps.0, font, TextAlign::Left, ink);
+            row_name(cv, rx, name, (x, y + caps.0), room, selected.then_some(area), ink);
             let sub = sub_ink(ink);
             match last {
                 Last::Text(text) => {
@@ -330,7 +280,6 @@ impl RouteMenuScreen {
             }
             y += rows[i].height() + GAP;
         }
-        list::scrollbar(cv, w - 8, TOP, avail, total, first, end - first);
     }
 }
 
@@ -338,18 +287,6 @@ impl RouteMenuScreen {
 enum Last {
     Text(heapless::String<48>),
     Stats { km: Option<u32>, climb_m: u32 },
-}
-
-/// The room of a row's lines from `x`: to the face's right edge.
-fn line_room(w: i32, x: i32) -> i32 {
-    w - ROW_X - 1 - x
-}
-
-/// A row's name, in Body or in Label when only that fits up to the face's edge, `room` wide.
-/// A longer name scrolls inside `scroll`, or is cut.
-fn row_name(marquee: &MarqueeFrame, name: &str, room: i32, scroll: Option<Rectangle>) -> (Fitted, Font) {
-    let font = fit_font(name, room, &[Font::Body, Font::Label]);
-    (marquee.fit(name, room, font, scroll), font)
 }
 
 impl Row {
@@ -362,9 +299,6 @@ impl Row {
     }
 }
 
-/// The list's top, and the gap between rows.
-const TOP: i32 = 44;
-const GAP: i32 = 6;
 /// The distance tab of a route row.
 const TAB_W: i32 = 47;
 /// A day row, right of the itinerary line, and the line's x.
@@ -394,13 +328,9 @@ fn route_stats(cv: &mut impl Surface, x: i32, cap: i32, km: Option<u32>, climb_m
         cv.text(&dist, Point::new(x, sy), LINE2_FONT, TextAlign::Left, ink);
         x += text_width(&dist, LINE2_FONT) as i32 + 8;
     }
-    climb_group(cv, x, sy, &climb_label(climb_m), ink);
-}
-
-fn climb_label(climb_m: u32) -> heapless::String<12> {
-    let mut climb = heapless::String::new();
+    let mut climb: heapless::String<12> = heapless::String::new();
     let _ = write!(climb, "{climb_m} m");
-    climb
+    climb_group(cv, x, sy, &climb, ink);
 }
 
 /// The place in a day route's name: "Brig" in "Day 3 Brig", in any language, when the number is
@@ -552,11 +482,10 @@ mod tests {
         let mut menu = RouteMenuScreen::new();
         menu.build_rows(&[], routes.len(), 0b010, &mut rows);
         assert!(matches!(rows.as_slice(), [Row::Route(0), Row::Route(2)]));
-        menu.selected = 1;
-        menu.pin(&rows, &[], &[10, 20, 30]);
-        menu.refresh_rows(&[5, 10, 20, 30], &[], 4, 0b0011);
-        assert_eq!(menu.selected, 1);
-        assert!(matches!(menu.sel_id, Some(SelId::Route(30))));
+        let ids = [10, 20, 30];
+        menu.cursor.handle(Gesture::Step(1), &rows, |r| r.identity(&[], &ids));
+        menu.refresh_rows(&[5, 10, 20, 30], &[], 0b0100);
+        assert_eq!(menu.cursor.index, 2);
 
         let trips = [trip(9, "Tour", &[0, 1, 2], &routes)];
         RouteMenuScreen::trip(&trips[0], None).build_rows(&trips, routes.len(), 0b010, &mut rows);
@@ -670,9 +599,9 @@ mod tests {
     fn the_day_list_opens_on_the_next_day() {
         let routes = [summary("A"), summary("B"), summary("C")];
         let t = three_days(&routes);
-        assert_eq!(RouteMenuScreen::trip(&t, None).selected, 0);
-        assert_eq!(RouteMenuScreen::trip(&t, Some(&finished(1))).selected, 2);
-        assert_eq!(RouteMenuScreen::trip(&t, Some(&finished(2))).selected, 0, "a done trip opens on Day 1");
+        assert_eq!(RouteMenuScreen::trip(&t, None).cursor.index, 0);
+        assert_eq!(RouteMenuScreen::trip(&t, Some(&finished(1))).cursor.index, 2);
+        assert_eq!(RouteMenuScreen::trip(&t, Some(&finished(2))).cursor.index, 0, "a done trip opens on Day 1");
     }
 
     #[test]

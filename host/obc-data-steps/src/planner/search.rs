@@ -138,7 +138,7 @@ mod tests {
         let release = listed(&inputs).iter().map(declared).collect();
         let newer = crate::device::tests::wiki_in(&store, "2026-11-01");
         inputs.resolved.insert((obc_pack::step::WIKI.into(), Vec::new()), newer.clone());
-        let states = state(&Store::at(temp.0.join("empty")), &listed(&inputs), &release).unwrap();
+        let states = state(&Store::at(temp.0.join("empty")), &listed(&inputs), &release, &[]).unwrap();
         let stale: Vec<(&str, &str)> = states
             .iter()
             .filter(|layer| layer.state != Verdict::Ok)

@@ -340,7 +340,6 @@ fn limit_label<'a>(value: u16, unit: &str, lang: Language, buf: &'a mut heapless
 
 /// A `bool` a row flips in place. The binding owns where the bit lives; the drawer owns the row,
 /// the slider it draws and what a press does.
-#[allow(clippy::enum_variant_names)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContextToggle {
     /// The map's `HH:MM` pill.
@@ -441,8 +440,8 @@ pub enum ContextAction {
     /// A value the sheet edits on a nested page instead of a screen it opens.
     Edit(ContextValue),
 
-    /// A door onto [`MAP_DISPLAY`], which is a sheet rather than a screen. The only row that
-    /// replaces a sheet with a sheet, and the shape the map forced: a nested sliding page over a
+    /// A door onto [`MAP_DISPLAY`], which is a sheet rather than a screen. It
+    /// replaces a sheet with a sheet, the shape the map forced: a nested sliding page over a
     /// map costs a map render per frame of the slide, while a swap costs exactly one.
     MapDisplay,
     MapIcons,
@@ -459,8 +458,7 @@ impl ContextAction {
     ///
     /// The row and its destination read one predicate. For Detour that is
     /// [`detour::reachable`](super::detour::reachable), which the chooser's own availability check
-    /// is built from, so a row can never be an enabled door onto an inert screen. For a value row
-    /// is always live.
+    /// is built from, so a row can never be an enabled door onto an inert screen.
     fn available(self, f: &ContextFacts) -> bool {
         match self {
             ContextAction::LandmarkSources | ContextAction::ResumeJourney => true,
@@ -489,7 +487,7 @@ impl ContextAction {
             }
             ContextAction::ResumeJourney => Screen::Journey(super::JourneyScreen::new(true)),
             ContextAction::CurrentVisit => {
-                cx.find.action = crate::find_place::Action::OpenAccepted;
+                cx.action = super::Action::Find(crate::find_place::Action::OpenAccepted);
                 return Some(Transition::Pop);
             }
             ContextAction::Assistant => Screen::Assistant(super::AssistantScreen::new()),
@@ -497,17 +495,11 @@ impl ContextAction {
             ContextAction::Routes => Screen::RouteMenu(RouteMenuScreen::new()),
 
             // The shorter sheet takes the taller one's place, already landed.
-            ContextAction::MapIcons => {
-                Screen::ContextDrawer(ContextDrawerScreen::swapped_in(&MAP_ICONS, cx.now_ms, cx.settings.language))
+            ContextAction::MapIcons => ContextDrawerScreen::swapped_in(&MAP_ICONS, cx.now_ms, cx.settings.language),
+            ContextAction::MapPoiCategories => {
+                ContextDrawerScreen::swapped_in(&MAP_POI_CATEGORIES, cx.now_ms, cx.settings.language)
             }
-            ContextAction::MapPoiCategories => Screen::ContextDrawer(ContextDrawerScreen::swapped_in(
-                &MAP_POI_CATEGORIES,
-                cx.now_ms,
-                cx.settings.language,
-            )),
-            ContextAction::MapDisplay => {
-                Screen::ContextDrawer(ContextDrawerScreen::swapped_in(&MAP_DISPLAY, cx.now_ms, cx.settings.language))
-            }
+            ContextAction::MapDisplay => ContextDrawerScreen::swapped_in(&MAP_DISPLAY, cx.now_ms, cx.settings.language),
             ContextAction::Toggle(t) => {
                 t.flip(cx);
                 return Some(Transition::None);
@@ -543,15 +535,13 @@ pub struct ContextMenu {
 }
 
 impl ContextMenu {
-    /// The row heights in `lang`, for the window math. The language is fixed while a sheet is
-    /// open, because the page that changes it is never under one.
-    fn heights(&self, lang: Language) -> heapless::Vec<i32, MAX_ROWS> {
-        self.rows.iter().map(|r| r.height(lang)).collect()
-    }
-
     /// The rows on the sheet with the cursor on `selected`: the first and one-past-last index.
+    /// The language is fixed while a sheet is open, because the page that changes it is never
+    /// under one.
     fn window(&self, selected: u8, lang: Language) -> (usize, usize) {
-        rows::window_by_height(&self.heights(lang), selected as usize, MAX_SHEET_H - 2 * SHEET_PAD)
+        rows::window_by_height(self.rows.len(), selected as usize, MAX_SHEET_H - 2 * SHEET_PAD, ROW_GAP, |i| {
+            self.rows[i].height(lang)
+        })
     }
 
     /// The sheet height its rows need, bounded to a sheet.
@@ -732,8 +722,11 @@ impl ContextDrawerScreen {
 
     /// A drawer over `menu` that is already landed: the sheet a row of another sheet swapped in.
     /// It makes no entrance, and it owes the screen below the band it gives back.
-    pub fn swapped_in(menu: &'static ContextMenu, now_ms: u32, lang: Language) -> Self {
-        ContextDrawerScreen { motion: SheetMotion::landed(now_ms, MOTION), ..ContextDrawerScreen::opening(menu, lang) }
+    fn swapped_in(menu: &'static ContextMenu, now_ms: u32, lang: Language) -> Screen {
+        Screen::ContextDrawer(ContextDrawerScreen {
+            motion: SheetMotion::landed(now_ms, MOTION),
+            ..ContextDrawerScreen::opening(menu, lang)
+        })
     }
 
     /// One value's editor, opening over a settings page on what is already committed. `label` is
@@ -858,10 +851,10 @@ impl ContextDrawerScreen {
                 }
             }
             Gesture::Back if self.holds(&MAP_POI_CATEGORIES) => {
-                Transition::Replace(Screen::ContextDrawer(Self::swapped_in(&MAP_ICONS, cx.now_ms, self.lang)))
+                Transition::Replace(Self::swapped_in(&MAP_ICONS, cx.now_ms, self.lang))
             }
             Gesture::Back if self.holds(&MAP_ICONS) => {
-                Transition::Replace(Screen::ContextDrawer(Self::swapped_in(&MAP_DISPLAY, cx.now_ms, self.lang)))
+                Transition::Replace(Self::swapped_in(&MAP_DISPLAY, cx.now_ms, self.lang))
             }
             Gesture::Back => Transition::Pop,
             // A context row has no held action, and Back-hold is resolved above screen dispatch.
@@ -1092,7 +1085,6 @@ mod tests {
     use crate::i18n::t;
     use crate::recorder::RecorderMachine;
     use crate::screen::test_ctx;
-    use crate::settings::Language;
     use crate::{Activity, AppState, Settings};
     use obc_render::text::text_width;
 

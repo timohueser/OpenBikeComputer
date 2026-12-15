@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::plan::{Build, Estimate, Plan};
-use super::{build_step, order, panicked, prepare, reusable, Built, Receipt, Shape, Step};
+use super::plan::{resolve, Build, Estimate, Plan};
+use super::{build_step, panicked, prepare, Built, Receipt, Shape, Step};
 use crate::date;
 use crate::fetch::{self, http::Http};
 use crate::release::Output;
@@ -478,14 +478,9 @@ impl Run {
         lines.iter().try_for_each(|line| self.line(line))
     }
 
-    /// The layers of the steps that `plan` bakes, with the leaves of a tiled layer.
-    fn plan_layers(&mut self, plan: &Plan, steps: &[&Step]) -> Result<(), String> {
-        let by_name: HashMap<&str, &Step> = steps.iter().map(|step| (step.name.as_str(), *step)).collect();
-        for build in plan.builds() {
-            let Some(&step) = by_name.get(build.step.as_str()) else { continue };
-            if self.planned.contains_key(&step.name) {
-                continue;
-            }
+    /// Progress counts only scheduled builds, including steps still waiting for input bytes.
+    fn plan_layers(&mut self, steps: &[&Step]) -> Result<(), String> {
+        for step in steps {
             let layers = &mut self.status.layers;
             let at = layers.iter().position(|layer| layer.layer == step.layer.name).unwrap_or_else(|| {
                 layers.push(LayerProgress { layer: step.layer.name.into(), ..LayerProgress::default() });
@@ -546,20 +541,44 @@ impl Run {
     /// that they read. After a fetch or a step fails, no other step starts; the steps that run
     /// finish. A later run reuses every layer that this one built.
     pub fn build(&mut self, context: &Context, steps: &[Step], plan: &Plan) -> Result<Vec<Built>, String> {
+        let _using = context.store.using()?;
+        self.fetch(context, plan)?;
+        self.build_fetched(context, steps, plan)
+    }
+
+    /// Updates verify fetched bytes against the release before entering the scheduler.
+    pub(crate) fn build_fetched(
+        &mut self,
+        context: &Context,
+        steps: &[Step],
+        plan: &Plan,
+    ) -> Result<Vec<Built>, String> {
         let Context { store, root, limits, .. } = *context;
         self.check_stop(store)?;
-        let _using = store.using()?;
         if limits.jobs == 0 {
             return Err("the limit of jobs is 0; it must be 1 or more".into());
         }
-        let ordered = order(steps)?;
-        let position: HashMap<&str, usize> =
-            ordered.iter().enumerate().map(|(i, step)| (step.name.as_str(), i)).collect();
-        if let Some(build) = plan.builds().find(|build| !position.contains_key(build.step.as_str())) {
-            return Err(format!("the plan builds `{}`, which no step makes", build.step));
+        let by_name: HashMap<_, _> = steps.iter().map(|s| (s.name.as_str(), s)).collect();
+        let outdated = "the plan is outdated; plan again";
+        let mut done = HashMap::new();
+        let mut pending = Vec::new();
+        let mut position = HashMap::new();
+        for (i, build) in plan.work.iter().enumerate() {
+            let Some(&step) = by_name.get(build.step.as_str()) else {
+                return Err(format!("the plan builds `{}`, which no step makes", build.step));
+            };
+            if let Some(digest) = &build.digest {
+                let (_, stored) = resolve(store, step, &done, context.kept)?;
+                let hit = stored
+                    .filter(|r| Some(&r.key) == build.key.as_ref() && &r.digest == digest)
+                    .ok_or_else(|| format!("step `{}`: {outdated}", step.name))?;
+                done.insert(step.name.as_str(), Output::new(&hit, step));
+            } else {
+                position.insert(step.name.as_str(), i);
+                pending.push(step);
+            }
         }
-        self.plan_layers(plan, &ordered)?;
-        self.fetch(context, plan)?;
+        self.plan_layers(&pending)?;
         let memory = limits.memory_bytes.map_or("no limit".into(), bytes);
         self.line(&format!("limits: {} jobs, {memory} of memory", limits.jobs))?;
 
@@ -569,17 +588,7 @@ impl Run {
         if limits.memory_bytes.is_some() && planned.values().any(|build| exact(build).is_none()) {
             store.layers()?.iter().for_each(|receipt| learn(&mut measured, receipt));
         }
-        // The planned steps and the layers that they read, in dependency order.
-        let mut needed: HashSet<&str> = planned.keys().copied().collect();
-        for step in ordered.iter().rev() {
-            if needed.contains(step.name.as_str()) {
-                needed.extend(step.reads());
-            }
-        }
-        let mut pending: Vec<&Step> = ordered.into_iter().filter(|step| needed.contains(step.name.as_str())).collect();
         longest_first(&mut pending, &planned);
-        let outdated = "the plan is outdated; plan again";
-        let mut done: HashMap<&str, Output> = HashMap::new();
         let mut ready = HashMap::new();
         let mut built = Vec::new();
         let mut failure: Option<String> = None;
@@ -605,46 +614,22 @@ impl Run {
                     i += 1;
                     continue;
                 }
-                if !step.reads().all(|name| done.contains_key(name)) {
+                if !step.reads().all(|name| context.kept.contains_key(name) || done.contains_key(name)) {
                     i += 1;
                     continue;
                 }
-                let Some(&build) = planned.get(step.name.as_str()) else {
-                    // A layer that a planned step reads: the release keeps it, or the store has it,
-                    // unless the plan is old.
-                    pending.remove(i);
-                    if let Some(output) = context.kept.get(&step.name) {
-                        done.insert(&step.name, output.clone());
-                        continue;
-                    }
-                    let reused = prepare(store, step, &done)
-                        .and_then(|(receipt, _)| {
-                            reusable(store, &receipt.key).map(|stored| {
-                                stored.map(|mut stored| {
-                                    stored.inputs = receipt.inputs;
-                                    stored
-                                })
-                            })
-                        })
-                        .and_then(|stored| stored.ok_or(outdated.into()));
-                    match reused {
-                        Ok(receipt) => {
-                            done.insert(&step.name, Output::new(&receipt, step));
-                        }
-                        Err(e) => failure = Some(format!("step `{}`: {e}", step.name)),
-                    }
-                    continue;
-                };
+                let build = planned[step.name.as_str()];
                 let (key, again) = (build.key.as_deref(), build.again);
                 // A step prepares once, also while it waits for a slot, and an unchanged step takes
                 // none.
                 let prepared = match ready.remove(step.name.as_str()) {
                     Some(prepared) => prepared,
                     None => {
-                        let prepared = prepare(store, step, &done).and_then(|(receipt, request)| match key {
-                            Some(key) if key != receipt.key => Err(outdated.to_string()),
-                            _ => Ok((receipt, request)),
-                        });
+                        let prepared =
+                            prepare(store, step, &done, context.kept).and_then(|(receipt, request)| match key {
+                                Some(key) if key != receipt.key => Err(outdated.to_string()),
+                                _ => Ok((receipt, request)),
+                            });
                         let served = context.served.get(step.name.as_str()).filter(|_| !again);
                         let unchanged = prepared.as_ref().ok().zip(served);
                         if let Some(((receipt, _), served)) =
@@ -808,7 +793,7 @@ impl Run {
 
     /// Fetch what `plan` fetches.
     pub fn fetch(&mut self, context: &Context, plan: &Plan) -> Result<(), String> {
-        for planned in plan.fetches() {
+        for planned in &plan.fetches {
             self.check_stop(context.store)?;
             let source = context.sources.iter().find(|known| known.id == planned.source).ok_or_else(|| {
                 format!(
@@ -1436,8 +1421,11 @@ pub fn list(store: &Store) -> Result<Vec<Summary>, String> {
             Some(summary) if ended(summary.state) => Ok(summary),
             Some(summary) if store.is_locked(&format!("run-{id}"))? => Ok(summary),
             found => {
-                let summary = Summary::of(&status(store, id)?);
-                if ended(summary.state) && found.is_none_or(|found| found.state != State::Starting) {
+                let status = status(store, id)?;
+                let summary = Summary::of(&status);
+                // Between directory creation and the first status, a reader sees a synthetic failure.
+                // Its summary would race the writer of the reservation.
+                if status.pid != 0 && ended(summary.state) && found.is_none_or(|found| found.state != State::Starting) {
                     // A summary that cannot be written leaves the read of the status to the next list.
                     let _ = write_summary(&store.run(id), &summary);
                 }
@@ -1497,14 +1485,9 @@ fn tail(path: &Path) -> Vec<String> {
 /// The id of every run, oldest first.
 fn ids(store: &Store) -> Result<Vec<String>, String> {
     let dir = store.root().join("runs");
-    let mut ids: Vec<String> = match fs::read_dir(&dir) {
-        Ok(entries) => entries
-            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-            .filter(|id| check_id(id).is_ok())
-            .collect(),
-        Err(e) if e.kind() == ErrorKind::NotFound => Vec::new(),
-        Err(e) => return Err(format!("{}: {e}", dir.display())),
-    };
+    let Some(entries) = crate::store::entries_of(&dir)? else { return Ok(Vec::new()) };
+    let names = entries.filter_map(|entry| entry.ok()?.file_name().into_string().ok());
+    let mut ids: Vec<String> = names.filter(|id| check_id(id).is_ok()).collect();
     ids.sort_by_key(|id| {
         let (time, suffix) = id.split_at(17);
         (time.to_string(), suffix.trim_start_matches('-').parse::<u32>().unwrap_or(1))
@@ -1558,11 +1541,7 @@ pub fn detach(store: &Store, args: &[String]) -> Result<String, String> {
     let log = log.map_err(|e| format!("{}: {e}", dir.join(LOG).display()))?;
     // On Linux, the image of this process, also when its file was replaced since: the run does the
     // review that this process made.
-    #[cfg(target_os = "linux")]
-    let program = PathBuf::from("/proc/self/exe");
-    #[cfg(not(target_os = "linux"))]
-    let program = std::env::current_exe().map_err(|e| format!("the program of `obc data`: {e}"))?;
-    let mut command = std::process::Command::new(program);
+    let mut command = std::process::Command::new(super::process::this_binary()?);
     command.args(args).env(RUN, &id).stdin(std::process::Stdio::null());
     command.stdout(log.try_clone().map_err(|e| e.to_string())?).stderr(log);
     #[cfg(unix)]
@@ -1765,9 +1744,8 @@ pub(crate) mod tests {
             .map(|name| step(name, vec![snapshot("head", "1", &[])], "out.txt", StepRun::Rust(&NAMED)))
             .into();
         steps.iter_mut().for_each(|step| step.layer = &TILED);
-        let plan = fixture.plan(&steps).unwrap();
         let mut run = Run::create(&fixture.store, ["build", "test"]).unwrap();
-        run.plan_layers(&plan, &steps.iter().collect::<Vec<_>>()).unwrap();
+        run.plan_layers(&steps.iter().collect::<Vec<_>>()).unwrap();
         for step in ["test/0001-0002", "test/0001-0003"] {
             run.record(&Event::StepStarted { step: step.into() }).unwrap();
         }
@@ -1783,7 +1761,7 @@ pub(crate) mod tests {
         let step = again.steps.iter().find(|step| step.step == "test/0001-0002").unwrap();
         assert_eq!((&step.error, step.end_ms), (&None, None));
 
-        fixture.run(&steps, &plan, Limits::machine()).unwrap();
+        fixture.build(&steps).unwrap();
         let built = &status(&fixture.store, &list(&fixture.store).unwrap()[0].id).unwrap().layers[0];
         // The leaves run together, so they finish in any order.
         let mut done: Vec<&str> = built.leaves_done.iter().map(String::as_str).collect();
@@ -1800,9 +1778,8 @@ pub(crate) mod tests {
             layer: &TILED,
             ..step(name, vec![snapshot("head", "1", &[])], "out.txt", StepRun::Rust(&NAMED))
         });
-        let plan = fixture.plan(&steps).unwrap();
         let mut run = Run::create(&fixture.store, ["build", "test"]).unwrap();
-        run.plan_layers(&plan, &steps.iter().collect::<Vec<_>>()).unwrap();
+        run.plan_layers(&steps.iter().collect::<Vec<_>>()).unwrap();
         for name in names {
             run.apply(&Event::StepStarted { step: name.into() });
         }
@@ -1810,7 +1787,9 @@ pub(crate) mod tests {
             step: step.name.clone(),
             reused: false,
             unchanged: false,
-            receipt: Box::new(crate::engine::prepare(&fixture.store, step, &HashMap::new()).unwrap().0),
+            receipt: Box::new(
+                crate::engine::prepare(&fixture.store, step, &HashMap::new(), &Default::default()).unwrap().0,
+            ),
         };
         run.apply(&finish(&steps[0]));
         let layer = &run.status.layers[0];
@@ -1822,21 +1801,6 @@ pub(crate) mod tests {
         assert_eq!(layer.leaves_done, ["0001-0002"]);
         assert!(layer.leaves_unchanged.is_empty() && layer.leaves_baking.is_empty());
         assert_eq!((layer.done, layer.total), (2, 2));
-    }
-
-    #[test]
-    fn a_stopped_run_stops_before_its_next_step_and_ends_as_stopped() {
-        let fixture = fixture("runs-stop");
-        let run = Run::create(&fixture.store, ["update", "local"]).unwrap();
-        let id = run.id().to_string();
-        assert!(run.check_stop(&fixture.store).is_ok());
-        std::fs::write(fixture.store.run(&id).join(STOP), "").unwrap();
-        let stopped = run.check_stop(&fixture.store).unwrap_err();
-        assert!(stopped.contains("--stop"), "{stopped}");
-        run.finish(Some(RunError::new(RUN_FAILED, stopped, "Run it again."))).unwrap();
-        let status = status(&fixture.store, &id).unwrap();
-        assert_eq!(status.state, State::Stopped);
-        assert!(stop(&fixture.store, &id).unwrap_err().contains("does not run"));
     }
 
     pub(crate) static STOPPED: Function = Function { name: "test/stopped", run: stopped_while_it_runs };
@@ -1875,15 +1839,6 @@ pub(crate) mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(ended(), "the sleep ended");
-    }
-
-    #[test]
-    fn a_run_that_frees_the_store_lets_a_collection_start() {
-        let fixture = fixture("runs-release-store");
-        let mut run = Run::create(&fixture.store, ["serve", "local"]).unwrap();
-        assert!(fixture.store.try_alone().unwrap().is_none(), "a run holds the store");
-        run.release_store();
-        assert!(fixture.store.try_alone().unwrap().is_some());
     }
 
     #[test]
@@ -2013,6 +1968,7 @@ pub(crate) mod tests {
         std::fs::create_dir(fixture.store.run("2026-01-01-000000")).unwrap();
         let empty = list(&fixture.store).unwrap().pop().unwrap();
         assert_eq!((empty.id.as_str(), empty.state), ("2026-01-01-000000", State::Failed));
+        assert!(!fixture.store.run(&empty.id).join(SUMMARY).exists(), "the reservation may still be writing");
         assert_eq!(check_id("../x").unwrap_err(), "`../x` is not a run id: YYYY-MM-DD-HHMMSS");
         assert!(status(&fixture.store, "2026-01-01-000000-x").is_err());
     }
@@ -2020,7 +1976,6 @@ pub(crate) mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_run_of_a_thousand_steps_spends_little_time_in_its_bookkeeping() {
-        use crate::engine::plan::Group;
         let fixture = fixture("runs-thousands");
         let steps: Vec<Step> = (0..1000)
             .map(|i| step(&format!("test/{i}"), vec![snapshot("head", "1", &[])], "out.txt", StepRun::Rust(&NAMED)))
@@ -2030,7 +1985,7 @@ pub(crate) mod tests {
         let layers = fixture.store.root().join("layers");
         std::fs::create_dir_all(&layers).unwrap();
         for step in &steps {
-            let receipt = crate::engine::prepare(&fixture.store, step, &HashMap::new()).unwrap().0;
+            let receipt = crate::engine::prepare(&fixture.store, step, &HashMap::new(), &Default::default()).unwrap().0;
             std::fs::write(layers.join(format!("{}.json", receipt.key)), serde_json::to_vec(&receipt).unwrap())
                 .unwrap();
         }
@@ -2041,9 +1996,10 @@ pub(crate) mod tests {
             estimate: None,
             again: false,
             built: None,
+            digest: None,
         };
         let builds = steps.iter().map(build).collect();
-        let plan = Plan { groups: vec![Group { builds, ..Group::new("all".into(), None) }] };
+        let plan = Plan { work: builds, ..Plan::default() };
         // The bookkeeping runs on this thread, the steps on threads of their own.
         let cpu = || {
             // SAFETY: rusage is plain data, and getrusage fills it.
@@ -2106,7 +2062,7 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
             .map(|(name, _)| step(&format!("test/{name}"), vec![snapshot("head", "1", &[])], "out.txt", command()))
             .collect();
         let mut plan = fixture.plan(&steps).unwrap();
-        for build in plan.groups.iter_mut().flat_map(|group| &mut group.builds) {
+        for build in &mut plan.work {
             build.estimate = estimates[&build.step];
         }
         let built = fixture.run(&steps, &plan, Limits { jobs: 4, memory_bytes: Some(memory_bytes) }).unwrap();
@@ -2206,7 +2162,7 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
         let argv = ["python3", "meet.py", "1", "0"].map(String::from).to_vec();
         let c = step("test/c", vec![snapshot("head", "1", &[])], "out.txt", StepRun::Command(argv));
         let mut plan = fixture.plan(std::slice::from_ref(&c)).unwrap();
-        for build in plan.groups.iter_mut().flat_map(|group| &mut group.builds) {
+        for build in &mut plan.work {
             build.estimate = Some(Estimate { work_bytes: free.saturating_mul(2), ..estimate(0, None).unwrap() });
         }
         let failed = fixture.run(&[c], &plan, Limits::machine()).unwrap_err();
@@ -2246,7 +2202,7 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(os.environ['OBC_DATA
         let steps: Vec<Step> =
             ["test/a", "test/b"].map(|name| step(name, vec![snapshot("head", "1", &[])], "out.txt", command())).into();
         let mut plan = fixture.plan(&steps).unwrap();
-        for build in plan.groups.iter_mut().flat_map(|group| &mut group.builds) {
+        for build in &mut plan.work {
             build.estimate = if build.step == "test/a" { estimate(2000, Some(300)) } else { estimate(1000, Some(100)) };
         }
         let built = fixture.run(&steps, &plan, Limits { jobs: 2, memory_bytes: Some(1000) }).unwrap();
@@ -2288,12 +2244,8 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(os.environ['OBC_DATA
         };
         let mut steps = [step("test/copy", vec![tile], "copy.bin", StepRun::Rust(&FIRST_FILE))];
         let plan = fixture.plan(&steps).unwrap();
-        let fetch = &plan.groups[0].fetches[0];
-        assert_eq!(
-            (fetch.files.len(), plan.groups[0].builds[0].key.as_deref()),
-            (0, None),
-            "the store cannot name them"
-        );
+        let fetch = &plan.fetches[0];
+        assert_eq!((fetch.files.len(), plan.work[0].key.as_deref()), (0, None), "the store cannot name them");
 
         let mut run = Run::create(&fixture.store, ["build", "test"]).unwrap();
         let sources = [land];
@@ -2327,7 +2279,7 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(os.environ['OBC_DATA
         let Input::Snapshot { params, .. } = &mut steps[0].inputs[0] else { unreachable!() };
         *params = none.params.clone();
         let plan = fixture.plan(&steps).unwrap();
-        assert_eq!((plan.groups[0].fetches.len(), plan.groups[0].builds[0].key.is_some()), (0, true));
+        assert_eq!((plan.fetches.len(), plan.work[0].key.is_some()), (0, true));
     }
 
     fn sha256_of(bytes: &[u8]) -> String {

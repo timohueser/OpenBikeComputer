@@ -217,13 +217,17 @@ impl CellPlan {
         Rim::of(&self.built.faces).to_words()
     }
 
-    /// What the cell's mesh reads, kept apart so the plan can go while the mesh waits for its
-    /// neighbours' rims.
+    /// Take the GPU block after preparing any mesh input.
+    pub fn into_records(self) -> Vec<u32> {
+        self.built.records
+    }
+
+    /// Compact copies keep the builder's fragmented allocations out of the worker's queue
+    /// while the mesh waits for neighbours' rims.
     pub fn mesh_input(&self) -> MeshInput {
         MeshInput {
             plan: self.built.faces.clone(),
             records: self.built.records.clone(),
-            last: None,
             #[cfg(feature = "storeys")]
             storeys: self.built.storeys.clone(),
         }
@@ -247,32 +251,19 @@ impl CellPlan {
 pub struct MeshInput {
     plan: FacePlan,
     records: Vec<u32>,
-    /// What the last mesh read of the rims.
-    last: Option<Reads>,
     #[cfg(feature = "storeys")]
     storeys: obc_ground_plan::faces::Storeys,
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 impl MeshInput {
-    /// The near records: the block whose labels the mesh's corners name, for the GPU.
-    pub fn records(&self) -> Vec<u32> {
-        self.records.clone()
-    }
-
-    /// The bytes of the cell's near mesh (`CellMesh::to_bytes`) from the rims of the cell and its eight
-    /// neighbours, one after another in any order; a missing neighbour counts as one with no sharp
-    /// face. None when the mesh reads the same of them as the last call did (that call's mesh or error
-    /// stands), so a caller may call it at every change of a rim.
-    pub fn mesh(&mut self, rims: &[u32]) -> Result<Option<Vec<u8>>, Error> {
+    /// The ground mesh from the cell's rim and its neighbours' rims in any order.
+    pub fn mesh(&self, rims: &[u32]) -> Result<Vec<u8>, Error> {
         let rims = Rim::from_words(rims).map_err(error)?;
         let reads = Reads::of(&self.plan, &rims);
-        if self.last.as_ref() == Some(&reads) {
-            return Ok(None);
-        }
-        let mesh = mesh_cell(&self.plan, &self.records, &reads, &mut now);
-        self.last = Some(reads);
-        Ok(Some(mesh.map_err(|e| error(format!("{e:?}")))?.to_bytes()))
+        mesh_cell(&self.plan, &self.records, &reads, &mut now)
+            .map(|m| m.to_bytes())
+            .map_err(|e| error(format!("{e:?}")))
     }
 
     /// The bytes of the meshes of the cell's storeys over the ground (`StoreyMesh::to_bytes`).
@@ -312,10 +303,10 @@ fn held<T>(request: CellRequest, f: impl FnOnce(Request, &mut TileCache) -> Resu
 /// Each tile parses once per instance, so an instance serves one feature archive. With `digest` the
 /// stats hold the digest of the canonical bytes, as `build_bytes` gives it, and no tile is only named.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
-pub fn build(request: CellRequest, digest: bool) -> Result<CellPlan, Error> {
+pub fn build(request: CellRequest, digest: bool, mesh: bool) -> Result<CellPlan, Error> {
     let digest = if digest { Some(fnv(&request.to_bytes()?)) } else { None };
     let named = request.named.len();
-    let mut built = held(request, build_of)?;
+    let mut built = held(request, |r, tiles| build_of(r, tiles, mesh))?;
     built.request = digest;
     built.tiles += named;
     Ok(CellPlan { flat: OnceCell::new(), built })
@@ -332,7 +323,7 @@ pub fn far(request: CellRequest) -> Result<Vec<u32>, Error> {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
 pub fn build_bytes(bytes: &[u8]) -> Result<CellPlan, Error> {
     let built = if cfg!(feature = "storeys") {
-        let built = Request::decode(bytes).and_then(|r| build_of(r, &mut TileCache::new(4)));
+        let built = Request::decode(bytes).and_then(|r| build_of(r, &mut TileCache::new(4), true));
         built.map(|b| CellBuild { request: Some(fnv(bytes)), ..b })
     } else {
         build_cell(bytes, Rules::embedded(), &mut now)
@@ -341,9 +332,12 @@ pub fn build_bytes(bytes: &[u8]) -> Result<CellPlan, Error> {
 }
 
 /// The cell build of a request: with the feature `storeys`, its storeys over the ground too.
-fn build_of(request: Request, tiles: &mut TileCache) -> Result<CellBuild, String> {
-    let build = if cfg!(feature = "storeys") { build_storeys } else { build_request };
-    build(request, tiles, Rules::embedded(), &mut now)
+fn build_of(request: Request, tiles: &mut TileCache, mesh: bool) -> Result<CellBuild, String> {
+    if cfg!(feature = "storeys") {
+        build_storeys(request, mesh, tiles, Rules::embedded(), &mut now)
+    } else {
+        build_request(request, tiles, Rules::embedded(), &mut now)
+    }
 }
 
 #[cfg(test)]
@@ -384,7 +378,7 @@ mod tests {
         b.add_tile(4286, 2888, features());
         let bytes = b.to_bytes().unwrap();
         assert_eq!(a.to_bytes().unwrap(), bytes);
-        let plan = build(a, true).unwrap();
+        let plan = build(a, true, true).unwrap();
         let stats: serde_json::Value = serde_json::from_str(&plan.stats()).unwrap();
         assert_eq!(stats["inputs"]["pages"].as_u64(), Some(pages.len() as u64));
         assert_eq!(stats["inputs"]["tiles"].as_u64(), Some(1));
@@ -403,21 +397,23 @@ mod tests {
         assert_eq!(plan.times().len(), obc_ground_plan::cell::STAGES.len());
         assert_eq!(build_bytes(&bytes).unwrap().digest(), plan.digest());
         assert!(build_bytes(&bytes[..40]).is_err());
-        let mut input = plan.mesh_input();
-        let mesh = input.mesh(&plan.rim()).unwrap().unwrap();
+        let (block, rim) = (plan.far().unwrap(), plan.rim());
+        let input = plan.mesh_input();
+        let records = plan.into_records();
+        let mesh = input.mesh(&rim).unwrap();
         assert_eq!(u32::from_le_bytes(mesh[..4].try_into().unwrap()), obc_ground_plan::mesh::MAGIC);
-        assert_eq!(input.mesh(&plan.rim()).unwrap(), None);
         // The instance holds the tile now: a request that names it builds the same records, rim and mesh.
         let mut named = request(&mut pages.iter());
         named.name_tile(4286, 2888);
         assert!(named.missing().is_empty() && named.to_bytes().is_err());
-        let again = build(named, false).unwrap();
-        assert_eq!((again.mesh_input().records(), again.rim()), (input.records(), plan.rim()));
-        assert_eq!(again.mesh_input().mesh(&plan.rim()).unwrap().unwrap(), mesh);
+        let again = build(named, false, false).unwrap();
+        let mut full = request(&mut pages.iter());
+        full.name_tile(4286, 2888);
+        assert_eq!(build(full, false, true).unwrap().mesh_input().mesh(&rim).unwrap(), mesh);
         // A full build, one from the bytes, a far-only build and one by the named tile give one far block.
-        let block = plan.far().unwrap();
         assert!(block[3] > 0, "the cell's roads reach it");
         assert_eq!((again.far().unwrap(), build_bytes(&bytes).unwrap().far().unwrap()), (block.clone(), block.clone()));
+        assert_eq!((again.rim(), again.into_records()), (rim, records));
         let mut alone = request(&mut pages.iter());
         alone.add_tile(4286, 2888, features());
         let mut named = request(&mut pages.iter());
@@ -430,7 +426,7 @@ mod tests {
             r
         };
         assert_eq!(unknown().missing(), [4286, 2887]);
-        assert!(build(unknown(), false).is_err() && far(unknown()).is_err());
+        assert!(build(unknown(), false, false).is_err() && far(unknown()).is_err());
         assert!(CellRequest::new(CELL.0, CELL.1).add_page(14, 0, 0, 0.0, 1.0, vec![0; 100]).is_err());
     }
 }

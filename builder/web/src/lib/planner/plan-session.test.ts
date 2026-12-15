@@ -87,6 +87,37 @@ describe('plan session', () => {
         expect(routes.fetch).toHaveBeenCalledTimes(requests);
     });
 
+    it('drops the late answer or failure of a route request that a later edit replaced', async () => {
+        const routes = service();
+        const answer = routes.fetch.getMockImplementation()!;
+        let late = () => {};
+        const held = (reply: typeof answer) => routes.fetch.mockImplementationOnce(async (...args) => {
+            await new Promise<void>(resolve => late = resolve);
+            return reply(...args);
+        });
+        const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+        const session = new PlanSession();
+        held(answer);
+        session.commit(plan);
+        session.commit(moved(plan, 8.2));
+        await vi.waitFor(() => expect(session.line?.coordinates.at(-1)).toEqual([8.2, 48]));
+        late();
+        await settle();
+        // The next edit shows the last line while its own is calculated.
+        routes.hold();
+        session.commit(moved(plan, 8.25));
+        expect(session.shown.line?.coordinates.at(-1)).toEqual([8.2, 48]);
+        routes.release();
+        await vi.waitFor(() => expect(session.line?.coordinates.at(-1)).toEqual([8.25, 48]));
+        held(async () => ({ ok: false, json: async () => ({ code: 'no_path', message: 'No legal route.' }) }));
+        session.commit(moved(plan, 8.3));
+        session.commit(moved(plan, 8.4));
+        await vi.waitFor(() => expect(session.line?.coordinates.at(-1)).toEqual([8.4, 48]));
+        late();
+        await settle();
+        expect(session.routeError).toBe('');
+    });
+
     it('takes a rename of another page over its own later save, deletes its plan after a rename, and opens an empty plan when another page removes its plan', async () => {
         service();
         const library = new Library(new IDBFactory()), session = new PlanSession();
@@ -293,6 +324,27 @@ describe('save and draft', () => {
         await vi.waitFor(async () => expect((await library.route(id))?.summary).not.toBeNull());
         expect([drafts.mock.calls.length, (await library.route(id))!.updatedAt]).toEqual([0, session.plan.updatedAt]);
         expect(await library.state('active')).toBe(id);
+        session.close();
+    });
+
+    it('keeps the error of a draft write when a write that was called before it succeeds after it', async () => {
+        const routes = service();
+        const { session, library } = await open();
+        routes.hold();
+        session.commit(plan);
+        const saving = session.save('Lake loop');
+        let end!: () => void;
+        const summary = vi.spyOn(library, 'setSummary').mockImplementationOnce(() => new Promise(resolve => end = resolve));
+        routes.release();
+        await saving;
+        await vi.waitFor(() => expect(summary).toHaveBeenCalled());
+        routes.hold();
+        vi.spyOn(library, 'saveDraft').mockRejectedValueOnce(Object.assign(new Error('Full'), { name: 'QuotaExceededError' }));
+        session.commit(moved(plan, 8.2));
+        expect(await session.saved()).toBe(false);
+        end();
+        await summary.mock.results[0].value;
+        expect(session.saveError).toBe('Browser storage is full. Delete routes you do not need, then save again.');
         session.close();
     });
 

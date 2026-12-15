@@ -2,13 +2,12 @@ import type { PlannerConfig } from '../planner/config';
 import { worldPixel } from '../planner/layers/mercator';
 import { clock, instantAt, solarPosition, solarTerms } from '../planner/solar';
 import { MAX_ALTITUDE, NEAR, VFOV } from './frame/camera';
-import { CURVATURE, frameAt } from './frame/frame';
+import { CURVATURE, frameAt, RAD } from './frame/frame';
 import { terrainPixels } from './stream/exact-pixels';
 import { heightOf } from './stream/heights';
 import { releaseTiles } from './stream/terrain';
 import { TIME_ZONE, type View } from './view';
 
-const RAD = Math.PI / 180;
 /** The headings that the search tests, and how near the sun's bearing no view looks: into the sun, lakes turn white and the haze grows. */
 const HEADING_STEP = 30, SUN_DEG = 60;
 /** The tilts that the search tests, from the flattest to the steepest; it halves their range down to TILT_STEP. */

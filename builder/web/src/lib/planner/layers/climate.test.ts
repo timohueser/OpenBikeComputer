@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Coordinate } from '../map-types';
 import {
     DETAIL, OVERVIEW, cellAt, climateMeta,
-    climateTile, locate, read, typicalRain, temperatureAt, weekMonth, wetDaysOf7,
+    climateTile, locate, read, typicalRain, temperatureAt,
 } from './climate';
 import { weatherRows } from './climate-route';
 import { climateSource, detailCell, sampleLine, type TileGetter } from './climate-source';
@@ -51,10 +51,6 @@ describe('climate tiles', () => {
         expect(cellAt([179.96, 90])).toEqual({ col: 0, row: 0 });
         expect(cellAt([-180, 0]).col).toBe(0);
     });
-
-    it('takes the month of a week from its middle day', () => {
-        expect([weekMonth(0), weekMonth(4), weekMonth(51)]).toEqual([0, 1, 11]);
-    });
 });
 
 describe('climate values', () => {
@@ -70,14 +66,7 @@ describe('climate values', () => {
         const tile = t.tile();
         expect(temperatureAt(tile, 'tmax', week, 0, 1500)).toBeCloseTo(3.5);
         expect(temperatureAt(tile, 'tmin', week, 0, 0)).toBeCloseTo(1);
-        expect(temperatureAt(tile, 'tmax', week, 0)).toBe(10);
         expect(temperatureAt(tile, 'tmax', week, 0, NaN)).toBe(10);
-    });
-
-    it('gives wet days as days of 7', () => {
-        const t = specTile(OVERVIEW);
-        t.set('wet_share', 20, 0, 34);
-        expect(wetDaysOf7(t.tile(), 0, 20)).toBeCloseTo(2.38);
     });
 
     it('smooths the typical rain over five weeks round the year, per 7 days', () => {

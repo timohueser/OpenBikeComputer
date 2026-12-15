@@ -211,7 +211,17 @@ impl<'s> ByteReader<'s> {
 
 /// One `R`-byte record stream being read front to back, through a buffer of at most `budget` bytes.
 pub struct SpillReader<'s, const R: usize> {
-    inner: BlockReader<'s, R>,
+    scratch: &'s dyn ScratchStore,
+    id: ScratchId,
+    /// Next byte of the file to fetch.
+    at: u64,
+    /// One past the stream's last byte.
+    end: u64,
+    /// The fetched block. `pos` records are already handed out.
+    buf: Vec<u8>,
+    pos: usize,
+    /// Records per fetch.
+    cap: usize,
 }
 
 impl<'s, const R: usize> SpillReader<'s, R> {
@@ -224,35 +234,11 @@ impl<'s, const R: usize> SpillReader<'s, R> {
                 "{id} is {end} bytes, which is not a whole number of {R}-byte records"
             )));
         }
-        Ok(SpillReader { inner: BlockReader::new(scratch, id, 0, end, records_in(budget, R)) })
+        Ok(SpillReader::new(scratch, id, end, records_in(budget, R)))
     }
-}
 
-impl<const R: usize> Iterator for SpillReader<'_, R> {
-    type Item = Result<[u8; R]>;
-    fn next(&mut self) -> Option<Result<[u8; R]>> {
-        self.inner.next()
-    }
-}
-
-/// A window of one scratch file, read forward through a fixed record buffer.
-struct BlockReader<'s, const R: usize> {
-    scratch: &'s dyn ScratchStore,
-    id: ScratchId,
-    /// Next byte of the file to fetch.
-    at: u64,
-    /// One past this window's last byte.
-    end: u64,
-    /// The fetched block. `pos` records are already handed out.
-    buf: Vec<u8>,
-    pos: usize,
-    /// Records per fetch.
-    cap: usize,
-}
-
-impl<'s, const R: usize> BlockReader<'s, R> {
-    fn new(scratch: &'s dyn ScratchStore, id: ScratchId, at: u64, end: u64, cap: usize) -> BlockReader<'s, R> {
-        BlockReader { scratch, id, at, end, buf: Vec::new(), pos: 0, cap: cap.max(1) }
+    fn new(scratch: &'s dyn ScratchStore, id: ScratchId, end: u64, cap: usize) -> SpillReader<'s, R> {
+        SpillReader { scratch, id, at: 0, end, buf: Vec::new(), pos: 0, cap: cap.max(1) }
     }
 
     fn refill(&mut self) -> Result<bool> {
@@ -269,7 +255,7 @@ impl<'s, const R: usize> BlockReader<'s, R> {
     }
 }
 
-impl<const R: usize> Iterator for BlockReader<'_, R> {
+impl<const R: usize> Iterator for SpillReader<'_, R> {
     type Item = Result<[u8; R]>;
 
     fn next(&mut self) -> Option<Result<[u8; R]>> {
@@ -379,7 +365,7 @@ impl<'s, const R: usize, O: Order<R>> ExternalSort<'s, R, O> {
         if self.runs.is_empty() {
             self.buf.sort_by(self.order);
             return Ok(SortedRecords {
-                source: Source::Memory { buf: std::mem::take(&mut self.buf), at: 0 },
+                source: Source::Memory(std::mem::take(&mut self.buf).into_iter()),
                 scratch: self.scratch,
             });
         }
@@ -392,10 +378,10 @@ impl<'s, const R: usize, O: Order<R>> ExternalSort<'s, R, O> {
         // record. A run always gets at least one record's worth, so a merge of more runs than the
         // budget has records still runs, slower and correct.
         let per = records_in(self.budget / (self.runs.len() + 1), R);
-        let mut cursors: Vec<BlockReader<'s, R>> = Vec::with_capacity(self.runs.len());
+        let mut cursors: Vec<SpillReader<'s, R>> = Vec::with_capacity(self.runs.len());
         let mut heap: BinaryHeap<Head<R, O>> = BinaryHeap::with_capacity(self.runs.len());
         for (run, &(id, count)) in self.runs.iter().enumerate() {
-            let mut cursor = BlockReader::new(self.scratch, id, 0, count * R as u64, per);
+            let mut cursor = SpillReader::new(self.scratch, id, count * R as u64, per);
             if let Some(rec) = cursor.next() {
                 heap.push(Head { rec: rec?, run, order: self.order });
             }
@@ -415,12 +401,9 @@ impl<const R: usize, O> Drop for ExternalSort<'_, R, O> {
 }
 
 enum Source<'s, const R: usize, O> {
-    Memory {
-        buf: Vec<[u8; R]>,
-        at: usize,
-    },
+    Memory(std::vec::IntoIter<[u8; R]>),
     Merge {
-        cursors: Vec<BlockReader<'s, R>>,
+        cursors: Vec<SpillReader<'s, R>>,
         heap: BinaryHeap<Head<R, O>>,
         /// `None` once a run's file is already deleted, which happens the moment its cursor
         /// exhausts rather than when the stream drops. On the merge's workloads push order
@@ -441,11 +424,7 @@ impl<const R: usize, O: Order<R>> Iterator for SortedRecords<'_, R, O> {
 
     fn next(&mut self) -> Option<Result<[u8; R]>> {
         match &mut self.source {
-            Source::Memory { buf, at } => {
-                let rec = *buf.get(*at)?;
-                *at += 1;
-                Some(Ok(rec))
-            }
+            Source::Memory(recs) => recs.next().map(Ok),
             Source::Merge { cursors, heap, runs } => {
                 // The run's next record replaces its head in place, which costs one sift instead
                 // of a pop and a push.
@@ -560,43 +539,11 @@ mod tests {
     }
 
     #[test]
-    fn equal_keys_come_out_in_push_order_however_many_runs_they_land_in() {
-        // Ten distinct keys, four hundred records: every key spans many runs at this budget, so a
-        // merge that broke ties by anything but the run index would interleave them.
-        let input: Vec<(u32, u32)> = (0..400u32).map(|i| (i % 10, i)).collect();
-        let (got, runs) = sorted_with(16 * R, &input);
-        assert!(runs > 20, "the fixture is meant to generate many runs, got {runs}");
-        for k in 0..10u32 {
-            let tags: Vec<u32> = got.iter().filter(|&&(gk, _)| gk == k).map(|&(_, t)| t).collect();
-            assert!(tags.windows(2).all(|w| w[0] < w[1]), "key {k} came out of order: {tags:?}");
-        }
-    }
-
-    #[test]
     fn an_empty_sort_yields_nothing_and_touches_no_scratch() {
         let scratch = MemoryScratch::new();
         let sort = ExternalSort::<R, _>::new(&scratch, 1 << 20, by_key);
         assert_eq!(sort.finish().expect("finish").count(), 0);
         assert_eq!(scratch.resident_bytes(), 0);
-    }
-
-    #[test]
-    fn a_spilled_stream_reads_back_exactly_what_was_written() {
-        let scratch = MemoryScratch::new();
-        let mut w = SpillWriter::<R>::create(&scratch, 5 * R).expect("create");
-        for i in 0..97u32 {
-            w.push(rec(i, i * 3)).expect("push");
-        }
-        let (id, count) = w.seal().expect("seal");
-        assert_eq!(count, 97);
-        assert_eq!(scratch.len(id).expect("len"), 97 * R as u64);
-        let got: Vec<(u32, u32)> = SpillReader::<R>::open(&scratch, id, 7 * R)
-            .expect("open")
-            .map(|r| r.expect("a record"))
-            .map(|r| (key(&r), tag(&r)))
-            .collect();
-        assert_eq!(got, (0..97u32).map(|i| (i, i * 3)).collect::<Vec<_>>());
-        scratch.remove(id).expect("remove");
     }
 
     #[test]

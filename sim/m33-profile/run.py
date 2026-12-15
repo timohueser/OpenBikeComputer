@@ -65,7 +65,7 @@ def load_inlines(elf):
     dw = elf.get_dwarf_info()
     rl = dw.range_lists()
 
-    def name_of(die, cu):
+    def name_of(die):
         seen = 0
         while die is not None and seen < 8:
             a = die.attributes
@@ -107,7 +107,7 @@ def load_inlines(elf):
             if ch.tag in ("DW_TAG_subprogram", "DW_TAG_inlined_subroutine"):
                 rs = ranges_of(ch, cu)
                 if rs:
-                    nm = name_of(ch, cu)
+                    nm = name_of(ch)
                     d = depth + 1
                     for lo, hi in rs:
                         if hi > lo:
@@ -165,7 +165,6 @@ def main():
     uc.mem_map(0x0000_0000, 16 << 20)
     uc.mem_map(0x2000_0000, 4 << 20)
     uc.mem_map(MMIO, 0x1000)
-    code = {}
     for seg in elf.iter_segments():
         if seg["p_type"] == "PT_LOAD" and seg["p_filesz"]:
             uc.mem_write(seg["p_vaddr"], seg.data())
@@ -195,7 +194,7 @@ def main():
     uc.reg_write(A.UC_ARM_REG_SP, 0x2000_0000 + (4 << 20) - 16)
 
     block_n = {}  # (addr, size) -> instruction count
-    state = {"total": 0, "counts": defaultdict(int), "stage": None, "frame": -1, "marks": [], "done": False}
+    state = {"total": 0, "counts": defaultdict(int), "stage": None, "frame": -1, "marks": []}
     last = 0 if args.text else args.frames - 1
     per_stage = {s: defaultdict(int) for s in STAGES}
 
@@ -217,11 +216,9 @@ def main():
         if addr != MMIO + 256:
             return
         if value == 0xD0E:
-            state["done"] = True
             uc.emu_stop()
         elif value in (0xDEAD, 0xBAD0):
             print("harness failure mark", hex(value), file=sys.stderr)
-            state["done"] = True
             uc.emu_stop()
         elif 0x100 <= value < 0x200:
             state["frame"] = value - 0x100
@@ -229,7 +226,6 @@ def main():
         elif 0x200 <= value < 0x300:
             if state["frame"] == last:
                 state["stage"] = None
-            state["end"] = state["total"]
         elif value == 1:
             state["marks"].append(state["total"])
             if state["frame"] == last:

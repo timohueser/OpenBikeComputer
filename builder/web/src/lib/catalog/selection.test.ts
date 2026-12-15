@@ -53,7 +53,6 @@ const ctx: SelectionContext = {
 };
 
 const A = cellSquare(parseCellId("18/1204/1052"));
-const EMPTY = cellSquare(parseCellId("18/1204/1055"));
 
 /** A box strictly inside cell A, so it names exactly one fine cell. */
 const insideA: BoxPart = {
@@ -72,17 +71,14 @@ const region: RegionPart = {
 
 describe("selection composition", () => {
     it("adds, replaces by id, and removes", () => {
-        let selection = emptySelection();
-        selection = withPart(selection, insideA);
-        selection = withPart(selection, region);
-        expect(selection.parts.map((p) => p.id)).toEqual(["box-1", "region-1"]);
+        const before = withPart(withPart(emptySelection(), insideA), region);
         // An edit replaces the row where it is. A parts list that reordered
         // itself every time a box was nudged is a list nobody can read.
-        selection = withPart(selection, { ...insideA, name: "Renamed" });
-        expect(selection.parts.map((p) => p.name)).toEqual(["Renamed", "Switzerland"]);
-        expect(selection.parts.map((p) => p.id)).toEqual(["box-1", "region-1"]);
+        const selection = withPart(before, { ...insideA, name: "Renamed" });
+        expect(selection.parts.map((p) => [p.id, p.name])).toEqual([["box-1", "Renamed"], ["region-1", "Switzerland"]]);
         expect(withoutPart(selection, "region-1").parts.map((p) => p.id)).toEqual(["box-1"]);
         // Nothing mutates: a stale reference is still the selection it was.
+        expect(before.parts.map((p) => p.name)).toEqual(["Drawn area", "Switzerland"]);
         expect(selection.parts).toHaveLength(2);
     });
 });
@@ -102,86 +98,6 @@ describe("resolveSelection", () => {
         const r = resolveSelection({ parts: [region] }, ctx);
         expect(r.cellsByBand.get("fine")).toEqual(["18/1204/1052", "18/1204/1053", "18/1204/1055"]);
         expect(r.parts[0].bytes).toBe(2088 + 1064 + 552 + 424 + 296 + 168);
-    });
-
-    it("treats verified-empty ground as zero-byte coverage rather than a hole", () => {
-        const emptyBox: BoxPart = {
-            kind: "box",
-            id: "empty",
-            name: "Verified empty",
-            box: {
-                minLat: EMPTY.minLat + 1,
-                minLon: EMPTY.minLon + 1,
-                maxLat: EMPTY.maxLat - 1,
-                maxLon: EMPTY.maxLon - 1,
-            },
-        };
-        const r = resolveSelection({ parts: [emptyBox] }, ctx);
-        expect(r.cellsByBand.get("fine")).toEqual(["18/1204/1055"]);
-        expect(r.missingByBand.get("fine")).toBeUndefined();
-        expect(r.parts[0].cellsByBand.get("fine")).toEqual(["18/1204/1055"]);
-    });
-
-    it("counts a shared cell once in the union and in both parts' gross bytes", () => {
-        const r = resolveSelection({ parts: [insideA, region] }, ctx);
-        expect(r.cellsByBand.get("fine")).toEqual(["18/1204/1052", "18/1204/1053", "18/1204/1055"]);
-        const [box, whole] = r.parts;
-        // Gross: everything the part covers, shared or not — so these overlap.
-        expect(box.bytes).toBe(2088 + 1064 + 552 + 296);
-        // Marginal: what removing it would actually save. The box is wholly
-        // inside the region, so removing it saves nothing at all.
-        expect(box.marginalBytes).toBe(0);
-        expect(whole.marginalBytes).toBe(424 + 168);
-        expect(box.marginalBytes + whole.marginalBytes).toBeLessThanOrEqual(
-            [...r.cellsByBand].reduce(
-                (sum, [band, ids]) =>
-                    sum + ids.reduce((s, id) => s + (indices.get(band)!.byId.get(id)?.bytes ?? 0), 0),
-                0,
-            ),
-        );
-    });
-
-    it("reports ground with no published cell as a hole rather than dropping it", () => {
-        // A box reaching one cell west of A, which this catalog does not publish.
-        const westOfA: BoxPart = {
-            kind: "box",
-            id: "box-2",
-            name: "Over the edge",
-            box: { minLat: A.minLat + 1000, minLon: A.minLon - 1000, maxLat: A.maxLat - 1000, maxLon: A.minLon + 1000 },
-        };
-        const r = resolveSelection({ parts: [westOfA] }, ctx);
-        expect(r.cellsByBand.get("fine")).toEqual(["18/1204/1052"]);
-        expect(r.missingByBand.get("fine")).toEqual(["18/1204/1051"]);
-        expect(r.parts[0].missingCount).toBeGreaterThan(0);
-    });
-
-    it("contributes nothing for a region whose cell list has not arrived, and says so", () => {
-        const pending: SelectionContext = { ...ctx, regionCells: new Map() };
-        const r = resolveSelection({ parts: [region] }, pending);
-        expect(r.cellsByBand.size).toBe(0);
-        expect(r.parts[0].cellCount).toBe(0);
-        // 0 B is a perfectly ordinary number, and a card that prints it without
-        // this flag is a card that says "DACH — 0 B" a moment before it says
-        // "47 GB". Nothing about the total can tell those two apart.
-        expect(r.parts[0].pending).toBe(true);
-        expect(r.unresolvedParts).toEqual(["region-1"]);
-
-        // Once the list is in hand the flag clears, with no other change.
-        const arrived = resolveSelection({ parts: [region] }, ctx);
-        expect(arrived.parts[0].pending).toBe(false);
-        expect(arrived.unresolvedParts).toEqual([]);
-        // Boxes are never pending: their answer is arithmetic.
-        expect(resolveSelection({ parts: [insideA] }, pending).unresolvedParts).toEqual([]);
-    });
-
-    it("names the bands whose index is missing instead of pricing without them", () => {
-        const partial: SelectionContext = {
-            ...ctx,
-            indices: new Map([["fine", indices.get("fine")!]]),
-        };
-        const r = resolveSelection({ parts: [insideA] }, partial);
-        expect(r.unresolvedBands).toEqual(["coarse", "mid", "network"]);
-        expect(r.cellsByBand.get("fine")).toEqual(["18/1204/1052"]);
     });
 
     it("refuses a region cell its band does not index — that is not a hole", () => {
@@ -224,111 +140,6 @@ describe("resolveSelection", () => {
         expect(() => resolveSelection({ parts: [region] }, stillLoading)).not.toThrow();
     });
 
-    it("has nothing to resolve for an empty selection", () => {
-        const r = resolveSelection(emptySelection(), ctx);
-        expect(r.parts).toEqual([]);
-        expect(r.cellsByBand.size).toBe(0);
-    });
-});
-
-describe("SelectionResolver", () => {
-    const edge: BoxPart = {
-        kind: "box",
-        id: "box-2",
-        name: "Edge of A",
-        box: { minLat: A.minLat + 1000, minLon: A.maxLon - 200, maxLat: A.maxLat - 1000, maxLon: A.maxLon - 100 },
-    };
-    const selection = { parts: [insideA, region, edge] };
-    const bands = exampleCatalog.schema.bands.length;
-
-    /** Every list in a resolution, flattened, so two answers can be compared
-     *  without caring which object they came from. */
-    function shape(r: ReturnType<typeof resolveSelection>) {
-        return {
-            union: [...r.cellsByBand].map(([b, ids]) => [b, ids]),
-            missing: [...r.missingByBand].map(([b, ids]) => [b, ids]),
-            parts: r.parts.map((p) => ({
-                id: p.part.id,
-                bytes: p.bytes,
-                marginal: p.marginalBytes,
-                cells: [...p.cellsByBand].map(([b, ids]) => [b, ids]),
-                pending: p.pending,
-            })),
-            unresolvedBands: r.unresolvedBands,
-            unresolvedParts: r.unresolvedParts,
-        };
-    }
-
-    it("gives the same answer as resolving from scratch", () => {
-        const resolver = new SelectionResolver();
-        expect(shape(resolver.resolve(selection, ctx))).toEqual(shape(resolveSelection(selection, ctx)));
-        // …and again from the cache, which is the assertion that matters.
-        expect(shape(resolver.resolve(selection, ctx))).toEqual(shape(resolveSelection(selection, ctx)));
-        expect(resolver.stats.computed).toBe(3 * bands);
-        expect(resolver.stats.reused).toBe(3 * bands);
-    });
-
-    it("recomputes only the part that was edited", () => {
-        const resolver = new SelectionResolver();
-        resolver.resolve(selection, ctx);
-        resolver.stats.computed = 0;
-        resolver.stats.reused = 0;
-        const moved = withPart(selection, {
-            ...insideA,
-            box: { ...insideA.box, maxLon: insideA.box.maxLon + 1_000_000 },
-        });
-        const memoised = resolver.resolve(moved, ctx);
-        expect(resolver.stats.computed).toBe(bands);
-        expect(resolver.stats.reused).toBe(2 * bands);
-        expect(shape(memoised)).toEqual(shape(resolveSelection(moved, ctx)));
-    });
-
-    it("recomputes a band when its index is replaced, and only that band", () => {
-        // A cell index arriving (or being re-fetched) changes what "published"
-        // means, and an answer computed against the old one is not an answer.
-        const resolver = new SelectionResolver();
-        resolver.resolve(selection, ctx);
-        resolver.stats.computed = 0;
-        const withNewFine: SelectionContext = {
-            ...ctx,
-            indices: new Map([
-                ...indices,
-                [
-                    "fine",
-                    // The same cells, re-published at different sizes: a new
-                    // document, so every answer computed against the old one is
-                    // stale even though the cell ids did not move.
-                    fixtureIndices(exampleCatalog, {
-                        fine: [
-                            { id: "18/1204/1052", bytes: 999 },
-                            { id: "18/1204/1053", bytes: 424, partial: true },
-                            { id: "18/1205/1052", bytes: 600 },
-                        ],
-                    }, { fine: [{ start: "18/1204/1055", end: "18/1204/1055" }] }).get("fine")!,
-                ],
-            ]),
-        };
-        const r = resolver.resolve(selection, withNewFine);
-        expect(resolver.stats.computed).toBe(3);
-        expect(shape(r)).toEqual(shape(resolveSelection(selection, withNewFine)));
-    });
-
-    it("forgets a part that has been removed, and can be told to forget one", () => {
-        const resolver = new SelectionResolver();
-        resolver.resolve(selection, ctx);
-        expect(resolver.size).toBe(3 * bands);
-        resolver.resolve(withoutPart(selection, "box-2"), ctx);
-        expect(resolver.size).toBe(2 * bands);
-
-        resolver.stats.computed = 0;
-        resolver.invalidate("box-1");
-        resolver.resolve(withoutPart(selection, "box-2"), ctx);
-        expect(resolver.stats.computed).toBe(bands);
-
-        resolver.invalidateAll();
-        expect(resolver.size).toBe(0);
-    });
-
     it("resolves terrain by the same intersect rule, on the terrain grid (EL4, §13.3)", () => {
         const terrain = exampleTerrainIndex();
             // The example store is `2^13` squares; the box below is drawn over the first published
@@ -357,26 +168,88 @@ describe("SelectionResolver", () => {
         expect([...r.terrain.cells, ...r.terrain.knownEmpty].sort()).toEqual(swissCells.terrain);
         expect(r.terrain.missing).toEqual([]);
     });
+});
 
-    it("names no terrain at all when the catalog publishes none (§13)", () => {
-        const r = resolveSelection({ parts: [region] }, ctx);
-        expect(r.terrain.cells).toEqual([]);
-        expect(r.terrain.bytes).toBe(0);
-    });
-
-    it("still refuses a region cell no band index publishes", () => {
-        const broken: SelectionContext = {
-            ...ctx,
-            indices: fixtureIndices(exampleCatalog, {
-                coarse: [{ id: "20/0301/0263", bytes: 2088 }],
-                mid: [{ id: "19/0602/0526", bytes: 1064 }],
-                fine: [{ id: "18/1204/1052", bytes: 552 }],
-                network: [{ id: "18/1204/1052", bytes: 296 }],
-            }),
+describe("SelectionResolver", () => {
+    /** mulberry32: seeded, so a red run names a case. */
+    function seededRandom(seed: number): () => number {
+        let s = seed;
+        return () => {
+            s = (s + 0x6d2b_79f5) | 0;
+            let t = Math.imul(s ^ (s >>> 15), 1 | s);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
         };
-        const resolver = new SelectionResolver();
-        expect(() => resolver.resolve({ parts: [region] }, broken)).toThrow(
-            CatalogFormatError,
-        );
+    }
+
+    /** Every list in a resolution, so two answers compare without caring which objects they are. */
+    function shape(r: ReturnType<typeof resolveSelection>) {
+        return {
+            union: [...r.cellsByBand],
+            missing: [...r.missingByBand],
+            parts: r.parts.map((p) => [p.part.id, p.bytes, p.marginalBytes, [...p.cellsByBand], [...p.missingByBand], p.pending]),
+            terrain: r.terrain,
+            unresolvedBands: r.unresolvedBands,
+            unresolvedParts: r.unresolvedParts,
+        };
+    }
+
+    /** {@link indices} re-published: other sizes, and one cell fewer outside the region. */
+    const republished = fixtureIndices(exampleCatalog, {
+        coarse: [{ id: "20/0301/0263", bytes: 2000 }],
+        mid: [{ id: "19/0602/0526", bytes: 1000 }],
+        fine: [{ id: "18/1204/1052", bytes: 999 }, { id: "18/1204/1053", bytes: 424, partial: true }],
+        network: [{ id: "18/1204/1052", bytes: 7 }, { id: "18/1204/1053", bytes: 8 }],
+    }, { fine: [{ start: "18/1204/1055", end: "18/1204/1055" }] });
+    const terrain = exampleTerrainIndex();
+    const S = 2 ** 18;
+
+    it("answers as resolving from scratch, through any sequence of edits, and reuses what did not change", () => {
+        for (const seed of [1, 2, 3, 4]) {
+            const rnd = seededRandom(seed);
+            const pick = <T,>(list: readonly T[]): T => list[Math.floor(rnd() * list.length)];
+            const resolver = new SelectionResolver();
+            let selection = emptySelection();
+            let context: SelectionContext = ctx;
+            for (let step = 0; step < 40; step++) {
+                const roll = rnd();
+                const [before, beforeContext] = [selection, context];
+                if (roll < 0.35) {
+                    const minLat = A.minLat + Math.round((rnd() * 4 - 2) * S);
+                    const minLon = A.minLon + Math.round((rnd() * 4 - 2) * S);
+                    const box = { minLat, minLon, maxLat: minLat + Math.round(rnd() * 2 * S), maxLon: minLon + Math.round(rnd() * 2 * S) };
+                    selection = withPart(selection, { kind: "box", id: `box-${Math.floor(rnd() * 4)}`, name: "Box", box });
+                } else if (roll < 0.45) {
+                    selection = withPart(selection, { kind: "region", id: "region-1", name: "Region", regionId: pick(["europe/switzerland", "europe/switzerland/basel-stadt"]) });
+                } else if (roll < 0.6 && selection.parts.length) {
+                    selection = withoutPart(selection, pick(selection.parts).id);
+                } else {
+                    // A band index arrives, is re-fetched or is missing; a region list arrives or not; terrain or none.
+                    const band = pick(exampleCatalog.schema.bands).id;
+                    const next = new Map(context.indices);
+                    const source = pick([indices, republished, null]);
+                    if (source) next.set(band, source.get(band)!);
+                    else next.delete(band);
+                    context = {
+                        ...context,
+                        indices: next,
+                        regionCells: rnd() < 0.8 ? ctx.regionCells : new Map(),
+                        terrain: rnd() < 0.5 ? terrain : null,
+                    };
+                }
+                const start = resolver.stats.computed;
+                expect(shape(resolver.resolve(selection, context))).toEqual(shape(resolveSelection(selection, context)));
+                // An edit of the selection alone computes only the parts it made; the others are answered from the cache.
+                if (context === beforeContext) {
+                    const made = selection.parts.filter((part) => !before.parts.includes(part)).length;
+                    expect(resolver.stats.computed - start).toBeLessThanOrEqual(made * context.indices.size);
+                }
+                // Nothing changed, so nothing is computed again, and no removed part is remembered.
+                const computed = resolver.stats.computed;
+                resolver.resolve(selection, context);
+                expect(resolver.stats.computed).toBe(computed);
+                expect(resolver.size).toBe(selection.parts.length * context.indices.size);
+            }
+        }
     });
 });

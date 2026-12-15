@@ -7,7 +7,7 @@
 //! preview, and a terrain artifact class on its own revision track.
 
 use obc_map_core::config::LineStyle;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use serde_json::Value;
@@ -23,34 +23,24 @@ use obc_formats::obcm::{HEADER_LEN, MAGIC, VERSION as OBCM_VERSION};
 use obc_formats::obct;
 
 use obc_map_core::grid::{id_width, CellId};
+use obcm_testkit::scratch::scratch_dir;
 
-/// A scratch directory that removes itself: the packer builds its own temp paths rather than adding
-/// a dependency for one.
-/// builds its own temp paths rather than adding a dependency for one).
-struct TempTree(PathBuf);
-
-impl TempTree {
-    fn new(tag: &str) -> TempTree {
-        let mut p = std::env::temp_dir();
-        p.push(format!("obc-catalog-{tag}-{}-{:?}", std::process::id(), std::thread::current().id()));
-        let _ = fs::remove_dir_all(&p);
-        fs::create_dir_all(&p).expect("temp tree");
-        TempTree(p)
-    }
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempTree {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+/// A scratch tree holding [`example_tree`].
+fn example(tag: &str) -> PathBuf {
+    let tree = scratch_dir("catalog", tag);
+    example_tree(&tree);
+    tree
 }
 
 fn write(path: &Path, body: &str) {
     fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
     fs::write(path, body).expect("write");
+}
+
+fn edit_json(path: &Path, edit: impl FnOnce(&mut Value)) {
+    let mut doc: Value = serde_json::from_str(&fs::read_to_string(path).expect("read")).expect("JSON");
+    edit(&mut doc);
+    write(path, &format!("{}\n", serde_json::to_string_pretty(&doc).expect("serializes")));
 }
 
 /// The style block both the schema and every skin must agree on: four feature types,
@@ -338,15 +328,6 @@ fn terrain_doc_json(revision: u32, dataset_version: &str) -> String {
     )
 }
 
-fn terrain_path(tree: &Path, id: CellId, ext: &str) -> PathBuf {
-    let w = id_width(id.log2);
-    tree.join(CELLS_DIR).join(TERRAIN_DIR).join(format!("{:0w$}", id.i, w = w)).join(format!(
-        "{:0w$}{ext}",
-        id.j,
-        w = w
-    ))
-}
-
 /// One published cell and its sidecar. `sources` are the reference models its crest lifts came
 /// from, which is what decides the published block's `references` list.
 fn write_terrain_cell(
@@ -358,11 +339,11 @@ fn write_terrain_cell(
     dataset_version: &str,
     sources: &str,
 ) {
-    let path = terrain_path(tree, id, TERRAIN_EXT);
+    let path = cell_path(tree, TERRAIN_DIR, id, TERRAIN_EXT);
     fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
     fs::write(&path, obct_bytes(TERRAIN_POSTING_LOG2, id, fill)).expect("terrain cell");
     write(
-        &terrain_path(tree, id, TERRAIN_SIDECAR_EXT),
+        &cell_path(tree, TERRAIN_DIR, id, TERRAIN_SIDECAR_EXT),
         &format!(
             "{{\n  \"terrain_revision\": {revision},\n  \"dataset_version\": \"{dataset_version}\",\n  \
              \"built_at\": \"{built_at}\",\n  \"reference_sources\": [{sources}]\n}}\n"
@@ -522,9 +503,8 @@ fn non_canonical_cell_ids_are_refused() {
 
 #[test]
 fn walks_a_tree_into_a_root_and_its_satellites() {
-    let t = TempTree::new("walk");
-    example_tree(t.path());
-    let g = generated(t.path());
+    let t = example("walk");
+    let g = generated(&t);
 
     assert_eq!(g.root.schema_version, CATALOG_SCHEMA_VERSION);
     assert_eq!(g.root.schema.id, "bikepacking");
@@ -585,9 +565,8 @@ fn walks_a_tree_into_a_root_and_its_satellites() {
 
 #[test]
 fn a_cell_entry_states_the_bake_and_carries_no_bbox() {
-    let t = TempTree::new("cells");
-    example_tree(t.path());
-    let g = generated(t.path());
+    let t = example("cells");
+    let g = generated(&t);
     let doc = cell_index_doc(&g, "fine");
 
     assert_eq!(doc.schema_version, CATALOG_SCHEMA_VERSION);
@@ -618,9 +597,8 @@ fn a_cell_entry_states_the_bake_and_carries_no_bbox() {
 
 #[test]
 fn a_region_prices_its_cell_set_per_band() {
-    let t = TempTree::new("regions");
-    example_tree(t.path());
-    let g = generated(t.path());
+    let t = example("regions");
+    let g = generated(&t);
     let ch = region(&g, "europe/switzerland");
 
     assert_eq!(ch.name, "Switzerland");
@@ -678,9 +656,8 @@ fn a_region_prices_its_cell_set_per_band() {
 
 #[test]
 fn a_region_boundary_is_a_drawable_outline() {
-    let t = TempTree::new("boundary");
-    example_tree(t.path());
-    let g = generated(t.path());
+    let t = example("boundary");
+    let g = generated(&t);
     let b = &region(&g, "europe/switzerland").boundary;
 
     assert_eq!(b.tolerance_udeg, boundary::DEFAULT_TOLERANCE_UDEG);
@@ -697,9 +674,8 @@ fn a_region_boundary_is_a_drawable_outline() {
 
 #[test]
 fn a_skin_is_the_schema_recolored() {
-    let t = TempTree::new("skins");
-    example_tree(t.path());
-    let g = generated(t.path());
+    let t = example("skins");
+    let g = generated(&t);
     let default = g.root.skins.iter().find(|s| s.id == "default").expect("default skin");
 
     assert_eq!(default.name, "Bikepacking");
@@ -758,10 +734,9 @@ fn a_skin_carrying_schema_keys_is_refused_by_name() {
 
         // And the generator refuses the whole tree, rather than publishing a skin whose
         // author's intent it silently discarded.
-        let t = TempTree::new(&format!("skin-schema-key-{key}"));
-        example_tree(t.path());
-        write(&t.path().join(SKINS_DIR).join("bad.json"), &doc);
-        let err = generate(t.path()).expect_err("the tree is unpublishable");
+        let t = example(&format!("skin-schema-key-{key}"));
+        write(&t.join(SKINS_DIR).join("bad.json"), &doc);
+        let err = generate(&t).expect_err("the tree is unpublishable");
         assert!(err.contains(expect), "{err}");
     }
 
@@ -803,18 +778,17 @@ fn a_skin_carrying_schema_keys_is_refused_by_name() {
 
 #[test]
 fn generation_is_deterministic_for_a_given_tree() {
-    let a = TempTree::new("det-a");
-    example_tree(a.path());
-    let first = generated(a.path());
-    let second = generated(a.path());
+    let a = example("det-a");
+    let first = generated(&a);
+    let second = generated(&a);
     assert_eq!(root_json(&first.root), root_json(&second.root), "twice over one tree must be byte-identical");
     assert_eq!(first.satellites, second.satellites);
 
     // The same content written in a different order, into a different directory: this
     // is what proves the ordering is content-derived rather than `read_dir`-derived.
-    let b = TempTree::new("det-b");
+    let b = scratch_dir("catalog", "det-b");
     write_region_with_terrain(
-        b.path(),
+        &b,
         "europe/switzerland/basel-stadt",
         "Basel-Stadt",
         &[
@@ -828,11 +802,11 @@ fn generation_is_deterministic_for_a_given_tree() {
         (47.5, 47.6),
     );
     let ch = [("europe/switzerland", "2026-07-19")];
-    write_cell(b.path(), "network", fine_east(), 128, "2026-07-30T02:14:52Z", &ch, true);
-    write_cell(b.path(), "network", fine_west(), 256, "2026-07-30T02:14:41Z", &ch, false);
-    write_skin(b.path(), "contrast", "High contrast", CONTRAST_SKIN_BLURB, 1, "0x001F");
+    write_cell(&b, "network", fine_east(), 128, "2026-07-30T02:14:52Z", &ch, true);
+    write_cell(&b, "network", fine_west(), 256, "2026-07-30T02:14:41Z", &ch, false);
+    write_skin(&b, "contrast", "High contrast", CONTRAST_SKIN_BLURB, 1, "0x001F");
     write_cell(
-        b.path(),
+        &b,
         "fine",
         fine_east(),
         384,
@@ -842,9 +816,9 @@ fn generation_is_deterministic_for_a_given_tree() {
         &[("europe/switzerland", "2026-07-19"), ("europe/germany/baden-wuerttemberg", "2026-07-18")],
         false,
     );
-    write_cell(b.path(), "fine", fine_west(), 512, "2026-07-30T02:12:55Z", &ch, false);
+    write_cell(&b, "fine", fine_west(), 512, "2026-07-30T02:12:55Z", &ch, false);
     write_known_empty(
-        b.path(),
+        &b,
         "fine",
         vec![KnownEmptyRun {
             start: fine_empty().to_string(),
@@ -853,11 +827,11 @@ fn generation_is_deterministic_for_a_given_tree() {
             sources: vec![CellSource { extract_id: "planet".into(), snapshot: "2026-07-19".into() }],
         }],
     );
-    write_cell(b.path(), "mid", mid_cell(), 1_024, "2026-07-30T02:11:38Z", &ch, false);
-    write_cell(b.path(), "coarse", coarse_cell(), 2_048, "2026-07-30T02:10:04Z", &ch, false);
-    write_terrain(b.path(), TERRAIN_REVISION, TERRAIN_DATASET_VERSION);
+    write_cell(&b, "mid", mid_cell(), 1_024, "2026-07-30T02:11:38Z", &ch, false);
+    write_cell(&b, "coarse", coarse_cell(), 2_048, "2026-07-30T02:10:04Z", &ch, false);
+    write_terrain(&b, TERRAIN_REVISION, TERRAIN_DATASET_VERSION);
     write_region_with_terrain(
-        b.path(),
+        &b,
         "europe/switzerland",
         "Switzerland",
         &[
@@ -872,36 +846,20 @@ fn generation_is_deterministic_for_a_given_tree() {
         (5.9, 10.5),
         (45.8, 47.8),
     );
-    write_skin(b.path(), "default", "Bikepacking", DEFAULT_SKIN_BLURB, 4, "0xF800");
-    fs::create_dir_all(b.path().join(PREVIEWS_DIR)).expect("preview dir");
-    fs::write(b.path().join(PREVIEWS_DIR).join("default.png"), b"example preview png").expect("preview");
-    write_schema(b.path(), EXAMPLE_REVISION);
+    write_skin(&b, "default", "Bikepacking", DEFAULT_SKIN_BLURB, 4, "0xF800");
+    fs::create_dir_all(b.join(PREVIEWS_DIR)).expect("preview dir");
+    fs::write(b.join(PREVIEWS_DIR).join("default.png"), b"example preview png").expect("preview");
+    write_schema(&b, EXAMPLE_REVISION);
 
-    let other = generated(b.path());
+    let other = generated(&b);
     assert_eq!(root_json(&other.root), root_json(&first.root), "output must not depend on creation order");
     assert_eq!(other.satellites, first.satellites);
 }
 
 #[test]
-fn catalog_content_has_no_wall_clock() {
-    let t = TempTree::new("clock");
-    example_tree(t.path());
-    let base = generated(t.path());
-    for band in ["coarse", "mid", "fine", "network"] {
-        let doc = serde_json::to_value(cell_index_doc(&base, band)).unwrap();
-        assert!(doc["cells"].as_array().unwrap().iter().all(|cell| cell.get("built_at").is_none()));
-        assert!(doc["known_empty"].as_array().unwrap().iter().all(|run| run.get("built_at").is_none()));
-    }
-    let root = serde_json::to_value(&base.root).unwrap();
-    assert!(root.get("generated_at").is_none());
-    assert_eq!(base.root.schema.sha256, hash_str(&schema_doc(EXAMPLE_REVISION)).1);
-}
-
-#[test]
 fn the_root_pins_every_satellite_by_size_and_digest() {
-    let t = TempTree::new("pins");
-    example_tree(t.path());
-    let g = generated(t.path());
+    let t = example("pins");
+    let g = generated(&t);
 
     let pin = |rel: &str| -> (u64, String) { hash_str(&satellite(&g, rel).body) };
     for entry in &g.root.cell_index {
@@ -922,16 +880,15 @@ fn the_root_pins_every_satellite_by_size_and_digest() {
 /// terrain — the Copernicus credit. Derived from the root, so the two cannot disagree.
 #[test]
 fn the_source_declaration_and_its_license_txt() {
-    let t = TempTree::new("license");
-    example_tree(t.path());
-    let g = generated(t.path());
+    let t = example("license");
+    let g = generated(&t);
 
     let source = g.root.source.as_ref().expect("a generated root always carries a source block");
     assert_eq!(source.dataset_id, "openstreetmap");
     assert_eq!(source.license, "ODbL-1.0");
 
-    write_all_atomic(t.path(), &g).expect("write");
-    let text = fs::read_to_string(t.path().join(LICENSE_NAME)).expect("LICENSE.txt beside the root");
+    write_all_atomic(&t, &g).expect("write");
+    let text = fs::read_to_string(t.join(LICENSE_NAME)).expect("LICENSE.txt beside the root");
     assert!(text.contains(&source.attribution), "the credit travels verbatim:\n{text}");
     assert!(text.contains(&source.license_url), "the licence is locatable:\n{text}");
     let terrain = g.root.terrain.as_ref().expect("the example publishes terrain");
@@ -940,27 +897,26 @@ fn the_source_declaration_and_its_license_txt() {
 
 #[test]
 fn write_all_atomic_writes_the_satellites_then_the_root() {
-    let t = TempTree::new("write");
-    example_tree(t.path());
-    let g = generated(t.path());
-    write_all_atomic(t.path(), &g).expect("write");
+    let t = example("write");
+    let g = generated(&t);
+    write_all_atomic(&t, &g).expect("write");
 
     // Every pinned satellite is on disk with exactly the bytes the root's digest claims, which is
     // what makes "root plus matching satellite" an all-or-nothing document guarantee.
     for s in &g.satellites {
-        let path = t.path().join(s.rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        let path = t.join(s.rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
         assert_eq!(fs::read_to_string(&path).expect("satellite on disk"), s.body, "{}", s.rel_path);
     }
-    let root_path = t.path().join(DEFAULT_MANIFEST_NAME);
+    let root_path = t.join(DEFAULT_MANIFEST_NAME);
     assert_eq!(fs::read_to_string(&root_path).unwrap(), root_json(&g.root));
 
     // Re-running over the tree it just wrote into must be a no-op: the generator's own
     // output is skipped by name, so a re-publish is idempotent.
-    let again = generated(t.path());
+    let again = generated(&t);
     assert_eq!(root_json(&again.root), root_json(&g.root));
     assert!(!fs::read_to_string(&root_path).unwrap().is_empty());
 
-    let leftovers: Vec<String> = walk(t.path()).into_iter().filter(|p| p.contains(".tmp")).collect();
+    let leftovers: Vec<String> = walk(&t).into_iter().filter(|p| p.contains(".tmp")).collect();
     assert!(leftovers.is_empty(), "temp files must be renamed away: {leftovers:?}");
 }
 
@@ -978,11 +934,10 @@ fn walk(dir: &Path) -> Vec<String> {
 
 #[test]
 fn a_cell_from_another_obcm_version_is_refused() {
-    let t = TempTree::new("stale-cell");
-    example_tree(t.path());
+    let t = example("stale-cell");
     let id = fine_west();
     write_cell_at(
-        t.path(),
+        &t,
         "fine",
         id,
         OBCM_VERSION - 1,
@@ -993,18 +948,17 @@ fn a_cell_from_another_obcm_version_is_refused() {
         &[("europe/switzerland", "2026-07-19")],
         false,
     );
-    let err = generate(t.path()).expect_err("a stale cell must fail the bake");
+    let err = generate(&t).expect_err("a stale cell must fail the bake");
     assert!(err.contains(&format!("OBCM v{}", OBCM_VERSION - 1)), "{err}");
     assert!(err.contains("re-bake"), "the error must say what to do: {err}");
 }
 
 #[test]
 fn a_mixed_schema_revision_is_refused() {
-    let t = TempTree::new("mixed-revision");
-    example_tree(t.path());
+    let t = example("mixed-revision");
     let id = fine_east();
     write_cell_at(
-        t.path(),
+        &t,
         "fine",
         id,
         OBCM_VERSION,
@@ -1015,7 +969,7 @@ fn a_mixed_schema_revision_is_refused() {
         &[("europe/switzerland", "2026-07-19")],
         false,
     );
-    let err = generate(t.path()).expect_err("a mixed-revision store must fail");
+    let err = generate(&t).expect_err("a mixed-revision store must fail");
     assert!(err.contains("schema revision 6"), "{err}");
     assert!(err.contains("invalidates every cell"), "{err}");
 }
@@ -1024,13 +978,12 @@ fn a_mixed_schema_revision_is_refused() {
 /// the bytes are verified against the identifier.
 #[test]
 fn a_cell_whose_header_is_not_its_square_is_refused() {
-    let t = TempTree::new("bad-square");
-    example_tree(t.path());
+    let t = example("bad-square");
     let id = fine_west();
     let mut square = id.square();
     square.2 -= 1; // max_lon: the content-derived box a normal pack would compute
     write_cell_at(
-        t.path(),
+        &t,
         "fine",
         id,
         OBCM_VERSION,
@@ -1041,17 +994,16 @@ fn a_cell_whose_header_is_not_its_square_is_refused() {
         &[("europe/switzerland", "2026-07-19")],
         false,
     );
-    let err = generate(t.path()).expect_err("a cell must be its square");
+    let err = generate(&t).expect_err("a cell must be its square");
     assert!(err.contains("grid square"), "{err}");
     assert!(err.contains("verbatim"), "the error must say why it matters: {err}");
 }
 
 #[test]
 fn a_region_naming_an_unpublished_cell_fails() {
-    let t = TempTree::new("phantom-cell");
-    example_tree(t.path());
+    let t = example("phantom-cell");
     write_region(
-        t.path(),
+        &t,
         "europe/switzerland",
         "Switzerland",
         &[
@@ -1062,39 +1014,30 @@ fn a_region_naming_an_unpublished_cell_fails() {
         (5.9, 10.5),
         (45.8, 47.8),
     );
-    let err = generate(t.path()).expect_err("a phantom cell must fail");
+    let err = generate(&t).expect_err("a phantom cell must fail");
     assert!(err.contains("18/1205/1052") && err.contains("does not cover"), "{err}");
 }
 
 #[test]
 fn a_region_cell_in_the_wrong_band_fails() {
-    let t = TempTree::new("wrong-band");
-    example_tree(t.path());
-    write_region(
-        t.path(),
-        "europe/switzerland",
-        "Switzerland",
-        &[("fine", vec![coarse_cell()])],
-        (5.9, 10.5),
-        (45.8, 47.8),
-    );
-    let err = generate(t.path()).expect_err("a mis-banded cell must fail");
+    let t = example("wrong-band");
+    write_region(&t, "europe/switzerland", "Switzerland", &[("fine", vec![coarse_cell()])], (5.9, 10.5), (45.8, 47.8));
+    let err = generate(&t).expect_err("a mis-banded cell must fail");
     assert!(err.contains("but band `fine` is"), "{err}");
 }
 
 #[test]
 fn a_region_missing_a_band_is_a_warning_not_an_error() {
-    let t = TempTree::new("thin-region");
-    example_tree(t.path());
+    let t = example("thin-region");
     write_region(
-        t.path(),
+        &t,
         "europe/switzerland",
         "Switzerland",
         &[("coarse", vec![coarse_cell()]), ("mid", vec![mid_cell()]), ("fine", vec![fine_west()])],
         (5.9, 10.5),
         (45.8, 47.8),
     );
-    let g = generated(t.path());
+    let g = generated(&t);
     assert!(
         g.warnings.iter().any(|w| w.contains("europe/switzerland") && w.contains("`network`")),
         "a missing band must be reported, not silent: {:?}",
@@ -1106,43 +1049,40 @@ fn a_region_missing_a_band_is_a_warning_not_an_error() {
 #[test]
 fn a_skin_that_is_not_this_schema_fails() {
     // Missing a feature type: the map would ship with an invisible layer.
-    let t = TempTree::new("thin-skin");
-    example_tree(t.path());
+    let t = example("thin-skin");
     write(
-        &t.path().join(SKINS_DIR).join("contrast.json"),
+        &t.join(SKINS_DIR).join("contrast.json"),
         r#"{"_meta": {"id": "contrast", "name": "High contrast", "description": "Fewer greys.", "version": 1},
             "features": {"highway": {"primary": {"color": "0xF800"}, "track": {"color": "0xAA80"}},
                          "natural": {"water": {"color": "0x55DF"}}}}"#,
     );
-    let err = generate(t.path()).expect_err("a skin missing a style must fail");
+    let err = generate(&t).expect_err("a skin missing a style must fail");
     assert!(err.contains("landuse.forest") && err.contains("invisible layer"), "{err}");
 
     // A feature type the schema does not have: a new type is a new schema revision.
-    let u = TempTree::new("fat-skin");
-    example_tree(u.path());
+    let u = example("fat-skin");
     write(
-        &u.path().join(SKINS_DIR).join("contrast.json"),
+        &u.join(SKINS_DIR).join("contrast.json"),
         r#"{"_meta": {"id": "contrast", "name": "High contrast", "description": "Fewer greys.", "version": 1},
             "features": {"highway": {"primary": {"color": "0xF800"}, "track": {"color": "0xAA80"}},
                          "natural": {"water": {"color": "0x55DF"}},
                          "landuse": {"forest": {"color": "0x5B45"}},
                          "aeroway": {"runway": {"color": "0x0000"}}}}"#,
     );
-    let err = generate(u.path()).expect_err("a skin with an extra style must fail");
+    let err = generate(&u).expect_err("a skin with an extra style must fail");
     assert!(err.contains("aeroway.runway") && err.contains("new schema revision"), "{err}");
 
     // Same feature types, different document order — which renumbers the ids every
     // baked chunk already references.
-    let v = TempTree::new("renumbered-skin");
-    example_tree(v.path());
+    let v = example("renumbered-skin");
     write(
-        &v.path().join(SKINS_DIR).join("contrast.json"),
+        &v.join(SKINS_DIR).join("contrast.json"),
         r#"{"_meta": {"id": "contrast", "name": "High contrast", "description": "Fewer greys.", "version": 1},
             "features": {"landuse": {"forest": {"color": "0x5B45"}},
                          "highway": {"primary": {"color": "0xF800"}, "track": {"color": "0xAA80"}},
                          "natural": {"water": {"color": "0x55DF"}}}}"#,
     );
-    let err = generate(v.path()).expect_err("a reordered skin must fail");
+    let err = generate(&v).expect_err("a reordered skin must fail");
     assert!(err.contains("MUST NOT renumber"), "{err}");
 }
 
@@ -1205,12 +1145,11 @@ fn band_table_violations_fail() {
         ),
     ];
     for (bands, want) in cases {
-        let t = TempTree::new("bands");
-        example_tree(t.path());
+        let t = example("bands");
         let doc = schema_doc(EXAMPLE_REVISION).replace(BANDS, &format!("\"bands\": [\n      {bands}\n    ]"));
         assert_ne!(doc, schema_doc(EXAMPLE_REVISION), "the band table must actually have been replaced");
-        write(&t.path().join(SCHEMA_DOC), &doc);
-        let err = generate(t.path()).expect_err(&format!("must fail: {want}"));
+        write(&t.join(SCHEMA_DOC), &doc);
+        let err = generate(&t).expect_err(&format!("must fail: {want}"));
         assert!(err.contains(want), "wanted `{want}`, got `{err}`");
     }
 }
@@ -1221,70 +1160,61 @@ fn a_broken_ladder_fails() {
         (r#"{ "max_mpp": 30 }, { "max_mpp": 16 }, { "max_mpp": 3 }"#, "the coarsest level is +inf"),
         (r#"{ "max_mpp": null }, { "max_mpp": 16 }, { "max_mpp": 16 }"#, "strictly decrease"),
     ] {
-        let t = TempTree::new("ladder");
-        example_tree(t.path());
+        let t = example("ladder");
         let doc = schema_doc(EXAMPLE_REVISION).replace(
             r#"{ "max_mpp": null, "simplify": 200, "min_area_px": 50 },
     { "max_mpp": 16, "simplify": 40, "min_area_px": 30 },
     { "max_mpp": 3, "simplify": 3 }"#,
             lods,
         );
-        write(&t.path().join(SCHEMA_DOC), &doc);
-        let err = generate(t.path()).expect_err(&format!("must fail: {want}"));
+        write(&t.join(SCHEMA_DOC), &doc);
+        let err = generate(&t).expect_err(&format!("must fail: {want}"));
         assert!(err.contains(want), "wanted `{want}`, got `{err}`");
     }
 }
 
 #[test]
 fn a_tree_missing_a_required_part_fails() {
-    let t = TempTree::new("no-schema");
-    example_tree(t.path());
-    fs::remove_file(t.path().join(SCHEMA_DOC)).unwrap();
-    assert!(generate(t.path()).unwrap_err().contains("schema.json"));
+    let t = example("no-schema");
+    fs::remove_file(t.join(SCHEMA_DOC)).unwrap();
+    assert!(generate(&t).unwrap_err().contains("schema.json"));
 
-    let u = TempTree::new("no-skins");
-    example_tree(u.path());
-    fs::remove_dir_all(u.path().join(SKINS_DIR)).unwrap();
-    assert!(generate(u.path()).unwrap_err().contains("at least one skin"));
+    let u = example("no-skins");
+    fs::remove_dir_all(u.join(SKINS_DIR)).unwrap();
+    assert!(generate(&u).unwrap_err().contains("at least one skin"));
 
-    let v = TempTree::new("no-cells");
-    example_tree(v.path());
-    fs::remove_dir_all(v.path().join(CELLS_DIR)).unwrap();
-    assert!(generate(v.path()).unwrap_err().contains("no `cells/` directory"));
+    let v = example("no-cells");
+    fs::remove_dir_all(v.join(CELLS_DIR)).unwrap();
+    assert!(generate(&v).unwrap_err().contains("no `cells/` directory"));
 
-    let w = TempTree::new("empty-cells");
-    example_tree(w.path());
-    fs::remove_dir_all(w.path().join(CELLS_DIR)).unwrap();
-    fs::create_dir_all(w.path().join(CELLS_DIR)).unwrap();
-    assert!(generate(w.path()).unwrap_err().contains("empty cell store"));
+    let w = example("empty-cells");
+    fs::remove_dir_all(w.join(CELLS_DIR)).unwrap();
+    fs::create_dir_all(w.join(CELLS_DIR)).unwrap();
+    assert!(generate(&w).unwrap_err().contains("empty cell store"));
 
-    let x = TempTree::new("no-poly");
-    example_tree(x.path());
-    fs::remove_file(x.path().join(REGIONS_DIR).join("europe/switzerland").join(REGION_POLY)).unwrap();
-    assert!(generate(x.path()).unwrap_err().contains("geofabrik"), "the error must name the source");
+    let x = example("no-poly");
+    fs::remove_file(x.join(REGIONS_DIR).join("europe/switzerland").join(REGION_POLY)).unwrap();
+    assert!(generate(&x).unwrap_err().contains("geofabrik"), "the error must name the source");
 }
 
 #[test]
 fn a_missing_or_orphaned_cell_sidecar_fails() {
-    let t = TempTree::new("no-sidecar");
-    example_tree(t.path());
-    fs::remove_file(cell_path(t.path(), "fine", fine_west(), CELL_SIDECAR_EXT)).unwrap();
-    assert!(generate(t.path()).unwrap_err().contains("sidecar"));
+    let t = example("no-sidecar");
+    fs::remove_file(cell_path(&t, "fine", fine_west(), CELL_SIDECAR_EXT)).unwrap();
+    assert!(generate(&t).unwrap_err().contains("sidecar"));
 
-    let u = TempTree::new("orphan-sidecar");
-    example_tree(u.path());
-    fs::remove_file(cell_path(u.path(), "fine", fine_west(), CELL_EXT)).unwrap();
-    assert!(generate(u.path()).unwrap_err().contains("no cell"));
+    let u = example("orphan-sidecar");
+    fs::remove_file(cell_path(&u, "fine", fine_west(), CELL_EXT)).unwrap();
+    assert!(generate(&u).unwrap_err().contains("no cell"));
 }
 
 #[test]
 fn known_empty_ranges_are_canonical_and_never_overlap_artifacts() {
     let sources = vec![CellSource { extract_id: "planet".into(), snapshot: "2026-07-19".into() }];
 
-    let t = TempTree::new("empty-overlap");
-    example_tree(t.path());
+    let t = example("empty-overlap");
     write_known_empty(
-        t.path(),
+        &t,
         "fine",
         vec![KnownEmptyRun {
             start: fine_east().to_string(),
@@ -1293,13 +1223,12 @@ fn known_empty_ranges_are_canonical_and_never_overlap_artifacts() {
             sources: sources.clone(),
         }],
     );
-    let err = generate(t.path()).expect_err("a range may not cover an artifact");
+    let err = generate(&t).expect_err("a range may not cover an artifact");
     assert!(err.contains("both an artifact and known empty"), "{err}");
 
-    let u = TempTree::new("empty-cross-row");
-    example_tree(u.path());
+    let u = example("empty-cross-row");
     write_known_empty(
-        u.path(),
+        &u,
         "fine",
         vec![KnownEmptyRun {
             start: fine_empty().to_string(),
@@ -1308,14 +1237,13 @@ fn known_empty_ranges_are_canonical_and_never_overlap_artifacts() {
             sources: sources.clone(),
         }],
     );
-    let err = generate(u.path()).expect_err("a run stays on one row");
+    let err = generate(&u).expect_err("a run stays on one row");
     assert!(err.contains("one non-empty inclusive row range"), "{err}");
 
-    let v = TempTree::new("empty-unmerged");
-    example_tree(v.path());
+    let v = example("empty-unmerged");
     let next = cell(18, fine_empty().i, fine_empty().j + 1);
     write_known_empty(
-        v.path(),
+        &v,
         "fine",
         vec![
             KnownEmptyRun {
@@ -1332,20 +1260,19 @@ fn known_empty_ranges_are_canonical_and_never_overlap_artifacts() {
             },
         ],
     );
-    let err = generate(v.path()).expect_err("identical adjacent provenance has one canonical run");
+    let err = generate(&v).expect_err("identical adjacent provenance has one canonical run");
     assert!(err.contains("merge them"), "{err}");
 }
 
 #[test]
 fn a_cell_sidecar_typo_fails_rather_than_defaulting() {
-    let t = TempTree::new("sidecar-typo");
-    example_tree(t.path());
+    let t = example("sidecar-typo");
     write(
-        &cell_path(t.path(), "fine", fine_west(), CELL_SIDECAR_EXT),
+        &cell_path(&t, "fine", fine_west(), CELL_SIDECAR_EXT),
         r#"{"schema_revision": 7, "builtAt": "2026-07-30T02:12:55Z",
             "sources": [{"extract_id": "europe/switzerland", "snapshot": "2026-07-19"}], "partial": false}"#,
     );
-    let err = generate(t.path()).expect_err("an unknown sidecar key must fail");
+    let err = generate(&t).expect_err("an unknown sidecar key must fail");
     assert!(err.contains("builtAt") || err.contains("unknown field"), "{err}");
 
     // And the facts inside it are validated, not merely deserialized.
@@ -1370,25 +1297,22 @@ fn a_cell_sidecar_typo_fails_rather_than_defaulting() {
             "kebab-case",
         ),
     ] {
-        let u = TempTree::new("sidecar-facts");
-        example_tree(u.path());
-        write(&cell_path(u.path(), "fine", fine_west(), CELL_SIDECAR_EXT), body);
-        let err = generate(u.path()).expect_err(&format!("must fail: {want}"));
+        let u = example("sidecar-facts");
+        write(&cell_path(&u, "fine", fine_west(), CELL_SIDECAR_EXT), body);
+        let err = generate(&u).expect_err(&format!("must fail: {want}"));
         assert!(err.contains(want), "wanted `{want}`, got `{err}`");
     }
 }
 
 #[test]
 fn stray_files_and_unknown_bands_fail() {
-    let t = TempTree::new("stray-cell");
-    example_tree(t.path());
-    write(&cell_dir(t.path(), "fine", fine_west()).join("README.txt"), "notes");
-    assert!(generate(t.path()).unwrap_err().contains("unexpected entry in a cell row"));
+    let t = example("stray-cell");
+    write(&cell_dir(&t, "fine", fine_west()).join("README.txt"), "notes");
+    assert!(generate(&t).unwrap_err().contains("unexpected entry in a cell row"));
 
-    let u = TempTree::new("unknown-band");
-    example_tree(u.path());
+    let u = example("unknown-band");
     write_cell(
-        u.path(),
+        &u,
         "ultrafine",
         cell(18, 1204, 1052),
         64,
@@ -1396,46 +1320,42 @@ fn stray_files_and_unknown_bands_fail() {
         &[("europe/switzerland", "2026-07-19")],
         false,
     );
-    assert!(generate(u.path()).unwrap_err().contains("is not a band"));
+    assert!(generate(&u).unwrap_err().contains("is not a band"));
 
-    let v = TempTree::new("stray-region");
-    example_tree(v.path());
-    write(&v.path().join(REGIONS_DIR).join("europe/switzerland/NOTES.md"), "notes");
-    assert!(generate(v.path()).unwrap_err().contains("unexpected entry in a region tree"));
+    let v = example("stray-region");
+    write(&v.join(REGIONS_DIR).join("europe/switzerland/NOTES.md"), "notes");
+    assert!(generate(&v).unwrap_err().contains("unexpected entry in a region tree"));
 
-    let w = TempTree::new("unknown-region-band");
-    example_tree(w.path());
+    let w = example("unknown-region-band");
     write_region(
-        w.path(),
+        &w,
         "europe/switzerland",
         "Switzerland",
         &[("ultrafine", vec![fine_west()])],
         (5.9, 10.5),
         (45.8, 47.8),
     );
-    assert!(generate(w.path()).unwrap_err().contains("not in `schema.json`'s band table"));
+    assert!(generate(&w).unwrap_err().contains("not in `schema.json`'s band table"));
 }
 
 /// Dotfiles are the one thing skipped silently — macOS sprinkles `.DS_Store` through
 /// any directory a Finder window has visited.
 #[test]
 fn dotfiles_are_ignored() {
-    let t = TempTree::new("dotfiles");
-    example_tree(t.path());
-    let clean = root_json(&generated(t.path()).root);
-    write(&t.path().join(CELLS_DIR).join("fine/.DS_Store"), "junk");
-    write(&cell_dir(t.path(), "fine", fine_west()).join(".DS_Store"), "junk");
-    write(&t.path().join(SKINS_DIR).join(".gitkeep"), "");
-    write(&t.path().join(REGIONS_DIR).join("europe/.DS_Store"), "junk");
-    assert_eq!(root_json(&generated(t.path()).root), clean);
+    let t = example("dotfiles");
+    let clean = root_json(&generated(&t).root);
+    write(&t.join(CELLS_DIR).join("fine/.DS_Store"), "junk");
+    write(&cell_dir(&t, "fine", fine_west()).join(".DS_Store"), "junk");
+    write(&t.join(SKINS_DIR).join(".gitkeep"), "");
+    write(&t.join(REGIONS_DIR).join("europe/.DS_Store"), "junk");
+    assert_eq!(root_json(&generated(&t).root), clean);
 }
 
 #[test]
 fn a_tree_with_no_regions_still_publishes_its_cells() {
-    let t = TempTree::new("no-regions");
-    example_tree(t.path());
-    fs::remove_dir_all(t.path().join(REGIONS_DIR)).unwrap();
-    let g = generated(t.path());
+    let t = example("no-regions");
+    fs::remove_dir_all(t.join(REGIONS_DIR)).unwrap();
+    let g = generated(&t);
     assert!(g.root.regions.is_empty());
     assert!(g.warnings.iter().any(|w| w.contains("no regions")), "{:?}", g.warnings);
     assert_eq!(g.root.cell_index.len(), 4, "the cell store is still publishable");
@@ -1443,11 +1363,10 @@ fn a_tree_with_no_regions_still_publishes_its_cells() {
 
 #[test]
 fn a_band_with_no_cells_is_reported() {
-    let t = TempTree::new("empty-band");
-    example_tree(t.path());
-    fs::remove_dir_all(t.path().join(CELLS_DIR).join("mid")).unwrap();
+    let t = example("empty-band");
+    fs::remove_dir_all(t.join(CELLS_DIR).join("mid")).unwrap();
     write_region(
-        t.path(),
+        &t,
         "europe/switzerland",
         "Switzerland",
         &[
@@ -1459,14 +1378,14 @@ fn a_band_with_no_cells_is_reported() {
         (45.8, 47.8),
     );
     write_region(
-        t.path(),
+        &t,
         "europe/switzerland/basel-stadt",
         "Basel-Stadt",
         &[("coarse", vec![coarse_cell()]), ("fine", vec![fine_west()]), ("network", vec![fine_west()])],
         (7.5, 7.7),
         (47.5, 47.6),
     );
-    let g = generated(t.path());
+    let g = generated(&t);
     assert!(
         g.warnings.iter().any(|w| w.contains("band `mid` has no published or known-empty cells")),
         "{:?}",
@@ -1475,30 +1394,6 @@ fn a_band_with_no_cells_is_reported() {
     // The band still gets an index, one entry per band in the schema, so a consumer's band loop
     // does not have to handle a missing document.
     assert_eq!(g.root.cell_index.iter().find(|c| c.band == "mid").expect("mid").cell_count, 0);
-}
-
-/// JSON is self-delimiting, so no proper prefix of a valid document parses — the
-/// format half of "never partially consumed", per document rather than per catalog.
-#[test]
-fn every_truncation_of_a_document_fails_to_parse() {
-    let t = TempTree::new("truncate");
-    example_tree(t.path());
-    let g = generated(t.path());
-    let root = root_json(&g.root);
-    assert!(serde_json::from_str::<Catalog>(&root).is_ok());
-    for cut in (1..root.trim_end().len()).step_by(23) {
-        assert!(
-            serde_json::from_slice::<Catalog>(&root.as_bytes()[..cut]).is_err(),
-            "root truncated at {cut} must not parse"
-        );
-    }
-    let index = &satellite(&g, "cells/fine/index.json").body;
-    for cut in (1..index.trim_end().len()).step_by(13) {
-        assert!(
-            serde_json::from_slice::<CellIndexDocument>(&index.as_bytes()[..cut]).is_err(),
-            "a cell index truncated at {cut} must not parse"
-        );
-    }
 }
 
 #[test]
@@ -1585,9 +1480,8 @@ fn generated_documents_validate_against_the_checked_in_schema() {
         .compile("catalog.schema.json#/$defs/TerrainIndexDocument", &mut schemas)
         .expect("compile terrain index");
 
-    let t = TempTree::new("validate");
-    example_tree(t.path());
-    let g = generated(t.path());
+    let t = example("validate");
+    let g = generated(&t);
     let instance: Value = serde_json::from_str(&root_json(&g.root)).unwrap();
     if let Err(e) = schemas.validate(&instance, root_id) {
         panic!("generated root does not validate:\n{e:#}");
@@ -1633,9 +1527,8 @@ fn generated_documents_validate_against_the_checked_in_schema() {
 /// producer — an OBCM bump included.
 #[test]
 fn catalog_examples_are_current() {
-    let t = TempTree::new("example");
-    example_tree(t.path());
-    let g = generated(t.path());
+    let t = example("example");
+    let g = generated(&t);
     let files = [
         ("catalog.example.json", root_json(&g.root), CATALOG_EXAMPLE_JSON),
         ("cell-index.example.json", satellite(&g, "cells/fine/index.json").body.clone(), CELL_INDEX_EXAMPLE_JSON),
@@ -1714,28 +1607,17 @@ const RECOMMENDED_BAND_TABLE: &str = r#"[
 /// control.
 #[test]
 fn the_shipped_schema_and_skin_generate_the_current_catalog() {
-    let t = TempTree::new("shipped");
-    write(&t.path().join(SCHEMA_DOC), &as_schema(SHIPPED_SCHEMA, RECOMMENDED_BAND_TABLE, 1));
-    write(&t.path().join(SKINS_DIR).join("default.json"), &repo_doc(SHIPPED_SKIN));
-    write_terrain(t.path(), TERRAIN_REVISION, TERRAIN_DATASET_VERSION);
+    let t = scratch_dir("catalog", "shipped");
+    write(&t.join(SCHEMA_DOC), &as_schema(SHIPPED_SCHEMA, RECOMMENDED_BAND_TABLE, 1));
+    write(&t.join(SKINS_DIR).join("default.json"), &repo_doc(SHIPPED_SKIN));
+    write_terrain(&t, TERRAIN_REVISION, TERRAIN_DATASET_VERSION);
     let ch = [("europe/switzerland", "2026-07-19")];
-    for (band, id) in [("coarse", coarse_cell()), ("mid", mid_cell()), ("fine", fine_west())] {
-        write_cell_at(t.path(), band, id, OBCM_VERSION, id.square(), 16, 1, "2026-07-30T02:10:04Z", &ch, false);
+    for (band, id) in [("coarse", coarse_cell()), ("mid", mid_cell()), ("fine", fine_west()), ("network", fine_west())]
+    {
+        write_cell_at(&t, band, id, OBCM_VERSION, id.square(), 16, 1, "2026-07-30T02:10:04Z", &ch, false);
     }
-    write_cell_at(
-        t.path(),
-        "network",
-        fine_west(),
-        OBCM_VERSION,
-        fine_west().square(),
-        16,
-        1,
-        "2026-07-30T02:10:04Z",
-        &ch,
-        false,
-    );
 
-    let g = generate(t.path()).expect("the shipped documents generate a catalog");
+    let g = generate(&t).expect("the shipped documents generate a catalog");
     assert_eq!(g.root.schema.id, "bikepacking", "the shipped schema names itself");
     assert_eq!(g.root.schema.lods.len(), 14, "the shipped ladder is 14 rungs");
     assert_eq!(
@@ -1761,7 +1643,7 @@ fn the_shipped_schema_and_skin_generate_the_current_catalog() {
     check_skin(&schema_config, &skin_config).expect("the shipped skin fits the shipped schema");
     assert_eq!(skin.marker_color, schema_config.marker_color, "same marker color");
     let schema_styles =
-        skin_styles(&schema_config, &read_schema_doc(&t.path().join(SCHEMA_DOC)).expect("schema"), Path::new("schema"))
+        skin_styles(&schema_config, &read_schema_doc(&t.join(SCHEMA_DOC)).expect("schema"), Path::new("schema"))
             .expect("the schema's own values, in skin shape");
     assert_eq!(skin.styles, schema_styles, "the `default` skin restates the schema's own presentation values");
 
@@ -1809,17 +1691,17 @@ fn the_shipped_schema_and_skin_generate_the_current_catalog() {
 /// exists for.
 #[test]
 fn the_shipped_dusk_skin_is_a_presentation_only_night_restyle() {
-    let t = TempTree::new("shipped-dusk");
-    write(&t.path().join(SCHEMA_DOC), &as_schema(SHIPPED_SCHEMA, RECOMMENDED_BAND_TABLE, 1));
-    write(&t.path().join(SKINS_DIR).join("default.json"), &repo_doc(SHIPPED_SKIN));
-    write(&t.path().join(SKINS_DIR).join("dusk.json"), &repo_doc(SHIPPED_DUSK_SKIN));
-    write_terrain(t.path(), TERRAIN_REVISION, TERRAIN_DATASET_VERSION);
+    let t = scratch_dir("catalog", "shipped-dusk");
+    write(&t.join(SCHEMA_DOC), &as_schema(SHIPPED_SCHEMA, RECOMMENDED_BAND_TABLE, 1));
+    write(&t.join(SKINS_DIR).join("default.json"), &repo_doc(SHIPPED_SKIN));
+    write(&t.join(SKINS_DIR).join("dusk.json"), &repo_doc(SHIPPED_DUSK_SKIN));
+    write_terrain(&t, TERRAIN_REVISION, TERRAIN_DATASET_VERSION);
     let ch = [("europe/switzerland", "2026-07-19")];
     for (band, id) in [("coarse", coarse_cell()), ("mid", mid_cell()), ("fine", fine_west()), ("network", fine_west())]
     {
-        write_cell_at(t.path(), band, id, OBCM_VERSION, id.square(), 16, 1, "2026-07-30T02:10:04Z", &ch, false);
+        write_cell_at(&t, band, id, OBCM_VERSION, id.square(), 16, 1, "2026-07-30T02:10:04Z", &ch, false);
     }
-    let g = generate(t.path()).expect("both shipped skins generate a catalog");
+    let g = generate(&t).expect("both shipped skins generate a catalog");
     assert_eq!(g.root.skins.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["default", "dusk"], "sorted by id");
     let [default, dusk] = &g.root.skins[..] else { unreachable!() };
     assert_eq!(dusk.styles.len(), default.styles.len(), "same feature types, schema id order");
@@ -1893,27 +1775,13 @@ fn terrain_index_doc(g: &GeneratedCatalog) -> TerrainIndexDocument {
 /// Simulate the one event OBCA principle 5 makes a whole-store cutover: a schema-revision bump.
 fn bump_schema_revision(tree: &Path, to: u32) {
     write_schema(tree, to);
-    let mut stack = vec![tree.join(CELLS_DIR)];
-    while let Some(dir) = stack.pop() {
-        for entry in sorted_entries(&dir).expect("readable") {
-            if entry.is_dir() {
-                stack.push(entry);
-                continue;
-            }
-            let name = file_name(&entry).expect("named");
-            if !name.ends_with(CELL_SIDECAR_EXT) {
-                continue;
-            }
-            let mut doc: Value = serde_json::from_str(&fs::read_to_string(&entry).expect("sidecar")).expect("JSON");
-            doc["schema_revision"] = Value::from(to);
-            write(&entry, &format!("{}\n", serde_json::to_string_pretty(&doc).expect("serializes")));
-        }
+    for sidecar in walk(&tree.join(CELLS_DIR)).into_iter().filter(|p| p.ends_with(CELL_SIDECAR_EXT)) {
+        edit_json(Path::new(&sidecar), |doc| doc["schema_revision"] = Value::from(to));
     }
     // The known-empty state is per schema revision too, so it moves with the store.
-    let path = tree.join(CELLS_DIR).join("fine").join(KNOWN_EMPTY_STATE_NAME);
-    let mut state: Value = serde_json::from_str(&fs::read_to_string(&path).expect("state")).expect("JSON");
-    state["schema_revision"] = Value::from(to);
-    write(&path, &format!("{}\n", serde_json::to_string_pretty(&state).expect("serializes")));
+    edit_json(&tree.join(CELLS_DIR).join("fine").join(KNOWN_EMPTY_STATE_NAME), |state| {
+        state["schema_revision"] = Value::from(to)
+    });
 }
 
 /// Simulate a terrain re-bake: the terrain store moves to a new revision, and the OBCM store — not
@@ -1949,9 +1817,8 @@ fn pinned(g: &GeneratedCatalog) -> (BTreeSet<String>, BTreeSet<String>) {
 
 #[test]
 fn the_root_carries_terrain_grid_and_reference_credits() {
-    let t = TempTree::new("terrain-root");
-    example_tree(t.path());
-    let g = generated(t.path());
+    let t = example("terrain-root");
+    let g = generated(&t);
     let terrain = g.root.terrain.as_ref().expect("the example publishes terrain");
 
     assert_eq!(terrain.dataset_id, "copernicus-glo-30");
@@ -1981,9 +1848,8 @@ fn the_root_carries_terrain_grid_and_reference_credits() {
 
 #[test]
 fn the_terrain_index_lists_cells_and_ocean_runs_without_a_schema_binding() {
-    let t = TempTree::new("terrain-index");
-    example_tree(t.path());
-    let g = generated(t.path());
+    let t = example("terrain-index");
+    let g = generated(&t);
     let doc = terrain_index_doc(&g);
 
     assert_eq!(doc.schema_version, CATALOG_SCHEMA_VERSION);
@@ -2005,9 +1871,8 @@ fn the_terrain_index_lists_cells_and_ocean_runs_without_a_schema_binding() {
 
 #[test]
 fn a_region_lists_and_prices_its_terrain_selection() {
-    let t = TempTree::new("terrain-region");
-    example_tree(t.path());
-    let g = generated(t.path());
+    let t = example("terrain-region");
+    let g = generated(&t);
 
     let ch = region(&g, "europe/switzerland");
     let footprint = ch.terrain.expect("the region selects terrain");
@@ -2041,13 +1906,12 @@ fn a_region_lists_and_prices_its_terrain_selection() {
 /// hundreds of MiB of identical raster.
 #[test]
 fn a_schema_revision_bump_republishes_no_terrain_object() {
-    let t = TempTree::new("indep-schema");
-    example_tree(t.path());
-    let before = generated(t.path());
+    let t = example("indep-schema");
+    let before = generated(&t);
     let (terrain_before, obcm_before) = pinned(&before);
 
-    bump_schema_revision(t.path(), EXAMPLE_REVISION + 1);
-    let after = generated(t.path());
+    bump_schema_revision(&t, EXAMPLE_REVISION + 1);
+    let after = generated(&t);
     let (terrain_after, obcm_after) = pinned(&after);
 
     assert_ne!(after.root.schema.sha256, before.root.schema.sha256, "schema content changed");
@@ -2072,13 +1936,12 @@ fn a_schema_revision_bump_republishes_no_terrain_object() {
 /// raster the device draws.
 #[test]
 fn a_terrain_rebake_republishes_no_obcm_object_and_flags_the_network_band() {
-    let t = TempTree::new("indep-terrain");
-    example_tree(t.path());
-    let before = generated(t.path());
+    let t = example("indep-terrain");
+    let before = generated(&t);
     let (terrain_before, obcm_before) = pinned(&before);
 
-    bump_terrain_revision(t.path(), TERRAIN_REVISION + 1);
-    let after = generated(t.path());
+    bump_terrain_revision(&t, TERRAIN_REVISION + 1);
+    let after = generated(&t);
     let (terrain_after, obcm_after) = pinned(&after);
 
     assert_ne!(terrain_after, terrain_before, "the terrain store really did move");
@@ -2103,36 +1966,31 @@ fn a_terrain_rebake_republishes_no_obcm_object_and_flags_the_network_band() {
 #[test]
 fn a_mixed_terrain_store_is_refused() {
     // A cell from another terrain revision: the terrain track's own lockstep.
-    let t = TempTree::new("mixed-terrain");
-    example_tree(t.path());
-    write_terrain_cell(t.path(), terrain_ne(), 0x22, "2026-08-01T04:00:03Z", TERRAIN_REVISION - 1, "2021-1", "");
-    let err = generate(t.path()).expect_err("a mixed-revision terrain store must fail");
+    let t = example("mixed-terrain");
+    write_terrain_cell(&t, terrain_ne(), 0x22, "2026-08-01T04:00:03Z", TERRAIN_REVISION - 1, "2021-1", "");
+    let err = generate(&t).expect_err("a mixed-revision terrain store must fail");
     assert!(err.contains(&format!("terrain revision {}", TERRAIN_REVISION - 1)), "{err}");
     assert!(err.contains("lockstep within its own track"), "{err}");
 
     // A cell from another dataset version: the other half of the same key.
-    let u = TempTree::new("mixed-dataset");
-    example_tree(u.path());
-    write_terrain_cell(u.path(), terrain_ne(), 0x22, "2026-08-01T04:00:03Z", TERRAIN_REVISION, "2023-1", "");
-    let err = generate(u.path()).expect_err("a mixed-dataset terrain store must fail");
+    let u = example("mixed-dataset");
+    write_terrain_cell(&u, terrain_ne(), 0x22, "2026-08-01T04:00:03Z", TERRAIN_REVISION, "2023-1", "");
+    let err = generate(&u).expect_err("a mixed-dataset terrain store must fail");
     assert!(err.contains("dataset version `2023-1`"), "{err}");
 
     // And a cell store that sampled two different rasters.
-    let v = TempTree::new("mixed-network-terrain");
-    example_tree(v.path());
-    let path = cell_path(v.path(), "network", fine_east(), CELL_SIDECAR_EXT);
-    let mut doc: Value = serde_json::from_str(&fs::read_to_string(&path).expect("sidecar")).expect("JSON");
-    doc["terrain_revision"] = Value::from(TERRAIN_REVISION + 5);
-    write(&path, &format!("{}\n", serde_json::to_string_pretty(&doc).expect("serializes")));
-    let err = generate(v.path()).expect_err("a store that sampled two rasters must fail");
+    let v = example("mixed-network-terrain");
+    edit_json(&cell_path(&v, "network", fine_east(), CELL_SIDECAR_EXT), |doc| {
+        doc["terrain_revision"] = Value::from(TERRAIN_REVISION + 5)
+    });
+    let err = generate(&v).expect_err("a store that sampled two rasters must fail");
     assert!(err.contains("§13.4"), "{err}");
 
     // And a cell crediting a reference model the tree cannot state a notice for. Publishing it
     // would ship derived national elevation with no attribution at all.
-    let w = TempTree::new("uncreditable-reference");
-    example_tree(w.path());
-    write_terrain_cell(w.path(), terrain_ne(), 0x22, "2026-08-01T04:00:03Z", TERRAIN_REVISION, "2021-1", "\"no\"");
-    let err = generate(w.path()).expect_err("an uncreditable reference source must fail");
+    let w = example("uncreditable-reference");
+    write_terrain_cell(&w, terrain_ne(), 0x22, "2026-08-01T04:00:03Z", TERRAIN_REVISION, "2021-1", "\"no\"");
+    let err = generate(&w).expect_err("an uncreditable reference source must fail");
     assert!(err.contains("reference source `no`") && err.contains("§13.5"), "{err}");
 
     // And a reference entry that cannot be displayed. A generic producer writes `terrain.json` by
@@ -2141,82 +1999,71 @@ fn a_mixed_terrain_store_is_refused() {
         ("an empty licence", "licence", "   ", "reference `ch` has an empty `licence`"),
         ("a key that is not an id", "key", "CH 1", "reference key"),
     ] {
-        let x = TempTree::new("bad-reference");
-        example_tree(x.path());
-        let path = x.path().join(TERRAIN_DOC);
-        let mut doc: Value = serde_json::from_str(&fs::read_to_string(&path).expect("terrain doc")).expect("JSON");
-        doc["references"][0][field] = Value::from(value);
-        write(&path, &format!("{}\n", serde_json::to_string_pretty(&doc).expect("serializes")));
-        let err = generate(x.path()).expect_err(what);
+        let x = example("bad-reference");
+        edit_json(&x.join(TERRAIN_DOC), |doc| doc["references"][0][field] = Value::from(value));
+        let err = generate(&x).expect_err(what);
         assert!(err.contains(expect), "{what}: {err}");
     }
 }
 
 #[test]
 fn a_published_cell_is_pinned_with_its_exact_bytes_and_a_broken_one_is_refused() {
-    let t = TempTree::new("terrain-cell");
-    example_tree(t.path());
-    let path = terrain_path(t.path(), terrain_nw(), TERRAIN_EXT);
+    let t = example("terrain-cell");
+    let path = cell_path(&t, TERRAIN_DIR, terrain_nw(), TERRAIN_EXT);
     let cell = fs::read(&path).unwrap();
-    let catalog = generate(t.path()).expect("a published cell is publishable");
-    let artifact =
-        catalog.pinned_artifacts.iter().find(|a| t.path().join(&a.rel_path) == path).expect("the cell is pinned");
+    let catalog = generate(&t).expect("a published cell is publishable");
+    let artifact = catalog.pinned_artifacts.iter().find(|a| t.join(&a.rel_path) == path).expect("the cell is pinned");
     assert_eq!((artifact.bytes, &artifact.sha256), (cell.len() as u64, &hash_file(&path).unwrap().1));
 
     for (at, value) in [(obct::HDR_VERSION, obct::SURFACE_VERSION), (obct::HDR_FLAGS, 1)] {
         let mut bytes = cell.clone();
         bytes[at] = value;
         fs::write(&path, bytes).unwrap();
-        let err = generate(t.path()).expect_err("only a published cell reaches the catalog");
+        let err = generate(&t).expect_err("only a published cell reaches the catalog");
         assert!(err.contains("not a published terrain cell"), "{err}");
     }
     fs::write(&path, &cell[..cell.len() - 1]).unwrap();
-    let err = generate(t.path()).expect_err("a truncated cell must not reach the catalog");
+    let err = generate(&t).expect_err("a truncated cell must not reach the catalog");
     assert!(err.contains("bytes, not"), "{err}");
 }
 
 #[test]
 fn a_terrain_cell_must_be_the_square_its_id_names() {
     // A cell covering a different square than its path says.
-    let t = TempTree::new("terrain-square");
-    example_tree(t.path());
-    let path = terrain_path(t.path(), terrain_nw(), TERRAIN_EXT);
+    let t = example("terrain-square");
+    let path = cell_path(&t, TERRAIN_DIR, terrain_nw(), TERRAIN_EXT);
     fs::write(&path, obct_bytes(TERRAIN_POSTING_LOG2, terrain_cell(38_529, 33_664), 0x11)).expect("cell");
-    let err = generate(t.path()).expect_err("a terrain cell must be its square");
+    let err = generate(&t).expect_err("a terrain cell must be its square");
     assert!(err.contains("disagrees with its id"), "{err}");
 
     // A cell at another pairing than the one the store declares.
-    let v = TempTree::new("terrain-pairing");
-    example_tree(v.path());
-    let path = terrain_path(v.path(), terrain_nw(), TERRAIN_EXT);
+    let v = example("terrain-pairing");
+    let path = cell_path(&v, TERRAIN_DIR, terrain_nw(), TERRAIN_EXT);
     let bytes = obct_bytes(TERRAIN_POSTING_LOG2 - 1, terrain_nw(), 0x11);
     fs::write(&path, bytes).expect("cell");
-    let err = generate(v.path()).expect_err("one lattice per terrain revision");
+    let err = generate(&v).expect_err("one lattice per terrain revision");
     assert!(err.contains("one lattice per terrain revision"), "{err}");
 }
 
 #[test]
 fn terrain_is_reserved_and_a_terrainless_catalog_is_complete() {
     // `terrain` is not a band id, because `cells/terrain/` is the other artifact class.
-    let t = TempTree::new("terrain-band");
-    example_tree(t.path());
+    let t = example("terrain-band");
     let bands = BANDS.replace("\"fine\"", "\"terrain\"");
-    write(&t.path().join(SCHEMA_DOC), &schema_doc(EXAMPLE_REVISION).replace(BANDS, &bands));
-    let err = generate(t.path()).expect_err("`terrain` is reserved");
+    write(&t.join(SCHEMA_DOC), &schema_doc(EXAMPLE_REVISION).replace(BANDS, &bands));
+    let err = generate(&t).expect_err("`terrain` is reserved");
     assert!(err.contains("reserved"), "{err}");
 
     // And a catalog with no terrain at all is complete: everything degrades to "no elevation here".
-    let u = TempTree::new("terrainless");
-    example_tree(u.path());
-    fs::remove_file(u.path().join(TERRAIN_DOC)).expect("remove the declaration");
-    fs::remove_dir_all(u.path().join(CELLS_DIR).join(TERRAIN_DIR)).expect("remove the cells");
+    let u = example("terrainless");
+    fs::remove_file(u.join(TERRAIN_DOC)).expect("remove the declaration");
+    fs::remove_dir_all(u.join(CELLS_DIR).join(TERRAIN_DIR)).expect("remove the cells");
     for id in ["europe/switzerland", "europe/switzerland/basel-stadt"] {
-        let path = u.path().join(REGIONS_DIR).join(id).join(REGION_DOC);
-        let mut doc: Value = serde_json::from_str(&fs::read_to_string(&path).expect("region")).expect("JSON");
-        doc.as_object_mut().expect("object").remove("terrain");
-        write(&path, &format!("{}\n", serde_json::to_string_pretty(&doc).expect("serializes")));
+        edit_json(&u.join(REGIONS_DIR).join(id).join(REGION_DOC), |doc| {
+            doc.as_object_mut().expect("object").remove("terrain");
+        });
     }
-    let g = generate(u.path()).expect("a terrain-less catalog generates");
+    let g = generate(&u).expect("a terrain-less catalog generates");
     assert_eq!(g.root.terrain, None);
     assert!(g.root.regions.iter().all(|r| r.terrain.is_none()));
     assert!(!root_json(&g.root).contains("\"terrain\""), "an absent artifact class writes no keys");

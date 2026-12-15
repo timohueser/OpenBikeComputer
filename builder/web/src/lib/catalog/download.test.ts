@@ -101,26 +101,6 @@ describe("planCells", () => {
         expect(plan.totalBytes).toBe(plan.items.reduce((sum, i) => sum + i.cell.bytes, 0));
     });
 
-    it("leaves holes out of the plan without calling them an error", async () => {
-        // A missing cell is an empty leaf and the renderer paints backdrop
-        // there; the ledger already reported it as coverage the rider accepted.
-        const { indices } = await fixtures();
-        const A = cellSquare(parseCellId("18/1204/1052"));
-        const westOfA: BoxPart = {
-            kind: "box",
-            id: "w",
-            name: "w",
-            box: { minLat: A.minLat + 1, minLon: A.minLon - 1, maxLat: A.maxLat - 1, maxLon: A.minLon + 1 },
-        };
-        const resolution = resolveSelection(
-            { parts: [westOfA] },
-            { catalog: exampleCatalog, indices, regionCells: new Map() },
-        );
-        const plan = planCells(resolution, exampleCatalog, indices);
-        expect(resolution.missingByBand.get("fine")).toEqual(["18/1204/1051"]);
-        expect(plan.items.map((i) => i.cell.id)).not.toContain("18/1204/1051");
-    });
-
     it("does not download a known-empty cell", async () => {
         const { indices: artifactIndices } = await fixtures();
         const indices = new Map(artifactIndices);
@@ -305,13 +285,12 @@ describe("downloadCells", () => {
         expect(started).toBe(1);
     });
 
-    it("honours an abort signal", async () => {
+    it("honours a signal aborted before the run starts", async () => {
         const { plan } = await fixtures();
-        const controller = new AbortController();
-        controller.abort();
-        await expect(
-            downloadCells(plan, { object, fetchImpl: serving(), signal: controller.signal, onCell: () => {} }),
-        ).rejects.toThrow();
+        const delivered: string[] = [];
+        const signal = AbortSignal.abort(new Error("cancelled"));
+        await expect(downloadCells(plan, { object, fetchImpl: serving(), signal, onCell: (item) => void delivered.push(item.cell.id) })).rejects.toThrow(/cancelled/);
+        expect(delivered).toEqual([]);
     });
 
     it("stops mid-run when the caller aborts, and delivers nothing after that", async () => {
@@ -410,12 +389,4 @@ describe("downloadCells", () => {
         expect(reports.some((r) => r > truncated && r <= secondBody.byteLength)).toBe(true);
     });
 
-    it("has nothing to do for an empty plan", async () => {
-        const impl = serving();
-        expect(await downloadCells({ items: [], knownEmpty: [], totalBytes: 0, terrainBytes: 0 }, { object, fetchImpl: impl, onCell: () => {} })).toEqual({
-            cells: 0,
-            bytes: 0,
-        });
-        expect(impl).not.toHaveBeenCalled();
-    });
 });

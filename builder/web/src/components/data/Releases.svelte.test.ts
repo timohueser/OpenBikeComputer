@@ -13,12 +13,12 @@ afterEach(() => {
     document.body.replaceChildren();
 });
 
-/** The server answers the review with the example; the commands that change something are kept. */
-function server() {
+/** The server answers the review with `answer`; the commands that change something are kept. */
+function server(answer: unknown = review) {
     const fetch = vi.fn(async (_url: string, init: { body: string }) => {
         const args: string[] = JSON.parse(init.body).args;
         const failed = { id: args[1], state: "failed", phases: [], error: { code: "failed", message: "the follower does not serve it", fix: "", kept: [] } };
-        const output = args.includes("--dry-run") ? review : args[0] === "runs" ? failed : { run: "2026-10-12-120000", review: null };
+        const output = args.includes("--dry-run") ? answer : args[0] === "runs" ? failed : { run: "2026-10-12-120000", review: null };
         return new Response(JSON.stringify({ exit: 0, output }));
     });
     vi.stubGlobal("fetch", fetch);
@@ -40,6 +40,18 @@ function screen(change: (status: Status) => void = () => {}, list: RunList = { r
 const button = (label: string) => [...document.querySelectorAll("button")].find((button) => button.textContent === label)!;
 const [local, prod] = example.targets;
 
+it("explains a blocked preview without offering publication", async () => {
+    const posted = server();
+    const page = screen(({ targets }) => {
+        targets[1].publish = null;
+        targets[1].publish_blocked = ["Include device maps before publishing."];
+    });
+    expect(document.body.textContent).toContain("Include device maps before publishing.");
+    expect(button("Publish 0d9e…")).toBeUndefined();
+    expect(posted()).toEqual([]);
+    await unmount(page);
+});
+
 it("production offers the release of this computer, reviews it in place, and publishes what the review showed", async () => {
     const posted = server();
     const releases = screen();
@@ -54,6 +66,47 @@ it("production offers the release of this computer, reviews it in place, and pub
         await vi.waitFor(() => expect(posted()).toEqual([["publish", "prod", "--expect", "7c41e09a2b33", "--accept-format-change", "--yes"]]));
     } finally {
         await unmount(releases);
+    }
+});
+
+it("production publishes nothing while its review refuses or another machine holds its lock", async () => {
+    let posted = server({ ...review, refusals: ["The follower is behind."] });
+    const refused = screen();
+    try {
+        button("Publish 0d9e…").click();
+        await vi.waitFor(() => expect(document.body.textContent).toContain("The follower is behind."));
+        button("Publish 0d9e").click();
+        expect(button("Publish 0d9e").disabled).toBe(true);
+        expect(posted()).toEqual([]);
+    } finally {
+        await unmount(refused);
+    }
+    // A lock before the offer, and a lock that comes while the review is open.
+    const held = () => structuredClone(prod.lock);
+    const locked = screen((status) => { status.targets.find(({ target }) => target === "prod")!.lock = held(); });
+    try {
+        expect(button("Publish 0d9e…").disabled).toBe(true);
+    } finally {
+        await unmount(locked);
+    }
+    posted = server();
+    const status = new CliQuery<Status>([]);
+    status.output = structuredClone(example) as Status;
+    const target = () => status.output!.targets.find(({ target }) => target === "prod")!;
+    target().lock = null;
+    const runs = new CliQuery<RunList>(["runs"]);
+    runs.output = { runs: [] };
+    const reviewing = mount(Releases, { target: document.body, props: { status, runs } });
+    try {
+        button("Publish 0d9e…").click();
+        await vi.waitFor(() => expect(button("Publish 0d9e")).toBeTruthy());
+        target().lock = held();
+        flushSync();
+        button("Publish 0d9e").click();
+        expect(button("Publish 0d9e").disabled).toBe(true);
+        expect(posted()).toEqual([]);
+    } finally {
+        await unmount(reviewing);
     }
 });
 
@@ -75,6 +128,7 @@ it("the roll back of production asks once, and a release that it rolled back fro
     // Production rolled back from the release of this computer: it keeps it, made later, for roll back.
     const rolled = screen((status) => {
         const target = status.targets.find(({ target }) => target === "prod")!;
+        target.publish = null;
         target.release!.rollback = { id: local.release.serving.id, since: "2026-10-12T08:00:00Z" };
         target.rollback = structuredClone(local.serving) as ReleaseSummary;
     });
@@ -122,6 +176,7 @@ it("a failed publish shows under the release that it copied, and a publish of an
     const published = screen(
         (status) => {
             const target = status.targets.find(({ target }) => target === "prod")!;
+            target.publish = null;
             target.release!.rollback = { id: local.release.serving.id, since: "2026-10-12T08:00:00Z" };
             target.rollback = structuredClone(local.serving) as ReleaseSummary;
         },

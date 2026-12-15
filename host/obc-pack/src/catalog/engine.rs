@@ -7,9 +7,8 @@ use std::path::Path;
 use obc_data::engine::Request;
 use serde::{Deserialize, Serialize};
 
-use super::coverage::CoverageIndex;
 use super::schema::{parse_schema_doc, skin_styles};
-use super::write::{write, Gathered, GatheredTerrain};
+use super::write::{lookup, write, Gathered, GatheredTerrain};
 use super::*;
 use obc_map_core::grid::BandTable;
 
@@ -78,7 +77,7 @@ pub fn build(request: &Request) -> Result<(), String> {
                 let definition = schema.bands.iter().find(|b| b.id == band).ok_or("unknown cell band")?;
                 let (cells, empty) = bands.get_mut(band).expect("every schema band is gathered");
                 if tail == "empty.json" {
-                    for id in ids(path)? {
+                    for id in json_file::<Vec<String>>(path)? {
                         let id = parse_strict_id(&id)?;
                         if id.log2 != u32::from(definition.cell_log2)
                             || options.coverage.get(band).and_then(|cells| cells.get(&id.to_string())) != Some(&false)
@@ -105,7 +104,7 @@ pub fn build(request: &Request) -> Result<(), String> {
             } else if let Some(tail) = logical.strip_prefix("terrain/") {
                 match tail {
                     "empty.json" => {
-                        for id in ids(path)? {
+                        for id in json_file::<Vec<String>>(path)? {
                             let id = parse_strict_id(&id)?;
                             if id.log2 != u32::from(options.terrain_cell_log2) {
                                 return Err("invalid empty terrain cell".into());
@@ -159,10 +158,7 @@ pub fn build(request: &Request) -> Result<(), String> {
     }
     // Every cell the selection covers is an artifact or known empty.
     for (band, (cells, empty)) in &bands {
-        let index = CoverageIndex::new(
-            cells.iter().map(|cell| (cell.id.as_str(), cell)),
-            empty.iter().map(|run| (run.start.as_str(), run.end.as_str())),
-        )?;
+        let index = lookup(cells, |cell| &cell.id, empty)?;
         for id in options.coverage.get(band).ok_or("missing band coverage")?.keys() {
             if index.get(id)?.is_none() {
                 return Err(format!("band `{band}` has no coverage for `{id}`"));
@@ -171,19 +167,7 @@ pub fn build(request: &Request) -> Result<(), String> {
     }
     let skins = skins(&schema)?;
     let (root, satellites) = write(Gathered {
-        schema: SchemaEntry {
-            id: schema.id,
-            sha256: schema.sha256,
-            name: schema.name,
-            description: schema.description,
-            obcm_version: obc_formats::obcm::VERSION,
-            grid: GridEntry { origin_udeg: GRID_ORIGIN_UDEG, world_side_udeg: WORLD_SIDE_UDEG },
-            lods: schema.lods,
-            bands: schema.bands,
-            styles: schema.styles,
-            routing: schema.routing,
-            chunk_size: schema.chunk_size,
-        },
+        schema: schema.entry(obc_formats::obcm::VERSION),
         source: options.credits.source.clone(),
         extracts: options.extracts,
         bands,
@@ -218,10 +202,6 @@ pub fn build(request: &Request) -> Result<(), String> {
 
 fn json_file<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, String> {
     serde_json::from_slice(&fs::read(path).map_err(|e| e.to_string())?).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-fn ids(path: &Path) -> Result<Vec<String>, String> {
-    json_file(path)
 }
 
 fn write_named(request: &Request, name: &str, body: String) -> Result<(), String> {

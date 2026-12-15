@@ -26,8 +26,6 @@ pub struct SimOptions {
     /// The identity the card is formatted with. Two identities is how a client that caches per card
     /// is held to noticing it is looking at a different card.
     pub store: StoreId,
-    /// The link the device answers on.
-    pub link: Link,
     /// §5's record ceilings. Lowering the control one is how `LIST` pages.
     pub control_ceiling: usize,
     pub stream_ceiling: usize,
@@ -42,7 +40,6 @@ impl Default for SimOptions {
             formatted: true,
             seed: 1,
             store: STORE,
-            link: Link::Usb,
             control_ceiling: USB_RECORD_CEILING,
             stream_ceiling: USB_RECORD_CEILING,
             arm_reserve: None,
@@ -69,17 +66,16 @@ impl SimDevice {
         } else {
             Card::blank(blocks, options.seed)
         };
-        let device = Device::boot_on(card.clone(), options.link, ceilings(&options));
+        let device = Device::boot_on(card.clone(), Link::Usb, ceilings(&options));
         SimDevice { card, device, options, tracing: false }
     }
 
     // --- records ---------------------------------------------------------------
 
     pub fn on_control(&mut self, record: &[u8]) -> Reaction {
-        let link = self.options.link;
         match self.options.arm_reserve {
-            Some(reserve) => self.device.on_control_with(link, &mut AllowArm { reserve }, record),
-            None => self.device.on_control_with(link, &mut OpenPolicy, record),
+            Some(reserve) => self.device.on_control_with(Link::Usb, &mut AllowArm { reserve }, record),
+            None => self.device.on_control_with(Link::Usb, &mut OpenPolicy, record),
         }
     }
 
@@ -97,11 +93,7 @@ impl SimDevice {
     /// card, and the store mounts it again.
     pub fn reboot(&mut self) {
         self.card.reboot();
-        self.remount();
-    }
-
-    fn remount(&mut self) {
-        self.device = Device::boot_on(self.card.clone(), self.options.link, ceilings(&self.options));
+        self.device = Device::boot_on(self.card.clone(), Link::Usb, ceilings(&self.options));
         if self.tracing {
             self.device.trace_requests();
         }

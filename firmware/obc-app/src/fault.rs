@@ -186,15 +186,11 @@ impl SafeMode {
         self.marquee.tick(now_ms)
     }
 
-    fn live(&self) -> bool {
-        !self.busy
-    }
-
     /// A step moves between Restart and Previous; a press restarts, and only a hold takes the older
     /// firmware.
     pub fn handle(&mut self, gesture: crate::Gesture) -> Option<SafeAction> {
         use crate::Gesture;
-        if !self.live() {
+        if self.busy {
             return None;
         }
         match gesture {
@@ -279,7 +275,7 @@ impl SafeMode {
             SafeAction::Previous => ("Previous", Guard::Hold),
         };
         let selected = self.on_previous == (way == SafeAction::Previous);
-        if !self.live() {
+        if self.busy {
             two_lines(cv, area, label, hint, palette::CONTOUR, None);
             return;
         }

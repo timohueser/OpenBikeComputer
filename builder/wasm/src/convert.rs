@@ -35,8 +35,6 @@ impl core::fmt::Display for ConvertFailure {
     }
 }
 
-impl std::error::Error for ConvertFailure {}
-
 /// Why a conversion failed. The string form ([`ErrorCode::as_str`]) is the wire contract with the
 /// browser wrapper: it lands on the thrown JS `Error` as `.code`, so renaming one breaks the
 /// frontend.
@@ -457,11 +455,27 @@ mod tests {
         // "ü" would end at byte 25 of the 24-byte field.
         stored.name.push_str("Brunnen am Marktplatz S").unwrap();
         let mut reference = VecSink(Vec::new());
-        obc_route::convert::points_to_obcr(&points, &[(stored, 230.0)], "Day", BikeType::Gravel, &mut reference)
-            .unwrap();
+        obc_route::convert::points_to_obcr(
+            &points,
+            &[(stored.clone(), 230.0)],
+            "Day",
+            BikeType::Gravel,
+            &mut reference,
+        )
+        .unwrap();
         assert_eq!(mine, reference.0);
         assert_eq!(mine[obc_formats::obcr::BIKE_TYPE_OFF], BikeType::Gravel as u8);
         assert_eq!(code_of(line_to_obcr(&[], &[], &[], "x", BikeType::Road)), ErrorCode::GpxNoTrackPoints);
+
+        // A name of exactly the field's length is kept whole.
+        let exact = LineWaypoint { name: "x".repeat(WAYPOINT_NAME_CAP), ..waypoint };
+        stored.name = Default::default();
+        stored.name.push_str(&exact.name).unwrap();
+        let mine = line_to_obcr(&line, &[0, 1, 3], core::slice::from_ref(&exact), "Day", BikeType::Gravel).unwrap();
+        let mut reference = VecSink(Vec::new());
+        obc_route::convert::points_to_obcr(&points, &[(stored, 230.0)], "Day", BikeType::Gravel, &mut reference)
+            .unwrap();
+        assert_eq!(mine, reference.0);
     }
 
     /// An empty file, a non-GPX file and a GPX without a track are three different answers, not one
@@ -490,21 +504,6 @@ mod tests {
         bom.extend_from_slice(b"\n  ");
         bom.extend_from_slice(TINY_GPX.as_bytes());
         assert!(gpx_to_obcr(&bom, "Tiny", BikeType::Road).is_ok());
-    }
-
-    #[test]
-    fn a_headerless_sample_stream_is_not_a_ride() {
-        let samples = obc_formats::track::encode_record(&obc_ports::TrackPoint {
-            lon: 7_841_852,
-            lat: 47_995_000,
-            ele: 300,
-            t_ms: 0,
-            segment_start: true,
-            hr: None,
-            cadence: None,
-            power: None,
-        });
-        assert_eq!(code_of(track_to_gpx(&samples, "retired")), ErrorCode::NotRide);
     }
 
     /// The message is the product here, so each one must say what is wrong and what to do.
@@ -543,14 +542,8 @@ mod tests {
 
         let e = gpx_to_obcr(gpx.as_bytes(), "Too long", BikeType::Road).unwrap_err();
         assert_eq!(e.code, ErrorCode::GpxTooManyPoints);
-        assert!(e.message.contains(&MAX_STORED_POINTS.to_string()), "quotes the ceiling: {e}");
-    }
-
-    /// The storage ceiling is derived from the format's own caps, not typed in twice.
-    #[test]
-    fn the_storage_ceiling_follows_the_format_caps() {
-        assert_eq!(MAX_STORED_POINTS, 65_281);
-        assert_eq!(MAX_STORED_POINTS, MAX_POINTS_PER_CHUNK + (MAX_ROUTE_CHUNKS - 1) * (MAX_POINTS_PER_CHUNK - 1));
+        // The number a rider reads: every chunk full, consecutive chunks sharing their seam vertex.
+        assert!(e.message.contains("65281"), "quotes the ceiling: {e}");
     }
 
     /// A patch outside what was written must surface as an error and not a slice panic, which wasm

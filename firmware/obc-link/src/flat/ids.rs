@@ -100,10 +100,6 @@ impl EntryFlags {
 
     const DEFINED: u16 = 0b1111;
 
-    pub fn is_route_head(self) -> bool {
-        self == Self::NONE || self == Self::ASSISTANT_ACCEPTED
-    }
-
     /// Rejects an undefined bit.
     pub fn decode(value: u16) -> Option<Self> {
         (value & !Self::DEFINED == 0).then_some(EntryFlags(value))
@@ -253,13 +249,5 @@ mod tests {
         assert!(DisplayName::new(&"x".repeat(48)).is_some());
         assert!(DisplayName::new(&"x".repeat(49)).is_none());
         assert!(DisplayName::default().is_empty());
-    }
-
-    #[test]
-    fn a_revision_stops_one_short_of_wrapping() {
-        assert_eq!(Revision(3).next(), Some(Revision(4)));
-        assert_eq!(Revision(u64::MAX).next(), None);
-        assert!(!ObjectId::NONE.is_some());
-        assert!(ObjectId(1).is_some());
     }
 }

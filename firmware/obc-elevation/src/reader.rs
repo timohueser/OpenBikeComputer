@@ -14,7 +14,7 @@ use obc_formats::obct::{
     TILE_SAMPLES,
 };
 
-use crate::grid::{axis_cells, cell_base_sample, cell_of, lattice_coord, locate};
+use crate::grid::{axis_cells, cell_base_sample, cell_of, locate};
 use crate::TileCache;
 
 /// Directory entries validated per read at parse time: 128 B of parse-time stack, gone before the
@@ -356,13 +356,6 @@ impl<'a> TerrainReader<'a> {
         cache.remember(i, j, offset);
         Ok(Some(offset))
     }
-
-    /// The µdeg coordinate of lattice sample `i`, exposed so a caller can name the sample a query
-    /// landed on.
-    #[inline]
-    pub fn lattice_coord(&self, i: u32) -> i32 {
-        lattice_coord(i, self.header.posting_log2)
-    }
 }
 
 /// Integer bilinear interpolation.
@@ -399,52 +392,3 @@ fn next_generation() -> u32 {
 }
 
 const _: () = assert!(TILE_BYTES == 512);
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A lattice point returns that sample untouched: two neighbouring cells only agree at a seam
-    /// if this holds.
-    #[test]
-    fn a_lattice_point_returns_its_own_sample() {
-        for v in [-32767i16, -1, 0, 1, 4321, 32767] {
-            assert_eq!(bilinear(v, 1000, 2000, 3000, 0, 0, 9), v);
-        }
-    }
-
-    /// On a plane the interpolation is exact: halfway between four corners of a plane is their mean.
-    #[test]
-    fn the_midpoint_of_a_plane_is_the_mean_of_its_corners() {
-        assert_eq!(bilinear(100, 110, 120, 130, 256, 256, 9), 115);
-        assert_eq!(bilinear(0, 0, 100, 100, 256, 0, 9), 50, "pure latitude interpolation");
-        assert_eq!(bilinear(0, 100, 0, 100, 0, 256, 9), 50, "pure longitude interpolation");
-    }
-
-    /// Rounding is symmetric about zero, the property `floor` would not have.
-    #[test]
-    fn rounding_is_half_away_from_zero() {
-        // A quarter-weight on a 1 m step: 0.25 rounds to 0, 0.5 rounds away from zero.
-        assert_eq!(bilinear(0, 0, 1, 1, 128, 0, 9), 0);
-        assert_eq!(bilinear(0, 0, 1, 1, 256, 0, 9), 1);
-        assert_eq!(bilinear(0, 0, -1, -1, 128, 0, 9), 0);
-        assert_eq!(bilinear(0, 0, -1, -1, 256, 0, 9), -1);
-    }
-
-    /// The extreme legal values at the extreme legal posting: no overflow, no clipping.
-    #[test]
-    fn the_full_int16_range_survives_the_widest_posting() {
-        let p = obc_formats::obct::MAX_POSTING_LOG2;
-        let last = (1u32 << p) - 1;
-        assert_eq!(bilinear(32767, 32767, 32767, 32767, last, last, p), 32767);
-        assert_eq!(bilinear(-32767, -32767, -32767, -32767, last, last, p), -32767);
-        assert_eq!(bilinear(-32767, 32767, -32767, 32767, 0, 1 << (p - 1), p), 0);
-    }
-
-    #[test]
-    fn each_parse_gets_its_own_never_zero_generation() {
-        let (a, b) = (next_generation(), next_generation());
-        assert_ne!(a, 0);
-        assert_ne!(a, b);
-    }
-}

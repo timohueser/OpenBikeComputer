@@ -1,6 +1,4 @@
-//! The in-memory store family — for a host without a filesystem (the browser demo; also handy in
-//! tests). Each mirrors the surface of `obc-sim`'s folder-backed twin, so host code drives either
-//! shape identically; nothing above the store (`obc-app`, `obc-render`) knows the difference.
+//! The in-memory ride and track stores of the tests: nothing is ever written.
 
 use crate::{RideRepository, TrackRepository};
 use obc_app::catalog_state::CatalogError;
@@ -25,27 +23,17 @@ impl MemRideStore {
             .collect();
         MemRideStore { catalog }
     }
-
-    /// The ride catalog (paired entries), for [`App::set_rides`](obc_app::App::set_rides).
-    pub fn catalog(&self) -> &[RideEntry] {
-        &self.catalog
-    }
-
-    /// Delete the ride with id `id` (the hold-to-delete footer). `Ok(true)` = removed, `Ok(false)` = absent.
-    pub fn delete_by_id(&mut self, id: obc_app::CatalogObjectId) -> Result<bool, CatalogError> {
-        let Some(pos) = self.catalog.iter().position(|entry| entry.id == id) else { return Ok(false) };
-        self.catalog.remove(pos);
-        Ok(true)
-    }
 }
 
 impl RideRepository for MemRideStore {
     fn catalog(&self) -> &[RideEntry] {
-        self.catalog()
+        &self.catalog
     }
 
     fn delete_by_id(&mut self, id: obc_app::CatalogObjectId) -> Result<bool, CatalogError> {
-        self.delete_by_id(id)
+        let Some(pos) = self.catalog.iter().position(|entry| entry.id == id) else { return Ok(false) };
+        self.catalog.remove(pos);
+        Ok(true)
     }
 
     /// Memory rides have no stored track. The keyed failure parks the empty detail.
@@ -61,8 +49,8 @@ impl RideRepository for MemRideStore {
 
 /// An in-memory track store: no filesystem, so no on-disk ride object — the breadcrumb and the ride
 /// totals are the app's own. It takes the samples it is handed and keeps none of them, mirrors
-/// whether a ride is active so `is_recording()` stays honest, and numbers the rides it closes so a
-/// finalize can answer with an identity like every other store.
+/// whether a ride is active so a close with nothing open names nothing, and numbers the rides it
+/// closes so a finalize can answer with an identity like every other store.
 #[derive(Default)]
 pub struct MemTrackStore {
     recording: bool,
@@ -74,10 +62,6 @@ pub struct MemTrackStore {
 impl MemTrackStore {
     pub fn new() -> Self {
         MemTrackStore::default()
-    }
-
-    pub fn is_recording(&self) -> bool {
-        self.recording
     }
 }
 
@@ -110,20 +94,5 @@ impl TrackRepository for MemTrackStore {
         _continuation: Option<obc_app::RideContinuation>,
     ) -> Result<crate::AppendStatus, obc_app::recorder::RecorderError> {
         Ok(crate::AppendStatus::Accepted(points.len() as u16))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The lifecycle the shared suite pins, on the memory store: opening records, and either close
-    /// stops. The memory store keeps no bytes, so its finalize still has to *name* what it closed —
-    /// "nothing" is how "there was no ride" is reported, and it is not a failure.
-    #[test]
-    fn the_memory_store_mirrors_the_ride_and_names_what_it_closes() {
-        let mut t = MemTrackStore::new();
-        crate::conformance::track_lifecycle(&mut t);
-        assert!(!t.is_recording());
     }
 }

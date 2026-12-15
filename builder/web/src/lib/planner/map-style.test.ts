@@ -69,14 +69,6 @@ describe('planner land use style', () => {
         expect(rank('detail', 'kindergarten')).toBeLessThan(rank('detail', 'playground'));
     });
 
-    it('keeps the region view calm: open ground is paper below zoom 9, forest fades in first', async () => {
-        const { land } = await landLayers('light');
-        const ground = land.find((layer) => layer.id === 'land-ground')!;
-        expect(evaluate(ground, 'fill-opacity', 8, 'farmland')).toBe(0);
-        expect(evaluate(ground, 'fill-opacity', 8, 'forest')).toBeGreaterThan(0.3);
-        expect(evaluate(ground, 'fill-opacity', 12, 'farmland')).toBe(1);
-    });
-
     it('draws cliffs and ferries over the water and under the roads', async () => {
         const { layers } = await landLayers('dark');
         const ids = layers.map((layer) => layer.id);

@@ -3,7 +3,7 @@
 // into the drawn surface. Each node draws the part of an area platform inside its square.
 import earcut from 'earcut';
 import { MESSENGER_M, railMast, WIRE_M } from '../models/rail-mast';
-import { EXTENT, unitScale, type Feature } from '../stream/features';
+import { TileMap, EXTENT, unitScale, type Feature } from '../stream/features';
 import { BRIDGE, metresPerUnit, RAIL, RAIL_CODE, type Line, type Node } from '../terrain/bins';
 import { ABSOLUTE, type AnchoredBuilder } from './anchored';
 import { stationsOf } from './stations';
@@ -39,7 +39,7 @@ interface Stop { x: number; y: number; z: number; along: number; fixed?: boolean
 
 const masts = new Map<string, ReturnType<typeof railMast>>();
 /** The stops of each track's curve, made once, and their box: west, north, east and south. */
-const curves = new WeakMap<Line, { stops: Stop[]; box: number[] }>();
+const curves = new TileMap<Line, { stops: Stop[]; box: number[] }>();
 
 function curveOf(line: Line): { stops: Stop[]; box: number[] } {
     let curve = curves.get(line);

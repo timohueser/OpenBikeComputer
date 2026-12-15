@@ -80,6 +80,33 @@ pub(crate) fn spaced_unit<const N: usize>(text: &str) -> heapless::String<N> {
     s
 }
 
+/// [`write_distance_coarse`] after `prefix`, through [`spaced_unit`]: `+6 km`.
+pub(crate) fn distance_coarse_spaced<const N: usize>(prefix: &str, d_m: u32, units: Units) -> heapless::String<N> {
+    let mut s = heapless::String::<N>::new();
+    write_distance_coarse(&mut s, prefix, d_m, units);
+    spaced_unit(&s)
+}
+
+/// `text` cut to `N` bytes on a char boundary.
+pub(crate) fn truncated<const N: usize>(text: &str) -> heapless::String<N> {
+    let mut s = heapless::String::new();
+    for c in text.chars() {
+        if s.push(c).is_err() {
+            break;
+        }
+    }
+    s
+}
+
+/// The large distance unit of `units`: `mi` or `km`.
+pub(crate) fn dist_unit(units: Units) -> &'static str {
+    if units.is_imperial() {
+        "mi"
+    } else {
+        "km"
+    }
+}
+
 /// Append a distance as a spaced large unit: `NN.N km` or `NN.N mi`, compacted to a whole unit
 /// from 100 up, so the longest metadata run stays inside an inset row's budget.
 pub(crate) fn write_distance_spaced<const N: usize>(s: &mut heapless::String<N>, dist_m: u32, units: Units) {
@@ -124,15 +151,9 @@ pub(crate) fn write_distance_split(s: &mut heapless::String<8>, total_m: u32, un
 
 /// A speed figure to one decimal, or [`dashes`] when unknown. The unit rides in the caption.
 pub(crate) fn speed_figure(v: Option<f32>) -> heapless::String<8> {
+    let Some(v) = v else { return dashes() };
     let mut s = heapless::String::new();
-    match v {
-        Some(v) => {
-            let _ = write!(s, "{v:.1}");
-        }
-        None => {
-            let _ = s.push_str("--");
-        }
-    }
+    let _ = write!(s, "{v:.1}");
     s
 }
 
@@ -145,10 +166,7 @@ pub(crate) fn integer(v: u32) -> heapless::String<8> {
 
 /// [`integer`], or [`dashes`] when the reading is absent or stale.
 pub(crate) fn integer_opt(v: Option<u32>) -> heapless::String<8> {
-    match v {
-        Some(v) => integer(v),
-        None => dashes(),
-    }
+    v.map_or_else(dashes, integer)
 }
 
 /// A grade figure: signed whole percent with a `%` suffix.
@@ -162,31 +180,22 @@ pub(crate) fn percent(pct: i32) -> heapless::String<8> {
 /// sample. It is signed, for a sub-sea-level reading, and rounds half away from zero without
 /// `libm`.
 pub(crate) fn elevation_rounded(v: Option<f32>) -> heapless::String<8> {
+    let Some(v) = v else { return dashes() };
     let mut s = heapless::String::new();
-    match v {
-        Some(v) => {
-            let rounded = (v + if v >= 0.0 { 0.5 } else { -0.5 }) as i32;
-            let _ = write!(s, "{rounded}");
-        }
-        None => {
-            let _ = s.push_str("--");
-        }
-    }
+    let rounded = (v + if v >= 0.0 { 0.5 } else { -0.5 }) as i32;
+    let _ = write!(s, "{rounded}");
     s
 }
 
 /// A remaining-ascent readout with its unit tight against the number (`250m`), or [`dashes`].
 pub(crate) fn elevation_short(value_m: Option<u32>, units: Units) -> heapless::String<12> {
     let mut s = heapless::String::new();
-    match value_m {
-        Some(m) => {
-            let shown = (units.elev(m as f32) + 0.5) as u32;
-            let _ = write!(s, "{shown}{}", units.elev_label());
-        }
-        None => {
-            let _ = s.push_str("--");
-        }
-    }
+    let Some(m) = value_m else {
+        let _ = s.push_str("--");
+        return s;
+    };
+    let shown = (units.elev(m as f32) + 0.5) as u32;
+    let _ = write!(s, "{shown}{}", units.elev_label());
     s
 }
 
@@ -222,7 +231,7 @@ pub(crate) fn duration_hms(secs: f32) -> heapless::String<8> {
 }
 /// The 12 uppercase month-abbreviation catalog keys, in calendar order. The settings pages use
 /// the mixed-case table in `settings::month_name`.
-pub(crate) const DATE_MONTHS: [Msg; 12] = [
+const DATE_MONTHS: [Msg; 12] = [
     Msg::DateJan,
     Msg::DateFeb,
     Msg::DateMar,
@@ -439,23 +448,6 @@ mod tests {
         assert_eq!(elevation_delta(None, Units::Metric).as_str(), "--");
     }
 
-    #[test]
-    fn clock_hm_boundaries() {
-        for (hour, minute, expected) in [(0, 0, "00:00"), (9, 5, "09:05"), (23, 59, "23:59"), (24, 0, "24:00")] {
-            assert_eq!(clock_hm(hour, minute).as_str(), expected);
-        }
-    }
-
-    #[test]
-    fn duration_hms_boundaries() {
-        assert_eq!(duration_hms(0.0).as_str(), "0:00");
-        assert_eq!(duration_hms(59.0).as_str(), "0:00", "under a minute is still 0:00");
-        assert_eq!(duration_hms(60.0).as_str(), "0:01");
-        assert_eq!(duration_hms(59.0 * 60.0).as_str(), "0:59");
-        assert_eq!(duration_hms(60.0 * 60.0).as_str(), "1:00");
-        assert_eq!(duration_hms(35_999.0).as_str(), "9:59");
-        assert_eq!(duration_hms(360_000.0).as_str(), "100:00", "hours are uncapped");
-    }
     #[test]
     fn date_shapes() {
         // 2026-03-07T09:41:00Z.

@@ -82,7 +82,9 @@ fn pass(
 ) -> Result<(), String> {
     let Some((serving, _)) = release::serving(target)? else { return Ok(()) };
     let current = Release::read(target, &serving.serving.id)?;
-    if let Some(key) = release::drift(target, &current)?.into_iter().next() {
+    if matches!(target, Target::Dir(_)) {
+        current.catalogues(|key| target.get(key))?;
+    } else if let Some(key) = release::drift(target, &current)?.into_iter().next() {
         return Err(format!("{key} is not of the serving release"));
     }
     let mut kept = vec![current];

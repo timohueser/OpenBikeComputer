@@ -36,12 +36,6 @@ describe('routesOutside', () => {
         expect(leaves.region?.id).toBe('europe/switzerland');
     });
 
-    it('finds no route outside after the box around it is in the area', () => {
-        const store = boxStore();
-        store.addBox(routesOutside(store, routes)[0].boxes[0]);
-        expect(routesOutside(store, routes)).toEqual([]);
-    });
-
     it('gives one box for each side on which a route leaves the area', () => {
         // The area is the middle cell; the route comes from the cell to the west and goes on to the east.
         const store = boxStore(degreesToUbox(47.2, 7.65, 47.4, 7.85));

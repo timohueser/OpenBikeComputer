@@ -1,6 +1,7 @@
 //! OSM place classification and coordinates shared by host builders.
 
 pub mod hours;
+pub mod links;
 pub mod metadata;
 pub mod name;
 pub mod osm;
@@ -70,7 +71,7 @@ pub const POI_TABLE: [PoiKind; 24] = [
     kind(SETTLEMENT_SUBTYPE_HAMLET, "place", "hamlet"),
 ];
 
-/// Match shared categories before planner-only categories.
+/// The first matching row of [`POI_TABLE`] wins, whatever the order of the tags.
 pub fn classify<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<&'static PoiKind> {
     let mut best = None;
     for (key, value) in tags {

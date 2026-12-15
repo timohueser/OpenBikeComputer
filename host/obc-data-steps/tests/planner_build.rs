@@ -92,6 +92,60 @@ fn fetched(store: &Store, source: &str, version: &str, params: Vec<(String, Stri
     }
 }
 
+fn routing_inputs(store: &Store) {
+    let area = || vec![("area".to_string(), AREA.to_string())];
+    let poly = "test\n1\n   7.79 47.99\n   7.82 47.99\n   7.82 48.02\n   7.79 48.02\n   7.79 47.99\nEND\nEND\n";
+    fetched(store, "geofabrik-poly", DAY, area(), &format!("{AREA}.poly"), poly.as_bytes());
+    let index = serde_json::json!({"type":"FeatureCollection", "features":[{"type":"Feature",
+        "properties":{"id":"test","name":"Test","parent":null,
+            "urls":{"pbf":format!("https://download.geofabrik.de/{AREA}-latest.osm.pbf")}},
+        "geometry":{"type":"Polygon","coordinates":[[[7.79,47.99],[7.82,47.99],[7.82,48.02],[7.79,48.02],[7.79,47.99]]]}}]});
+    fetched(store, "geofabrik-index", "1", Vec::new(), "index.json", &serde_json::to_vec(&index).unwrap());
+    let pbf = include_bytes!("data/planner.osm.pbf");
+    fetched(store, "geofabrik-extracts", DAY, area(), &format!("{AREA}-261001.osm.pbf"), pbf);
+    // The tile list names no tile: the region is sea to GLO-30, so the layers read no tile.
+    fetched(store, TILE_LIST, "1", Vec::new(), "tileList.txt", b"");
+}
+
+#[test]
+fn routing_bake_is_a_standalone_install_without_a_release() {
+    use planner_router::{Control, Request, Router};
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let store = Store::open_at(dir.join("store")).unwrap();
+    routing_inputs(&store);
+    let bake = |name| {
+        Command::new(env!("CARGO_BIN_EXE_obc-data"))
+            .args(["--json", "bake", "routing", "--box", "7.79,47.99,7.82,48.02", "--out"])
+            .arg(dir.join(name))
+            .env("OBC_DATA_STORE", store.root())
+            .env_remove("OBC_DATA_WORK")
+            .env_remove("OBC_DATA_ARCHIVE")
+            .output()
+            .unwrap()
+    };
+    for name in ["one", "two"] {
+        let result = bake(name);
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        let baked: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        let status = obc_data::engine::runs::status(&store, baked["run"].as_str().unwrap()).unwrap();
+        let built: Vec<_> = status.steps.iter().filter(|s| !s.reused).collect();
+        if name == "one" {
+            assert!(built.iter().any(|s| s.step == "planner/routing"));
+        } else {
+            assert!(built.is_empty());
+        }
+    }
+    assert!(!bake("one").status.success());
+    assert!(!dir.join("local").exists());
+    std::fs::rename(store.root(), dir.join("offline")).unwrap();
+    let install = dir.join("moved");
+    std::fs::rename(dir.join("one"), &install).unwrap();
+    let region = planner_router::open(&install, true).unwrap();
+    let request: Request = serde_json::from_str(r#"{"points":[[7.8,48.0],[7.81,48.01]],"profile":"touring"}"#).unwrap();
+    Router::new(region).route(&request, &Control::default()).unwrap();
+}
+
 /// The child process of a Rust step of the test runs it here.
 #[test]
 fn obc_data_step() {
@@ -104,18 +158,8 @@ fn a_build_makes_the_routing_package_and_its_overlays_and_a_second_plan_builds_n
     let _ = std::fs::remove_dir_all(&temp.0);
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let store = Store::at(temp.0.join("store"));
-    let area = || vec![("area".to_string(), AREA.to_string())];
-    let poly = "test\n1\n   7.79 47.99\n   7.82 47.99\n   7.82 48.02\n   7.79 48.02\n   7.79 47.99\nEND\nEND\n";
-    fetched(&store, "geofabrik-poly", DAY, area(), &format!("{AREA}.poly"), poly.as_bytes());
-    let index = serde_json::json!({"type":"FeatureCollection", "features":[{"type":"Feature",
-        "properties":{"id":"test","name":"Test","parent":null,
-            "urls":{"pbf":format!("https://download.geofabrik.de/{AREA}-latest.osm.pbf")}},
-        "geometry":{"type":"Polygon","coordinates":[[[7.79,47.99],[7.82,47.99],[7.82,48.02],[7.79,48.02],[7.79,47.99]]]}}]});
-    fetched(&store, "geofabrik-index", "1", Vec::new(), "index.json", &serde_json::to_vec(&index).unwrap());
-    let pbf = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/planner.osm.pbf")).unwrap();
-    fetched(&store, "geofabrik-extracts", DAY, area(), &format!("{AREA}-261001.osm.pbf"), &pbf);
-    // The tile list names no tile: the region is sea to GLO-30, so the layers read no tile.
-    fetched(&store, TILE_LIST, "1", Vec::new(), "tileList.txt", b"");
+    let pbf = include_bytes!("data/planner.osm.pbf");
+    routing_inputs(&store);
 
     // At its `start`: a version older than the `start` is not the newest that the machine knows.
     let nominatim = embedded("nominatim-country-data").start.clone().unwrap();
@@ -210,7 +254,7 @@ time_zone = "Europe/Berlin"
         assert!(names.contains(&name), "{name} is not built");
     }
     let osm = &built.iter().find(|built| built.receipt.step == "planner/osm").unwrap().receipt;
-    assert_eq!(osm.files[0].sha256, sha256_hex(&pbf), "the layer is the extract");
+    assert_eq!(osm.files[0].sha256, sha256_hex(pbf), "the layer is the extract");
     // The search and the routing read the cut of the extract: the release names its digest.
     let cut =
         built.iter().find(|built| built.receipt.step == "planner/osm/bounds").unwrap().receipt.files[0].sha256.clone();

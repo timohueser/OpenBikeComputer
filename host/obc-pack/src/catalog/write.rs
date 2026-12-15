@@ -195,7 +195,7 @@ fn price(
     let mut article_bytes = 0;
     for band in &schema.bands {
         let index = &indexes[band.id.as_str()];
-        let ids = sorted(pick.cells.get(&band.id).cloned().unwrap_or_default()).map_err(&at)?;
+        let ids = sorted(pick.cells.get(&band.id).cloned().unwrap_or_default()).map_err(at)?;
         let (mut bytes, mut partial) = (0, 0);
         for id in &ids {
             match index.get(id)? {
@@ -217,7 +217,7 @@ fn price(
         partial_by_band.insert(band.id.clone(), partial);
         cells.insert(band.id.clone(), ids);
     }
-    let terrain_ids = sorted(pick.terrain).map_err(&at)?;
+    let terrain_ids = sorted(pick.terrain).map_err(at)?;
     let footprint = match terrain {
         None if terrain_ids.is_empty() => None,
         None => return Err(at("selects terrain cells, but the store has no terrain".into())),
@@ -261,7 +261,7 @@ fn price(
 }
 
 /// The artifacts and known-empty runs of one index, for lookups by cell id.
-fn lookup<'a, T>(
+pub(super) fn lookup<'a, T>(
     cells: &'a [T],
     id: impl Fn(&'a T) -> &'a String,
     known_empty: &[KnownEmptyRun],

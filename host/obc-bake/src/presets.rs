@@ -17,7 +17,6 @@
 //! cells it invalidates. `_meta.version` is required here and read by nobody here: the bakery
 //! copies the bytes that carry it, and refusing a document without it is what keeps that copy
 //! meaningful.
-//!
 
 use std::path::{Path, PathBuf};
 
@@ -70,14 +69,8 @@ pub fn load_skins(dir: &Path, only: Option<&[String]>) -> Result<Vec<StyleDoc>, 
     if !dir.is_dir() {
         return Err(format!("{}: no skins directory — a catalog offers at least one skin", dir.display()));
     }
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .map(|e| e.map(|e| e.path()).map_err(|e| format!("{}: {e}", dir.display())))
-        .collect::<Result<_, _>>()?;
-    paths.sort();
-
     let mut skins = Vec::new();
-    for path in paths {
+    for path in crate::util::sorted_dir(&dir)? {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
         if name.starts_with('.') || !name.ends_with(".json") {
             continue;
@@ -118,9 +111,6 @@ fn read(path: &Path, stem: Option<&str>) -> Result<StyleDoc, String> {
             return Err(format!("{}: `_meta.id` is `{id}` but the filename says `{stem}`", path.display()));
         }
     }
-    // Required, and deliberately not kept: the version travels in `json` below, which is copied
-    // verbatim into the bake tree. Validating it here is what makes that copy a promise rather than
-    // a hope.
     meta.get("version")
         .and_then(serde_json::Value::as_u64)
         .ok_or_else(|| format!("{}: `_meta.version` is missing — a sidecar has to record it", path.display()))?;
@@ -143,9 +133,6 @@ fn read(path: &Path, stem: Option<&str>) -> Result<StyleDoc, String> {
 /// document order and those ids are baked into every feature header, so a reordering really is a
 /// different bake. `serde_json` is built here with `preserve_order`, so the round-trip below keeps
 /// that order.
-///
-/// The metadata is not thereby allowed to go stale: `_meta.version` is published in every sidecar,
-/// and the bakery records it in the bake state and rewrites the sidecar alone when it drifts.
 fn body_sha256(doc: &serde_json::Value, path: &Path) -> Result<String, String> {
     let mut body = doc.clone();
     body.as_object_mut()

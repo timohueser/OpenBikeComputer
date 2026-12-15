@@ -53,14 +53,13 @@ pub struct Verified {
 /// disagrees with its id would land its geometry somewhere else, silently.
 pub fn verify_cell(path: &Path, square: (i64, i64, i64, i64)) -> Result<Verified, String> {
     let verified = walk(path)?;
-    let (min_lon, min_lat, max_lon, max_lat) = square;
     let got = (
         verified.bbox.min_lon as i64,
         verified.bbox.min_lat as i64,
         verified.bbox.max_lon as i64,
         verified.bbox.max_lat as i64,
     );
-    if got != (min_lon, min_lat, max_lon, max_lat) {
+    if got != square {
         return Err(format!(
             "{}: header bbox {got:?} is not the cell's grid square {square:?} (lon/lat µdeg). A cell's bbox MUST be \
              exactly its square (obca-assembly.md §3.1) — that is what lets an assembler copy its chunk bytes verbatim.",
@@ -237,21 +236,17 @@ pub fn verify_cell_tree(tree: &Path, opts: CellTreeVerifyOptions) -> Result<Cell
     })?;
     let root: Catalog = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", root_path.display()))?;
     let mut report = CellTreeReport::default();
-    let problem = |s: String, into: &mut Vec<String>| into.push(s);
 
     if root.schema_version != obc_pack::catalog::CATALOG_SCHEMA_VERSION {
         return Err(format!("{}: unsupported catalog schema_version {}", root_path.display(), root.schema_version));
     }
     if root.schema.obcm_version != obc_formats::obcm::VERSION {
-        problem(
-            format!(
-                "the catalog publishes OBCM v{} but this build reads v{} — every cell in the store is unreadable to \
+        report.problems.push(format!(
+            "the catalog publishes OBCM v{} but this build reads v{} — every cell in the store is unreadable to \
                  it (obcc-catalog.md §10)",
-                root.schema.obcm_version,
-                obc_formats::obcm::VERSION
-            ),
-            &mut report.problems,
-        );
+            root.schema.obcm_version,
+            obc_formats::obcm::VERSION
+        ));
     }
 
     // 1, per optional skin preview.
@@ -259,15 +254,16 @@ pub fn verify_cell_tree(tree: &Path, opts: CellTreeVerifyOptions) -> Result<Cell
         let Some(pin) = &skin.preview else { continue };
         let path = tree.join(crate::previews::PREVIEWS_DIR).join(format!("{}.png", skin.id));
         match crate::hash::file(&path) {
-            Ok((bytes, _)) if bytes != pin.bytes => problem(
-                format!("{}: {bytes} bytes on disk, {} pinned in the root", path.display(), pin.bytes),
-                &mut report.problems,
-            ),
+            Ok((bytes, _)) if bytes != pin.bytes => report.problems.push(format!(
+                "{}: {bytes} bytes on disk, {} pinned in the root",
+                path.display(),
+                pin.bytes
+            )),
             Ok((_, sha)) if sha != pin.sha256 => {
-                problem(format!("{}: sha256 {sha}, root pinned {}", path.display(), pin.sha256), &mut report.problems)
+                report.problems.push(format!("{}: sha256 {sha}, root pinned {}", path.display(), pin.sha256))
             }
             Ok(_) => {}
-            Err(e) => problem(format!("{e} — the root pins this skin preview"), &mut report.problems),
+            Err(e) => report.problems.push(format!("{e} — the root pins this skin preview")),
         }
     }
 
@@ -281,19 +277,17 @@ pub fn verify_cell_tree(tree: &Path, opts: CellTreeVerifyOptions) -> Result<Cell
             None => continue,
         };
         if doc.schema_sha256 != root.schema.sha256 || doc.band != band.band {
-            problem(
-                format!(
-                    "{rel}: says band `{}` revision {} but the root says `{}` revision {}",
-                    doc.band, doc.schema_sha256, band.band, root.schema.sha256
-                ),
-                &mut report.problems,
-            );
+            report.problems.push(format!(
+                "{rel}: says band `{}` revision {} but the root says `{}` revision {}",
+                doc.band, doc.schema_sha256, band.band, root.schema.sha256
+            ));
         }
         if doc.cells.len() as u32 != band.cell_count {
-            problem(
-                format!("{rel}: holds {} cells but the root pinned {}", doc.cells.len(), band.cell_count),
-                &mut report.problems,
-            );
+            report.problems.push(format!(
+                "{rel}: holds {} cells but the root pinned {}",
+                doc.cells.len(),
+                band.cell_count
+            ));
         }
         let ids: BTreeSet<String> = doc.cells.iter().map(|c| c.id.clone()).collect();
         published.insert(band.band.clone(), ids);
@@ -307,15 +301,14 @@ pub fn verify_cell_tree(tree: &Path, opts: CellTreeVerifyOptions) -> Result<Cell
             let id = match parse_strict_id(&entry.id) {
                 Ok(id) => id,
                 Err(e) => {
-                    problem(format!("{rel}: {e}"), &mut report.problems);
+                    report.problems.push(format!("{rel}: {e}"));
                     continue;
                 }
             };
             if id.log2 != u32::from(band.cell_log2) {
-                problem(
-                    format!("{rel}: cell `{}` is 2^{} but the band is 2^{}", entry.id, id.log2, band.cell_log2),
-                    &mut report.problems,
-                );
+                report
+                    .problems
+                    .push(format!("{rel}: cell `{}` is 2^{} but the band is 2^{}", entry.id, id.log2, band.cell_log2));
             }
             let mut parts = entry.id.split('/');
             let (_, i, j) = (parts.next(), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
@@ -323,15 +316,16 @@ pub fn verify_cell_tree(tree: &Path, opts: CellTreeVerifyOptions) -> Result<Cell
             let bytes = match std::fs::metadata(&path) {
                 Ok(m) => m.len(),
                 Err(e) => {
-                    problem(format!("{}: {e} — the catalog publishes it", path.display()), &mut report.problems);
+                    report.problems.push(format!("{}: {e} — the catalog publishes it", path.display()));
                     continue;
                 }
             };
             if bytes != entry.bytes {
-                problem(
-                    format!("{}: {bytes} bytes on disk, {} in the catalog", path.display(), entry.bytes),
-                    &mut report.problems,
-                );
+                report.problems.push(format!(
+                    "{}: {bytes} bytes on disk, {} in the catalog",
+                    path.display(),
+                    entry.bytes
+                ));
                 continue;
             }
             // Every cell: the header must be exactly the square its id names.
@@ -339,15 +333,12 @@ pub fn verify_cell_tree(tree: &Path, opts: CellTreeVerifyOptions) -> Result<Cell
             match header_of(&path) {
                 Ok(header) => {
                     if header.obcm_version != root.schema.obcm_version {
-                        problem(
-                            format!(
-                                "{}: OBCM v{}, but the catalog says v{}",
-                                path.display(),
-                                header.obcm_version,
-                                root.schema.obcm_version
-                            ),
-                            &mut report.problems,
-                        );
+                        report.problems.push(format!(
+                            "{}: OBCM v{}, but the catalog says v{}",
+                            path.display(),
+                            header.obcm_version,
+                            root.schema.obcm_version
+                        ));
                     }
                     // The licence-breaking direction, and the reason the header read reports the
                     // section at all: a cell's landmark bytes are Wikipedia text and Commons
@@ -356,14 +347,11 @@ pub fn verify_cell_tree(tree: &Path, opts: CellTreeVerifyOptions) -> Result<Cell
                     // it takes to ship one without the other. Every cell, not a sample: one cell
                     // out of thousands can be the only one with a section.
                     if header.landmarks && root.landmarks.is_none() {
-                        problem(
-                            format!(
-                                "{}: carries a landmark section, but the catalog publishes no landmark block — the \
+                        report.problems.push(format!(
+                            "{}: carries a landmark section, but the catalog publishes no landmark block — the \
                                  credit for that text and those photos is nowhere in the store (obcc-catalog.md §14.2)",
-                                path.display()
-                            ),
-                            &mut report.problems,
-                        );
+                            path.display()
+                        ));
                     }
                     let bbox = header.bbox;
                     let got = (
@@ -374,31 +362,29 @@ pub fn verify_cell_tree(tree: &Path, opts: CellTreeVerifyOptions) -> Result<Cell
                     );
                     let want = (sq_min_lat, sq_min_lon, sq_max_lat, sq_max_lon);
                     if got != want {
-                        problem(
-                            format!(
-                                "{}: header bbox {got:?} is not cell `{}`'s square {want:?} (obca-assembly.md §3.1)",
-                                path.display(),
-                                entry.id
-                            ),
-                            &mut report.problems,
-                        );
+                        report.problems.push(format!(
+                            "{}: header bbox {got:?} is not cell `{}`'s square {want:?} (obca-assembly.md §3.1)",
+                            path.display(),
+                            entry.id
+                        ));
                     }
                 }
-                Err(e) => problem(e, &mut report.problems),
+                Err(e) => report.problems.push(e),
             }
             // Spot check: the full walk and the digest.
             if opts.sample > 0 && n % opts.sample == 0 {
                 report.sampled += 1;
                 if let Err(e) = verify_cell(&path, (sq_min_lon, sq_min_lat, sq_max_lon, sq_max_lat)) {
-                    problem(e, &mut report.problems);
+                    report.problems.push(e);
                 }
                 match crate::hash::file(&path) {
-                    Ok((_, sha)) if sha != entry.sha256 => problem(
-                        format!("{}: sha256 {sha} but the catalog pinned {}", path.display(), entry.sha256),
-                        &mut report.problems,
-                    ),
+                    Ok((_, sha)) if sha != entry.sha256 => report.problems.push(format!(
+                        "{}: sha256 {sha} but the catalog pinned {}",
+                        path.display(),
+                        entry.sha256
+                    )),
                     Ok(_) => {}
-                    Err(e) => problem(e, &mut report.problems),
+                    Err(e) => report.problems.push(e),
                 }
             }
         }
@@ -428,26 +414,24 @@ pub fn verify_cell_tree(tree: &Path, opts: CellTreeVerifyOptions) -> Result<Cell
                     terrain.cell_log2,
                 )
             {
-                problem(
-                    format!(
-                        "{rel}: says {} {} at posting 2^{} / cell 2^{}, the root says {} {} at 2^{} / 2^{}",
-                        doc.dataset_version,
-                        doc.dataset_id,
-                        doc.posting_log2,
-                        doc.cell_log2,
-                        terrain.dataset_version,
-                        terrain.dataset_id,
-                        terrain.posting_log2,
-                        terrain.cell_log2
-                    ),
-                    &mut report.problems,
-                );
+                report.problems.push(format!(
+                    "{rel}: says {} {} at posting 2^{} / cell 2^{}, the root says {} {} at 2^{} / 2^{}",
+                    doc.dataset_version,
+                    doc.dataset_id,
+                    doc.posting_log2,
+                    doc.cell_log2,
+                    terrain.dataset_version,
+                    terrain.dataset_id,
+                    terrain.posting_log2,
+                    terrain.cell_log2
+                ));
             }
             if doc.cells.len() as u32 != pin.cell_count {
-                problem(
-                    format!("{rel}: holds {} terrain cells but the root pinned {}", doc.cells.len(), pin.cell_count),
-                    &mut report.problems,
-                );
+                report.problems.push(format!(
+                    "{rel}: holds {} terrain cells but the root pinned {}",
+                    doc.cells.len(),
+                    pin.cell_count
+                ));
             }
             report.terrain_cells = doc.cells.len();
             for entry in &doc.cells {
@@ -457,22 +441,24 @@ pub fn verify_cell_tree(tree: &Path, opts: CellTreeVerifyOptions) -> Result<Cell
                 let (_, i, j) = (parts.next(), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
                 let path = tree.join("cells").join(obc_pack::catalog::TERRAIN_DIR).join(i).join(format!("{j}.obcd"));
                 match crate::hash::file(&path) {
-                    Ok((bytes, _)) if bytes != entry.bytes => problem(
-                        format!("{}: {bytes} bytes on disk, {} in the catalog", path.display(), entry.bytes),
-                        &mut report.problems,
-                    ),
-                    Ok((_, sha)) if sha != entry.sha256 => problem(
-                        format!("{}: sha256 {sha} but the catalog pinned {}", path.display(), entry.sha256),
-                        &mut report.problems,
-                    ),
+                    Ok((bytes, _)) if bytes != entry.bytes => report.problems.push(format!(
+                        "{}: {bytes} bytes on disk, {} in the catalog",
+                        path.display(),
+                        entry.bytes
+                    )),
+                    Ok((_, sha)) if sha != entry.sha256 => report.problems.push(format!(
+                        "{}: sha256 {sha} but the catalog pinned {}",
+                        path.display(),
+                        entry.sha256
+                    )),
                     // The real reader, not a header sniff: `TerrainSet::open` decodes the published
                     // cell and parses its heights with `obc-elevation`, as the packer does.
                     Ok(_) => {
                         if let Err(e) = obc_map_core::terrain::TerrainSet::open(&path) {
-                            problem(e, &mut report.problems);
+                            report.problems.push(e);
                         }
                     }
-                    Err(e) => problem(format!("{e} — the catalog publishes it"), &mut report.problems),
+                    Err(e) => report.problems.push(format!("{e} — the catalog publishes it")),
                 }
             }
         }
@@ -495,34 +481,26 @@ pub fn verify_cell_tree(tree: &Path, opts: CellTreeVerifyOptions) -> Result<Cell
             continue;
         };
         if doc.region_id != region.id || doc.schema_sha256 != root.schema.sha256 {
-            problem(
-                format!(
-                    "{rel}: says `{}` revision {}, the root says `{}` revision {}",
-                    doc.region_id, doc.schema_sha256, region.id, root.schema.sha256
-                ),
-                &mut report.problems,
-            );
+            report.problems.push(format!(
+                "{rel}: says `{}` revision {}, the root says `{}` revision {}",
+                doc.region_id, doc.schema_sha256, region.id, root.schema.sha256
+            ));
         }
         let summed: u64 = region.bytes_by_band.values().sum();
         if summed != region.bytes {
-            problem(
-                format!("region `{}`: bytes_by_band sums to {summed} but bytes is {} — the per-file projection of `obca-assembly.md` is arithmetic over exactly these numbers", region.id, region.bytes),
-                &mut report.problems,
-            );
+            report.problems.push(
+                format!("region `{}`: bytes_by_band sums to {summed} but bytes is {} — the per-file projection of `obca-assembly.md` is arithmetic over exactly these numbers", region.id, region.bytes));
         }
         for (band, ids) in &doc.cells {
             let Some(index) = published.get(band) else {
-                problem(format!("{rel}: band `{band}` is not in the catalog"), &mut report.problems);
+                report.problems.push(format!("{rel}: band `{band}` is not in the catalog"));
                 continue;
             };
             for id in ids {
                 if !index.contains(id) {
-                    problem(
-                        format!(
-                            "{rel}: names cell `{id}` in band `{band}`, which is not published (obcc-catalog.md §6)"
-                        ),
-                        &mut report.problems,
-                    );
+                    report.problems.push(format!(
+                        "{rel}: names cell `{id}` in band `{band}`, which is not published (obcc-catalog.md §6)"
+                    ));
                 }
             }
         }
@@ -532,13 +510,10 @@ pub fn verify_cell_tree(tree: &Path, opts: CellTreeVerifyOptions) -> Result<Cell
         let priced = region.terrain.as_ref().map_or(0, |t| t.cell_count);
         let listed = doc.terrain.iter().filter(|id| terrain_published.contains(*id)).count() as u32;
         if listed != priced {
-            problem(
-                format!(
-                    "{rel}: lists {listed} downloadable terrain cell(s) but the root prices {priced} — a rider's \
+            report.problems.push(format!(
+                "{rel}: lists {listed} downloadable terrain cell(s) but the root prices {priced} — a rider's \
                      terrain estimate would be wrong before the first byte moves"
-                ),
-                &mut report.problems,
-            );
+            ));
         }
     }
 

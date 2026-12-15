@@ -44,10 +44,6 @@ impl NativeClient {
         Ok(Self(Session::new(transport, options)))
     }
 
-    pub fn store_id(&self) -> Option<StoreId> {
-        self.0.client.store_id()
-    }
-
     /// The PUT descriptor supplies length and CRC. The core checks the actual file chunks before
     /// sending the final frame. GET truncates the sink before starting and on an unsuccessful result.
     /// The cancellation receiver belongs to this operation; `true` requests protocol cancellation.
@@ -76,7 +72,7 @@ trait Transport {
     fn ready(&mut self) -> Option<Result<(Channel, Vec<u8>), crate::PipeFault>>;
     async fn send(&mut self, channel: Channel, record: &[u8]) -> Result<(), crate::PipeFault>;
     async fn receive(&mut self) -> Result<(Channel, Vec<u8>), crate::PipeFault>;
-    async fn reset(&mut self) -> Result<(), crate::PipeFault>;
+    async fn reset(&mut self);
     async fn restore(&mut self) -> Result<(), crate::PipeFault>;
 }
 
@@ -118,7 +114,7 @@ impl<T: Transport> Session<T> {
 
     async fn abort(&mut self, error: Error, sink: Option<&mut File>) -> Error {
         self.client = Client::new(ceilings(), self.options);
-        let _ = self.transport.reset().await;
+        self.transport.reset().await;
         if let Some(file) = sink {
             if let Err(error) = file.set_len(0) {
                 return Error::File(error);
@@ -209,11 +205,7 @@ impl<T: Transport> Session<T> {
                         }
                     }
                     Action::Progress { done, total } => progress(done, total),
-                    Action::ResetChannels => {
-                        if let Err(error) = self.transport.reset().await {
-                            return Err(self.abort(Error::Transport(error), sink.as_deref_mut()).await);
-                        }
-                    }
+                    Action::ResetChannels => self.transport.reset().await,
                     Action::Restore => match self.transport.restore().await {
                         Ok(()) => {
                             self.lost = false;

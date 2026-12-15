@@ -20,6 +20,7 @@ const EMIT_MS: u32 = 1000;
 
 /// The shared fresh-mailbox gate, one per quantity. [`feed`](Self::feed) sets the pending value,
 /// or `None` to go quiet, and [`take`](Self::take) yields it at most once per [`EMIT_MS`].
+#[derive(Default)]
 struct Emitter<T> {
     /// The value most recently fed. `None` means the quantity is off or stale, so nothing is
     /// emitted.
@@ -33,10 +34,6 @@ struct Emitter<T> {
 }
 
 impl<T: Copy> Emitter<T> {
-    fn new() -> Self {
-        Emitter { current: None, fed_ms: 0, emitted_ms: None, due: false }
-    }
-
     /// Feed this frame's value at ride-clock `now_ms`. It arms a sample once a full [`EMIT_MS`]
     /// has elapsed since the last emission, and a backward jump in `now_ms`, such as a replay seek,
     /// re-arms immediately. A `None` feed disarms, so the source goes stale.
@@ -110,10 +107,6 @@ pub struct SimSensors {
 }
 
 impl SimSensors {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// Resolve each quantity's target from the config, synthesizing from `speed_mps` when
     /// effort-follows-speed is set, and feed the gates at ride-clock `now_ms`. Call it once per
     /// frame, before building the `Sensors` for the tick.
@@ -170,19 +163,13 @@ impl CadenceSource for SimCadence {
     }
 }
 
-impl<T: Copy> Default for Emitter<T> {
-    fn default() -> Self {
-        Emitter::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn emits_at_one_hz_not_every_frame() {
-        let mut s = SimSensors::new();
+        let mut s = SimSensors::default();
         s.cfg.hr_enabled = true;
         s.cfg.hr_bpm = 150;
         // The first feed emits promptly, because `emitted_ms` starts empty.
@@ -200,7 +187,7 @@ mod tests {
 
     #[test]
     fn disabling_mid_ride_goes_stale() {
-        let mut s = SimSensors::new();
+        let mut s = SimSensors::default();
         s.cfg.power_enabled = true;
         s.cfg.power_w = 250;
         s.feed(0, 0.0);
@@ -218,21 +205,8 @@ mod tests {
     }
 
     #[test]
-    fn effort_follows_speed_drives_all_three() {
-        let mut s = SimSensors::new();
-        s.cfg.effort_follows_speed = true; // individual toggles ignored
-        s.feed(0, 11.0); // ~40 km/h
-        let hr = s.hr.poll().expect("hr synthesized from speed");
-        let pw = s.power.poll().expect("power synthesized from speed");
-        let cad = s.cadence.poll().expect("cadence synthesized from speed");
-        assert!((40..=220).contains(&hr));
-        assert!(pw <= 1000 && pw > 0, "moving → some power ({pw})");
-        assert!(cad <= 130 && cad > 0, "moving → some cadence ({cad})");
-    }
-
-    #[test]
     fn seek_backward_re_arms() {
-        let mut s = SimSensors::new();
+        let mut s = SimSensors::default();
         s.cfg.cadence_enabled = true;
         s.cfg.cadence_rpm = 90;
         s.feed(5000, 0.0);

@@ -25,7 +25,7 @@ struct House {
     // Metres per world unit at the house.
     unit: f32,
     // The kind (4 bits), the roof that OSM names (2), the shape (1) at bit 6, a flat roof (1), the front wall + 1
-    // (3, 0 for none) at bit 8, over a tunnel part's room at bit 11, a seed at bit 16.
+    // (3, 0 for none) at bit 8, over a tunnel part's room at bit 11, venue at bits 12–13, a seed at bit 16.
     bits: u32,
 }
 
@@ -69,7 +69,7 @@ struct Drawn {
     storey: f32,
     storeys: f32,
     // The kind (4 bits), the form (4) at bit 4, the timber (2) at bit 8, shutters at bit 10, the front wall (2) at bit 11, over a
-    // tunnel part at bit 13, the seed at bit 16.
+    // tunnel part at bit 13, a venue at bit 14, the seed at bit 16.
     bits: u32,
     // The windows' size as a share of the kind's.
     windows: f32,
@@ -780,6 +780,20 @@ fn fit(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) loc
         pack4x8unorm(vec4f(select(pick(out.style, 3u, seed), wood * 0.55, s.kind == BARN || s.kind == GRANARY), 1.0)), pack4x8unorm(vec4f(shutter, 1.0)),
         // A balcony is of wood where the style builds in wood, else of the shutters' colour.
         pack4x8unorm(vec4f(pick(out.style, 5u, seed), 1.0)), params.styles[out.style].chimney, pack4x8unorm(vec4f(select(shutter, wood, params.styles[out.style].timber != 0u), 1.0)));
+    // Keep the regional shape and wall materials. A hut, hotel or restaurant shares its roof colour with its trim.
+    let venue = (h.bits >> 12u) & 3u;
+    if (venue != 0u) {
+        let hut = vec3f(0.69, 0.22, 0.16);
+        let hotel = vec3f(0.24, 0.38, 0.51);
+        let restaurant = vec3f(0.53, 0.22, 0.17);
+        let accent = select(select(hut, hotel, venue == 2u), restaurant, venue == 3u);
+        let trim = pack4x8unorm(vec4f(accent * 0.85, 1.0));
+        d.bits |= 1u << 14u;
+        d.colours[C_ROOF] = pack4x8unorm(vec4f(mix(roof, accent * weather.y, 0.85), 1.0));
+        d.colours[C_DOOR] = trim;
+        d.colours[C_SHUTTER] = trim;
+        d.colours[C_BALCONY] = trim;
+    }
     var o = slots_of(s, out.style, out.bottom);
     for (var k = 0u; k < 8u; k++) {
         d.slots[k] = pack2x16float(vec2f(o.x[2u * k], o.x[2u * k + 1u]));
@@ -1260,7 +1274,7 @@ fn house_fragment(in: HouseOut) -> @location(0) vec4f {
             colour = tower_face(d, along[wall] - 0.5 * side, side, in.local.z, slot(in.house, Z_SLOTS + 4u), colour, wall, w);
         }
         default: {
-            colour = FLAT_ROOF;
+            colour = select(FLAT_ROOF, colour_of(d, C_ROOF), (d.bits & (1u << 14u)) != 0u);
         }
     }
     if ((d.bits & 15u) == GREENHOUSE) {

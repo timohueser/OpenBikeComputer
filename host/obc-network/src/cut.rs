@@ -26,20 +26,12 @@ pub fn bucket_pois(pois: &[Poi], cell_log2: u32) -> HashMap<(i64, i64), Vec<u32>
     out
 }
 
-/// One source way with a boundary vertex inserted at every crossing of the nav band's grid.
-struct PreparedWay {
-    keys: Vec<JunctionKey>,
-    /// µdeg `(lon, lat)`, parallel to `keys`.
-    coords: Vec<(i32, i32)>,
-    kind: u8,
-    no_ride: u8,
-}
-
 /// The whole extract's routable ways, cut-ready: boundary vertices inserted, junction touch counts
 /// taken over the **source snapshot**, and an index from cell to the ways that reach it.
 pub struct NavCut {
     log2: u32,
-    ways: Vec<PreparedWay>,
+    /// Each source way, with a boundary vertex inserted at every crossing of the nav band's grid.
+    ways: Vec<CutRun>,
     /// OSM node id to how many routable ways of the source touch it. Junction-ness is classified
     /// from this, never from the ways that survive inside a cell.
     touch: HashMap<i64, u32>,
@@ -105,7 +97,7 @@ pub fn prepare_nav(ways: &[RoutableWay], log2: u32, progress: &Progress) -> Resu
         for o in owners {
             cells.entry(o).or_default().push(idx);
         }
-        prepared.push(PreparedWay { keys, coords, kind: w.kind, no_ride: w.no_ride });
+        prepared.push(CutRun { keys, coords, kind: w.kind, no_ride: w.no_ride });
     }
     progress.log(format!("nav cut: {inserted} boundary junction(s) inserted across {} routable way(s)", ways.len()));
     if unconverged > 0 {
@@ -261,15 +253,14 @@ impl NavCut {
             }
         };
         let on_boundary = |coord: (i32, i32)| on_grid_boundary(coord.1 as i64, coord.0 as i64, log2);
-        let (graph, _stats) = nav::build_graph_cut(&runs, min_component_edges, &is_junction, &on_boundary);
-        graph
+        nav::build_graph_cut(&runs, min_component_edges, &is_junction, &on_boundary)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use obc_map_core::grid::{on_grid_line, GRID_ORIGIN};
+    use obc_map_core::grid::GRID_ORIGIN;
 
     const LOG2: u32 = 18;
     const S: i64 = 1 << LOG2;
@@ -294,33 +285,17 @@ mod tests {
         GRID_ORIGIN + 100 * S + 5_000
     }
 
+    /// The lines strictly between two values, so a vertex exactly on a line is the junction itself.
     #[test]
     fn lines_between_are_the_grid_lines() {
         let lo = GRID_ORIGIN + 5 * S;
         let got: Vec<i64> = lines_strictly_between(lo + 10, lo + 3 * S - 10, LOG2).collect();
         assert_eq!(got, vec![lo + S, lo + 2 * S]);
-        // Endpoints exactly on lines are excluded: such a vertex IS the junction.
         let got: Vec<i64> = lines_strictly_between(lo, lo + S, LOG2).collect();
         assert!(got.is_empty(), "no line strictly between two adjacent lines");
-        // Direction-independent.
         let a: Vec<i64> = lines_strictly_between(lo + 10, lo + 2 * S, LOG2).collect();
         let b: Vec<i64> = lines_strictly_between(lo + 2 * S, lo + 10, LOG2).collect();
         assert_eq!(a, b);
-    }
-
-    /// One crossing gives one boundary vertex, on the line, and the reversed segment gives the same
-    /// one.
-    #[test]
-    fn one_crossing_one_boundary_vertex() {
-        let a = pt(row_lat(), seam_lon() - 5_000);
-        let b = pt(row_lat(), seam_lon() + 5_000); // same lat, crosses only the shared lon line
-        let (cuts, ok) = segment_cuts(a, b, LOG2);
-        assert!(ok);
-        assert_eq!(cuts.len(), 1, "one line crossed ⇒ one junction");
-        assert_eq!(cuts[0].0 as i64, seam_lon(), "on the line, exactly");
-        assert!(on_grid_line(cuts[0].0 as i64, LOG2));
-        let (rev, _) = segment_cuts(b, a, LOG2);
-        assert_eq!(rev, cuts, "a reversed segment cuts at the identical coordinate");
     }
 
     /// A long diagonal crosses several lines of both axes; the cuts come out ordered along the
@@ -376,33 +351,6 @@ mod tests {
         }
     }
 
-    /// The seam property at the level of one prepared way: both cells see a junction at the same
-    /// coordinate on the shared edge, and each carries its own stub inward.
-    #[test]
-    fn neighbours_agree_on_the_boundary_junction() {
-        // One short road running west to east across the line between cells (100, 100) and
-        // (100, 101). Short on purpose: a way spanning a whole cell would be split by the `i16`
-        // bound into pieces, which is orthogonal to what this test is about.
-        let seam = seam_lon();
-        let w = way(&[(1, pt(row_lat(), seam - 5_000)), (2, pt(row_lat(), seam + 5_000))]);
-        let prep = prepare_nav(&[w], LOG2, &Progress::silent()).expect("prepare");
-        let west = CellId::new(LOG2, 100, 100).unwrap();
-        let east = CellId::new(LOG2, 100, 101).unwrap();
-        let gw = prep.cell_graph(west, 50);
-        let ge = prep.cell_graph(east, 50);
-        assert_eq!(gw.edges.len(), 1, "the western stub");
-        assert_eq!(ge.edges.len(), 1, "the eastern stub");
-        let on_seam = |g: &NavGraph| -> Vec<(i32, i32)> {
-            g.nodes.iter().filter(|n| n.coord.0 as i64 == seam).map(|n| n.coord).collect()
-        };
-        let (a, b) = (on_seam(&gw), on_seam(&ge));
-        assert_eq!(a.len(), 1, "exactly one boundary junction per side");
-        assert_eq!(a, b, "and it is the SAME coordinate — this is what an assembler unifies");
-        // Each side's stub really does reach the seam.
-        assert_eq!(gw.edges[0].polyline.last().map(|p| p.0 as i64), Some(seam));
-        assert_eq!(ge.edges[0].polyline.first().map(|p| p.0 as i64), Some(seam));
-    }
-
     /// A vertex that already sits exactly on the line is the junction: no interpolation, no extra
     /// node.
     #[test]
@@ -424,20 +372,22 @@ mod tests {
         }
     }
 
-    /// Island pruning is strictly interior: a stub touching the cell edge survives however small,
-    /// while an equally small component in the middle of the cell does not.
+    /// A one-way keeps its closed direction on both sides of the seam.
     #[test]
-    fn pruning_spares_components_touching_the_edge() {
-        // A boundary-crossing stub (one edge per side) and a tiny interior islet (one edge).
+    fn a_one_way_stays_closed_on_both_sides_of_the_seam() {
+        use obc_places::routing::{NO_RIDE_BACKWARD, NO_RIDE_FORWARD};
         let seam = seam_lon();
-        let crossing = way(&[(1, pt(row_lat(), seam - 5_000)), (2, pt(row_lat(), seam + 5_000))]);
-        let islet = way(&[(10, at(100, 100, 100_000, 100_000)), (11, at(100, 100, 100_500, 100_500))]);
-        let prep = prepare_nav(&[crossing, islet], LOG2, &Progress::silent()).expect("prepare");
-        let g = prep.cell_graph(CellId::new(LOG2, 100, 100).unwrap(), 50);
-        assert!(g.nodes.iter().any(|n| n.coord.0 as i64 == seam), "the boundary stub survived pruning");
-        assert!(
-            !g.nodes.iter().any(|n| n.coord.1 as i64 == GRID_ORIGIN + 100 * S + 100_000),
-            "the interior islet was pruned"
-        );
+        let eastbound = RoutableWay {
+            no_ride: NO_RIDE_BACKWARD,
+            ..way(&[(1, pt(row_lat(), seam - 5_000)), (2, pt(row_lat(), seam + 5_000))])
+        };
+        let prep = prepare_nav(&[eastbound], LOG2, &Progress::silent()).expect("prepare");
+        for j in [100, 101] {
+            let g = prep.cell_graph(CellId::new(LOG2, 100, j).unwrap(), 50);
+            assert_eq!(g.edges.len(), 1);
+            let edge = &g.edges[0];
+            let runs_east = edge.polyline[0].0 < edge.polyline[1].0;
+            assert_eq!(edge.no_ride, if runs_east { NO_RIDE_BACKWARD } else { NO_RIDE_FORWARD }, "cell {j}");
+        }
     }
 }

@@ -1046,7 +1046,7 @@ mod tests {
         let rules = Rules::embedded();
         let g = crate::graph::build_levelled(key, &input, &rules.sections, rules.structures.edge_band_m);
         let mut words = records::build(&g, &input, rules, key, 0, true).near.words;
-        records::storeys(&g, &input, rules, key, &mut words);
+        records::storeys(&g, &input, rules, key, &mut words, false);
         let d = place(&g, &input, rules, &words);
         assert!(of(&d, SLEEPER).count() > 100);
         for r in &d.rings {

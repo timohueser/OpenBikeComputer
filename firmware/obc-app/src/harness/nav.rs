@@ -1,12 +1,11 @@
 //! Route planner screens, cancellation, failure, and clipped redraw contracts.
 
-use embedded_graphics::pixelcolor::Rgb888;
 use obc_app::navigator::{NavigatorError, NavigatorOutcome, PlannerWork};
 use obc_app::screen::{needle_region, Screen};
 use obc_app::{App, AppState, CatalogObjectId, Chord, Gesture, IdleReturn, Mode, NavRequest, RouteSummary, Settings};
 use obc_map_scene::BBox;
 use obc_ports::{Fix, InputClock};
-use obc_reader::{rgb565_to_rgb888, MapCache, MapTables, Reader, SliceSource};
+use obc_reader::{MapCache, MapTables, Reader, SliceSource};
 use obc_route::NavError;
 use obcm_testkit::{build_poi_map, PoiSpec};
 
@@ -27,24 +26,10 @@ fn fixture() -> Vec<u8> {
     build_poi_map(BBOX, 512, &[(1, water), (2, campsite)])
 }
 
-/// Render one frame against the fixture into `buf` (fills the lazy POI snapshot, like the sim's
-/// draw).
-fn render_into(app: &mut App, bytes: &[u8], buf: &mut Buf) {
-    let cache = MapCache::new();
-    let src = SliceSource(bytes);
-    let tables = MapTables::parse(&src).expect("valid fixture");
-    let reader = Reader::new(&src, &tables, &cache);
-    let mut scratch = Box::new(obc_render::RenderScratch::new());
-    app.render_frame(Some(&mut scratch), buf, &reader, None, 240.0, 320.0, |c| {
-        let (r, g, b) = rgb565_to_rgb888(c);
-        Rgb888::new(r, g, b)
-    });
-}
-
-/// [`render_into`] a throwaway frame, for the tests that only need the render's side effects.
+/// Render a throwaway frame against the fixture, for the tests that only need the render's side
+/// effects (it fills the lazy POI snapshot, like the sim's draw).
 fn render(app: &mut App, bytes: &[u8]) {
-    let mut buf = Buf::new(240, 320);
-    render_into(app, bytes, &mut buf);
+    common::render(app, bytes, 240, 320);
 }
 
 /// Set up the category screen, then load the nearest Water detail.
@@ -81,24 +66,17 @@ fn plan_req(app: &mut App, host: &mut Planner) -> Option<NavRequest> {
 }
 
 /// The executor's terminal answer to the running search.
-fn answer(app: &mut App, host: &mut Planner, result: Result<CatalogObjectId, obc_route::NavError>) {
+fn answer(app: &mut App, host: &mut Planner, result: Result<CatalogObjectId, NavError>) {
     host.answer(app, |token| match result {
         Ok(route) => NavigatorOutcome::PlanFinished { token, route },
         Err(error) => NavigatorOutcome::Failed { token, error: NavigatorError::Plan(error) },
     });
 }
 
-/// Whether DeviceCore asked for the planner workspace back — the rider's cancel, which is what
-/// makes the executor abort the search and discard the partial file.
-fn took_cancel(app: &mut App, host: &mut Planner) -> bool {
-    host.took_release(app)
-}
-
 /// A one-route catalog standing in for the rescan after the host wrote `_nav.obcr` — the summary
 /// the emitted OBCR would scan to, under durable id 7.
 fn nav_catalog(app: &mut App) {
-    let mut name = heapless::String::<48>::new();
-    let _ = name.push_str("Fountain North");
+    let name = heapless::String::try_from("Fountain North").unwrap();
     let sum = RouteSummary {
         name,
         distance_km: 0,
@@ -202,10 +180,7 @@ fn mid_ride_accept_opens_the_save_swap_prompt() {
     let session = app.ride_session();
 
     // Mid-ride: the main menu → POIs → detail → confirm → create → (host answers).
-    let _ = app.ui.stack.push(Screen::PoiList(crate::screen::PoiListScreen::new(obc_reader::PoiCategory::Water)));
-    render(&mut app, &bytes);
-    app.apply_gesture(Gesture::Press); // → detail
-    render(&mut app, &bytes);
+    open_detail(&mut app, &bytes);
     let _req = request_route(&mut app, &mut host);
     answer(&mut app, &mut host, Ok(7));
     assert!(matches!(app.top_screen(), Screen::RouteOverview(_)));
@@ -228,7 +203,6 @@ fn failure_tiers_swap_the_confirm_for_the_right_card() {
     // is the device's honest "too far", so it and only it shows "Too far to route here". A failed
     // map read names the card.
     for err in [NavError::Exhausted, NavError::NoPath, NavError::Read] {
-        let tier = format!("{err:?}");
         let mut app = App::new_idle(AppState::new(POS.0, POS.1, 0.05));
         common::mount_store(&mut app);
         let mut host = Planner::default();
@@ -237,11 +211,11 @@ fn failure_tiers_swap_the_confirm_for_the_right_card() {
         answer(&mut app, &mut host, Err(err));
         match app.top_screen() {
             Screen::NavFail(card) => assert_eq!(card.error(), err),
-            _ => panic!("{tier}: failure swaps in the card"),
+            _ => panic!("{err:?}: failure swaps in the card"),
         }
-        assert_eq!(app.active_route_index(), None, "{tier}: nothing activates on failure");
+        assert_eq!(app.active_route_index(), None, "{err:?}: nothing activates on failure");
         app.apply_gesture(Gesture::Press);
-        assert!(matches!(app.top_screen(), Screen::PoiDetail(_)), "{tier}: any press dismisses to the detail");
+        assert!(matches!(app.top_screen(), Screen::PoiDetail(_)), "{err:?}: any press dismisses to the detail");
     }
 }
 
@@ -266,14 +240,14 @@ fn back_on_planning_cancels_cleanly() {
     let mut host = Planner::default();
     open_detail(&mut app, &bytes);
     let _req = request_route(&mut app, &mut host);
-    assert!(!took_cancel(&mut app, &mut host), "no cancel recorded yet");
+    assert!(!host.took_release(&mut app), "no cancel recorded yet");
 
     // Back mid-plan: straight back to the POI detail — no failure card — and the host's
     // cancel one-shot rings so it aborts the plan + discards the partial file.
     app.apply_gesture(Gesture::Back);
     assert!(matches!(app.top_screen(), Screen::PoiDetail(_)), "cancel returns to the detail");
-    assert!(took_cancel(&mut app, &mut host), "the cancel one-shot rings for the host");
-    assert!(!took_cancel(&mut app, &mut host), "…exactly once");
+    assert!(host.took_release(&mut app), "the cancel one-shot rings for the host");
+    assert!(!host.took_release(&mut app), "…exactly once");
 
     // A late answer (defensive: the executor should not answer after an abort) carries the
     // abandoned operation's token, which Navigator no longer holds, so it is dropped.
@@ -298,7 +272,7 @@ fn the_assistant_chord_cancels_a_search_it_leaves_behind() {
 
     assert!(app.apply_chord(Chord::Assistant), "the hold opens the Assistant over the search");
     assert!(matches!(app.top_screen(), Screen::Assistant(_)), "…and the spinner is gone");
-    assert!(took_cancel(&mut app, &mut host), "the cancel one-shot rings, as it does for Back");
+    assert!(host.took_release(&mut app), "the cancel one-shot rings, as it does for Back");
 
     // The abandoned executor still answers. Navigator no longer holds that token, so nothing
     // activates and no computed route is left behind.
@@ -327,6 +301,41 @@ fn planning_spinner_throttles_repaints_to_its_cadence() {
 }
 
 #[test]
+fn menu_sweep_repaints_only_the_needle_between_steps() {
+    use embedded_graphics::prelude::Point;
+    let bytes = fixture();
+    let mut app = App::new_idle(AppState::new(POS.0, POS.1, 0.05));
+    app.apply_gesture(Gesture::Press);
+    let mut prev = common::render(&mut app, &bytes, 240, 320);
+    app.take_dirty();
+    for i in 0..32 {
+        let step = matches!(i, 0 | 4);
+        if step {
+            app.apply_gesture(Gesture::Step(if i == 0 { 1 } else { -2 }));
+        }
+        app.advance_animations(InputClock(i * 19));
+        let dirty = app.take_dirty();
+        let frame = common::render(&mut app, &bytes, 240, 320);
+        if step {
+            assert!(dirty.map && dirty.region.is_none(), "a step changes the caption and keys");
+        } else if dirty.map {
+            let region = dirty.region.expect("only the needle moves");
+            app.set_render_clip(Some(region));
+            let clipped = common::render(&mut app, &bytes, 240, 320);
+            for y in 0..320 {
+                for x in 0..240 {
+                    let source = if region.contains(Point::new(x, y)) { &clipped } else { &prev };
+                    assert_eq!(frame.get(x, y), source.get(x, y), "tick {i} at ({x},{y})");
+                }
+            }
+        } else {
+            assert!(frame.px == prev.px, "skipped tick {i} changed pixels");
+        }
+        prev = frame;
+    }
+}
+
+#[test]
 fn needle_region_covers_the_spin() {
     // The region-scoped repaint's contract: while a plan runs, successive full-repaint frames
     // differ only inside the reported `needle_region`. The on-device repaint clips to that region
@@ -340,15 +349,13 @@ fn needle_region_covers_the_spin() {
     let _ = request_route(&mut app, &mut host);
     let region = needle_region(240, 320);
 
-    let mut prev = Buf::new(240, 320);
     app.advance_animations(InputClock(40)); // anchors the spinner clocks (dt = 0: no sweep yet)
-    render_into(&mut app, &bytes, &mut prev);
+    let mut prev = common::render(&mut app, &bytes, 240, 320);
     // Step the spinner through more than a full revolution in odd, cadence-beating increments
     // (81 ms · 20 ≈ 1.6 s ≈ 1.1 revolutions at 240°/s), diffing each frame against the last.
     for i in 1..=20u32 {
         app.advance_animations(InputClock(40 + i * 81));
-        let mut cur = Buf::new(240, 320);
-        render_into(&mut app, &bytes, &mut cur);
+        let cur = common::render(&mut app, &bytes, 240, 320);
         let mut diffs = 0;
         for y in 0..320 {
             for x in 0..240 {
@@ -382,18 +389,15 @@ fn clipped_replay_matches_the_full_render_inside_the_region() {
     let region = needle_region(240, 320);
 
     app.advance_animations(InputClock(40)); // anchor the spinner clocks
-    let mut prev = Buf::new(240, 320);
-    render_into(&mut app, &bytes, &mut prev);
+    let mut prev = common::render(&mut app, &bytes, 240, 320);
     for i in 1..=6u32 {
         app.advance_animations(InputClock(40 + i * 81));
         // The reference: a full render of the current state.
-        let mut full = Buf::new(240, 320);
-        render_into(&mut app, &bytes, &mut full);
+        let full = common::render(&mut app, &bytes, 240, 320);
         // The clipped replay over the previous frame (what the device does each spinner tick).
-        let mut clipped = Buf::new(240, 320);
-        clipped.px.copy_from_slice(&prev.px);
+        let mut clipped = prev.clone();
         app.set_render_clip(Some(region));
-        render_into(&mut app, &bytes, &mut clipped);
+        common::render_into(&mut app, &bytes, &mut clipped);
         for y in 0..320 {
             for x in 0..240 {
                 if region.contains(Point::new(x, y)) {
@@ -418,8 +422,7 @@ fn a_route_overview_hold_step_repaints_the_delete_row_and_not_the_map() {
     let bytes = fixture();
     let mut app = App::new_idle(AppState::new(POS.0, POS.1, 0.05));
     common::mount_store(&mut app);
-    let mut name = heapless::String::<48>::new();
-    let _ = name.push_str("Loop");
+    let name = heapless::String::try_from("Loop").unwrap();
     let bbox = BBox { min_lon: 7_490_000, min_lat: 43_490_000, max_lon: 7_510_000, max_lat: 43_510_000 };
     let summary = RouteSummary { name, distance_km: 3, climb_m: 50, bbox, start_lon: 7_490_000, start_lat: 43_490_000 };
     app.set_routes_with_ids(&[summary], &[10]);
@@ -429,10 +432,6 @@ fn a_route_overview_hold_step_repaints_the_delete_row_and_not_the_map() {
     assert!(matches!(app.top_screen(), Screen::RouteOverview(_)));
     app.set_nav_preview(&[(7_490_000, 43_490_000), (7_500_000, 43_505_000), (7_510_000, 43_500_000)]);
     app.apply_gesture(Gesture::Step(1)); // → the Delete row
-    let color = |c| {
-        let (r, g, b) = rgb565_to_rgb888(c);
-        Rgb888::new(r, g, b)
-    };
     let cache = MapCache::new();
     let src = SliceSource(&bytes);
     let tables = MapTables::parse(&src).expect("valid fixture");
@@ -440,9 +439,9 @@ fn a_route_overview_hold_step_repaints_the_delete_row_and_not_the_map() {
     let mut scratch = Box::new(obc_render::RenderScratch::new());
 
     let mut full = Buf::new(240, 320);
-    app.render_frame(Some(&mut scratch), &mut full, &reader, None, 240.0, 320.0, color);
+    app.render_frame(Some(&mut scratch), &mut full, &reader, None, 240.0, 320.0, common::rgb);
     let in_band = |x: i32, y: i32| (5..235).contains(&x) && (38..113).contains(&y);
-    let parchment = color(crate::screen::palette::PARCHMENT);
+    let parchment = common::rgb(crate::screen::palette::PARCHMENT);
     assert_ne!(full.get(6, 39), parchment, "the full frame draws the map in the band");
 
     assert!(app.base_draws_map(), "the overview is a map base");
@@ -450,10 +449,9 @@ fn a_route_overview_hold_step_repaints_the_delete_row_and_not_the_map() {
     let region = app.hold_fill_region().expect("a static map base names its hold region");
     assert!(region.top_left.y >= 113, "the Delete row lies under the map band");
 
-    let mut clipped = Buf::new(240, 320);
-    clipped.px.copy_from_slice(&full.px);
+    let mut clipped = full.clone();
     app.set_render_clip(Some(region));
-    let stats = app.render_frame(Some(&mut scratch), &mut clipped, &reader, None, 240.0, 320.0, color);
+    let stats = app.render_frame(Some(&mut scratch), &mut clipped, &reader, None, 240.0, 320.0, common::rgb);
     assert_eq!(stats.chunks_visited, 0, "the clipped repaint renders no map");
     let mut filled = 0;
     for y in 0..320 {
@@ -552,11 +550,7 @@ fn repeated_debug_requests_stack_one_planning_screen() {
     assert_eq!(request.from, POS);
     assert_eq!(request.to, POI);
     assert!(!app.debug_start_nav((1, 2), (3, 4), "Replacement"));
-    let planning = |app: &App| {
-        // Count via the public seam: answering removes exactly the planning screens it finds.
-        matches!(app.top_screen(), Screen::NavPlanning(_))
-    };
-    assert!(planning(&app));
+    assert!(matches!(app.top_screen(), Screen::NavPlanning(_)));
     assert!(plan_req(&mut app, &mut host).is_none(), "the rejected repeat queues no second plan");
     answer(&mut app, &mut host, Ok(7));
     assert!(matches!(app.top_screen(), Screen::RouteOverview(_)), "the answer lands on the one screen");

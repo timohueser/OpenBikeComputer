@@ -1,6 +1,6 @@
 <script lang="ts">
     import { CliQuery } from "../../lib/data/query.svelte";
-    import { brief, date, facts, offered, riders } from "../../lib/data/releases";
+    import { brief, date, facts, riders } from "../../lib/data/releases";
     import { short, type PublishReview, type RunList, type Target } from "../../lib/data/shapes";
     import Action from "./Action.svelte";
     import Failure from "./Failure.svelte";
@@ -11,7 +11,7 @@
     // is what the review showed.
     let { local, prod, runs, onchanged }: { local: Target | undefined; prod: Target; runs: CliQuery<RunList>; onchanged: () => void } = $props();
 
-    const offer = $derived(offered(local, prod));
+    const offer = $derived(prod.publish);
     const publishes = $derived(runs.output?.runs.filter((run) => run.args[0] === "publish" && run.args[1] === prod.target) ?? []);
     const live = $derived(publishes.find((run) => run.state === "running" || run.state === "starting") ?? null);
     // A publish copies the release that this computer served when it started: a run that started
@@ -19,7 +19,7 @@
     const of = (run: { started: string } | null) => (run && local?.serving && local.serving.time < run.started ? local.release!.serving.id : null);
     // The newest publish, when it did not end well and is of the release on offer.
     const failed = $derived(!live && offer && publishes[0]?.state !== "ok" && of(publishes[0] ?? null) === offer ? publishes[0] : null);
-    const locked = $derived(!!prod.lock && !prod.lock.ended);
+    const locked = $derived(!!prod.lock_error || (!!prod.lock && !prod.lock.died));
     const serving = $derived(prod.release?.serving.id ?? null);
     const repairs = $derived(!!offer && offer === serving);
 
@@ -81,6 +81,8 @@
             </div>
         {/if}
     </div>
+{:else if prod.publish_blocked.length}
+    <p class="stale">This local preview cannot be published. {prod.publish_blocked.join(" ")} <a href="#/bake">Review local contents</a></p>
 {:else if offer && local?.serving}
     {#if failed}{#key failed.id}<PublishRun run={failed.id} listed={failed.state} release={offer} {serving} onended={() => {}} />{/key}{/if}
     <div class="newer">

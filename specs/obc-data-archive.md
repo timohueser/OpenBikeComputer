@@ -15,8 +15,8 @@ The archive keeps whole datasets and the versions of the prepared sources on dri
 own. `OBC_DATA_ARCHIVE` names its roots, separated by `:`. Without the variable, or with an empty
 value, there is no archive. Each root is a complete archive. A dataset is wholly in one root, and
 so are the versions of a prepared source. A prepared version has no other copy. Only `obc data archive` writes
-`mirror/`, `manifest/` and `.partial/`, and only `obc data source prepare`,
-`obc data source copy` and `obc data unlock --source` write `prepared/`.
+`mirror/`, `manifest/` and `.partial/`, and only `obc data source prepare` and
+`obc data unlock --source` write `prepared/`.
 
 | Path under a root | Holds |
 | --- | --- |

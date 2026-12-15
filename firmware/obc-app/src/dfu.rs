@@ -17,11 +17,7 @@ pub type Version = heapless::String<32>;
 /// reporting this boot's update verdict from its own `&str` versions applies the same bound.
 pub fn clamp(s: &str) -> Version {
     let mut v = Version::new();
-    let mut end = s.len().min(v.capacity());
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    let _ = v.push_str(&s[..end]);
+    let _ = v.push_str(crate::trip::truncate_on_char_boundary(s, v.capacity()));
     v
 }
 
@@ -182,6 +178,9 @@ mod arm_marker_tests {
         assert_eq!(decode_arm_marker(&encode_arm_marker(&m)), Some(m.clone()));
         let empty = ArmMarker { generation: 1, staged: heapless::String::new() };
         assert_eq!(decode_arm_marker(&encode_arm_marker(&empty)), Some(empty), "an empty version string is legal");
+        let full = ArmMarker { generation: 2, staged: clamp("v10.20.30-400-gabcdef0123456789xyz") };
+        assert_eq!(full.staged.len(), 32);
+        assert_eq!(decode_arm_marker(&encode_arm_marker(&full)), Some(full), "a version at the 32-byte cap is legal");
 
         assert_eq!(decode_arm_marker(&[0u8; ARM_MARKER_LEN]), None, "a blank (all-zero) slot is no marker");
         assert_eq!(decode_arm_marker(&[0xFF; ARM_MARKER_LEN]), None, "an erased (all-ones) slot is no marker");
@@ -214,8 +213,7 @@ use crate::device_core::{DfuTag, OperationToken};
 pub enum DfuIntent {
     /// Validate the staged package and report what it holds. Read-only and free to refuse.
     ScanRequested,
-    /// Arm the update and reboot into the bootloader. Admissible only while
-    /// [`DfuCapabilities::install`](crate::device_core::DfuCapabilities) holds.
+    /// Arm the update and reboot into the bootloader.
     InstallRequested,
 }
 

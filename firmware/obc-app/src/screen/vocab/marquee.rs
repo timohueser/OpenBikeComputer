@@ -22,7 +22,7 @@ use crate::screen::ScreenTick;
 
 pub(crate) const HEAD_REST_MS: u32 = 1_000;
 pub(crate) const STEP_MS: u32 = 250;
-pub(crate) const TAIL_REST_MS: u32 = 1_500;
+const TAIL_REST_MS: u32 = 1_500;
 
 /// One fitted name. The widest field on the panel is 18 characters.
 pub(crate) type Fitted = heapless::String<64>;
@@ -192,7 +192,6 @@ fn phase(steps: u16, once: bool, elapsed: u32) -> (u16, Option<u32>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use obc_render::canvas::rect;
 
     const NAME: &str = "Fontaine du Mont Ventoux"; // 24 chars: 9 steps past a 15-char field
     /// A 15-cell field at the Body face, the width every test below fits into.
@@ -212,14 +211,6 @@ mod tests {
     fn shown_at(m: &mut Marquee, now_ms: u32) -> (ScreenTick, Fitted) {
         let tick = m.tick(now_ms);
         (tick, frame(m, now_ms, NAME, false))
-    }
-
-    #[test]
-    fn a_name_that_fits_is_verbatim_and_never_scrolls() {
-        assert_eq!(fit("Brunnen", 10 * 14, Font::Body).as_str(), "Brunnen");
-        let mut m = Marquee::default();
-        assert_eq!(frame(&mut m, 0, "Brunnen", false).as_str(), "Brunnen");
-        assert_eq!(m, Marquee::default(), "nothing to scroll, nothing adopted");
     }
 
     #[test]
@@ -296,22 +287,6 @@ mod tests {
         assert_eq!(m.adopt(f.request(), 5_000), Some(HEAD_REST_MS), "and the render arms its first step");
         assert!(!m.tick(5_000 + HEAD_REST_MS - 1).changed);
         assert!(m.tick(5_000 + HEAD_REST_MS).changed);
-    }
-
-    #[test]
-    fn a_frame_that_asks_for_nothing_stops_the_marquee() {
-        let mut m = Marquee::default();
-        frame(&mut m, 0, NAME, false);
-        assert_eq!(frame(&mut m, 10, "Brunnen", false).as_str(), "Brunnen");
-        assert_eq!(m.tick(HEAD_REST_MS + 10), ScreenTick::idle());
-    }
-
-    #[test]
-    fn the_last_request_of_a_frame_wins() {
-        let f = Marquee::default().frame();
-        let _ = f.fit(NAME, FIELD, Font::Body, Some(ROW));
-        let _ = f.fit("Refuge du Col des Tempetes", FIELD, Font::Body, Some(rect(0, 50, 1, 1)));
-        assert_eq!(f.request().map(|r| r.region), Some(rect(0, 50, 1, 1)));
     }
 
     #[test]

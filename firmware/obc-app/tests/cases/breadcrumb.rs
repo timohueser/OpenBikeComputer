@@ -19,26 +19,17 @@ fn empty_then_cleared() {
     assert!(bc.is_empty());
     bc.push(0, LAT0);
     bc.push(1000, LAT0);
+    bc.push(1001, LAT0);
     assert!(!bc.is_empty());
+    assert_eq!(bc.recent_iter().count(), 2, "a fix within the minimum spacing of the last one adds nothing");
+    for i in 2..300 {
+        bc.push(i * 1000, LAT0);
+    }
+    assert!(bc.spine_iter().count() > 0, "the ride has aged into the spine");
     bc.clear();
     assert!(bc.is_empty());
     assert_eq!(bc.spine_iter().count(), 0);
     assert_eq!(bc.recent_iter().count(), 0);
-}
-
-#[test]
-fn short_ride_is_all_recent_one_line() {
-    let mut bc = Breadcrumb::new();
-    // Five points ~22 m apart: the ring isn't full, so nothing has aged into the spine — the whole
-    // short trail is full-resolution `recent`.
-    for i in 0..5 {
-        bc.push(i * 200, LAT0);
-    }
-    assert_eq!(bc.recent_iter().count(), 5);
-    assert_eq!(bc.spine_iter().count(), 0, "nothing has aged out of the ring yet");
-    assert_eq!(bc.points().count(), 5);
-    assert_eq!(bc.points().next(), Some((0, LAT0)), "the ride start is the first point");
-    assert_eq!(bc.points().last(), Some((800, LAT0)), "…and the latest fix is the last");
 }
 
 #[test]

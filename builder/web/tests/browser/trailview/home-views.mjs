@@ -22,9 +22,7 @@ import { parseArgs } from 'node:util';
 import { clock, daylight, instantAt, solarPosition, solarTerms } from '../../../src/lib/planner/solar.ts';
 import { camera, isElevation } from '../../../src/lib/trailview/viewpoint.ts';
 import { launch, serve } from './harness.js';
-import { CATALOG, HOST, IMMUTABLE, LIVE, RETRY_MS, SOFTWARE_MS, checkHost, obcR2, productionRelease, readJson, stillPage } from './stills.mjs';
-
-export { CATALOG, HOST };
+import { IMMUTABLE, LIVE, RETRY_MS, SOFTWARE_MS, checkHost, obcR2, productionRelease, readJson, stillPage } from './stills.mjs';
 
 export const LIST = new URL('../../../src/lib/trailview/home-views.json', import.meta.url).pathname;
 const OUT = new URL('../../../../../.artifacts/home-views', import.meta.url).pathname;

@@ -36,7 +36,7 @@ const M_PATH: u32 = 16384u;
 const M_STOREY: u32 = 32768u;
 const M_MATERIAL_SHIFT: u32 = 16u;
 // A line of a bridge's ground stretch: a wall at its edge is the bridge's, of concrete. A storey's line: from
-// M_BUILD_SHIFT, what its deck is made of (deck::Build, 2 bits) and whether its top is of planks (the third bit).
+// M_BUILD_SHIFT, what its deck is made of (DeckBuild, 2 bits) and whether its top is of planks (the third bit).
 const M_BRIDGE_GROUND: u32 = 1048576u;
 const M_BUILD_SHIFT: u32 = 21u;
 // Candidate kinds and the surfaces of the slope, line water, its bank and a culvert's zone, as records.rs and

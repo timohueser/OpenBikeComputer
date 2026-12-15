@@ -38,12 +38,12 @@ pub(crate) fn run_command(data: &[u8]) -> CommandOutcome {
         (obc_ble::CMD_SET_CLOCK, _) => {
             // Validate UTC and offset before publishing the clock to the ride loop.
             match SetClock::decode(data) {
-                Ok(sc) => {
+                Some(sc) => {
                     crate::link_control::post_ble_clock(sc.utc, sc.offset_min);
                     info!("link: [cmd] setClock: utc {} offset {} min — posted to ride loop", sc.utc, sc.offset_min);
                     (CommandStatus::Ok, 0)
                 }
-                Err(_) => {
+                None => {
                     warn!("link: [cmd] setClock rejected: malformed / out-of-range ({} B)", data.len());
                     (CommandStatus::Error, 0)
                 }

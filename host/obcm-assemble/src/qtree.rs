@@ -277,19 +277,6 @@ fn at_floor(bbox: UBox) -> bool {
     max_lon - min_lon < SPLIT_FLOOR || max_lat - min_lat < SPLIT_FLOOR
 }
 
-/// The four children of `bbox`, in [`build`]'s own NW/NE/SW/SE order.
-fn children(bbox: UBox) -> [UBox; 4] {
-    let (min_lon, min_lat, max_lon, max_lat) = bbox;
-    let mid_lon = (min_lon + max_lon).div_euclid(2);
-    let mid_lat = (min_lat + max_lat).div_euclid(2);
-    [
-        (min_lon, mid_lat, mid_lon, max_lat),
-        (mid_lon, mid_lat, max_lon, max_lat),
-        (min_lon, min_lat, mid_lon, mid_lat),
-        (mid_lon, min_lat, max_lon, mid_lat),
-    ]
-}
-
 /// Tree order: the quadrant digits of a point's descent through `bbox`, concatenated two bits at a
 /// time from the most significant end (NW = 0, NE = 1, SW = 2, SE = 3).
 ///
@@ -314,7 +301,7 @@ fn descent_key(lat: i32, lon: i32, bbox: UBox) -> u64 {
         let south = (lat as i64) < mid_lat;
         let digit = ((south as u64) << 1) | (!west) as u64;
         key |= digit << digit_shift(depth);
-        // Into the child [`children`] names by `digit`, without building the other three.
+        // Into the child `digit` names, without building the other three.
         if west {
             max_lon = mid_lon;
         } else {
@@ -612,7 +599,7 @@ impl<'s, O: Order<NODE_REC>> Shape<'s, O> {
         let f = self.stack.last().expect("open_child is only called under a frame");
         let child = f.child as usize;
         self.cur = Cur {
-            bbox: children(f.bbox)[child],
+            bbox: crate::grid::quad_children(f.bbox)[child],
             depth: f.depth + 1,
             prefix: f.prefix | ((child as u64) << digit_shift(f.depth)),
         };

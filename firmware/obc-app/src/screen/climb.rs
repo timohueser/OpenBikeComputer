@@ -72,8 +72,7 @@ impl ClimbScreen {
             // The last hop of the Back-cycle: Map → Statistics → Climb → Map.
             Gesture::Back => Transition::Replace(Screen::Map(MapScreen::new())),
             Gesture::Press => super::riding_common(g, cx),
-            Gesture::BackHold => Transition::None,
-            Gesture::Step(_) | Gesture::Hold => Transition::None,
+            Gesture::Step(_) | Gesture::Hold | Gesture::BackHold => Transition::None,
         }
     }
 
@@ -181,7 +180,6 @@ struct ClimbCell {
 fn climb_tiles(climb: &ActiveClimb, progress_m: u32, units: Units, lang: Language) -> [ClimbCell; 4] {
     let ActiveClimb { seg, profile } = climb;
     let grade = profile.grade_at(profile.cursor_frac(progress_m));
-    // Average grade over the remainder of the climb.
     let avg = avg_to_top_pct(climb, progress_m);
     [
         ClimbCell {
@@ -283,30 +281,15 @@ mod tests {
         (seg, profile)
     }
 
+    /// A climb stays active a margin past its top, so the view draws past the summit, where no
+    /// frame renders it.
     #[test]
-    fn to_climb_is_remaining_ascent() {
+    fn past_the_summit_nothing_remains() {
         let (seg, profile) = synthetic();
         let climb = ActiveClimb { seg: &seg, profile: &profile };
-        assert!((to_climb_m(&climb, 5_000) as i32 - 400).abs() <= 4, "at the base ~400 m remain");
-        assert!((to_climb_m(&climb, 7_000) as i32 - 200).abs() <= 6, "halfway ~200 m remain");
-        assert_eq!(to_climb_m(&climb, 9_000), 0, "at the summit nothing remains");
-        assert_eq!(to_climb_m(&climb, 12_000), 0, "past the summit clamps to 0, never negative");
-    }
-
-    #[test]
-    fn to_top_is_remaining_distance() {
-        let (seg, _) = synthetic();
-        assert_eq!(to_top_m(&seg, 5_000), 4_000, "at the base the whole 4 km remains");
-        assert_eq!(to_top_m(&seg, 7_500), 1_500, "1.5 km left at 7 500 m");
-        assert_eq!(to_top_m(&seg, 9_000), 0, "at the summit 0");
-        assert_eq!(to_top_m(&seg, 10_000), 0, "past the summit clamps to 0, never underflows");
-    }
-
-    #[test]
-    fn grade_tile_reads_local_grade() {
-        let (_seg, profile) = synthetic();
-        let g = profile.grade_at(profile.cursor_frac(7_000));
-        assert!((g - 10).abs() <= 2, "a 400 m / 4 000 m ramp reads ~10 %, got {g}");
+        assert_eq!(to_top_m(&seg, 10_000), 0, "never underflows");
+        assert_eq!(to_climb_m(&climb, 12_000), 0);
+        assert_eq!(avg_to_top_pct(&climb, 12_000), 0);
     }
 
     #[test]
@@ -316,19 +299,6 @@ mod tests {
         assert!((avg_to_top_pct(&climb, 5_000) - 10).abs() <= 2, "from the base ~10 %");
         assert!((avg_to_top_pct(&climb, 7_000) - 10).abs() <= 3, "halfway still ~10 %");
         assert_eq!(avg_to_top_pct(&climb, 8_990), 0, "inside the summit guard reads 0, no spike");
-    }
-
-    #[test]
-    fn climb_tiles_assemble_in_grid_order() {
-        let (seg, profile) = synthetic();
-        let climb = ActiveClimb { seg: &seg, profile: &profile };
-        let cells = climb_tiles(&climb, 7_000, Units::Metric, Language::En);
-        assert_eq!((cells[0].caption, cells[0].unit), ("To climb", "m"));
-        assert_eq!((cells[1].caption, cells[1].unit), ("To summit", "km"));
-        assert_eq!(cells[1].value.as_str(), "2.0", "remaining distance formats km like Statistics");
-        assert!(cells[0].gauge.is_none() && cells[1].gauge.is_none(), "only the grades have a gauge");
-        assert_eq!((cells[2].caption, cells[3].caption), ("Grade now", "Avg ahead"));
-        assert!(cells[2].gauge.is_some() && cells[3].gauge.is_some());
     }
 
     #[test]

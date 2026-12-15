@@ -1,10 +1,9 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { command } from "../../lib/data/cli";
-    import { flagsOf, reviewArgs } from "../../lib/data/flags";
     import { leafSquare } from "../../lib/data/leaf";
     import { CliQuery } from "../../lib/data/query.svelte";
-    import { bakeHash, bakeOf, served } from "../../lib/data/screens";
+    import { bakeHash } from "../../lib/data/screens";
     import { changes, clock, free, list, size, span, title, type RunView, type Status } from "../../lib/data/shapes";
     import Action from "./Action.svelte";
     import DataMap from "./DataMap.svelte";
@@ -64,12 +63,7 @@
             },
         ),
     );
-    /** The Bake screen with the settings flags of the run: its plan, or a new plan of the same update. */
-    const bake = $derived.by(() => {
-        const at = status?.targets.find((at) => at.target === target);
-        return view && target === "local" ? bakeOf([...(at ? served(at) : []), ...flagsOf(view.args)]) : null;
-    });
-    const resume = $derived(view?.args[0] === "update" && target ? reviewArgs(target, flagsOf(view.args)) : null);
+    const intent = $derived(target === "local" ? view?.intent : null);
 </script>
 
 {#if run.error}<Failure error={run.error} />{/if}
@@ -79,7 +73,7 @@
         <h1>{title(view.args)}</h1>
         <span class="soft">{facts}</span>
         <span class="grow"></span>
-        {#if bake && view.args.includes("--dry-run")}<a class="primary" href={bakeHash({ ...bake, plan: id })}>Open the plan</a>{/if}
+        {#if intent?.planning && !view.error}<a class="primary" href={bakeHash({ plan: id })}>Open the plan</a>{/if}
         {#if live && stopping === "no"}
             <button type="button" class="danger" onclick={() => (stopping = "ask")}>Stop…</button>
         {/if}
@@ -113,13 +107,11 @@
             {#if view.error.kept.length}
                 <p><b>Kept</b> · {list(view.error.kept)}. The next update reuses them.</p>
             {/if}
-            {#if resume && bake}
-                <p class="title">
-                    <a class="primary" href={bakeHash(bake)}>Resume…</a>
-                    <span>A new review of the same update: <code class="resume">{command(resume)}</code></span>
-                </p>
-            {/if}
         </Failure>
+    {/if}
+
+    {#if intent && !live && view.state !== "ok" && !view.switched.length}
+        <Action label="Review again" args={intent.review_args} primary folded ondone={(result: { run: string }) => (location.hash = bakeHash({ plan: result.run }))} />
     {/if}
 
     {#if view.phases.length}<Phases entered={view.phases} />{/if}
@@ -149,13 +141,13 @@
         </section>
     {/if}
 
-    <section class="card" aria-labelledby="log">
-        <h2 id="log">Log</h2>
+    <details class="card">
+        <summary>Log and command</summary>
         <p class="soft">The last {view.log.length} lines of <code>{view.log_path}</code>. In a terminal: <code>{command(["runs", id, "--follow"])}</code></p>
         {#if view.log.length}<pre>{view.log.join("\n")}</pre>{/if}
         <p class="soft">The run: <code>{command(view.args)}</code></p>
         {#if live}<p class="soft">Closing this page, the tunnel or the laptop does not stop the run.</p>{/if}
-    </section>
+    </details>
 {:else if !run.error}
     <p class="soft">Reading run {id}…</p>
 {/if}
@@ -164,16 +156,5 @@
     .confirm {
         background: color-mix(in srgb, var(--missing) 7%, var(--panel));
         border-color: color-mix(in srgb, var(--missing) 45%, transparent);
-    }
-    pre {
-        margin: 0;
-        max-height: 320px;
-        overflow: auto;
-        padding: 12px;
-        background: #1f1f1d;
-        color: #f2f1ec;
-        border: 1px solid var(--line-strong);
-        border-radius: 8px;
-        font: 13px/20px var(--mono);
     }
 </style>

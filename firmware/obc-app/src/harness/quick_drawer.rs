@@ -29,7 +29,7 @@ fn chord(app: &mut App, frames: &mut Frames, a: Button, b: Button, ms: u32) -> u
     ms + settled + 100
 }
 
-fn at(app: &mut App, ms: u32, g: crate::Gesture) -> u32 {
+fn at(app: &mut App, ms: u32, g: Gesture) -> u32 {
     app.advance_animations(InputClock(ms));
     app.apply_gesture(g);
     ms + 300
@@ -123,11 +123,10 @@ fn the_context_chord_opens_the_ride_sheet_and_leaks_nothing() {
     assert_eq!(app.debug_stack_len(), depth);
 }
 
-/// The route-plan sheet reaches the plan and the save, through a real chord and real passes. Three
-/// things at once, because they are one property: the commit writes `Settings::bike_type`
-/// and leaves the pass owing a settings persist, because a drawer is not a settings subtree; the
-/// sheet closes onto the confirm card rather than navigating; and the plan request afterwards is
-/// recorded while the settings hold the profile that was just committed.
+/// The route-plan sheet reaches the save, through a real chord and real passes. Two things at once,
+/// because they are one property: the commit writes `Settings::bike_type` and leaves the pass owing
+/// a settings persist, because a drawer is not a settings subtree; and the sheet closes onto the
+/// confirm card rather than navigating.
 #[test]
 fn the_route_plan_sheet_reaches_the_plan_and_the_save() {
     use crate::settings::BikeType;
@@ -155,12 +154,11 @@ fn the_route_plan_sheet_reaches_the_plan_and_the_save() {
     assert_eq!(app.settings().bike_type, BikeType::Gravel, "Select wrote the type the router will use");
     assert!(!quiet_pass(&mut app, ms).effects.settings.is_empty(), "…and the pass owes a persist at once");
 
-    let ms = at(&mut app, ms, Gesture::Back); // close the sheet
+    at(&mut app, ms, Gesture::Back); // close the sheet
     assert!(matches!(app.top_screen(), Screen::PoiDetail(_)), "the card is still under it — not a navigation");
     assert_eq!(app.debug_stack_len(), depth);
 
     assert_eq!(app.settings().bike_type, BikeType::Gravel);
-    let _ = ms;
 }
 
 /// Mutual exclusion at the one door: with the quick sheet up, the reserved squeezes do not stack a

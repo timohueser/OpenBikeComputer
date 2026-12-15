@@ -2,15 +2,15 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import KINDS from '../../../../../../data/trailview/kinds.json' with { type: 'json' };
-import FINISHES from '../../../../../../data/trailview/finishes.json' with { type: 'json' };
 import CLASS_RULES from '../../../../../../data/trailview/roads.json' with { type: 'json' };
 import WATERWAYS from '../../../../../../data/trailview/waterways.json' with { type: 'json' };
 import { functionOf, shaderFunctions } from '../../../../test-support/trailview/shader-functions';
 import { decodeFeatures, EXTENT, SIDE_BACK, SIDE_ON, unitScale, type Feature } from '../stream/features';
 import { PAGE } from '../stream/heights';
 import { auditSamples, IN_WATER, roadHeight, SAMPLE } from './audit-samples';
-import { BRIDGE, CELL, cellAt, CORNER, crosses, crossSlope, EDGE, features, fronts, gateTexel, GRID, halfWidth, INSIDE, insideRings, isPath, JUNCTION, junctions, junctionWays, LAKE, linesNear, linesShow, metresPerUnit, NEAR, nodeStamps, PATH, ringsDistance, smoothed, PROFILE_FLOATS, PROFILE_ROWS, PROFILES, profileTable, RAIL_CODE, RECORD, RIVER, ROAD, RULES, SEA, seaShows, SHOULDER_M, shows, SLEEPER_M, STREAM, surfaceOf, SURFACE_CODES, SURFACES, AREA, trackSurface, TUNNEL, waterAt, type Line, type Profile, type Shapes } from './bins';
-import { SPILL_M } from '../roads/section';
+import { BRIDGE, CELL, cellAt, crosses, crossSlope, EDGE, features, fronts, gateTexel, GRID, INSIDE, insideRings, isPath, junctions, junctionWays, LAKE, linesNear, linesShow, metresPerUnit, NEAR, nodeStamps, PATH, ringsDistance, smoothed, PROFILE_FLOATS, PROFILE_ROWS, PROFILES, profileTable, RAIL_CODE, RECORD, RIVER, ROAD, RULES, SEA, seaShows, SHOULDER_M, shows, SLEEPER_M, STREAM, surfaceName, SURFACE_CODES, SURFACES, AREA, TUNNEL, waterAt, type Line, type Profile, type Shapes } from './bins';
+import { paintOf } from '../structures/mesh';
+import { edgeOf } from '../roads/section';
 import { cornersOf, halfAt, partnersOf } from './corners';
 import { LEFT, RIGHT } from './town';
 import { waterMesh } from './water-mesh';
@@ -62,7 +62,7 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
         const stamp = readFileSync(new URL('./stamp.wgsl', import.meta.url), 'utf8'), value = (source: string, name: string) => Number(new RegExp(`const ${name}: f32 = ([\\d.]+);`).exec(source)?.[1]);
         expect(['TRACK_M', 'MASK_M', 'MASK_KNEE'].map(name => value(mask, name))).toEqual(['TRACK_RANGE', 'MASK_RANGE', 'MASK_KNEE'].map(name => value(stamp, name)));
         const [rail, narrow] = ['RAIL_HALF_M', 'NARROW_HALF_M'].map(name => Number(new RegExp(`const ${name}: f32 = ([\\d.]+);`).exec(mask)?.[1]));
-        expect(Object.values(SURFACES).slice(RAIL_CODE - 1)).toEqual([rail, narrow, rail, narrow]);
+        expect(Object.values(SURFACES).slice(RAIL_CODE - 1).map(row => row.half_m)).toEqual([rail, narrow, rail, narrow]);
     });
 
     it('holds the tangent, the bank and the widening of an alignment in each record of a tunnel', () => {
@@ -204,9 +204,9 @@ describe('the stamp data of a node', { timeout: 30_000 }, () => {
                 const near = Math.max(ax, bx) > cx0 - reach && Math.min(ax, bx) < cx0 + cell + reach && Math.max(ay, by) > cy0 - reach && Math.min(ay, by) < cy0 + cell + reach;
                 if (near) expect(listed.has(r)).toBe(true);
             }
-            // Junctions, then each lake's edges and its marker, then the corners, and the segments, each line's together.
+            // Each lake's edges and its marker, then the segments, each line's together.
             const kinds = Array.from(entries, entry => `${word(entry & ~INSIDE, 4)},`).join('');
-            expect(kinds).toMatch(new RegExp(`^(${JUNCTION},)*((${EDGE},)*${LAKE},)*(${CORNER},)*((${ROAD}|${PATH}),)*$`));
+            expect(kinds).toMatch(new RegExp(`^((${EDGE},)*${LAKE},)*((${ROAD}|${PATH}),)*$`));
             const lines = Array.from(entries, entry => entry & ~INSIDE).filter(r => [ROAD, PATH].includes(word(r, 4))).map(r => word(r, 13) & 0xffff);
             expect(lines.filter((id, i) => id !== lines[i - 1]).length).toBe(new Set(lines).size);
             const marker = Array.from(entries).find(entry => word(entry & ~INSIDE, 4) === LAKE);
@@ -563,7 +563,7 @@ describe('a junction', () => {
         // A stem runs into a loop that ends on the stem's last vertex, as a side of the junction.
         const xy = [1000, 4000, 3000, 4000, 3500, 3500, 4000, 4000, 3500, 4500, 3000, 4000];
         const { lines } = features([way('road', { highway: 'service' }, xy, [1000, 1000, 1000, 1000, 1000, 1000], [0, 0, 0, 0, 0, SIDE_BACK])], tile);
-        const [ways] = junctionWays(lines), last = lines[0].z.length - 1;
+        const [ways] = junctionWays(lines).values(), last = lines[0].z.length - 1;
         expect(ways.map(({ v, step, side }) => [v === last ? 'end' : 'pass', step, side]).sort()).toEqual([['end', -1, true], ['pass', -1, false], ['pass', 1, false]]);
     });
 });
@@ -644,13 +644,30 @@ describe('a town', () => {
         return { kind: 'building', tags: { building: 'house' }, geometry: 'area' as const, parts: [{ outer: true, xy: Int32Array.from([x, y, x + w, y, x + w, y + d, x, y + d].map(Math.round)), z: null }] };
     };
 
-    it('gives a road sidewalks on both sides where a building is near either, along the pieces within 20 m of it', () => {
-        const [line] = features([road, house(10)], tile).lines, unit = metresPerUnit(line.xy[1]);
-        expect(new Set(line.sidewalks)).toEqual(new Set([0, LEFT | RIGHT]));
-        // The house's 10 m and about 16 m before and after it, in whole pieces of 8 m.
-        const along = line.sidewalks!.reduce((sum, sides, v) => sum + (sides ? Math.hypot(line.xy[2 * v + 2] - line.xy[2 * v], line.xy[2 * v + 3] - line.xy[2 * v + 1]) * unit : 0), 0);
-        expect(Math.abs(along - 42)).toBeLessThan(8);
-        expect(features([road], tile).lines[0].sidewalks).toEqual([0]);
+    it('changes the width of an untagged pedestrian way only on its paved stretch', () => {
+        const path = { ...road, kind: 'path', tags: { highway: 'pedestrian' } };
+        expect(features([path, house(10)], tile).lines.map(line => line.h)).toEqual([0.6, 1.25, 0.6]);
+    });
+
+    it('takes junction and sidewalk sides from the alignment through subdivision, reversed stationing and missing heights', () => {
+        const xy = Int32Array.of(1000, 4000, 1400, 4100, 1800, 4000, 2200, 4000, 2600, 4000, 3000, 4000, 3400, 4000);
+        const z = Float32Array.of(1000, 1000, 1000, NaN, 1000, 1000, 1000), zero = () => new Float32Array(z.length);
+        for (const backward of [false, true]) {
+            const [first, second] = backward ? [RIGHT, LEFT] : [LEFT, RIGHT];
+            const walk = Float32Array.of(first, second, 0, 0, second, 0, 0);
+            const tangent = zero().fill(backward ? Math.PI : 0);
+            const plan = { along: 0, backward, tangent, grade: zero(), bank: zero(), widen: zero(), side: Float32Array.of(0, SIDE_ON, 0, 0, SIDE_BACK, 0, 0), walk };
+            const points = backward ? xy.map((v, i) => i % 2 ? v : 6000 - v) : xy;
+            const aligned = { ...road, parts: [{ outer: false, xy: points, z, plan }] };
+            const [bend, after] = features([aligned, house(10)], tile).lines;
+            const turn = bend.anchors!.indexOf(true, 1);
+            expect(turn).toBeGreaterThan(1);
+            expect(bend.sidewalks).toEqual([...Array(turn).fill(first), ...Array(bend.z.length - 1 - turn).fill(second)]);
+            expect(after.sidewalks).toEqual([second, 0]);
+            expect(bend.sideWays).toEqual(bend.z.map((_, v) => v === turn ? SIDE_ON : 0));
+            expect(after.sideWays).toEqual([SIDE_BACK, 0, 0]);
+        }
+        expect(features([road, house(10)], tile).lines[0].sidewalks).toBeUndefined();
     });
 
     it('lifts the ground through no road: a core takes the lower of two heights, and a stream\'s edge stays under it', () => {
@@ -659,67 +676,14 @@ describe('a town', () => {
         expect(body).toContain('l = select(l, u, b == ROAD_CORE);');
     });
 
-    it('keeps a sidewalk out of the bed of a line beside the road in every tile alike, and out of no culvert', () => {
-        // Lines 5 m north of the road's middle, on its left: a bed there takes the left sidewalk's band.
-        const y = Math.round(4000 - 5 / metres), beside = (kind: string, tags: Record<string, string>, xy: number[], heights = true) =>
-            ({ kind, tags, geometry: 'line' as const, parts: [{ outer: false, xy: Int32Array.from(xy), z: heights ? Float32Array.from(xy.filter((_, i) => i % 2 === 0).map(() => 1001)) : null }] });
-        const sides = (line: ReturnType<typeof beside>) => new Set(features([road, line, house(10)], tile).lines[0].sidewalks);
-        expect(sides(beside('railway', { railway: 'rail' }, [1000, y, 5000, y]))).toEqual(new Set([0, RIGHT]));
-        // A service road that leaves the road's first vertex, far from the house, as the tile that holds that vertex has it, and as one past it has it.
-        expect(sides(beside('road', { highway: 'service' }, [1000, 4000, 1100, y, 5000, y]))).toEqual(new Set([0, RIGHT]));
-        expect(sides(beside('road', { highway: 'service' }, [1100, y, 5000, y]))).toEqual(new Set([0, RIGHT]));
-        // A culvert under the left sidewalk has no heights, and holds no ground.
-        expect(sides(beside('stream', { waterway: 'stream', tunnel: 'culvert' }, [1000, Math.round(4000 - 3 / metres), 5000, Math.round(4000 - 3 / metres)], false))).toEqual(new Set([0, LEFT | RIGHT]));
-        // Nor does a segment of a line that has a height at one end only.
-        const unknown = beside('road', { highway: 'service' }, [1000, y, 5000, y]);
-        expect(sides({ ...unknown, parts: [{ ...unknown.parts[0], z: Float32Array.from([1001, NaN]) }] })).toEqual(new Set([0, LEFT | RIGHT]));
-    });
-
-    it('takes the sidewalk off the inside of a bend with no room for it, in every tile alike', () => {
-        // 40 m east, a half circle of 4 m that turns right, 40 m back west, with its alignment; a house past the bend's outside.
-        const points: [number, number, number][] = [];
-        for (let m = 0; m < 40; m += 2) points.push([m, 0, 0]);
-        for (let k = 0; k <= 12; k++) points.push([40 + 4 * Math.sin(Math.PI * k / 12), 4 - 4 * Math.cos(Math.PI * k / 12), Math.PI * k / 12]);
-        for (let m = 38; m >= 0; m -= 2) points.push([m, 8, Math.PI]);
-        const bend = (from: number) => {
-            const kept = points.slice(from), zero = () => new Float32Array(kept.length);
-            const plan = { along: 0, backward: false, tangent: Float32Array.from(kept, ([, , t]) => t), grade: zero(), bank: zero(), widen: zero(), side: zero(), walk: zero() };
-            return { ...road, parts: [{ outer: false, xy: Int32Array.from(kept.flatMap(([x, y]) => [Math.round(1000 + x / metres), Math.round(4000 + y / metres)])), z: Float32Array.from(kept, () => 1000), plan }] };
-        };
-        const x0 = Math.round(1000 + 50 / metres), beyond = { ...house(0), parts: [{ outer: true, xy: Int32Array.from([x0, 4000, Math.round(x0 + 10 / metres), 4000, Math.round(x0 + 10 / metres), Math.round(4000 + 8 / metres), x0, Math.round(4000 + 8 / metres)]), z: null }] };
-        /** Of each segment, its start and its sides. */
-        const sides = (from: number) => {
-            const line = features([bend(from), beyond], tile).lines[0];
-            return new Map(line.sidewalks!.map((walks, v) => [`${line.xy[2 * v]},${line.xy[2 * v + 1]}`, walks]));
-        };
-        const whole = sides(0), walks = [...whole.values()];
-        expect(walks).toContain(LEFT);
-        expect(walks).toContain(LEFT | RIGHT);
-        // A tile that holds the road from 20 m on decides alike.
-        const cut = sides(10);
-        for (const [start, walks] of cut) if (whole.has(start)) expect(walks, start).toBe(whole.get(start));
-        expect([...cut.keys()].filter(start => whole.has(start)).length).toBeGreaterThan(20);
-    });
-
-    it('lets a line that meets the street keep the sidewalk within 12 m of their vertex, as the corner shapes the mouth there, and no further', () => {
-        const y = Math.round(4000 - 5 / metres), x = Math.round(3000 - 8 / metres), street = { ...road, parts: [{ outer: false, xy: Int32Array.from([1000, 4000, x, 4000, 5000, 4000]), z: Float32Array.from([1000, 1000, 1000]) }] };
-        const lane = { kind: 'road', tags: { highway: 'service' }, geometry: 'line' as const, parts: [{ outer: false, xy: Int32Array.from([x, 4000, Math.round(x + 2 / metres), y, 5000, y]), z: Float32Array.from([1000, 1000, 1000]) }] };
-        const line = features([street, lane, house(10)], tile).lines.find(({ xy }) => xy[1] === xy[xy.length - 1])!, world = x * unitScale(tile.level) + tile.x * EXTENT * unitScale(tile.level), unit = metresPerUnit(line.xy[1]);
-        const ends = line.sidewalks!.flatMap((sides, v) => (sides === (LEFT | RIGHT) && (line.xy[2 * v] - world) * unit >= 0 ? [(line.xy[2 * v + 2] - world) * unit] : []));
-        // In whole pieces of 8 m, whose middles decide: 3.25 m off the street, 12 m from the vertex is 11.5 m along.
-        expect(ends[0]).toBeGreaterThan(11.5 - 4);
-        expect(ends[0]).toBeLessThan(11.5 + 4);
-        expect(ends).toHaveLength(1);
-    });
-
     it('counts the ways out of a shared vertex: two where OSM splits a road, three at a junction', () => {
         const x = Math.round(3000 - 8 / metres), line = (xy: number[]) => ({ ...road, parts: [{ outer: false, xy: Int32Array.from(xy), z: Float32Array.from(xy.filter((_, i) => i % 2 === 0).map(() => 1000)) }] });
         const split = junctions(features([line([1000, 4000, x, 4000]), line([x, 4000, 5000, 4000])], tile).lines), t = junctions(features([line([1000, 4000, x, 4000, 5000, 4000]), line([x, 4000, x, 5000])], tile).lines);
-        expect([...split.values()].map(({ ways }) => ways)).toEqual([2]);
-        expect([...t.values()].map(({ ways }) => ways)).toEqual([3]);
+        expect(split.map(({ ways }) => ways)).toEqual([2]);
+        expect(t.map(({ ways }) => ways)).toEqual([3]);
     });
 
-    it('gives gardens and houses identical wall directions and clearances across sidewalk and approach cuts', () => {
+    it('gives gardens and houses identical wall directions and clearances across approach cuts', () => {
         const list = fixture(tile.level, tile.x, tile.y);
         const houses = fronts(list.slice(), tile);
         expect(houses.some(h => h.front)).toBe(true);
@@ -734,55 +698,60 @@ describe('a town', () => {
         expect(frontOf(25)).toBeUndefined();
     });
 
-    it('rounds the corners of a junction with a 5 m kerb, and runs a sidewalk round one or narrows it into a road without', () => {
+    it('rounds the corners of a junction with a 5 m kerb for equal and unequal road widths', () => {
         // The road runs on through a vertex where a side road leaves south, 8 m west of the house.
         const x = Math.round(3000 - 8 / metres), line = (xy: number[], highway = 'residential') => ({ ...road, tags: { highway }, parts: [{ outer: false, xy: Int32Array.from(xy), z: Float32Array.from(xy.filter((_, i) => i % 2 === 0).map(() => 1000)) }] });
-        const walks = (highway: string) => {
+        for (const highway of ['residential', 'service']) {
             const lines = features([line([1000, 4000, x, 4000, 5000, 4000]), line([x, 4000, x, Math.round(4000 + 30 / metres)], highway), house(10)], tile).lines;
             const corners = cornersOf(lines), unit = metresPerUnit(corners[0].o[1]);
             expect(corners.length).toBe(2);
             for (const { o, a, b } of corners) for (const end of [a, b]) expect(Math.hypot(end[0] - o[0], end[1] - o[1]) * unit).toBeCloseTo(5, 1);
-            return corners.map(({ walk }) => [...walk].sort()).sort();
-        };
-        expect(walks('residential')).toEqual([[1.5, 1.5], [1.5, 1.5]]);
-        // A service road has no sidewalks.
-        expect(walks('service')).toEqual([[0, 1.5], [0, 1.5]]);
+        }
     });
 });
 
 describe('the cross-section table of the ground plan', () => {
-    const TRACKS = ['rail', 'light_rail', 'narrow_gauge', 'funicular'], PATHS = ['path', 'footway', 'cycleway', 'bridleway', 'steps', 'pedestrian', 'via_ferrata'];
-    const rows = CLASS_RULES as Record<string, { half_m: number; shoulder_m: number }>;
-    const caps = FINISHES as Record<string, { half_m: number | null; shoulder_m: number | null }>;
-    const capped = (value: number, cap: number | null) => (cap === null ? value : Math.min(value, cap));
-    /** The rules of host/obc-ground-plan/src/sections.rs on the two tables. */
-    const tables = (kind: string, tags: Record<string, string>, town: boolean) => {
-        const track = TRACKS.includes(tags.railway) && !tags.highway;
-        const name = track ? (tags.rack && tags.rack !== 'no' ? 'rack' : tags.railway) : (tags.highway ?? '');
-        const row = rows[name] ?? rows[kind === 'path' ? 'path' : 'road'], finish = track ? trackSurface(tags) : surfaceOf(tags, town);
-        const width = parseFloat(tags.width ?? '');
-        const half = !track && Number.isFinite(width) ? Math.max(width / 2, 0.4) : capped(row.half_m, caps[finish].half_m);
-        return { half: Math.min(half, 15), shoulder: capped(row.shoulder_m, caps[finish].shoulder_m) };
-    };
+    const line = (kind: string, tags: Record<string, string>) =>
+        features([{ kind, tags, geometry: 'line', parts: [{ outer: false, xy: Int32Array.of(1000, 4000, 5000, 4000), z: Float32Array.of(1001, 1000) }] }], TILE).lines[0];
 
-    it('gives the half-width and the shoulder of the viewer for every class', () => {
-        const variants: Record<string, string>[] = [{}, { surface: 'asphalt' }, { surface: 'gravel' }, { surface: 'dirt' }, { surface: 'grass' }, { tracktype: 'grade1' }, { tracktype: 'grade2' }, { tracktype: 'grade3' }, { width: '4.5 m' }, { width: '13500' }];
-        for (const name of Object.keys(CLASS_RULES)) for (const variant of variants) for (const town of [false, true]) {
-            const base: Record<string, string> = name === 'rack' ? { railway: 'rail', rack: 'yes' } : TRACKS.includes(name) ? { railway: name } : { highway: name };
-            const tags = { ...base, ...variant }, track = !tags.highway, path = PATHS.includes(name);
-            const surface = track ? trackSurface(tags) : surfaceOf(tags, town);
-            const viewer = { half: track ? SURFACES[surface] : halfWidth(tags, surface), shoulder: track ? SPILL_M : path ? 0 : (SHOULDER_M[surface] ?? 0) };
-            expect(tables(track ? 'railway' : path ? 'path' : 'road', tags, town), `${JSON.stringify(tags)} ${town}`).toEqual(viewer);
+    it('uses the class and finish for the bed and keeps the shoulder outside it', () => {
+        for (const [name, row] of Object.entries(CLASS_RULES)) {
+            const rail = row.group === 'rail', path = row.group === 'path' || row.group === 'steps';
+            const tags: Record<string, string> = name === 'rack' ? { railway: 'rail', rack: 'yes' } : rail ? { railway: name } : { highway: name };
+            for (const surface of ['', 'asphalt', 'gravel', 'dirt', 'grass']) {
+                const way = line(rail ? 'railway' : path ? 'path' : 'road', { ...tags, surface });
+                const cap = SURFACES[surfaceName(way)], half = Math.min(row.half_m, cap.half_m ?? Infinity);
+                expect(way.h, name).toBe(half);
+                expect(edgeOf(way, 1, 0, way.h), name).toBe(half + Math.min(row.shoulder_m, cap.shoulder_m ?? Infinity));
+            }
         }
     });
 
-    it('lists the finishes in the order of the surface codes, with the values of the viewer', () => {
-        const BEDS = ['rail', 'narrow', 'rack', 'narrow-rack'];
-        expect(Object.keys(FINISHES)).toEqual(Object.keys(SURFACES));
-        for (const [finish, { half_m, shoulder_m }] of Object.entries(caps)) {
-            if (half_m !== null) expect(half_m, finish).toBe(SURFACES[finish as keyof typeof SURFACES]);
-            if (shoulder_m !== null) expect(shoulder_m, finish).toBe(BEDS.includes(finish) ? SPILL_M : (SHOULDER_M[finish as keyof typeof SURFACES] ?? 0));
+    it('keeps the direction code separate from the line flag on structure faces', () => {
+        const paint = (tags: Record<string, string>) => {
+            const way = line('main-road', { highway: 'primary', bridge: 'yes', ...tags });
+            const packed = paintOf(way, 0);
+            return [surfaceName({ code: packed & 255 }), packed >> 8];
+        };
+        expect(paint({ junction: 'roundabout' })).toEqual(['oneway', 1]);
+        expect(paint({ junction: 'roundabout', oneway: 'no' })).toEqual(['main', 1]);
+        expect(paint({ oneway: '-1', surface: 'sett' })).toEqual(['oneway', 0]);
+        expect(paint({ highway: 'primary_link', surface: 'asphalt' })).toEqual(['road', 1]);
+        expect(paint({ highway: 'track', tracktype: 'constructor' })).toEqual(['grass', 0]);
+    });
+
+    it('matches WidthRules::way for mapped widths, inferred sidewalks and unknown classes', () => {
+        const walk = { highway: 'footway', footway: 'sidewalk' };
+        expect(line('path', walk).h).toBe(0.6);
+        expect(line('path', { ...walk, surface: 'asphalt' }).h).toBe(1);
+        expect(line('path', { ...walk, width: '4.5 m' }).h).toBe(2.25);
+        expect(line('road', { highway: 'track', tracktype: 'grade2' }).h).toBe(1.75);
+        expect(line('railway', { railway: 'rail', gauge: '1000', width: '9' }).h).toBe(1.5);
+        for (const highway of ['unknown', 'constructor']) {
+            expect(line('path', { highway }).h).toBe(1);
+            expect(line('road', { highway }).h).toBe(3);
         }
+        expect(['-2', '13500', '~4'].map(width => line('road', { highway: 'residential', width }).h)).toEqual([0.4, 15, 2.5]);
     });
 });
 

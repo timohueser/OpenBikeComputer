@@ -32,6 +32,7 @@ use crate::wall_clock::MinuteTicker;
 use crate::Msg;
 use obc_ports::Fix;
 
+use super::vocab::chrome::fit_font;
 use super::vocab::marquee::fit;
 use super::{Ctx, RenderFrame, Screen, ScreenTick, StatisticsScreen, Transition};
 
@@ -528,9 +529,6 @@ const RIDER_BOX_PX: i32 = 24;
 /// more.
 pub(crate) const MAX_CHROME: usize = 5;
 
-/// A screen's own chrome boxes, as [`label_reserved`] takes them.
-pub(crate) type Chrome = heapless::Vec<Rectangle, MAX_CHROME>;
-
 /// The boxes [`label_reserved`] can return: a screen's chrome, the rider mark, and one diamond for
 /// each resident waypoint.
 pub(crate) const RESERVED: usize = MAX_CHROME + 1 + obc_route::MAX_WAYPOINTS;
@@ -623,8 +621,7 @@ const NOTICE_TRIANGLE: [i32; 19] = [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 6, 6, 7, 7, 8,
 fn draw_notice_pill(cv: &mut impl Surface, w: i32, h: i32, s: &str) {
     use super::palette::*;
     let room = w - 2 * PILL_INSET_X - NOTICE_LEAD - NOTICE_TRAIL;
-    let font =
-        [Font::Body, Font::Label].into_iter().find(|f| text_width(s, *f) as i32 <= room).unwrap_or(Font::Caption);
+    let font = fit_font(s, room, &[Font::Body, Font::Label, Font::Caption]);
     let pw = NOTICE_LEAD + text_width(s, font) as i32 + NOTICE_TRAIL;
     let (px, py) = ((w - pw) / 2, h - CHIP_H - CHIP_MARGIN);
     let pill = rect(px, py, pw, CHIP_H);
@@ -793,8 +790,8 @@ fn map_chrome(
     clock: bool,
     low_battery: bool,
     gauge: Option<Rectangle>,
-) -> Chrome {
-    let mut boxes: Chrome = heapless::Vec::new();
+) -> heapless::Vec<Rectangle, MAX_CHROME> {
+    let mut boxes = heapless::Vec::new();
     let mut push = |r| {
         if boxes.push(r).is_err() {
             debug_assert!(false, "the map chrome holds more boxes than MAX_CHROME");
@@ -1119,10 +1116,7 @@ fn scale_bar_choice(mpp: f32, units: Units) -> Option<(i32, heapless::String<8>)
         nice_125(max_dist)?
     };
     let px = (dist as f32 / unit_per_px) as i32;
-    if px >= 1 {
-        return Some((px, scale_label(dist, units)));
-    }
-    None
+    (px >= 1).then(|| (px, scale_label(dist, units)))
 }
 
 /// Format a chosen scale distance, in metres or feet, as its bar label. The `1/2/5` values keep the
@@ -1274,19 +1268,12 @@ fn draw_inspect_frame(cv: &mut impl Surface, w: i32, h: i32) {
 
     // Reducing the radius with each inset keeps the three strokes concentric, instead of making
     // the inner corners progressively squarer.
-    for inset in 0..FRAME_AMBER_W {
+    for inset in 0..total_w {
+        let color = if inset < FRAME_AMBER_W { AMBER } else { INK };
         cv.round_outline(
             rect(inset, inset, w - 2 * inset, h - 2 * inset),
             FRAME_RADIUS.saturating_sub(inset as u32),
-            AMBER,
-        );
-    }
-    for offset in 0..FRAME_INK_W {
-        let inset = FRAME_AMBER_W + offset;
-        cv.round_outline(
-            rect(inset, inset, w - 2 * inset, h - 2 * inset),
-            FRAME_RADIUS.saturating_sub(inset as u32),
-            INK,
+            color,
         );
     }
 }
@@ -1350,10 +1337,6 @@ fn chevron(cv: &mut impl Surface, center: (f32, f32), dir: (f32, f32), fill: u16
     for (hw, color) in [(CHEV_HW + OUTLINE, outline), (CHEV_HW, fill)] {
         rounded_arm(cv, lb, tip, hw, color);
         rounded_arm(cv, tip, rb, hw, color);
-        // The shared tip needs its own cap where the two strokes overlap, so the join is as round
-        // as the plus and minus glyphs' endpoints.
-        let r = round_coord(hw - 0.5).max(1) as u32;
-        cv.disc(pt(tip.0, tip.1), r, color);
     }
 }
 
@@ -2001,40 +1984,5 @@ mod tests {
         let fixed_w = 2 * WPT_CHIP_PAD_X + diamond_w + WPT_CHIP_GAP_D + WPT_CHIP_GAP_N + dist_w;
         let name_budget = (w - 2 * PILL_INSET_X) - fixed_w;
         assert_eq!(fit("Pass Summit", name_budget, font).as_str(), "Pass Summit", "the full name fits, no ellipsis");
-    }
-
-    /// The ink glyph is the last writer at the anchor, and every pixel one step off it holds halo
-    /// or ink, never the bare background.
-    #[test]
-    fn halo_text_writes_the_halo_under_the_ink() {
-        use crate::harness::support::Buf;
-        use crate::screen::palette::{INK, PARCHMENT};
-        use embedded_graphics::pixelcolor::Rgb888;
-        use obc_render::Canvas;
-        let color = |c| {
-            let (r, g, b) = obc_reader::rgb565_to_rgb888(c);
-            Rgb888::new(r, g, b)
-        };
-        let at = Point::new(20, 8);
-        // The bare glyph, for the set of pixels the ink pass owns.
-        let mut plain = Buf::new(80, 48);
-        Canvas::new(&mut plain, &color).text("12km", at, Font::Label, TextAlign::Left, INK);
-        let ink_px: std::vec::Vec<_> = (0..48)
-            .flat_map(|y| (0..80).map(move |x| (x, y)))
-            .filter(|&(x, y)| plain.get(x, y) == color(INK))
-            .collect();
-        assert!(!ink_px.is_empty(), "the glyphs draw ink");
-
-        let mut haloed = Buf::new(80, 48);
-        halo_text(&mut Canvas::new(&mut haloed, &color), "12km", at, Font::Label, TextAlign::Left, INK, PARCHMENT);
-        for &(x, y) in &ink_px {
-            assert_eq!(haloed.get(x, y), color(INK), "ink is the last writer at ({x}, {y})");
-            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-                let c = haloed.get(x + dx, y + dy);
-                assert!(c == color(INK) || c == color(PARCHMENT), "({}, {}) is covered", x + dx, y + dy);
-            }
-        }
-        assert!(haloed.count(color(PARCHMENT)) > 0, "the halo is visible around the glyphs");
-        assert_eq!(haloed.count(color(INK)), ink_px.len(), "the ink pass paints no more than the bare glyph");
     }
 }

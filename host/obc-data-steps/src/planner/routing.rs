@@ -18,15 +18,16 @@ use crate::{functions, python};
 /// The work layers of the routing bake, each of the step of its name: the source, the roads and the
 /// costs of `planner_router_build::step`. A change of their bytes changes their format (`work`), a
 /// change of their content their revision: of the import rules the source, of the split, the order
-/// or the terrain the roads, of the cost code the costs.
-pub static PLANNER_ROUTING_SOURCE: Layer = Layer { revision: 2, ..work(step::SOURCE) };
-pub static PLANNER_ROUTING_ROADS: Layer = Layer { revision: 2, ..work(step::ROADS) };
-pub static PLANNER_ROUTING_COSTS: Layer = Layer { revision: 4, ..work(step::COSTS) };
+/// or the terrain the roads, of the cost code the costs. `cost::doubts` gives the source the doubts
+/// of its ways and the roads those of their junctions, so a change of it raises both.
+pub static PLANNER_ROUTING_SOURCE: Layer = Layer { revision: 3, ..work(step::SOURCE) };
+pub static PLANNER_ROUTING_ROADS: Layer = Layer { revision: 3, ..work(step::ROADS) };
+pub static PLANNER_ROUTING_COSTS: Layer = Layer { revision: 5, ..work(step::COSTS) };
 /// `ways.sqlite` holds no router types: its format is its `user_version`.
 pub static PLANNER_ROUTING_WAYS: Layer = Layer { format: 1, ..work(step::WAYS) };
 /// The routing package, its grid and the route network overlays.
 pub static PLANNER_ROUTING: Layer = Layer {
-    revision: 38,
+    revision: 41,
     ..whole("planner/routing", planner_router::cells::FORMAT, &[&ROUTER_SERVICE, &IOS_OFFLINE_ROUTER])
 };
 /// The facts of the catalog routes for the search of the Explore page, `specs/route-catalog.md`,
@@ -73,7 +74,7 @@ pub(super) fn steps(
     areas: &[[f64; 4]],
     terrain: Vec<Input>,
     route_sources: Option<&Step>,
-) -> [Step; 5] {
+) -> [Step; 4] {
     let routing_source = work_step(
         &PLANNER_ROUTING_SOURCE,
         vec![Input::step(BOUNDED_OSM)],
@@ -111,15 +112,18 @@ pub(super) fn steps(
         run: Run::Rust(&functions::ROUTING),
         client: Client::All,
     };
-    let overlays = python(
+    [routing_source, routing_roads, routing_costs, routing]
+}
+
+pub(super) fn overlays() -> Step {
+    python(
         &PLANNER_ROUTING,
         "planner/overlays",
-        vec![Input::step(routing.name.clone()), Input::step(PLANNER_BASEMAP.name)],
+        vec![Input::step(PLANNER_ROUTING.name), Input::step(PLANNER_BASEMAP.name)],
         json!({"attribution": attribution("osm-planet")}),
         ("tools.planner_overlays", Some("planner-maps")),
         &["overlays.pmtiles"],
-    );
-    [routing_source, routing_roads, routing_costs, routing, overlays]
+    )
 }
 
 pub(super) fn ways(bounds: [f64; 4]) -> [Step; 2] {
@@ -213,6 +217,17 @@ pub(super) fn route_source_step(
             &[planner_router_build::catalog::sources::FILE],
         )
     }))
+}
+
+/// Walk selection and the facts use the same places, terrain and optional canopy.
+pub(super) fn walks(steps: &mut [Step], terrain: Vec<Input>, canopy: bool) {
+    let routing = steps.iter_mut().find(|step| step.name == PLANNER_ROUTING.name).unwrap();
+    routing.inputs.push(Input::step(BOUNDED_OSM));
+    routing.inputs.extend(terrain);
+    if canopy {
+        routing.inputs.push(layer_files("planner/trailview-canopy", &["trailview-canopy.pmtiles"]));
+    }
+    routing.options["terrain_attribution"] = json!(attribution(GLO30));
 }
 
 /// The route facts and their grid. The facts read the canopy and the `snow-seasons` archive when

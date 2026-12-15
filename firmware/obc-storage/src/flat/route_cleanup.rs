@@ -3,6 +3,15 @@ use super::{
     store::MAX_BATCH, BlockDevice, EntryFlags, FlatStore, Mutation, ObjectId, ObjectKind, Revision, Store, StoreError,
 };
 
+/// The routes the durable checkpoint names, which no cleanup may remove.
+fn protected_routes<D: BlockDevice>(store: &FlatStore<D>) -> Result<[Option<ObjectId>; 2], StoreError> {
+    super::metadata::protected_routes(store).map_err(|error| match error {
+        super::metadata::Error::Store(error) => error,
+        super::metadata::Error::RemountRequired => StoreError::ReadOnly,
+        _ => StoreError::Invalid,
+    })
+}
+
 /// The removals for the candidate route heads in `heads` that are still safe to remove: the exact
 /// revision named is still the head, it is not flagged accepted, and the durable checkpoint does
 /// not name it. The protected routes are loaded once and the catalog is walked once.
@@ -10,11 +19,7 @@ pub fn candidate_removals<D: BlockDevice>(
     store: &FlatStore<D>,
     heads: &[(ObjectId, Revision)],
 ) -> Result<heapless::Vec<Mutation, MAX_BATCH>, StoreError> {
-    let protected = super::metadata::protected_routes(store).map_err(|error| match error {
-        super::metadata::Error::Store(error) => error,
-        super::metadata::Error::RemountRequired => StoreError::ReadOnly,
-        _ => StoreError::Invalid,
-    })?;
+    let protected = protected_routes(store)?;
     let mut batch = heapless::Vec::new();
     for entry in store.entries() {
         let entry = entry?;
@@ -36,11 +41,7 @@ pub fn next<D: BlockDevice>(
     before_utc: u32,
     active: Option<ObjectId>,
 ) -> Result<Option<(ObjectId, heapless::Vec<Mutation, 2>)>, StoreError> {
-    let protected = super::metadata::protected_routes(store).map_err(|error| match error {
-        super::metadata::Error::Store(error) => error,
-        super::metadata::Error::RemountRequired => StoreError::ReadOnly,
-        _ => StoreError::Invalid,
-    })?;
+    let protected = protected_routes(store)?;
     let head = store.find_entry(|e| {
         e.kind == ObjectKind::Route
             && e.flags.is_route_head()
@@ -64,23 +65,11 @@ pub fn next<D: BlockDevice>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::flat::{sim::SparseDisk, EntryFlags, EntryMeta, PutSource, Revision, StoreId};
+    use crate::flat::{sim::SparseDisk, EntryMeta, PutSource, Revision, StoreId};
 
     fn route(store: &FlatStore<&SparseDisk>, utc: Option<u32>) -> EntryMeta {
         store.set_route_added_at(utc);
-        let mut allocation = store.allocate(1).unwrap();
-        store.write(&mut allocation, b"r").unwrap();
-        let meta = EntryMeta {
-            id: store.next_object_id(),
-            revision: Revision(1),
-            kind: ObjectKind::Route,
-            flags: EntryFlags::NONE,
-            payload_len: 1,
-            payload_crc: obc_crc::crc32(b"r"),
-            name: Default::default(),
-            added_at_utc: 0,
-        };
-        store.commit(&[Mutation::Put { meta, source: PutSource::Fresh(allocation) }]).unwrap();
+        let meta = crate::flat::fixtures::publish(store, ObjectKind::Route, b"r");
         store.entries().map(Result::unwrap).find(|e| e.id == meta.id).unwrap()
     }
 

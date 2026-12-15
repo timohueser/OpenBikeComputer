@@ -1,10 +1,11 @@
 // Where a model at a point stands beside the ways: the cores of a tile's ways, in their cross-sections (section.ts), and the place out of them.
-import { insideRings, junctions, linesNear, metresPerUnit, nearBoxes, PATH, RAIL, ringsDistance, RIVER, ROAD, STREAM, tileIndex, type Line, type Shapes } from '../terrain/bins';
+import { armCount, insideRings, linesNear, meetingsOf, metresPerUnit, nearBoxes, PATH, RAIL, ringsBox, ringsDistance, RIVER, ROAD, STREAM, tileIndex, waysOut, type Line, type Shapes, type Visit } from '../terrain/bins';
 import { halfAt, partnersOf } from '../terrain/corners';
 import { near, townOf, type Town } from '../terrain/town';
 import { isDeck } from './decks';
-import { CF, sideOf, type Part } from './section';
+import { bandOf, edgeOf } from './section';
 import { between, stationsOf, type Station } from '../structures/stations';
+import { TileMap } from '../stream/features';
 
 /**
  * The ground of a tile that a model at a point keeps out of. Its ways (`isWay`) are the roads, tracks, paths and
@@ -23,7 +24,7 @@ export interface Cores {
     bulge: Float64Array;
     widest: { half: number; bulge: number };
     partners: Map<Line, [Line?, Line?]>;
-    meetings: { x: number; y: number; lines: Line[] }[];
+    meetings: { x: number; y: number; visits: Visit[] }[];
     /** The points that two ways or more share, where a junction's corner can lie. */
     joints: { x: number; y: number }[];
     town: Town;
@@ -47,20 +48,19 @@ export interface Stand { half: number; radius?: number; corner?: boolean }
  */
 export interface Beside { out: number; turn: number; path: boolean; band: boolean }
 
-const coresByTile = new WeakMap<Shapes, Cores>(), stationsByLine = new WeakMap<Line, Station[]>();
+const coresByTile = new TileMap<Shapes, Cores>(), stationsByLine = new TileMap<Line, Station[]>();
 
 /** The cores of a tile's shapes, made once per tile. */
 export function coresOf(shapes: Shapes): Cores {
     let cores = coresByTile.get(shapes);
     if (cores) return cores;
     const { lines, buildings } = shapes, ways = lines.filter(isWay), partners = partnersOf(lines);
-    const meet = [...ways, ...lines.filter(isDeck)], at = new Map<string, Line[]>();
-    for (const line of meet) line.z.forEach((_, v) => {
-        const key = `${line.xy[2 * v]},${line.xy[2 * v + 1]}`;
-        (at.get(key) ?? at.set(key, []).get(key)!).push(line);
-    });
-    const meetings = [...junctions(meet)].filter(([, j]) => j.ways >= 3).map(([key, { x, y }]) => ({ x, y, lines: [...new Set(at.get(key))] }));
-    const joints = [...at].filter(([, here]) => new Set(here).size > 1).map(([key]) => key.split(',').map(Number)).map(([x, y]) => ({ x, y }));
+    const meetings: Cores['meetings'] = [], joints: Cores['joints'] = [];
+    for (const here of meetingsOf(lines, [...ways, ...lines.filter(isDeck)]).values()) {
+        const { line, v } = here[0], x = line.xy[2 * v], y = line.xy[2 * v + 1];
+        if (here.some(visit => visit.line !== line)) joints.push({ x, y });
+        if (armCount(here) >= 3) meetings.push({ x, y, visits: here });
+    }
     const half = Float64Array.from(lines, ({ h }) => h), bulge = new Float64Array(lines.length), widest = { half: 0, bulge: 0 };
     lines.forEach((line, k) => {
         if (isWay(line)) for (let v = 0; v < line.z.length; v++) {
@@ -101,12 +101,6 @@ function sidesNear(cores: Cores, of: (line: Line) => boolean, x: number, y: numb
     });
 }
 
-/**
- * The side of a way, 1 left and -1 right, on the step to station t at `foot`: the step lies on t's segment,
- * because a vertex's station holds the segment into it.
- */
-const stepSide = (line: Line, t: Station, foot: Station, side: 1 | -1) => sideOf(line, side, t.v, foot.h);
-
 /** How far world point x, y lies ahead of station s's cross-section, along a step dx, dy; in world units, for its sign. */
 function beyond(s: Station, dx: number, dy: number, x: number, y: number): number {
     // The station's way ahead: square to its cross-section (ax, ay), on the step's side.
@@ -114,14 +108,14 @@ function beyond(s: Station, dx: number, dy: number, x: number, y: number): numbe
     return sign * ((x - s.x) * -s.ay + (y - s.y) * s.ax);
 }
 
-/** A point's foot on a way: its station, its side (1 left, -1 right), its metres from the line, and that side's points and core's edge. */
-export interface Foot { line: Line; foot: Station; side: 1 | -1; metres: number; parts: Part[]; edge: number }
+/** A point's foot on a way: its station, its side (1 left, -1 right), its metres from the line, and the core's edge. */
+export interface Foot { line: Line; foot: Station; side: 1 | -1; metres: number; edge: number }
 
 /**
- * Of the tile's lines with the numbers `ways`, the side that holds world point x, y most deeply, out to `reach` metres
- * from the line, by its cross-section: each step between two stations with its own width, and a round cap at each end.
+ * Of the tile's lines with the numbers `ways`, the side that holds world point x, y most deeply, out to `past` metres
+ * beyond the edge, by its cross-section: each step between two stations with its own width, and a round cap at each end.
  */
-function deepest(cores: Cores, ways: number[], x: number, y: number, reach: (parts: Part[], edge: number) => number): Foot | undefined {
+function deepest(cores: Cores, ways: number[], x: number, y: number, past: (line: Line) => number): Foot | undefined {
     const unit = metresPerUnit(y), { lines } = cores.shapes, { boxes } = tileIndex(cores.shapes).lines;
     let most = 0, found: Foot | undefined;
     for (const way of ways) {
@@ -141,8 +135,9 @@ function deepest(cores: Cores, ways: number[], x: number, y: number, reach: (par
             const metres = Math.hypot(s.x + u * dx - x, s.y + u * dy - y) * unit;
             if (metres - s.h > PAST_HALF_M) continue;
             const foot = between(s, st[k + 1], u), side = (x - foot.x) * foot.ax + (y - foot.y) * foot.ay >= 0 ? 1 : -1;
-            const { parts, edge } = stepSide(line, t, foot, side), depth = reach(parts, edge) - metres;
-            if (depth > most) [most, found] = [depth, { line, foot, side, metres, parts, edge }];
+            // Station t holds the segment into it.
+            const edge = edgeOf(line, side, t.v, foot.h), depth = edge + past(line) - metres;
+            if (depth > most) [most, found] = [depth, { line, foot, side, metres, edge }];
         }
     }
     return found;
@@ -152,14 +147,14 @@ function deepest(cores: Cores, ways: number[], x: number, y: number, reach: (par
 export function coreAt(cores: Cores, x: number, y: number, past = 0): Foot | undefined {
     const { lines } = cores.shapes, { half, bulge } = cores.widest;
     const ways = linesNear(cores.shapes, x, y, bulge + (half + PAST_HALF_M) / metresPerUnit(y)).filter(k => isWay(lines[k]));
-    return deepest(cores, ways, x, y, (_, edge) => edge + past);
+    return deepest(cores, ways, x, y, () => past);
 }
 
 /** The way whose band reaches world point x, y past its core, out to the row that sinks under the mesh. */
 function besideAt(cores: Cores, x: number, y: number, ways: number[]): Beside | undefined {
-    const hit = deepest(cores, ways, x, y, parts => parts[parts.length - 1].a);
+    const hit = deepest(cores, ways, x, y, line => bandOf(line.kind).outer);
     if (!hit || hit.metres < hit.edge) return undefined;
-    const { line, foot, side, metres, parts, edge } = hit, sampled = Math.max(edge, ...parts.filter(({ flags }) => flags === CF.SAMPLE).map(({ a }) => a));
+    const { line, foot, side, metres, edge } = hit, sampled = edge + bandOf(line.kind).last;
     // Toward the line, in metres east and north.
     return { out: metres - edge, turn: Math.atan2(side * foot.ay, -side * foot.ax), path: line.kind === PATH, band: metres <= sampled };
 }
@@ -176,19 +171,13 @@ function lineMetres({ xy }: Line, x: number, y: number): number {
 
 /** Whether the box of a ring comes within `reach` world units of world point x, y. */
 function boxNear(ring: number[], x: number, y: number, reach: number): boolean {
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (let i = 0; i < ring.length; i += 2) {
-        x0 = Math.min(x0, ring[i]);
-        y0 = Math.min(y0, ring[i + 1]);
-        x1 = Math.max(x1, ring[i]);
-        y1 = Math.max(y1, ring[i + 1]);
-    }
+    const [x0, y0, x1, y1] = ringsBox([ring]);
     return x0 - reach < x && x1 + reach > x && y0 - reach < y && y1 + reach > y;
 }
 
 /** A mapped walk can already occupy the proposed verge. */
 export function walkAt(cores: Cores, x: number, y: number): Foot | undefined {
-    return deepest(cores, sidesNear(cores, line => line.kind === PATH, x, y, 1.2), x, y, (_, edge) => edge + 1.2);
+    return deepest(cores, sidesNear(cores, line => line.kind === PATH, x, y, 1.2), x, y, () => 1.2);
 }
 
 /** Cover the whole street bed with three discs. Query the neighbourhood once per site. */
@@ -197,7 +186,7 @@ export function vergeClear(cores: Cores, x: number, y: number, yaw: number, corn
     const ways = sidesNear(cores, isWay, x, y, 2.8), radius = narrow ? 0.98 : 1.2;
     for (const q of [0, -1.6, 1.6]) {
         const u = x + Math.cos(yaw) * q / unit, v = y - Math.sin(yaw) * q / unit;
-        if (cornered(u, v) || deepest(cores, ways, u, v, (_, edge) => edge + radius)) return false;
+        if (cornered(u, v) || deepest(cores, ways, u, v, () => radius)) return false;
     }
     let blocked = false;
     near(town, x, y, x, y, reach, b => {
@@ -231,7 +220,7 @@ interface Near { ways: number[]; rings: number[][][]; streams: Line[] }
  * A model keeps out to the band's first row: from the core's edge to there the cross-section falls from a
  * kerb or a shoulder to the stamped ground.
  */
-const firstRow = (parts: Part[], edge: number) => parts.find(({ flags }) => flags === CF.SAMPLE)?.a ?? edge;
+const firstRow = (line: Line) => bandOf(line.kind).first;
 
 /** What a model meets at a world point: nothing, a way's core out to its first row or a junction's corner, which it may pass, or water or a building, which it may not. */
 type Ground = 'free' | 'way' | 'blocked';
@@ -314,12 +303,12 @@ function nearest<T extends { x: number; y: number }>(points: T[], x: number, y: 
 }
 
 /** The widest core of the ways at a meeting, in metres from their middle lines. A deck has none here: the test is flat. */
-function widest(cores: Cores, { x, y, lines }: Cores['meetings'][number]): number {
+function widest(cores: Cores, { x, y, visits }: Cores['meetings'][number]): number {
     let most = 0;
-    for (const line of lines) {
+    for (const { line } of visits) {
         if (isDeck(line)) continue;
         const s = stationsIn(cores, line).reduce((p, q) => (Math.hypot(q.x - x, q.y - y) < Math.hypot(p.x - x, p.y - y) ? q : p));
-        most = Math.max(most, sideOf(line, 1, s.v, s.h).edge, sideOf(line, -1, s.v, s.h).edge);
+        most = Math.max(most, edgeOf(line, 1, s.v, s.h), edgeOf(line, -1, s.v, s.h));
     }
     return most;
 }
@@ -328,12 +317,11 @@ function widest(cores: Cores, { x, y, lines }: Cores['meetings'][number]): numbe
  * The widest gap between the ways out of a meeting: its bisector in world units per metre, and the front
  * (east, south) of a model in it that faces the wider of the two ways at the gap, its +x along that way.
  */
-export function widestGap({ x, y, lines }: Cores['meetings'][number], unit: number): { bisector: [number, number]; front: [number, number] } | undefined {
-    const arms = lines.flatMap(line => line.z.map((_, v) => v).filter(v => line.xy[2 * v] === x && line.xy[2 * v + 1] === y).flatMap(v =>
-        ([-1, 1] as const).filter(step => v + step >= 0 && v + step < line.z.length).map(step => {
-            const [east, south] = direction(line, v, step, unit);
-            return { angle: Math.atan2(south, east), h: line.h };
-        }))).sort((a, b) => a.angle - b.angle);
+function widestGap({ visits }: Cores['meetings'][number], unit: number): { bisector: [number, number]; front: [number, number] } | undefined {
+    const arms = waysOut(visits).map(({ line, v, step }) => {
+        const [east, south] = direction(line, v, step, unit);
+        return { angle: Math.atan2(south, east), h: line.h };
+    }).sort((a, b) => a.angle - b.angle);
     if (arms.length < 2) return undefined;
     let gap = -1, at = 0;
     arms.forEach((arm, i) => {

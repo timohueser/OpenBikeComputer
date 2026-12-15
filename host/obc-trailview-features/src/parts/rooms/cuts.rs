@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use super::super::{along_dir, left_of, Input, Tube};
+use super::super::{along_dir, find, left_of, Input, Tube};
 use super::runs::{End, Run};
 use super::section::{crossing, foot};
 use super::{Bound, Lane, Seam};
@@ -97,13 +97,6 @@ pub(super) fn cut(
         (first[t]..first[t + 1]).find(|&k| s >= stretches[k].1[0] - 1e-6 && s <= stretches[k].1[1] + 1e-6)
     };
     let mut root: Vec<usize> = (0..stretches.len()).collect();
-    let find = |root: &mut Vec<usize>, mut i: usize| {
-        while root[i] != i {
-            root[i] = root[root[i]];
-            i = root[i];
-        }
-        i
-    };
     for r in runs {
         for (k, (_, [s0, s1])) in stretches.iter().enumerate().take(first[r.a + 1]).skip(first[r.a]) {
             let m = (s0 + s1) / 2.0;

@@ -2,7 +2,7 @@
 // length and digest; matching content-addressed satellites are memoized, while
 // failed loads never alter the accepted root.
 
-import { fetchVerified, HttpStatusError, withRetry, type DownloadOptions } from "../download";
+import { fetchVerified, type DownloadOptions } from "../download";
 import {
     cellIndexRef,
     parseRoot,
@@ -28,13 +28,9 @@ export interface CatalogClientOptions {
     /** Injected by the tests and by hosts with their own transport; defaults to
      *  the global. */
     fetchImpl?: typeof fetch;
-    /** Injected by the tests; defaults to `crypto.subtle`. */
-    digest?: (bytes: Uint8Array) => Promise<ArrayBuffer>;
-    signal?: AbortSignal;
     /** Per-object retry, forwarded to `fetchVerified`. Set to 1 by the tests that
      *  assert a refusal, so they do not sit through the backoff. */
     attempts?: number;
-    sleep?: (ms: number) => Promise<void>;
 }
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -50,7 +46,7 @@ function decode(bytes: Uint8Array, where: string): string {
 /**
  * A loaded cell catalog and the lazy path to its satellites.
  *
- * Construction is `CatalogClient.load(url)` rather than `new`: a client with an
+ * Construction is `CatalogClient.fromBody` rather than `new`: a client with an
  * unparsed root would be a client every caller has to check first, and the
  * whole-or-nothing rule is easier to keep when the invalid state is unreachable.
  */
@@ -78,37 +74,6 @@ export class CatalogClient {
         this.baseUrl = baseUrl;
         this.opts = opts;
         this.fetchImpl = opts.fetchImpl ?? globalThis.fetch;
-    }
-
-    /**
-     * Fetch and parse the root.
-     *
-     * `url` must be absolute: resolving a relative one is a host's job — the web host
-     * resolves it against its `document.baseURI` — and a client that guessed could
-     * resolve a CDN path against the wrong base.
-     *
-     * The root is fetched on trust, since there is no document above it to pin it,
-     * which is why it is short-cached and everything else is content-addressed.
-     */
-    static async load(url: string, opts: CatalogClientOptions = {}): Promise<CatalogClient> {
-        let base: string;
-        try {
-            base = new URL(url).toString();
-        } catch {
-            return fail(`catalog: ${JSON.stringify(url)} is not an absolute URL`);
-        }
-        const doFetch = opts.fetchImpl ?? globalThis.fetch;
-        // Retried like every other object in the tree. There is nothing to pin the root
-        // against, but a connection dropped while it arrives is a transport failure either
-        // way — and one that leaves the app with no catalog at all.
-        const body = await withRetry(async () => {
-            const res = await doFetch(base, { signal: opts.signal });
-            if (!res.ok) throw new HttpStatusError(base, res.status, res.statusText, res.headers.get("Retry-After"));
-            // The whole-document rule spelled out: the entire body, then one parse. Nothing here
-            // the response incrementally.
-            return res.text();
-        }, opts);
-        return new CatalogClient(parseRoot(body), base, opts);
     }
 
     /**
@@ -248,10 +213,7 @@ export class CatalogClient {
     private downloadOptions(): DownloadOptions {
         return {
             fetchImpl: this.fetchImpl,
-            digest: this.opts.digest,
-            signal: this.opts.signal,
             attempts: this.opts.attempts,
-            sleep: this.opts.sleep,
         };
     }
 }

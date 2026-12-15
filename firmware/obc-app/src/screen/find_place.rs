@@ -2,8 +2,8 @@
 use super::{
     palette::*,
     vocab::{
-        chrome::{at_cap, title_frame, LIST_TOP},
-        fmt::spaced_unit,
+        chrome::{at_cap, fit_font, title_frame, LIST_TOP},
+        fmt::{distance_coarse_spaced, spaced_unit, truncated},
         list, rows,
     },
     Ctx, RenderFrame, Screen, Transition,
@@ -22,15 +22,10 @@ use obc_render::{
     Canvas, Surface, Viewport,
 };
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct FindPlaceScreen {
     category: Option<PoiCategory>,
     selected: usize,
-}
-impl Default for FindPlaceScreen {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 impl FindPlaceScreen {
     pub fn new() -> Self {
@@ -54,14 +49,14 @@ impl FindPlaceScreen {
                     self.selected = 0;
                 }
                 Gesture::Press if self.selected == len => {
-                    cx.find.action = Action::More;
+                    cx.action = super::Action::Find(Action::More);
                     self.selected = 0;
                 }
                 Gesture::Press
                     if cx.find.state == State::Ready
                         && cx.find.selected(self.selected, cx.poi_scratch, cx.corridor).is_some() =>
                 {
-                    cx.find.action = Action::Preview(self.selected as u8);
+                    cx.action = super::Action::Find(Action::Preview(self.selected as u8));
                 }
                 _ => {}
             }
@@ -73,7 +68,7 @@ impl FindPlaceScreen {
                     let cat = PoiCategory::ALL[self.selected];
                     self.category = Some(cat);
                     if cx.find.category != cat || cx.find.state != State::Ready {
-                        cx.find.action = Action::Refresh;
+                        cx.action = super::Action::Find(Action::Refresh);
                     }
                     cx.find.category = cat;
                     self.selected = 0;
@@ -139,7 +134,7 @@ impl FindPlaceScreen {
         let Some(poi) =
             rx.find.selected(self.selected, rx.poi_scratch, rx.corridor).filter(|_| rx.find.state == State::Ready)
         else {
-            if self.selected >= count.max(1) && count > 0 {
+            if self.selected >= count && count > 0 {
                 door_card(cv, rx.w, rx.t(Msg::AssistantMorePlaces), rx.t(Msg::AssistantBrowsePlaces));
                 return;
             }
@@ -183,9 +178,7 @@ impl FindPlaceScreen {
         figures(cv, cost.arrival_m, cost.arrival_ascent_m, 271, rx.settings.units);
         let mut line = heapless::String::<32>::new();
         if let Some(extra) = cost.added_m {
-            let mut extra_m = heapless::String::<16>::new();
-            super::vocab::fmt::write_distance_coarse(&mut extra_m, "+", extra, rx.settings.units);
-            let extra_m: heapless::String<16> = spaced_unit(&extra_m);
+            let extra_m: heapless::String<16> = distance_coarse_spaced("+", extra, rx.settings.units);
             let _ = write!(line, "{extra_m} {}", rx.t(Msg::AssistantExtra));
         } else {
             let _ = line.push_str(rx.t(Msg::AssistantDestination));
@@ -196,7 +189,7 @@ impl FindPlaceScreen {
 }
 
 /// The panel's raised card: the cursor is always on it.
-pub(super) const CARD_TOP: i32 = 211;
+const CARD_TOP: i32 = 211;
 const CARD_H: i32 = 100;
 /// The text inset inside the card.
 const CARD_PAD: i32 = 4;
@@ -234,8 +227,7 @@ pub(super) fn door_card(cv: &mut impl Surface, w: i32, title: &str, line2: &str)
 /// hint under it.
 pub(super) fn panel_status(cv: &mut impl Surface, x: i32, cap: i32, title: &str, hint: Option<&str>) {
     let room = 240 - 2 * x;
-    let font =
-        [Font::Body, Font::Label].into_iter().find(|&f| text_width(title, f) as i32 <= room).unwrap_or(Font::Caption);
+    let font = fit_font(title, room, &[Font::Body, Font::Label, Font::Caption]);
     at_cap(cv, title, x, cap, font, TextAlign::Left, INK);
     if let Some(hint) = hint {
         at_cap(cv, hint, x, cap + 27, Font::Caption, TextAlign::Left, SUBTEXT);
@@ -258,14 +250,8 @@ pub struct VisitReviewScreen {
 }
 impl VisitReviewScreen {
     pub fn new(name: &str) -> Self {
-        let mut title = heapless::String::new();
-        for c in name.chars() {
-            if title.push(c).is_err() {
-                break;
-            }
-        }
         Self {
-            name: title,
+            name: truncated(name),
             accepted: false,
             returning: false,
             error: None,
@@ -292,7 +278,7 @@ impl VisitReviewScreen {
             }
             Gesture::Back if self.accepted => Transition::Pop,
             Gesture::Step(n) if self.route_choices && cx.find.review == ReviewStatus::Preview && n % 2 != 0 => {
-                cx.find.action = Action::RouteMode(!self.destination);
+                cx.action = super::Action::Find(Action::RouteMode(!self.destination));
                 Transition::None
             }
             Gesture::Step(_) if self.accepted && cx.find.review == ReviewStatus::Accepted => {
@@ -300,7 +286,7 @@ impl VisitReviewScreen {
                 Transition::None
             }
             Gesture::Press if self.accepted && self.cancel_selected && cx.find.review == ReviewStatus::Accepted => {
-                cx.find.action = Action::CancelVisit;
+                cx.action = super::Action::Find(Action::CancelVisit);
                 Transition::None
             }
             Gesture::Back
@@ -309,11 +295,11 @@ impl VisitReviewScreen {
                 Transition::Pop
             }
             Gesture::Back => {
-                cx.find.action = Action::Cancel;
+                cx.action = super::Action::Find(Action::Cancel);
                 Transition::Pop
             }
             Gesture::Press if cx.find.review == ReviewStatus::Preview => {
-                cx.find.action = Action::Accept;
+                cx.action = super::Action::Find(Action::Accept);
                 Transition::None
             }
             Gesture::Press if cx.find.review == ReviewStatus::Accepted => {
@@ -407,13 +393,13 @@ impl VisitReviewScreen {
             // The way there in Body; a detour adds what it costs on an olive line under it.
             let units = rx.settings.units;
             let figure = |prefix: &str, m: u32, climb: bool| -> heapless::String<20> {
-                let mut text = heapless::String::<20>::new();
                 if climb {
+                    let mut text = heapless::String::<20>::new();
                     let _ = write!(text, "{prefix}{}", super::vocab::fmt::elevation_short(Some(m), units));
+                    spaced_unit(&text)
                 } else {
-                    super::vocab::fmt::write_distance_coarse(&mut text, prefix, m, units);
+                    distance_coarse_spaced(prefix, m, units)
                 }
-                spaced_unit(&text)
             };
             let columns = [
                 (Msg::AssistantRide, Some(arrival_m), added_m, false, x, VALUE_X2 - 8),
@@ -423,10 +409,7 @@ impl VisitReviewScreen {
                 let Some(value) = value else { continue };
                 at_cap(cv, rx.t(caption), left, 193, Font::Caption, TextAlign::Left, SUBTEXT);
                 let value = figure("", value, climb);
-                let font = [Font::Body, Font::Label]
-                    .into_iter()
-                    .find(|&f| text_width(&value, f) as i32 <= right - left)
-                    .unwrap_or(Font::Caption);
+                let font = fit_font(&value, right - left, &[Font::Body, Font::Label, Font::Caption]);
                 // Every font sits on the Body line's baseline.
                 let cap = 209 + (Font::Body.cap_height() - font.cap_height()) as i32;
                 at_cap(cv, &value, left, cap, font, TextAlign::Left, INK);
@@ -517,7 +500,7 @@ fn dotted_connector(cv: &mut impl Surface, start: Point, end: Point) {
     }
 }
 
-fn letter(i: usize) -> &'static str {
+pub(super) fn letter(i: usize) -> &'static str {
     ["A", "B", "C", "D", "E", "F"][i.min(5)]
 }
 
@@ -545,13 +528,10 @@ pub(super) fn fit(min: (i32, i32), max: (i32, i32), w: i32, h: i32, bottom: i32)
         zoom,
     )
 }
-/// The way to a place on its card: the distance, then the climb.
 /// The card's way there: the distance, then the climb figure, in Label, or in Caption when they
 /// would reach the chevron.
 fn figures(cv: &mut impl Surface, distance: u32, climb: Option<u32>, cap: i32, units: crate::settings::Units) {
-    let mut d = heapless::String::<20>::new();
-    super::vocab::fmt::write_distance_coarse(&mut d, "", distance, units);
-    let d: heapless::String<20> = spaced_unit(&d);
+    let d: heapless::String<20> = distance_coarse_spaced("", distance, units);
     let up: heapless::String<16> = spaced_unit(&super::vocab::fmt::elevation_short(climb, units));
     let width = |font: Font| {
         let climb_w =

@@ -33,13 +33,6 @@ const USB_BINDING_MAJOR: u8 = 5;
 /// not a multiple of the endpoint's max packet size.
 const BULK_READ_TARGET: usize = 16 * 1024;
 
-/// Which of the two planes a call means. The names match `lib/usb/pipe.ts`'s `DeviceLink`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Plane {
-    Control,
-    Bulk,
-}
-
 /// Which half of an endpoint pair. Cancellation is per-direction: an abort on a download must not
 /// also tear down the write the caller is about to make.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,7 +107,6 @@ pub struct EndpointLayout {
 /// lowest-numbered IN/OUT pair is control, the next is bulk. Deliberately the same rule as
 /// `lib/usb/webusb.ts::discoverLayout` — descriptor topology, not protocol, which is why it is the
 /// one thing this backend re-derives rather than borrowing from the TS client.
-/// is the one thing this backend re-derives rather than borrowing from the TS client.
 pub fn split_layout(interface: u8, endpoints: &[EndpointFacts]) -> Result<EndpointLayout, PipeFault> {
     let mut ins: Vec<EndpointFacts> = endpoints.iter().copied().filter(|e| e.is_in).collect();
     let mut outs: Vec<EndpointFacts> = endpoints.iter().copied().filter(|e| !e.is_in).collect();
@@ -272,7 +264,7 @@ impl Pipe {
     /// The cancel comes first and the locks second, deliberately: a read parked on an endpoint the
     /// device has stopped feeding holds the `&mut` this needs, and bumping its epoch is what makes
     /// it let go.
-    pub async fn reset(&self) -> Result<(), PipeFault> {
+    pub async fn reset(&self) {
         self.cancel(None);
         {
             let mut ep = self.ep_in.lock().await;
@@ -286,7 +278,6 @@ impl Pipe {
             cancel_and_drain(&mut ep).await;
             let _ = ep.clear_halt().await;
         }
-        Ok(())
     }
 
     /// Release whatever is parked on this pipe. `None` means both directions.
@@ -322,15 +313,6 @@ pub struct OpenLink {
     pub control: Pipe,
     pub bulk: Pipe,
     _interface: Interface,
-}
-
-impl OpenLink {
-    pub fn plane(&self, plane: Plane) -> &Pipe {
-        match plane {
-            Plane::Control => &self.control,
-            Plane::Bulk => &self.bulk,
-        }
-    }
 }
 
 /// Open, configure and claim a device, returning its two pipes.
@@ -439,19 +421,5 @@ mod tests {
             assert!(fault.message.contains(reported), "{}", fault.message);
             assert!(fault.message.contains("v5"), "{}", fault.message);
         }
-    }
-
-    #[test]
-    fn a_read_request_is_a_whole_number_of_packets() {
-        // The rounding `Pipe::new` does, stated as arithmetic: nusb rejects an IN request that is
-        // not a nonzero multiple of the max packet size.
-        for max_packet in [64usize, 512] {
-            let read_len = (BULK_READ_TARGET / max_packet).max(1) * max_packet;
-            assert_eq!(read_len % max_packet, 0);
-            assert!(read_len > 0 && read_len <= BULK_READ_TARGET);
-        }
-        // A hypothetical endpoint larger than the target still gets one whole packet, never zero.
-        let huge = BULK_READ_TARGET * 4;
-        assert_eq!((BULK_READ_TARGET / huge).max(1) * huge, huge);
     }
 }

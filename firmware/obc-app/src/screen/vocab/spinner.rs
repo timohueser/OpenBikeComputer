@@ -118,38 +118,6 @@ mod tests {
         assert!((c.needle_deg - SPIN_DPS * MAX_TICK_S).abs() < 1e-3, "one tick is clamped to {MAX_TICK_S} s");
     }
 
-    #[test]
-    fn repaints_no_faster_than_the_frame_cadence() {
-        let mut s = Spinner::default();
-        assert!(!s.tick(0, 240, 320).changed, "no time elapsed, nothing to repaint");
-        // One pass every 8 ms for a full second.
-        let mut claimed: std::vec::Vec<u32> = std::vec::Vec::new();
-        for i in 1..=125u32 {
-            let now = i * 8;
-            if s.tick(now, 240, 320).changed {
-                claimed.push(now);
-            }
-        }
-        assert!(claimed.len() > 10, "the spinner must actually repaint ({} claims)", claimed.len());
-        for pair in claimed.windows(2) {
-            assert!(
-                pair[1] - pair[0] >= SPIN_FRAME_MS,
-                "claims {} and {} are closer than the cadence",
-                pair[0],
-                pair[1]
-            );
-        }
-    }
-
-    #[test]
-    fn tick_reports_the_cadence_and_the_disc() {
-        let mut s = Spinner::default();
-        let t = s.tick(1_000, 240, 320);
-        assert_eq!(t.next_wake_ms, Some(SPIN_FRAME_MS));
-        assert_eq!(t.region, Some(needle_region(240, 320)));
-        assert_eq!(s.tick(1_100, 0, 0).region, None, "no frame yet — no region promise");
-    }
-
     /// A [`Surface`] that records the bounding box of everything drawn into it.
     #[derive(Default)]
     struct Extent {

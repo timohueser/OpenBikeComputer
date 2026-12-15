@@ -1,0 +1,15 @@
+{
+  "main": ["motorway", "trunk", "primary", "secondary"],
+  "main_links": ["motorway_link", "trunk_link", "primary_link"],
+  "implicit_oneway": ["motorway", "motorway_link"],
+  "oneway": ["yes", "true", "1", "-1", "reverse", "reversible", "alternating"],
+  "paved": ["asphalt", "paved", "concrete", "paving_stones", "sett", "chipseal"],
+  "gravel": ["gravel", "compacted", "fine_gravel", "pebblestone"],
+  "dirt": ["dirt", "ground", "earth", "mud", "unpaved", "sand"],
+  "grass": ["grass", "grass_paver"],
+  "paths": ["path", "footway", "bridleway", "steps", "pedestrian", "via_ferrata"],
+  "town_paths": ["footway", "pedestrian", "cycleway", "steps"],
+  "motorway_lines": ["motorway", "motorway_link", "trunk", "trunk_link"],
+  "road_lines": ["primary", "primary_link", "secondary", "secondary_link", "tertiary", "tertiary_link"],
+  "setts": ["sett", "cobblestone", "unhewn_cobblestone", "stone"]
+}

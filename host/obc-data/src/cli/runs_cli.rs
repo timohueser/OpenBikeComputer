@@ -1,10 +1,10 @@
 //! `obc data runs`: the runs in the store, the status of one run, its log as it comes, and a stop.
 
-use clap::Args;
+use clap::{Args, Parser};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::engine::runs::{self, bytes, duration, fetched, RunStep, State, Status, Summary, View};
+use crate::engine::runs::{self, bytes, duration, fetched, RunStep, State, Status, Summary};
 use crate::store::Store;
 
 use super::{cells, print_json, print_table, Code, Error};
@@ -71,9 +71,21 @@ fn list(store: &Store, json: bool) -> Result<(), Error> {
     Ok(())
 }
 
-fn show(view: &View, json: bool) -> Result<(), Error> {
+#[derive(Serialize, JsonSchema)]
+pub struct View<'a> {
+    #[serde(flatten)]
+    run: &'a runs::View,
+    intent: Option<super::update_cli::Intent>,
+}
+
+fn show(view: &runs::View, json: bool) -> Result<(), Error> {
     if json {
-        return print_json(view);
+        let args = &view.status.args;
+        let intent = match super::Cli::try_parse_from(std::iter::once("data").chain(args.iter().map(String::as_str))) {
+            Ok(super::Cli { command: Some(super::Command::Update(update)), .. }) => Some(update.intent()),
+            _ => None,
+        };
+        return print_json(&View { run: view, intent });
     }
     let run = &view.status;
     let took = run.wall_ms.map_or("—".into(), duration);

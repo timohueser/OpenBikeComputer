@@ -8,17 +8,20 @@
 use std::collections::VecDeque;
 
 use embedded_graphics::{pixelcolor::Rgb888, prelude::*, primitives::Rectangle};
+use obc_app::catalog_state::CatalogEffect;
 use obc_app::device_core::{
     DerivedInputs, DerivedTargets, ExternalFacts, NavigatorTag, OperationToken, OutcomeSlots, PassClock, PassInputs,
     PassPlan, PlatformSupport, Revision, StoreIdentity, StoreRevision,
 };
 use obc_app::navigator::{NavigatorEffect, NavigatorOutcome, PlannerWork};
-use obc_app::{App, Dirty, Gesture};
+use obc_app::{App, Dirty, Gesture, RouteSummary};
+use obc_map_scene::BBox;
 use obc_ports::{Button, ButtonEvent, Fix, InputClock, InputEvent, InputSource, LocationSource, RideClock, Sensors};
-use obc_reader::{rgb565_to_rgb888, MapCache, MapTables, PoiCategory, Reader, SliceSource};
+use obc_reader::{rgb565_to_rgb888, MapCache, MapTables, Reader, SliceSource};
 use obc_route::{RouteIndex, RouteReader, Waypoints, WptEntry};
 
 /// A `w`×`h` `Rgb888` buffer implementing `DrawTarget`, with clipped writes.
+#[derive(Clone)]
 pub struct Buf {
     pub w: i32,
     pub h: i32,
@@ -39,24 +42,6 @@ impl Buf {
         if x >= 0 && y >= 0 && x < self.w && y < self.h {
             self.px[(y * self.w + x) as usize] = c;
         }
-    }
-    /// Count pixels of color `c` in the right-edge band, split by screen half: returns
-    /// `(top_half, bottom_half)`. The bulge pokes in from `x = w`, so it always lands in
-    /// `x >= w - 20`.
-    pub fn edge_halves(&self, c: Rgb888) -> (usize, usize) {
-        let (mut top, mut bot) = (0, 0);
-        for y in 0..self.h {
-            for x in (self.w - 20).max(0)..self.w {
-                if self.px[(y * self.w + x) as usize] == c {
-                    if y < self.h / 2 {
-                        top += 1;
-                    } else {
-                        bot += 1;
-                    }
-                }
-            }
-        }
-        (top, bot)
     }
 }
 
@@ -162,7 +147,7 @@ pub fn build_min_obcm(marker: u16) -> Vec<u8> {
     poi_dir.resize(align_up(poi_section_off + poi_dir.len()) - poi_section_off, FILLER);
 
     // Empty nav section at the tail: the 40-byte directory + the always-present profile table (the
-    // caller's names, every multiplier 16 = 1.0×, climb-blind — this fixture has no graph to climb).
+    // one `Default` profile, every multiplier 16 = 1.0×, climb-blind — this fixture has no graph to climb).
     // Zero-length index + edge pool "start" just past the profile table.
     let nav_section_off = poi_section_off + poi_dir.len();
     // The 40-byte directory is not a unit multiple, so the profile table starts at the section's
@@ -292,21 +277,33 @@ pub fn tick_typed_route(app: &mut App, bike: obc_app::settings::BikeType) -> obc
     app.settings().bike_type
 }
 
-/// Tick once with no fix and no sensors, then composite one frame of `app` over `bytes` into a
-/// 120×120 recording [`Buf`].
-pub fn render_120(app: &mut App, bytes: &[u8]) -> Buf {
-    app.tick(RideClock(0), Sensors::new(&mut NoFix), None);
+/// The host `color_fn` at true color.
+pub fn rgb(c: u16) -> Rgb888 {
+    let (r, g, b) = rgb565_to_rgb888(c);
+    Rgb888::new(r, g, b)
+}
+
+/// Composite one frame of `app` over the map `bytes` onto `buf`, at its size and without a tick.
+pub fn render_into(app: &mut App, bytes: &[u8], buf: &mut Buf) {
     let cache = MapCache::new();
     let src = SliceSource(bytes);
     let tables = MapTables::parse(&src).expect("valid obcm");
     let reader = Reader::new(&src, &tables, &cache);
-    let mut buf = Buf::new(120, 120);
     let mut scratch = Box::new(obc_render::RenderScratch::new());
-    app.render_frame(Some(&mut scratch), &mut buf, &reader, None, 120.0, 120.0, |c| {
-        let (r, g, b) = rgb565_to_rgb888(c);
-        Rgb888::new(r, g, b)
-    });
+    app.render_frame(Some(&mut scratch), buf, &reader, None, buf.w as f32, buf.h as f32, rgb);
+}
+
+/// [`render_into`] a fresh `w`×`h` [`Buf`].
+pub fn render(app: &mut App, bytes: &[u8], w: i32, h: i32) -> Buf {
+    let mut buf = Buf::new(w, h);
+    render_into(app, bytes, &mut buf);
     buf
+}
+
+/// Tick once with no fix and no sensors, then [`render`] a 120×120 frame.
+pub fn render_120(app: &mut App, bytes: &[u8]) -> Buf {
+    app.tick(RideClock(0), Sensors::new(&mut NoFix), None);
+    render(app, bytes, 120, 120)
 }
 
 /// A `ByteSink` over a growable `Vec`: the host's write-the-whole-file-to-RAM backing, and what a
@@ -340,7 +337,7 @@ pub fn wpts_from_obcr(bytes: &[u8]) -> Waypoints {
 }
 
 /// A stored ride's header facts, named and otherwise nominal: enough for a list row and its detail
-/// page. The one builder every ride-list test seeds from.
+/// page.
 pub fn ride_summary(name: &str) -> obc_app::RideSummary {
     obc_app::RideSummary {
         name: heapless::String::try_from(name).unwrap(),
@@ -348,44 +345,41 @@ pub fn ride_summary(name: &str) -> obc_app::RideSummary {
         distance_m: 1_000,
         moving_time_s: 600,
         climb_m: 10,
-        synced: false,
-        synced_at_utc: 0,
         ..Default::default()
     }
 }
 
 /// A synthetic waypoint table from `(distance, name)` pairs: every entry on the line, uncategorised.
 pub fn wpts(items: &[(u32, &str)]) -> Waypoints {
-    let full: Vec<_> = items.iter().map(|&(d, n)| (d, n, None, 0)).collect();
-    wpts_detailed(&full)
-}
-
-/// The full shape: `(distance, name, category, lateral offset)`, for the Up-ahead timeline.
-pub fn wpts_detailed(items: &[(u32, &str, Option<PoiCategory>, i16)]) -> Waypoints {
     let mut w = Waypoints::new();
-    for &(dist_along_m, name, category, lateral_offset_m) in items {
-        let mut n = heapless::String::new();
-        n.push_str(name).unwrap();
-        w.entries.push(WptEntry { dist_along_m, lon: 0, lat: 0, category, lateral_offset_m, name: n }).unwrap();
+    for &(dist_along_m, name) in items {
+        let name = heapless::String::try_from(name).unwrap();
+        w.entries.push(WptEntry { dist_along_m, lon: 0, lat: 0, category: None, lateral_offset_m: 0, name }).unwrap();
     }
     w
 }
 
-/// Every capability the test platform implements. A suite that needs a device without one names it.
-pub const EVERY_CAPABILITY: PlatformSupport =
-    PlatformSupport { detour: true, settings_persistence: true, dfu: true, bonding: true, storage_space_report: true };
+/// Three named routes, Alpha, Beta and Gamma, of 10, 20 and 30 km.
+pub fn routes() -> [RouteSummary; 3] {
+    let mk = |name: &str, distance_km: u32, climb_m: u32| RouteSummary {
+        name: heapless::String::try_from(name).unwrap(),
+        distance_km,
+        climb_m,
+        bbox: BBox { min_lon: 0, min_lat: 0, max_lon: 1000, max_lat: 1000 },
+        start_lon: 100,
+        start_lat: 100,
+    };
+    [mk("Alpha", 10, 100), mk("Beta", 20, 200), mk("Gamma", 30, 300)]
+}
+
+/// What the test platform implements: everything. A suite that needs a device without it names it.
+pub const EVERY_CAPABILITY: PlatformSupport = PlatformSupport { bonding: true };
 
 /// Run one DeviceCore pass at `ms` with the executor's answers — the production frame every host
 /// drives. The ports these suites do not exercise stay empty; a suite that needs one drives
 /// [`App::run_pass`] itself.
-pub fn pass(
-    app: &mut App,
-    ms: u32,
-    outcomes: &mut OutcomeSlots,
-    facts: &mut ExternalFacts,
-    route: Option<&RouteReader<'_>>,
-) -> PassPlan {
-    pass_with_gestures(app, ms, outcomes, facts, route, &[])
+pub fn pass(app: &mut App, ms: u32, outcomes: &mut OutcomeSlots, facts: &mut ExternalFacts) -> PassPlan {
+    pass_with_gestures(app, ms, outcomes, facts, None, &[])
 }
 
 /// [`pass`], with rider input arriving on it. The pass runs outcomes, then input, then Navigator,
@@ -416,23 +410,24 @@ pub fn pass_with_gestures(
 /// One pass with nothing owed — the frame that only collects what the app already decided.
 pub fn quiet_pass(app: &mut App, ms: u32) -> PassPlan {
     let mut facts = ExternalFacts::NONE;
-    pass(app, ms, &mut OutcomeSlots::new(), &mut facts, None)
+    pass(app, ms, &mut OutcomeSlots::new(), &mut facts)
 }
 
-/// One pass carrying a single external fact.
-pub fn pass_with_fact(app: &mut App, ms: u32, note: impl FnOnce(&mut ExternalFacts)) -> PassPlan {
-    let mut facts = ExternalFacts::NONE;
-    note(&mut facts);
-    pass(app, ms, &mut OutcomeSlots::new(), &mut facts, None)
+/// The durable object id one quiet pass asks the store to remove, if a hold requested a delete.
+pub fn took_route_delete(app: &mut App, ms: u32) -> Option<obc_app::CatalogObjectId> {
+    match quiet_pass(app, ms).effects.catalog.take() {
+        Some(CatalogEffect::RemoveObject { object, .. }) => Some(object),
+        _ => None,
+    }
 }
 
-/// Report the store a device with a card has, through one real pass. `store_writable` admits a
-/// catalog mutation, a route plan and a ride recording, and it rises only from a `StoreRevision`
-/// fact, so a suite that starts a ride needs this first.
+/// Report the store a device with a card has, through one real pass. A ride records only into a
+/// mounted store, and a store mounts only from a `StoreRevision` fact, so a suite that starts a
+/// ride needs this first.
 pub fn mount_store(app: &mut App) {
-    pass_with_fact(app, 0, |facts| {
-        facts.note_store_revision(StoreRevision { store: StoreIdentity::new(1), revision: Revision::new(1) })
-    });
+    let mut facts = ExternalFacts::NONE;
+    facts.note_store_revision(StoreRevision { store: StoreIdentity::new(1), revision: Revision::new(1) });
+    pass(app, 0, &mut OutcomeSlots::new(), &mut facts);
 }
 
 /// A runtime host in miniature. Each [`frame`](Frames::frame) recognises raw button events through
@@ -444,12 +439,6 @@ pub struct Frames {
     outcomes: OutcomeSlots,
     /// Cumulative fuel-gauge polls across every frame so far.
     pub fuel_polls: u32,
-}
-
-impl Default for Frames {
-    fn default() -> Self {
-        Frames::new()
-    }
 }
 
 impl Frames {

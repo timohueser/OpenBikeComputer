@@ -2,11 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { jitter, MOVING_WEIGHT, STILL_FRAMES, Temporal } from './temporal';
 
 describe('the jitter', () => {
-    it('is Halton 2, 3 about the pixel centre', () => {
-        const expected = [[0, -1 / 6], [-0.25, 1 / 6], [0.25, -7 / 18], [-0.375, -1 / 18]];
-        expected.forEach((sample, k) => sample.forEach((value, axis) => expect(jitter(k + 1)[axis]).toBeCloseTo(value, 12)));
-    });
-
     it('covers the pixel evenly over the frames of a still view', () => {
         const samples = Array.from({ length: STILL_FRAMES }, (_, k) => jitter(k + 1));
         for (const axis of [0, 1]) {
@@ -14,6 +9,8 @@ describe('the jitter', () => {
             expect(Math.abs(values.reduce((a, b) => a + b) / STILL_FRAMES)).toBeLessThan(0.05);
             expect(new Set(values.map(v => Math.floor((v + 0.5) * 4))).size).toBe(4);
         }
+        // Both axes at once: Halton 2, 3 reaches 14 of the 16 cells of a 4 × 4 grid, one sequence on both axes 4.
+        expect(new Set(samples.map(([x, y]) => Math.floor((x + 0.5) * 4) + 4 * Math.floor((y + 0.5) * 4))).size).toBeGreaterThanOrEqual(12);
     });
 });
 

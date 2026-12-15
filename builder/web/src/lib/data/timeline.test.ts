@@ -24,6 +24,7 @@ function step(name: string, start: number | null, end: number | null, more: Part
 function run(state: RunView["state"], steps: RunStep[], wall_ms: number | null = null): RunView {
     return {
         id: "2026-10-17-070000",
+        intent: null,
         args: ["update", "local"],
         started: new Date(T0).toISOString(),
         state,

@@ -4,7 +4,7 @@ import { worldPixel } from '../planner/layers/mercator';
 import { instantAt } from '../planner/solar';
 import { eyeAltitude, follow, groundOf, MIN_CLEARANCE, move, VFOV, viewProjection, type Footing, type Pose } from './frame/camera';
 import { Controls, type Pointer } from './frame/controls';
-import { CURVATURE, frameAt, type Frame } from './frame/frame';
+import { CURVATURE, frameAt, RAD, type Frame } from './frame/frame';
 import { anchorAt, UNITS } from './frame/space';
 import { Gpu } from './gpu/device';
 import { PassTimes } from './gpu/timing';
@@ -41,6 +41,7 @@ import { LightPools } from './structures/light-pools';
 import { aboutEye, LIFT_M, nearestRoute, onImage, onScreen } from './route/pick';
 import { Route, type RouteLine, type RoutePin } from './route/route';
 import type { PlanStats } from './plan/plan';
+import { landmarkView } from './landmark-view';
 import { sampleDistances, terrainHides } from './sight';
 import { Pacer } from './pacer';
 import { BUDGETS, canvasSize, type Budget, type Tier } from './budget';
@@ -58,7 +59,6 @@ const EYE_WAIT_MS = 1000;
 const RED = { r: 1, g: 0, b: 0, a: 1 };
 /** `Frame` in terrain.wgsl. */
 const FRAME_BYTES = 96;
-const RAD = Math.PI / 180;
 /** A walking eye steps up or down this far onto a floor; on a floor this far under the terrain it is in a tunnel. */
 const STEP_M = 1, HEADROOM_M = 2;
 /** A flying eye under the terrain is in a tunnel when a floor lies at most this far below it. */
@@ -109,7 +109,7 @@ const firstFrames = (gpu: Gpu) => Promise.all(first.map(make => gpu.once(make)))
 const REST_WAIT_MS = 1500;
 
 /** The options of `TrailView.start`. */
-interface StartOptions extends Pointer { finest?: number; tier?: Tier; size?: [number, number]; signal?: AbortSignal; features?: EyeTiles['features'] }
+interface StartOptions extends Pointer { readDepth?: boolean; finest?: number; tier?: Tier; size?: [number, number]; signal?: AbortSignal; features?: EyeTiles['features'] }
 
 /** Where the eye stands: a height, and whether it lies in a tunnel. */
 interface Feet { z: number; tunnel: boolean; floor: boolean }
@@ -190,14 +190,8 @@ export class TrailView {
     private unrest = true;
     /** A capture that waits for the last jittered frame of the view. */
     private grab?: { resolve: (grabbed: Grabbed) => void; reject: (error: Error) => void };
-    /**
-     * The brightness of the sky at the eye on a moonless night, in magnitudes per square arcsecond, as
-     * a sky quality meter reads it: about 22 far from lights, 18 in a town. It sets the faintest
-     * stars and the Milky Way's share (light/night.ts). Nothing sets it from data yet.
-     */
-    private skyMagnitude = DARK_SKY;
 
-    private constructor(private readonly canvas: HTMLCanvasElement, config: PlannerConfig, view: View, ground: GroundSource | undefined, tiles: EyeTiles, private readonly stop: AbortController, private readonly scale: number, finest: number, private readonly budget: Budget, pointer: Pointer, private readonly output?: [number, number]) {
+    private constructor(private readonly canvas: HTMLCanvasElement, config: PlannerConfig, view: View, ground: GroundSource | undefined, tiles: EyeTiles, private readonly stop: AbortController, private readonly scale: number, finest: number, private readonly budget: Budget, pointer: Pointer, private readonly readDepth: boolean, private readonly output?: [number, number]) {
         // `destroy()` aborts it: it ends the tile requests, the workers and the listeners.
         const { signal } = stop;
         this.context = canvas.getContext('webgpu')!;
@@ -249,7 +243,7 @@ export class TrailView {
      * in place of the element's size on the screen. `onclick` and `onhover` get a click and a move with no button on the canvas, in CSS pixels (`Pointer`).
      * All but the attach run while `gpu` comes: the frames before it ask for the view's records and stamps.
      */
-    static async start(canvas: HTMLCanvasElement, gpu: Gpu | Promise<Gpu>, config: PlannerConfig, view: View, scale: number, { finest = FINEST, tier = 'desktop', size, onclick, onhover, signal, features }: StartOptions = {}): Promise<TrailView> {
+    static async start(canvas: HTMLCanvasElement, gpu: Gpu | Promise<Gpu>, config: PlannerConfig, view: View, scale: number, { readDepth = false, finest = FINEST, tier = 'desktop', size, onclick, onhover, signal, features }: StartOptions = {}): Promise<TrailView> {
         signal?.throwIfAborted();
         const budget = BUDGETS[tier], stop = new AbortController();
         signal?.addEventListener('abort', () => stop.abort(), { signal: stop.signal });
@@ -258,7 +252,7 @@ export class TrailView {
             if (!stop.signal.aborted) console.warn(`TrailView draws no ground: ${error instanceof Error ? error.message : error}`);
         });
         stop.signal.throwIfAborted();
-        const engine = new TrailView(canvas, config, view, ground ?? undefined, tiles, stop, scale, finest, budget, { onclick, onhover }, size);
+        const engine = new TrailView(canvas, config, view, ground ?? undefined, tiles, stop, scale, finest, budget, { onclick, onhover }, readDepth, size);
         engine.request();
         // No caller holds an engine whose start fails, so it ends itself: its workers and listeners run already.
         try {
@@ -302,15 +296,6 @@ export class TrailView {
         this.pose = pose;
         this.extras = { date: view.date, time: view.time, weather: view.weather, debug: view.debug, plan: view.plan };
         this.moved = true;
-        this.request();
-    }
-
-    get skyBrightness(): number {
-        return this.skyMagnitude;
-    }
-
-    set skyBrightness(magnitude: number) {
-        this.skyMagnitude = magnitude;
         this.request();
     }
 
@@ -359,7 +344,7 @@ export class TrailView {
         return nearestRoute(picked.screen, x, y, bold);
     }
 
-    /** Stands a pin with a sphere in `colour` at `at`, apart from the others so that it moves cheaply; null takes it away. */
+    /** Centres the profile marker on the route at `at`. Null takes it away. */
     showMarker(at: Coordinate | null, colour = '#ffffff'): void {
         this.route.setMarker(at ? { coordinate: at, colour } : undefined);
         this.request();
@@ -374,6 +359,16 @@ export class TrailView {
     /** drawnHeight at points from the probe and from an instance shader, and the share of the sun there, with the state of the last frame. */
     check(points: [number, number][]): Promise<{ probe: number[]; instance: number[]; sun: number[] }> {
         return this.terrain.check(points, this.groundLook.group!);
+    }
+
+    get venueTiles(): Pick<Houses, 'paint' | 'lifts'> {
+        return this.houses;
+    }
+
+    landmarkView() {
+        const last = this.lastFrame;
+        if (!this.readDepth || !last || this.destroyed || !this.drawing) return;
+        return landmarkView(this.gpu.device, last, this.frame, this.terrain, this.canvas);
     }
 
     /**
@@ -522,7 +517,8 @@ export class TrailView {
         return this.settled(SETTLED_M);
     }
 
-    private near(): boolean {
+    /** Whether the nearby scene is complete enough to pick roofs and lifts from its depth. */
+    near(): boolean {
         return this.drawing && this.complete && this.terrain.near && this.settled() && this.groundLook.nearIdle && this.houses.nearIdle && this.trees.nearIdle && this.forest.idle
             && this.plants.nearIdle && this.kindPoints.idle && this.dressing.idle && this.instances.idle && this.shadow.nearDrawn;
     }
@@ -541,7 +537,7 @@ export class TrailView {
         this.context.configure({ device: gpu.device, format: gpu.format, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | (this.output ? GPUTextureUsage.COPY_SRC : 0) });
         const uniform = gpu.buffer('uniforms', FRAME_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
         const look = gpu.buffer('uniforms', LOOK_BYTES, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
-        const targets = new Targets(gpu, !!this.output);
+        const targets = new Targets(gpu, this.readDepth || !!this.output);
         this.gpuState = { gpu, uniform, look, times: new PassTimes(gpu, PASSES, { resolve: 'terrain' }), targets };
         this.temporal.reset();
         // The maps at once: the ground's group binds them.
@@ -742,7 +738,7 @@ export class TrailView {
         let step: Step | undefined, offset: [number, number] = [0, 0], ndc: [number, number] = [0, 0], moved = true, changed = false, cascade = -1, hold = false;
         let lights: Lights | undefined, grabbed: Grabbed | undefined;
         if (eye && group) {
-            const camera = [...viewProj, eye.east, eye.north, eye.z, eye.above, scale], extras = JSON.stringify([this.extras, this.skyMagnitude]);
+            const camera = [...viewProj, eye.east, eye.north, eye.z, eye.above, scale], extras = JSON.stringify([this.extras, DARK_SKY]);
             moved = camera.some((value, i) => value !== this.camera[i]);
             const newExtras = extras !== this.drawnExtras;
             changed = this.completed || this.terrain.newContent || this.groundLook.newContent || this.houses.newContent || this.trees.newContent || this.forest.newContent || this.models.newContent || this.instances.newContent || this.sky.newContent || this.lightPools.newContent || this.route.newContent || newExtras;
@@ -777,7 +773,7 @@ export class TrailView {
             const { cover } = near.weather, night = lightAt(lights.sunAltitude).night;
             this.sky.write(gpu, {
                 stars: lights.stars, moon: lights.drawnMoon, moonRadius: lights.moonRadius, moonAir: lights.moonAir, moonLight: lights.share > 0,
-                night: nightSky({ sun: lights.sunAltitude, moon: lights.moonAltitude, phase: lights.phase, sky: this.skyMagnitude, cover, left: lights.left }),
+                night: nightSky({ sun: lights.sunAltitude, moon: lights.moonAltitude, phase: lights.phase, sky: DARK_SKY, cover, left: lights.left }),
                 moonDisk: (1 - cover) * (0.35 + 0.65 * night), pixel: [2 / width, 2 / height],
                 eclipse: [(1 - cover) * coronaShare(lights.left), 1 - lights.left, lights.activity, lights.seed],
             });
@@ -1015,7 +1011,7 @@ export class TrailView {
         const m = starFrame(place, instant);
         const stars = [0, 1, 2].map(j => cos * m[j] + sin * m[3 + j]).concat([0, 1, 2].map(j => cos * m[3 + j] - sin * m[j]), m.slice(6)) as Mat3;
         return {
-            key, sun, sunAltitude, moon, moonAltitude, moonAir: airColour(moonAltitude), phase, share, stars,
+            key, sun, sunAltitude, moonAltitude, moonAir: airColour(moonAltitude), phase, share, stars,
             drawnMoon: toFrame(drawn.toward), moonRadius: drawn.radius, left, activity: solarActivity(instant), seed: coronaSeed(instant),
         };
     }
@@ -1026,7 +1022,6 @@ interface Lights {
     key: number[];
     sun: number[];
     sunAltitude: number;
-    moon: number[];
     moonAltitude: number;
     /** The air's colour at the moon's altitude (`airColour`). */
     moonAir: [number, number, number];

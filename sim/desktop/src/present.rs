@@ -25,22 +25,10 @@
 
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
-use obc_display::display_contracts::{Device64Frame, OverlayPresenter, Presenter};
+use obc_display::display_contracts::{Device64Frame, OverlayPresenter, PresentStats, Presenter};
 use obc_display::ls021::{clip_span, diff_rows, row_hash, spans_missed_changes, RowWindow};
 use obc_display::{composite_overlay_window, device64_to_rgb565, Band};
 use obc_reader::rgb565_to_rgb888;
-
-/// Last present's push metric, surfaced in the render-stats panel.
-#[derive(Clone, Copy, Default)]
-pub struct PresentStats {
-    /// Rows pushed this present: the sum of the changed spans. `0` when the frame was
-    /// byte-identical to the last, which is what makes a spurious coarse dirty free.
-    pub pushed_rows: usize,
-    /// Number of contiguous changed-row spans.
-    pub spans: usize,
-    /// The frame's total row count, so `pushed_rows` over it is the push fraction.
-    pub total_rows: usize,
-}
 
 /// The simulator's presenter: the per-row hash store, the partial-push reconstruction, which is
 /// both the oracle's previous frame and the source of the uploaded texture, and the RGB888 texture.
@@ -142,16 +130,16 @@ impl Present {
         // Push only the changed spans into `presented` and the texture. The displayed texture is
         // this partial-push buffer. The push runs before the oracle check, so a failed check aborts
         // after the frame landed and one miss cannot desync every later present.
-        let mut pushed_rows = 0;
+        let mut pushed_units = 0;
         for &(y0, n) in &spans {
             for y in y0 as usize..y0 as usize + n as usize {
                 let r = y * stride..y * stride + stride;
                 self.presented[r.clone()].copy_from_slice(&fb[r]);
                 self.expand_row_to_tex(y);
             }
-            pushed_rows += n as usize;
+            pushed_units += n as u32;
         }
-        self.stats = PresentStats { pushed_rows, spans: spans.len(), total_rows: rows };
+        self.stats = PresentStats { pushed_units, total_units: rows as u32, regions: spans.len() as u32 };
 
         // The oracle computes which rows actually changed and asserts the pushed spans, plus the
         // overlay's excluded rows, covered every one. Rows inside the spans were just pushed, so
@@ -250,14 +238,10 @@ impl<const W: usize, const H: usize> Presenter<W, H> for Present {
         &mut self,
         frame: &Device64Frame<'_, W, H>,
         exclude: Option<(u16, u16)>,
-    ) -> Result<obc_display::display_contracts::PresentStats, Self::Error> {
+    ) -> Result<PresentStats, Self::Error> {
         debug_assert!(W == self.width && H == self.rows, "frame type geometry != presenter geometry");
         self.present_now(frame.bytes(), exclude);
-        Ok(obc_display::display_contracts::PresentStats {
-            pushed_units: self.stats.pushed_rows as u32,
-            total_units: self.stats.total_rows as u32,
-            regions: self.stats.spans as u32,
-        })
+        Ok(self.stats)
     }
 }
 
@@ -267,7 +251,7 @@ impl<const W: usize, const H: usize> OverlayPresenter<W, H> for Present {
         frame: &mut Device64Frame<'_, W, H>,
         window: RowWindow,
         draw: impl FnOnce(&mut Band<'_>),
-    ) -> Result<obc_display::display_contracts::PresentStats, Self::Error> {
+    ) -> Result<PresentStats, Self::Error> {
         debug_assert!(W == self.width && H == self.rows, "frame type geometry != presenter geometry");
         let mut draw = Some(draw);
         self.present_overlay_now(frame.bytes(), window, &mut |band| {
@@ -275,10 +259,6 @@ impl<const W: usize, const H: usize> OverlayPresenter<W, H> for Present {
                 d(band)
             }
         });
-        Ok(obc_display::display_contracts::PresentStats {
-            pushed_units: window.rows as u32,
-            total_units: self.rows as u32,
-            regions: 1,
-        })
+        Ok(PresentStats { pushed_units: window.rows as u32, total_units: self.rows as u32, regions: 1 })
     }
 }

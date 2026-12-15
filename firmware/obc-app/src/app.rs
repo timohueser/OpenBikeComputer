@@ -14,8 +14,7 @@ use crate::device_core::storage_info::StorageInfo;
 use crate::dfu::DfuState;
 use crate::dirty::Dirty;
 use crate::input::{Chord, Gesture};
-use crate::navigator::PlanFamily;
-use crate::navigator::{NavigatorIntent, NavigatorMachine, PlanPhase};
+use crate::navigator::{NavigatorIntent, NavigatorMachine, PlanFamily, PlanPhase};
 use crate::placement::define_placement_constructors;
 use crate::ride::RideEntry;
 use crate::route::RouteSummary;
@@ -236,10 +235,6 @@ impl AppState {
     pub fn exit_pan(&mut self) {
         self.pan = None;
         self.mode = CameraMode::Follow;
-        self.recenter_on_user();
-    }
-
-    pub fn recenter_on_user(&mut self) {
         if let Some(fix) = self.user_fix {
             self.cam_lon = fix.lon;
             self.cam_lat = fix.lat;
@@ -372,7 +367,6 @@ const NO_FIX_INTERVALS: u32 = 3;
 const BATTERY_POLL_MS: u32 = 30_000;
 
 /// Tick-local timing and sampling state that no product domain or screen owns.
-#[derive(Debug, Default)]
 struct TickState {
     last_battery_poll_ms: Option<u32>,
     temp_c: Option<f32>,
@@ -391,13 +385,6 @@ impl TickState {
             self.last_battery_poll_ms = Some(now_ms);
         }
         due
-    }
-
-    /// Millis until the live fix goes stale, or `None` when there is no live fix.
-    fn live_fix_left_ms(&self, now_ms: u32, settings: &Settings) -> Option<u32> {
-        let window = (settings.fix_interval_s as u32 * 1_000 * NO_FIX_INTERVALS).max(NO_FIX_FLOOR_MS);
-        let age = now_ms.wrapping_sub(self.last_fix_ms?);
-        (age <= window).then(|| window + 1 - age)
     }
 
     #[cfg(test)]
@@ -449,8 +436,7 @@ pub struct App {
     /// The free-space refresh, its token, and the figure the System screen prints.
     pub(crate) storage: StorageInfo,
     /// The DeviceCore coordinator's own state: every cross-domain connection, the levels a stage
-    /// detects an edge against, the current [`Capabilities`](crate::device_core::Capabilities)
-    /// and the re-entrancy guard. Nothing here decides a product rule.
+    /// detects an edge against, and the re-entrancy guard. Nothing here decides a product rule.
     pub(crate) pass: crate::device_core::pass::PassState,
     /// The running firmware version string, fed by the host at boot. Resident because the System
     /// screen draws on a frame with no `Reader`.
@@ -612,7 +598,7 @@ impl App {
         if self.navigator.apply_pending_seam(route) {
             if let Some(route) = route {
                 self.update_active_climb(route);
-                self.update_next_waypoint(route);
+                self.navigator.update_next_waypoint(route);
             }
             self.ui.map_dirty = true;
         }
@@ -689,7 +675,7 @@ impl App {
                     self.navigator.match_fix(fix, route);
                 }
                 self.update_active_climb(route);
-                self.update_next_waypoint(route);
+                self.navigator.update_next_waypoint(route);
             }
 
             // No write happens here: the staged sample leaves as a `RecorderEffect::Append`, so
@@ -750,12 +736,6 @@ impl App {
         }
     }
 
-    /// Recompute Navigator's next waypoint from the freshly-matched progress.
-    fn update_next_waypoint(&mut self, route: &RouteReader) {
-        // No repaint request: the next waypoint is in the Map and Statistics render keys.
-        self.navigator.update_next_waypoint(route);
-    }
-
     /// The Auto-mode screen follow, driven off the climb entry/exit edge in
     /// [`update_active_climb`](App::update_active_climb).
     ///
@@ -765,11 +745,10 @@ impl App {
     /// whatever the mode, so a later return cannot show a stale "No climb" panel. It replaces
     /// rather than pushes, because Climb is a sibling of the riding views, not an overlay.
     fn apply_climb_auto_switch(&mut self, prev: Option<usize>, next: Option<usize>) {
-        let top_is = |app: &Self, want: fn(&Screen) -> bool| app.ui.stack.last().is_some_and(want);
         match (prev, next) {
             (None, Some(_))
                 if self.settings.climb_mode == crate::settings::ClimbMode::Auto
-                    && top_is(self, |s| matches!(s, Screen::Map(_) | Screen::Statistics(_))) =>
+                    && matches!(self.ui.stack.last(), Some(Screen::Map(_) | Screen::Statistics(_))) =>
             {
                 if let Some(top) = self.ui.stack.last_mut() {
                     *top = Screen::Climb(crate::screen::ClimbScreen::new());
@@ -895,8 +874,11 @@ impl App {
         self.live_fix_left_ms(now_ms).is_some()
     }
 
+    /// Millis until the live fix goes stale, or `None` when there is no live fix.
     pub(crate) fn live_fix_left_ms(&self, now_ms: u32) -> Option<u32> {
-        self.tick_state.live_fix_left_ms(now_ms, &self.settings)
+        let window = (self.settings.fix_interval_s as u32 * 1_000 * NO_FIX_INTERVALS).max(NO_FIX_FLOOR_MS);
+        let age = now_ms.wrapping_sub(self.tick_state.last_fix_ms?);
+        (age <= window).then(|| window + 1 - age)
     }
 
     /// Feed the running firmware version string. The host calls this once at boot with its
@@ -951,10 +933,6 @@ impl App {
         self.state.sound_available = available;
     }
 
-    pub fn sound_available(&self) -> bool {
-        self.state.sound_available
-    }
-
     /// Replace the resident route catalog from the host's store, carrying each route's durable
     /// object id (`ids` parallel to `summaries`). Long-lived subjects retain that id.
     /// Clones up to [`MAX_ROUTES`](crate::MAX_ROUTES) entries; any beyond that are ignored.
@@ -973,7 +951,6 @@ impl App {
         self.refresh_route_subjects(&old_ids);
         self.ui.map_dirty = true;
     }
-    /// Mark unaccepted immutable candidates in the current complete catalog projection.
     pub fn route_unaccepted(&self, index: usize) -> bool {
         self.navigator.route_unaccepted(index)
     }
@@ -982,16 +959,7 @@ impl App {
     pub fn set_internal_routes(&mut self, mask: u64) {
         if self.navigator.internal_routes() != mask {
             self.navigator.set_internal_routes(mask);
-            for screen in self.ui.stack.iter_mut() {
-                if let Screen::RouteMenu(menu) = screen {
-                    menu.refresh_rows(
-                        self.catalogs.route_ids(),
-                        self.catalogs.trips(),
-                        self.catalogs.route_len(),
-                        mask,
-                    );
-                }
-            }
+            self.refresh_route_menus();
             self.ui.map_dirty = true;
         }
     }
@@ -999,6 +967,7 @@ impl App {
     pub fn set_temporary_routes(&mut self, mask: u64) {
         self.navigator.set_temporary_routes(mask);
     }
+    /// Mark unaccepted immutable candidates in the current complete catalog projection.
     pub fn set_unaccepted_routes(&mut self, mask: u64) {
         if self.navigator.unaccepted_routes() != mask {
             self.navigator.set_unaccepted_routes(mask);
@@ -1007,22 +976,23 @@ impl App {
     }
     /// Drop vanished navigation subjects and refresh positional catalog flags and menu rows.
     fn refresh_route_subjects(&mut self, old_ids: &[crate::CatalogObjectId]) {
-        let App { catalogs, ui, navigator, .. } = self;
+        let App { catalogs, navigator, .. } = self;
         let remap = |i: usize| -> Option<usize> { catalogs.remap_route(old_ids, i) };
 
         navigator.retain_routes(catalogs.route_ids());
         navigator.remap_route_flags(&remap);
+        self.refresh_route_menus();
+        self.invalidate_detour_geometry();
+    }
 
-        // The Route menu also takes the re-resolved trips and the new route count, so it can
-        // follow its highlight into the regrouped list.
-        let new_len = catalogs.route_len();
-        let trips = catalogs.trips();
+    /// Keep the highlight on the same route or trip when the catalog regroups.
+    fn refresh_route_menus(&mut self) {
+        let App { catalogs, ui, navigator, .. } = self;
         for s in ui.stack.iter_mut() {
             if let Screen::RouteMenu(menu) = s {
-                menu.refresh_rows(catalogs.route_ids(), trips, new_len, navigator.internal_routes());
+                menu.refresh_rows(catalogs.route_ids(), catalogs.trips(), navigator.internal_routes());
             }
         }
-        self.invalidate_detour_geometry();
     }
 
     pub fn routes(&self) -> &[RouteSummary] {
@@ -1034,8 +1004,6 @@ impl App {
         self.catalogs.route_ids()
     }
 
-    /// The active route's catalog index, or `None` when no route is loaded. A host syncs its
-    /// route store's active bytes from this each pass; it never writes the field.
     /// The name a ride opened now is saved under: the active route's, except that a ride on a
     /// Ride-to-start splice takes the name of the route it leads to.
     pub fn ride_name(&self) -> Option<&str> {
@@ -1049,6 +1017,8 @@ impl App {
         origin.and_then(name).or_else(|| name(active))
     }
 
+    /// The active route's catalog index, or `None` when no route is loaded. A host syncs its
+    /// route store's active bytes from this each pass; it never writes the field.
     pub fn active_route_index(&self) -> Option<usize> {
         self.catalogs.route_index_of(self.navigator.route_state().active_route?)
     }
@@ -1539,7 +1509,6 @@ impl App {
     /// [`prepare_find`](App::prepare_find); cancelling the plan under it would leave the review
     /// machine holding a checkpoint for a plan that no longer exists.
     fn release_unreachable_plans(&mut self) {
-        use crate::navigator::PlanFamily;
         if self.navigator.plan_awaits_rider(PlanFamily::Detour)
             && !self.ui.stack.iter().any(|s| {
                 matches!(s, Screen::Detour(_) | Screen::DetourPreview(_))
@@ -1996,7 +1965,7 @@ impl App {
             self.ui.find.review = self.assistant_review_status();
             self.ui.find.resume_route = self
                 .assistant_checkpoint()
-                .and_then(|saved| self.route_ids().iter().position(|&id| id == saved.route.object))
+                .and_then(|saved| self.catalogs.route_index_of(saved.route.object))
                 .and_then(|index| u8::try_from(index).ok());
         }
         let arrival = self.visit_arrival_pending();
@@ -2592,10 +2561,6 @@ impl App {
         ))
     }
 
-    pub fn clock_is_set(&self) -> bool {
-        self.wall_clock.is_established()
-    }
-
     /// Whether GPS or BLE established the wall clock during this boot.
     pub fn clock_trusted(&self) -> bool {
         self.clock_trust != ClockTrust::Untrusted
@@ -2654,7 +2619,7 @@ impl App {
     /// Whether this device can record a ride at all. A host reads it for the same reason a
     /// screen does: to not ask for something the device cannot do.
     pub fn can_record(&self) -> bool {
-        self.pass.capabilities.recorder.record
+        self.store_mounted()
     }
 
     /// Whether a ride is open: recording, paused, or closing.
@@ -2707,17 +2672,9 @@ impl App {
     /// [`advance_animations`](App::advance_animations) runs on the map plane.
     pub fn handle_input(&mut self, clock: InputClock, input: &mut dyn InputSource) {
         self.ui.now_ms = clock.0;
-        // The borrow split is the point: `recognize` borrows `self.ui.input`, so gestures are
-        // buffered and applied after it returns. Recognition reads only the raw events and clock.
-        let mut pending: heapless::Vec<Gesture, GESTURE_BUF> = heapless::Vec::new();
-        let chord = self.ui.input.recognize(clock, input, |g| {
-            let _ = pending.push(g);
-        });
-        // The chord resolves first, so this frame's gestures land on whatever the drawer left
-        // on top.
-        if let Some(chord) = chord {
-            self.apply_chord(chord);
-        }
+        // The chord resolves inside `recognize`, so this frame's gestures land on whatever the
+        // drawer left on top.
+        let pending = self.recognize(clock, input);
         self.apply_gesture_batch(&pending);
         // A single-loop host has no second recognizer to cancel, so it consumes the latch the batch
         // may have set rather than leaving it for a plane that does not exist.
@@ -2736,6 +2693,8 @@ impl App {
     /// applied against the previous pass's clock, and a drawer is not handed one: its open starts
     /// on the first frame that ticks it.
     pub fn recognize(&mut self, clock: InputClock, input: &mut dyn InputSource) -> heapless::Vec<Gesture, GESTURE_BUF> {
+        // The borrow split is the point: the recogniser borrows `self.ui.input`, so gestures are
+        // buffered and applied after it returns.
         let mut pending: heapless::Vec<Gesture, GESTURE_BUF> = heapless::Vec::new();
         let chord = self.ui.input.recognize(clock, input, |g| {
             let _ = pending.push(g);
@@ -2807,7 +2766,12 @@ impl App {
         }
         // No explicit sheet-popping: a rewind truncates to the Menu, which is under every
         // overlay, and a push goes through `screen::apply`, whose `Push` arm closes drawers.
-        let mut changed = false;
+        // Escape abandons the current route comparison even while reviewing it.
+        let mut changed = matches!(self.top_screen(), Screen::Easier(_));
+        if changed {
+            self.close_easier();
+            self.ui.stack.pop();
+        }
         match self.ui.stack.iter().rposition(|s| matches!(s, Screen::Menu(_))) {
             Some(i) => {
                 if i + 1 < self.ui.stack.len() {
@@ -2848,50 +2812,39 @@ impl App {
         changed
     }
 
-    fn apply_gesture_to_stack(&mut self, g: Gesture) -> bool {
-        if g == Gesture::Press && self.activate_place_detail() {
-            return true;
+    fn handle_screen_action(&mut self, action: screen::Action) {
+        use screen::Action;
+        match action {
+            Action::None => {}
+            Action::FindPlace => self.open_find_place(),
+            Action::WhatsNext => self.open_whats_next(),
+            Action::Landmarks => self.open_landmarks(),
+            Action::Help => {
+                self.open_help();
+            }
+            Action::EasierRoutes => {
+                let result = self
+                    .place_map_key()
+                    .ok_or(crate::navigator::VisitUnavailable::SourceChanged)
+                    .and_then(|map| self.open_easier_routes(map));
+                if let Err(error) = result {
+                    if let Some(Screen::Assistant(screen)) = self.ui.stack.last_mut() {
+                        screen.error = Some(error);
+                    }
+                }
+            }
+            Action::Easier(action) => self.handle_easier_action(action),
+            Action::Visit => self.activate_place_detail(),
+            Action::Find(action) => self.ui.find.action = action,
         }
-        // Every screen renders into the map plane, so an applied gesture dirties it. It is
-        // conservative on purpose: with no gesture, this never runs and the map stays clean.
+    }
+
+    fn apply_gesture_to_stack(&mut self, g: Gesture) -> bool {
         self.ui.map_dirty = true;
-        // Any recognised gesture is user activity, even one the screen ignores.
         self.ui.last_input_ms = self.ui.now_ms;
         self.ui.idle_return_timing = true;
-        if g == Gesture::Press {
-            if let Some(Screen::Assistant(screen)) = self.ui.stack.last() {
-                let selected = screen.selected;
-                let before = self.ui.stack.len();
-                match screen::assistant::QUESTIONS[selected] {
-                    Msg::AssistantFind => self.open_find_place(),
-                    Msg::AssistantNext => self.open_whats_next(),
-                    Msg::AssistantEasier => {
-                        let result = self
-                            .place_map_key()
-                            .ok_or(crate::navigator::VisitUnavailable::SourceChanged)
-                            .and_then(|map| self.open_easier_routes(map));
-                        if let Err(error) = result {
-                            if let Some(Screen::Assistant(screen)) = self.ui.stack.last_mut() {
-                                screen.error = Some(error);
-                            }
-                        }
-                    }
-                    Msg::AssistantLandmarks => self.open_landmarks(),
-                    Msg::HelpTitle => {
-                        self.open_help();
-                    }
-                    _ => {}
-                }
-                return self.ui.stack.len() != before;
-            }
-        }
-        if self.easier_gesture(g) {
-            return true;
-        }
         if g == Gesture::BackHold {
-            let changed = self.escape_to_menu();
-
-            return changed;
+            return self.escape_to_menu();
         }
         // Snapshot the settings so a screen edit is detected by one `==`.
         let settings_before = self.settings;
@@ -2902,6 +2855,7 @@ impl App {
         let App { state, activity, settings, catalogs, recorder, ui, navigator, dfu, storage, metadata, cues, .. } =
             self;
         let mut cx = Ctx {
+            action: screen::Action::None,
             find: &mut ui.find,
             landmarks: &mut ui.landmarks,
             ahead: &mut ui.ahead,
@@ -2928,16 +2882,11 @@ impl App {
             now_ms: ui.now_ms,
         };
         let mut t = ui.stack.last_mut().expect("the stack always has the Home root").handle(g, &mut cx);
+        let action = cx.action;
         let depth_before = ui.stack.len();
-        // Pop and Home at the root are no-ops, so they do not change the stack.
-        let stack_changed = match &t {
-            screen::Transition::None => false,
-            screen::Transition::Pop | screen::Transition::Home => depth_before > 1,
-            screen::Transition::Push(_)
-            | screen::Transition::Replace(_)
-            | screen::Transition::OverRoot(_)
-            | screen::Transition::Root(_) => true,
-        };
+        let top_before = self.top_screen().row();
+        // Replacing a screen can leave both its type and the stack depth unchanged.
+        let replaced = matches!(t, screen::Transition::Replace(_) | screen::Transition::Root(_));
         if let screen::Transition::Push(Screen::PeakView(screen)) = &mut t {
             *screen = screen::PeakViewScreen::new(self.fresh_position());
         }
@@ -2945,6 +2894,7 @@ impl App {
         // Admit Start before the next gesture, after its requested screen transition, so a
         // recovery decision takes precedence over the requested riding view.
         self.advance_recorder_session();
+        self.handle_screen_action(action);
         self.sync_find_preferences();
         self.handle_find_action();
         self.sync_detour_preview(detour_planned_before);
@@ -2961,12 +2911,11 @@ impl App {
         // Returning to the bare Home root re-opens the screensaver, so re-roll its contour seed.
         // Gated on the edge, so it fires once per return and a timed re-render leaves it put.
         if self.ui.stack.len() == 1 && depth_before > 1 {
-            if let Some(Screen::Home(home)) = self.ui.stack.first_mut() {
-                home.reseed(self.ui.now_ms);
-            }
+            self.reseed_home(self.ui.now_ms);
         }
         // The top screen changed under the rider's finger, so cancel any hold charging now: a
         // long-press aimed at the old top must not complete onto the new one.
+        let stack_changed = replaced || self.ui.stack.len() != depth_before || self.top_screen().row() != top_before;
         if stack_changed {
             self.ui.cancel_holds();
         }
@@ -3012,7 +2961,7 @@ impl App {
             self.ui.next_wake_ms = Some(self.ui.next_wake_ms.map_or(remaining, |wake| wake.min(remaining)));
         }
         let place_local = self.place_local_time();
-        if self.ui.stack.iter().any(|screen| {
+        let places_up = self.ui.stack.iter().any(|screen| {
             matches!(
                 screen,
                 Screen::PoiList(_)
@@ -3021,8 +2970,8 @@ impl App {
                     | Screen::VisitReview(_)
                     | Screen::Landmarks(_)
             )
-        }) && self.ui.poi_scratch.clock_changed(place_local, self.settings.utc_offset_min)
-        {
+        });
+        if places_up && self.ui.poi_scratch.clock_changed(place_local, self.settings.utc_offset_min) {
             self.ui.map_dirty = true;
         }
         if self.ui.corridor_scratch.armed().is_some()
@@ -3030,17 +2979,7 @@ impl App {
         {
             self.ui.map_dirty = true;
         }
-        if self.ui.stack.iter().any(|screen| {
-            matches!(
-                screen,
-                Screen::PoiList(_)
-                    | Screen::PoiDetail(_)
-                    | Screen::FindPlace(_)
-                    | Screen::VisitReview(_)
-                    | Screen::Landmarks(_)
-                    | Screen::WhatsNext(_)
-            )
-        }) {
+        if places_up || self.ui.stack.iter().any(|screen| matches!(screen, Screen::WhatsNext(_))) {
             let deadline = ms_to_next_minute;
             self.ui.next_wake_ms = Some(self.ui.next_wake_ms.map_or(deadline, |wake| wake.min(deadline)));
         }
@@ -3166,33 +3105,13 @@ impl App {
         F: Fn(u16) -> D::Color,
     {
         // Untimed: `NoopClock` leaves the per-stage `*_us` fields at 0.
-        self.render_scene_map_timed(scratch, target, Some(reader), route, None, w, h, color_fn, &NoopClock)
+        self.render_scene_map_photo_timed(scratch, target, Some(reader), route, None, w, h, color_fn, &NoopClock, None)
     }
 
-    /// Timed map-plane render. `reader` is the frame's whole map source: the streamed geometry and
-    /// the core-only POI and hours preparation both come from it. `None` on a chrome-only frame,
-    /// which skips every map source.
-    #[allow(clippy::too_many_arguments)]
-    pub fn render_scene_map_timed<D, F>(
-        &mut self,
-        scratch: Option<&mut RenderScratch>,
-        target: &mut D,
-        reader: Option<&Reader>,
-        route: Option<&RouteReader>,
-        peak_view: Option<&crate::peak_view::Panorama>,
-        w: f32,
-        h: f32,
-        color_fn: F,
-        clock: &dyn Clock,
-    ) -> RenderStats
-    where
-        D: DrawTarget,
-        F: Fn(u16) -> D::Color,
-    {
-        self.render_scene_map_photo_timed(scratch, target, reader, route, peak_view, w, h, color_fn, clock, None)
-    }
-
-    /// Render the base, prepare bounded photo work, then compose covering screens.
+    /// Timed map-plane render: render the base, prepare bounded photo work, then compose covering
+    /// screens. `reader` is the frame's whole map source: the streamed geometry and the core-only
+    /// POI and hours preparation both come from it. `None` on a chrome-only frame, which skips
+    /// every map source.
     #[allow(clippy::too_many_arguments)]
     pub fn render_scene_map_photo_timed<D, F>(
         &mut self,
@@ -3254,6 +3173,7 @@ impl App {
         // Pre-draw acquisition: the base screen resolves any streamed-reader state before the
         // draw loop, so every screen's `draw` is side-effect-free.
         let navigation = self.navigator.route_state();
+        let place_local = self.place_local_time();
         self.ui.prepare_base(
             reader,
             route,
@@ -3262,13 +3182,12 @@ impl App {
             navigation.progress_m,
             navigation.route_total_m,
             self.catalogs.detour_preview_for(navigation.active_route),
-            self.place_local_time(),
+            place_local,
         );
 
         // Computed before the field borrow below splits `self`.
         let now = self.wall_clock.now(self.ui.now_ms);
         let clock_set = self.wall_clock.is_established();
-        let place_local = self.place_local_time();
         let base = screen::base_index(&self.ui.stack);
 
         // The in-screen confirm fill's hold-progress. Prefer a host-supplied value (the two-plane
@@ -3308,7 +3227,7 @@ impl App {
         // (route/ride changed, preview not re-fed yet) hands the screens an empty slice.
         let navigation = navigator.route_state();
         let preview_index = if let Some(source) = assistant_preview {
-            source.and_then(|id| catalogs.route_ids().iter().position(|value| *value == id))
+            source.and_then(|id| catalogs.route_index_of(id))
         } else {
             navigation.active_route.and_then(|id| catalogs.route_index_of(id))
         };
@@ -3392,9 +3311,8 @@ impl App {
         //
         // The switch is a `Cell` inside one colour closure, not a second `Canvas` with a second
         // closure type: `Screen::draw` is generic over the colour function, so a second closure
-        // type monomorphises the whole screen catalogue and the map renderer again, about
-        // +147 KB of flash. `Canvas` resolves `color_fn` once per primitive, so the branch costs
-        // O(primitives), not O(pixels).
+        // type monomorphises the whole screen catalogue and the map renderer again. `Canvas`
+        // resolves `color_fn` once per primitive, so the branch costs O(primitives), not O(pixels).
         let covered = ui.base_frozen();
         let recessed = covered && ui.stack.get(base).is_none_or(|s| s.caps().recess);
         let recess = core::cell::Cell::new(recessed);
@@ -3570,9 +3488,7 @@ impl App {
     pub fn mode(&self) -> Mode {
         self.activity.mode
     }
-}
 
-impl App {
     /// Whether the "Installing update" card is on the stack: the frame an arming executor
     /// freezes onto the panel for the whole SD-to-flash stream and the warm reset that never
     /// paints. The card scheduler can bounce the install-began answer when the stack is full, so
@@ -3858,7 +3774,7 @@ mod tests {
         obc_ports::GpsTime { utc: DateTime { year: 2026, month: 6, day: 30, hour, minute }, second }
     }
 
-    /// `clock_is_set` can be true from the seeded set-point while `clock_trusted` is not.
+    /// The clock can be established from the seeded set-point while `clock_trusted` is not.
     #[test]
     fn boot_clock_is_untrusted() {
         let mut app = App::new(AppState::new(0, 0, 1.0));
@@ -3867,7 +3783,7 @@ mod tests {
             clock: DateTime { year: 2026, month: 6, day: 30, hour: 8, minute: 0 },
             ..Settings::default()
         });
-        assert!(app.clock_is_set(), "the seeded set-point is established (the Home date line shows)");
+        assert!(app.wall_clock.is_established(), "the seeded set-point is established (the Home date line shows)");
         assert!(!app.clock_trusted(), "but a stale persisted seed is never trusted");
     }
 
@@ -4908,15 +4824,6 @@ mod tests {
     }
 
     #[test]
-    fn set_settings_does_not_flag_dirty() {
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        let seeded = crate::settings::Settings { units: crate::settings::Units::Imperial, ..Default::default() };
-        app.set_settings(seeded);
-        assert_eq!(app.settings().units, crate::settings::Units::Imperial);
-        assert!(!settings_dirty(&mut app), "seeding the boot value must not trigger a write-back");
-    }
-
-    #[test]
     fn wall_clock_advances_from_the_seeded_setpoint() {
         let mut app = App::new_idle(AppState::new(0, 0, 1.0));
         let seeded = crate::settings::Settings {
@@ -5750,18 +5657,6 @@ mod tests {
         );
     }
 
-    /// The rider pulls the card: the next scan answers with no free-space figure, and the row
-    /// goes back to `--` rather than keeping a count read off a card that is gone.
-    #[test]
-    fn a_card_scan_with_no_figure_blanks_the_free_space_row() {
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        app.storage.note_measured(Some(8 * 1024 * 1024));
-        assert_eq!(app.storage.free_bytes(), Some(8 * 1024 * 1024), "the scan answered");
-
-        app.storage.note_measured(None);
-        assert_eq!(app.storage.free_bytes(), None, "and a scan with no figure leaves the rider a `--`");
-    }
-
     /// The preview polyline is derived from the detour plan, so the plan takes it along whichever
     /// way the rider leaves the preview: Back on it, or the Assistant chord, which drops the whole
     /// detour flow off the stack and leaves no screen that could answer for the plan.
@@ -6202,16 +6097,6 @@ mod tests {
     }
 
     #[test]
-    fn dfu_install_request_is_take_once() {
-        use crate::activity::DfuAction;
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        assert_eq!(drain_dfu(&mut app), None, "nothing pending at boot");
-        app.dfu.admit_intent(crate::dfu::DfuIntent::InstallRequested);
-        assert_eq!(drain_dfu(&mut app), Some(DfuAction::Install), "the posted request drains");
-        assert_eq!(drain_dfu(&mut app), None, "…exactly once");
-    }
-
-    #[test]
     fn remote_dfu_check_opens_scan_flow_once() {
         use crate::activity::DfuAction;
         let mut app = App::new_idle(AppState::new(0, 0, 1.0));
@@ -6377,56 +6262,8 @@ mod tests {
         }
     }
 
-    /// The DFU slot is most-recent-wins by design: one phase in flight, and a later rider post
-    /// supersedes it.
-    #[test]
-    fn dfu_slot_is_most_recent_wins() {
-        use crate::activity::DfuAction;
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        app.dfu.admit_intent(crate::dfu::DfuIntent::ScanRequested);
-        app.dfu.admit_intent(crate::dfu::DfuIntent::InstallRequested);
-        assert_eq!(drain_dfu(&mut app), Some(DfuAction::Install), "the later phase superseded");
-        assert_eq!(drain_dfu(&mut app), None);
-    }
-
-    #[test]
-    fn persist_settings_waits_for_subtree_exit_and_is_single_sourced() {
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        let _ = app.ui.stack.push(Screen::Settings(crate::screen::SettingsPage::hub()));
-        app.arm_settings_save(); // rev → 1
-        assert!(!settings_dirty(&mut app), "still editing — nothing owed yet");
-
-        app.ui.stack.pop(); // leave the subtree
-        assert_eq!(drain_persist(&mut app), Some(1));
-        assert!(!settings_dirty(&mut app), "one emit, then Awaiting — no second pending state");
-    }
-
     // These drive the revision handshake through the domain's own seam: `SettingsMachine` hands
     // out one write and validates the answer's operation token and revision independently.
-
-    #[test]
-    fn no_persist_during_a_stepper_sweep_inside_the_subtree() {
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        let _ = app.ui.stack.push(Screen::Settings(crate::screen::SettingsPage::hub()));
-        // A sweep of edits while inside the subtree: several revisions, but never an emit.
-        for _ in 0..5 {
-            app.arm_settings_save();
-            assert_eq!(drain_persist(&mut app), None, "held while a settings screen is on top");
-        }
-        app.ui.stack.pop(); // leave the subtree
-        assert_eq!(drain_persist(&mut app), Some(5), "one coalesced emit for the latest revision");
-        assert_eq!(drain_persist(&mut app), None, "and only once — now Awaiting the ack");
-    }
-
-    #[test]
-    fn persist_success_clears_the_dirty_state() {
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        let mut host = SettingsHost::default();
-        app.arm_settings_save();
-        assert_eq!(host.drain(&mut app), Some(1));
-        host.ack(&mut app, 1);
-        assert_eq!(host.drain(&mut app), None, "acked → Clean, nothing owed");
-    }
 
     #[test]
     fn transient_failure_then_retry_keeps_the_revision() {
@@ -6466,20 +6303,6 @@ mod tests {
             }
             app.ui.now_ms += SETTINGS_RETRY_BACKOFF_MS; // cross into the next window
         }
-    }
-
-    #[test]
-    fn newer_edit_supersedes_and_a_stale_ack_is_ignored() {
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        let mut host = SettingsHost::default();
-        app.arm_settings_save(); // rev 1
-        assert_eq!(host.drain(&mut app), Some(1)); // Awaiting(1)
-        app.arm_settings_save(); // a fresh edit while pending → rev 2, Dirty
-                                 // The old save's ack lands late — it is for a superseded revision and must be ignored.
-        host.ack(&mut app, 1);
-        assert_eq!(host.drain(&mut app), Some(2), "the newer revision still needs persisting");
-        host.ack(&mut app, 2);
-        assert_eq!(host.drain(&mut app), None, "only the latest ack clears it");
     }
 
     #[test]
@@ -7346,5 +7169,68 @@ mod tests {
         let stale = DerivedTargets { nav_preview: &[(5, 5)], ..DerivedTargets::NONE };
         app.apply_derived(DerivedInputs::nav_preview(DerivedInput::filled(key)), stale);
         assert_eq!(app.derived_needs().nav_preview, Some(fresh), "the stale shape was refused");
+    }
+
+    /// The ride footer's UTC anchor folds the persisted offset back out of the local wall clock, so
+    /// a ride's timestamps are UTC whatever zone the phone stamped.
+    #[test]
+    fn the_wall_clock_gives_back_the_utc_second_a_phone_stamped() {
+        for offset_min in [-720, -330, 0, 120, 840] {
+            for utc in [1_783_598_400, 1_783_598_400 + 59, 1_900_000_007] {
+                for elapsed_ms in [0, 999, 61_000, 3_600_500] {
+                    let mut app = App::new_idle(AppState::new(0, 0, 1.0));
+                    app.ui.now_ms = 5_000;
+                    app.stamp_clock_ble(utc, offset_min);
+                    app.ui.now_ms += elapsed_ms;
+                    let expected = utc + elapsed_ms / 1_000;
+                    assert_eq!(
+                        app.footer_clock().unix_at_anchor,
+                        expected,
+                        "{utc} at {offset_min} min, {elapsed_ms} ms on"
+                    );
+                }
+            }
+        }
+    }
+
+    /// A Finish on a trusted clock dates the day it finished; an untrusted one leaves the date unset.
+    #[test]
+    fn a_trip_finish_dates_its_day_only_on_a_trusted_clock() {
+        for trusted in [false, true] {
+            let mut app = rest_ride_app();
+            app.set_settings(Settings::default());
+            if trusted {
+                app.stamp_clock_ble(1_783_598_400, 0);
+            }
+            app.navigator.route_state_mut().active_route = Some(30);
+            app.recorder.set_origin(app.ride_origin());
+            app.metadata.begin_ride();
+            let record = finish_at(&mut app, 25_000);
+            let today = if trusted { (1_783_598_400 / 86_400) as u16 } else { 0 };
+            assert_eq!(record.dates[2], today, "trusted: {trusted}");
+        }
+    }
+
+    /// A package the host holds for an older scan is not the current scan's to install: that scan
+    /// shows its card.
+    #[test]
+    fn a_package_held_for_an_older_scan_is_not_installed() {
+        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
+        let old = app.open_remote_dfu_check().unwrap();
+        app.apply_gesture(Gesture::Back);
+        app.dfu.next_effect().unwrap();
+        let current = app.open_remote_dfu_check().unwrap();
+        let mut package = Some((old, "first upload"));
+        assert!(matches!(app.dfu_scan_target(current, &mut package), crate::dfu::ScanTarget::Card));
+    }
+
+    /// The board arms an install only once the installing card is the frame on the glass.
+    #[test]
+    fn the_installing_card_is_reported_once_it_is_on_the_stack() {
+        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
+        let _ = app.ui.stack.push(Screen::DfuProgress(crate::screen::DfuProgressScreen::new()));
+        assert!(!app.dfu_installing_card_up(), "the spinner is not the installing card");
+        app.post_dfu_landing(DfuLanding::InstallBegan);
+        assert!(app.dfu_installing_card_up());
     }
 }

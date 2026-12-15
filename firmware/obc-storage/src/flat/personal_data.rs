@@ -30,24 +30,7 @@ pub fn next<D: BlockDevice>(store: &FlatStore<D>) -> Result<heapless::Vec<Mutati
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::flat::{sim::SparseDisk, EntryFlags, EntryMeta, PutSource, Revision, Store, StoreId};
-
-    fn put(store: &FlatStore<&SparseDisk>, kind: ObjectKind, bytes: &[u8]) -> EntryMeta {
-        let mut allocation = store.allocate(bytes.len() as u64).unwrap();
-        store.write(&mut allocation, bytes).unwrap();
-        let meta = EntryMeta {
-            id: store.next_object_id(),
-            revision: Revision(1),
-            kind,
-            flags: EntryFlags::NONE,
-            payload_len: bytes.len() as u64,
-            payload_crc: obc_crc::crc32(bytes),
-            name: Default::default(),
-            added_at_utc: 0,
-        };
-        store.commit(&[Mutation::Put { meta, source: PutSource::Fresh(allocation) }]).unwrap();
-        meta
-    }
+    use crate::flat::{fixtures::publish, sim::SparseDisk, Store, StoreId};
 
     #[test]
     fn reset_removes_metadata_first_and_all_personal_objects_across_reboots() {
@@ -56,11 +39,11 @@ mod tests {
         let mut store = FlatStore::initialize(&disk, identity).unwrap();
         let system =
             [ObjectKind::MapShard, ObjectKind::MapSetManifest, ObjectKind::UpdatePackage, ObjectKind::RollbackReserve]
-                .map(|kind| put(&store, kind, b"system data"));
+                .map(|kind| publish(&store, kind, b"system data"));
         for i in 0..75 {
-            put(&store, [ObjectKind::Route, ObjectKind::Trip, ObjectKind::Ride][i % 3], b"personal data");
+            publish(&store, [ObjectKind::Route, ObjectKind::Trip, ObjectKind::Ride][i % 3], b"personal data");
         }
-        let metadata = put(&store, ObjectKind::Metadata, b"personal metadata");
+        let metadata = publish(&store, ObjectKind::Metadata, b"personal metadata");
         let first = next(&store).unwrap();
         assert_eq!(first.len(), 1);
         assert!(matches!(first[0], Mutation::Remove { id, .. } if id == metadata.id));

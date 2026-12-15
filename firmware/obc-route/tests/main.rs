@@ -27,6 +27,8 @@ mod matcher;
 mod nav;
 #[path = "cases/profile.rs"]
 mod profile;
+#[path = "cases/properties.rs"]
+mod properties;
 #[path = "cases/ride.rs"]
 mod ride;
 #[path = "cases/route_import.rs"]

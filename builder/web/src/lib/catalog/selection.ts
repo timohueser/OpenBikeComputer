@@ -396,8 +396,7 @@ interface CachedBand {
  * computed from is still the same object: the part itself, the band's index
  * document and the region's cell list. Parts are
  * values here, replaced rather than edited by `withPart`, so identity is the
- * right test; a caller that does edit one in place says so with
- * {@link invalidate}.
+ * right test.
  */
 export class SelectionResolver {
     private readonly cache = new Map<string, CachedBand>();
@@ -406,19 +405,6 @@ export class SelectionResolver {
     private readonly checked = new WeakMap<RegionCellsDocument, ReadonlyMap<string, CellIndexDocument>>();
     /** Cache hits and misses, for tests. Not load-bearing. */
     readonly stats = { computed: 0, reused: 0 };
-
-    /** Drop everything remembered about one part — the escape hatch for a
-     *  caller that mutates a part in place instead of replacing it. */
-    invalidate(partId: string): void {
-        for (const key of [...this.cache.keys()]) {
-            if (key.slice(0, key.indexOf(" ")) === partId) this.cache.delete(key);
-        }
-    }
-
-    /** Drop everything. */
-    invalidateAll(): void {
-        this.cache.clear();
-    }
 
     /** How many (part, band) answers are currently remembered. */
     get size(): number {

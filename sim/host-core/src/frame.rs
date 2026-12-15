@@ -19,7 +19,7 @@ use obc_reader::{rgb565_to_device64, Reader};
 use obc_render::{Clock, RenderScratch, RenderStats};
 use obc_route::RouteReader;
 
-use crate::{ActiveRouteSession, FlatRouteStore, RouteRepository};
+use crate::{ActiveRouteSession, FlatRouteStore};
 
 /// Everything a frame draws its map from: the map reader (map plane plus POI/hours) and the active
 /// route.

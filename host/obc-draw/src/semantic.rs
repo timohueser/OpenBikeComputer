@@ -21,7 +21,8 @@ use obc_formats::geo::M_PER_DEG;
 #[cfg(any(debug_assertions, test))]
 use crate::geom::coverage_is_valid;
 use crate::geom::{
-    collect_polygons, coverage_simplify_vw, from_geos, topology_preserve_simplify, try_polygon_to_geos, Geom,
+    collect_polygons, coverage_simplify_vw, from_geos, point_key, topology_preserve_simplify, try_polygon_to_geos,
+    Geom, PointKey,
 };
 use crate::ingest::IngestFeature;
 use obc_map_core::config::Lod;
@@ -318,7 +319,7 @@ pub fn build_semantic_lod<'a>(
 
     let (support, mut water) = raster_support(&sources, &grid, projection, progress)?;
     let labels = adaptive_labels(&support, &grid, prior);
-    let raw = vectorize_labels(&labels, &grid)?;
+    let raw = vectorize_classes(&labels, &grid, CLASSES)?;
     let simplified = simplify_semantic_coverage(&raw, INITIAL_VW_PX * mpp)?;
     let (relaxed, smoothing) = smooth_coverage(simplified, &grid, SMOOTH_LIMIT_PX * mpp)?;
     let smoothed = simplify_shared_coverage(&relaxed, &grid, FINAL_VW_PX * mpp)?;
@@ -786,10 +787,6 @@ fn memberships(x: usize, y: usize, layouts: &[WindowLayout], windows: &[Option<W
     out
 }
 
-fn vectorize_labels(labels: &[u8], grid: &Grid) -> Result<Vec<(u8, Geom)>, String> {
-    vectorize_classes(labels, grid, CLASSES)
-}
-
 fn vectorize_classes(labels: &[u8], grid: &Grid, classes: usize) -> Result<Vec<(u8, Geom)>, String> {
     if labels.len() != grid.cols * grid.rows {
         return Err("semantic label grid has the wrong size".into());
@@ -948,7 +945,7 @@ fn simplify_owned_coverage(polys: &[(u8, Geom)], tolerance: f64) -> Result<Vec<(
 /// one anyway, retry the complete coverage at a lower tolerance so both copies of every shared edge
 /// still move together. The unsimplified input is the final, topology-safe fallback.
 fn simplify_semantic_coverage(polys: &[(u8, Geom)], tolerance: f64) -> Result<Vec<(u8, Geom)>, String> {
-    if polys.iter().any(|(_, geom)| has_triangular_face(geom)) {
+    if polys.iter().any(|(_, geom)| triangular_face_count(geom) != 0) {
         return Err("semantic coverage contains a triangular face before simplification".into());
     }
     let mut attempt = tolerance;
@@ -961,10 +958,6 @@ fn simplify_semantic_coverage(polys: &[(u8, Geom)], tolerance: f64) -> Result<Ve
         attempt *= 0.75;
     }
     Ok(polys.to_vec())
-}
-
-fn has_triangular_face(geom: &Geom) -> bool {
-    triangular_face_count(geom) != 0
 }
 
 fn triangular_face_count(geom: &Geom) -> usize {
@@ -984,8 +977,6 @@ struct SmoothStats {
     retries: usize,
 }
 
-type PointKey = (u64, u64);
-
 #[derive(Debug, Clone)]
 struct SharedVertex {
     original: (f64, f64),
@@ -993,11 +984,6 @@ struct SharedVertex {
     neighbours: Vec<PointKey>,
     active: bool,
     revision: u32,
-}
-
-fn point_key((x, y): (f64, f64)) -> PointKey {
-    // Signed zero is the only equal finite float with distinct bit patterns.
-    (if x == 0.0 { 0 } else { x.to_bits() }, if y == 0.0 { 0 } else { y.to_bits() })
 }
 
 fn ring_vertices(ring: &[(f64, f64)]) -> &[(f64, f64)] {
@@ -1343,9 +1329,9 @@ fn shared_graph_is_planar(graph: &HashMap<PointKey, SharedVertex>, grid: &Grid) 
 /// and T-junctions; debug builds additionally cross-check the accepted graph with GEOS's own
 /// validators.
 fn simplify_shared_coverage(source: &[(u8, Geom)], grid: &Grid, tolerance: f64) -> Result<Vec<(u8, Geom)>, String> {
-    let mut shared = HashMap::new();
+    let mut graph = HashMap::new();
     for (_, geom) in source {
-        insert_geom_graph(geom, &mut shared);
+        insert_geom_graph(geom, &mut graph);
     }
 
     let mut rings = Vec::new();
@@ -1362,7 +1348,6 @@ fn simplify_shared_coverage(source: &[(u8, Geom)], grid: &Grid, tolerance: f64) 
         }
     }
 
-    let mut graph = shared;
     let mut edge_index = SegmentIndex::new(&graph, grid);
     let mut ring_counts: Vec<_> = rings.iter().map(Vec::len).collect();
     let mut heap = BinaryHeap::new();
@@ -1617,7 +1602,7 @@ mod tests {
     fn vectorized_grid_is_a_valid_shared_coverage() {
         let grid = Grid { left: 0.0, bottom: 0.0, cols: 4, rows: 3, cell_m: 10.0 };
         let labels = vec![0, 0, 3, 3, 0, 1, 3, 3, 0, 1, 1, 3];
-        let polys = vectorize_labels(&labels, &grid).unwrap();
+        let polys = vectorize_classes(&labels, &grid, CLASSES).unwrap();
         let refs: Vec<&Geom> = polys.iter().map(|(_, geom)| geom).collect();
         assert!(coverage_is_valid(&refs, 0.0));
         assert_eq!(polys.iter().map(|(class, _)| *class).collect::<std::collections::BTreeSet<_>>().len(), 3);
@@ -1638,7 +1623,7 @@ mod tests {
             }
         }
 
-        let raw = vectorize_labels(&labels, &grid).unwrap();
+        let raw = vectorize_classes(&labels, &grid, CLASSES).unwrap();
         let simplified = simplify_semantic_coverage(&raw, INITIAL_VW_PX).unwrap();
         let (relaxed, _) = smooth_coverage(simplified, &grid, SMOOTH_LIMIT_PX).unwrap();
         let unsafe_faces = simplify_owned_coverage(&relaxed, CELL_PX as f64).unwrap();

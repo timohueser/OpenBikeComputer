@@ -3,7 +3,7 @@
 use obc_formats::io::ByteSource;
 use obc_route::{for_each_waypoint, read_trip_day, RouteIndex, RouteObjectInfo, TripSummary};
 
-use crate::report::{degrees, Report};
+use crate::report::{bbox, degrees, Report};
 
 pub fn route(source: &dyn ByteSource) -> Result<Report, String> {
     let mut version = [0u8; 5];
@@ -22,12 +22,8 @@ pub fn route(source: &dyn ByteSource) -> Result<Report, String> {
     elevation.put("present", index.has_elevation()).put("min_m", index.min_ele_m).put("max_m", index.max_ele_m);
     out.group("elevation", elevation);
 
-    let mut bbox = Report::new();
-    bbox.put("min_lat", degrees(index.bbox.min_lat as i64))
-        .put("min_lon", degrees(index.bbox.min_lon as i64))
-        .put("max_lat", degrees(index.bbox.max_lat as i64))
-        .put("max_lon", degrees(index.bbox.max_lon as i64));
-    out.group("bbox", bbox);
+    let b = index.bbox;
+    out.group("bbox", bbox(b.min_lat as i64, b.min_lon as i64, b.max_lat as i64, b.max_lon as i64));
 
     let mut flags = Report::new();
     flags

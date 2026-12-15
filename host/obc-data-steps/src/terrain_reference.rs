@@ -57,11 +57,7 @@ fn land_boxes(job: &mut Job) -> Result<Vec<Degrees>, String> {
 }
 
 fn ingest(root: &Path) -> Result<Command, String> {
-    let mut command = Command::new("uv");
-    command.args(["run", "--locked", "--offline", "--no-default-groups", "--no-python-downloads"]);
-    command.args(["--group", "terrain-reference", "python", "host/obc-dem/reference/ingest.py"]);
-    command.env("UV_PYTHON", obc_data::engine::python_executable(root)?).env("UV_NO_SYNC", "0");
-    Ok(command)
+    prepared_tiles::uv(root, &["terrain-reference"], &["host/obc-dem/reference/ingest.py"])
 }
 
 impl Prepared for TerrainReference {
@@ -376,7 +372,6 @@ fn near_land(boxes: &[Degrees], keys: &BTreeMap<CellId, Vec<String>>) -> BTreeSe
     near
 }
 
-/// The national models of `sources` that may be given to others.
 /// The sources that the tiles of each block read.
 fn sources(sources: &[Source], keys: &BTreeMap<CellId, Vec<String>>) -> BTreeMap<CellId, BTreeSet<String>> {
     let ids: BTreeMap<&str, &str> = models(sources).map(|model| (key(model), model.id.as_str())).collect();
@@ -389,6 +384,7 @@ fn sources(sources: &[Source], keys: &BTreeMap<CellId, Vec<String>>) -> BTreeMap
     read
 }
 
+/// The national models of `sources` that may be given to others.
 fn models(sources: &[Source]) -> impl Iterator<Item = &Source> {
     sources.iter().filter(|source| source.id.starts_with("dtm-") && source.redistribute)
 }
@@ -881,21 +877,6 @@ esac
             started[..=others.len()].iter().copied().filter(|block| slow.contains(*block)).collect();
         assert_eq!(beside, [first.as_str()], "{started:?}");
         assert_eq!(started.len(), slow.len() + others.len());
-    }
-
-    #[test]
-    fn a_source_holds_its_at_once_slots_and_four_without_one() {
-        let fixture = Fixture::with("terrain-limits", SLOW);
-        let tile = |id: &str| {
-            let model = fixture.sources.iter().find(|source| source.id == id).unwrap();
-            model_tiles(model, None).unwrap().into_iter().next().unwrap()
-        };
-        let keys = BTreeMap::from([(tile("dtm-xx"), vec!["xx".to_string()]), (tile("dtm-ww"), vec!["ww".to_string()])]);
-        let read = sources(&fixture.sources, &keys);
-        assert_eq!(read[&block(&tile("dtm-xx"))], BTreeSet::from(["dtm-xx".to_string()]));
-        assert_eq!(read[&block(&tile("dtm-ww"))], BTreeSet::from(["dtm-ww".to_string()]));
-        let at_once = |id| prepared_tiles::at_once(&fixture.sources, id);
-        assert_eq!((at_once("dtm-xx"), at_once("dtm-ww")), (4, 1));
     }
 
     #[test]

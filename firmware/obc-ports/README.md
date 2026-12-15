@@ -11,7 +11,7 @@ a platform adapter, the board or the bootloader fails the dependency check. The 
 the two standalone Cargo roots, so an edge from the board or the bootloader cannot evade it.
 
 `DateTime` has no app year range. The 2020–2099 storage bounds live in
-`obc_app::DateTimeEditorExt`.
+`obc_app::settings` (`DATETIME_MIN_YEAR`, `DATETIME_MAX_YEAR`).
 
 From `firmware/`:
 

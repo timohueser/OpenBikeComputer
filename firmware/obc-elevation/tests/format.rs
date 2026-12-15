@@ -1,7 +1,5 @@
-//! Format-contract and sampling tests for OBCT.
-//!
-//! Each test builds a synthetic container from the spec's field tables rather than checking in a
-//! binary, so the encoder and the reader stay pinned to one layout.
+//! OBCT through the public entry: the reader's answers against a naive model on random terrain,
+//! over a healthy and a failing medium, and the parse contract.
 //!
 //! The fixtures use a small cell (`2^14` µdeg, 32 samples per edge, 2 × 2 tiles) rather than the
 //! v1 `2^19`: a v1 cell is 2 MiB of raster, and the posting and cell pair being header data is
@@ -9,27 +7,26 @@
 
 use std::cell::Cell;
 
-use obc_elevation::grid::{cell_base_sample, lattice_coord};
-use obc_elevation::{ElevationSource, TerrainElevation, TerrainReader, TileCache};
+use obc_elevation::grid::{cell_base_sample, lattice_coord, locate};
+use obc_elevation::{ElevationSource, NullElevation, TerrainElevation, TerrainReader, TerrainTables, TileCache};
 use obc_formats::io::{ByteSource, Error, SliceSource};
 use obc_formats::obct::{
     cell_tiles_log2, DIR_ENTRY_LEN, GRID_ORIGIN, HDR_CELL_COLS, HDR_CELL_LOG2, HDR_CELL_MIN_I, HDR_CELL_MIN_J,
     HDR_CELL_ROWS, HDR_DIRECTORY_OFFSET, HDR_FLAGS, HDR_POSTING_LOG2, HEADER_LEN, NODATA, TILE_BYTES, TILE_SAMPLES,
+    WORLD_SIDE,
 };
 
 const POSTING_LOG2: u8 = 9;
 const CELL_LOG2: u8 = 14;
 /// Samples along one cell edge at this pairing: 32.
 const CELL_SAMPLES: u32 = 1 << (CELL_LOG2 - POSTING_LOG2);
-/// The cell rectangle most tests use: 47°N, 8°E, 2 × 2 cells with the far corner missing.
+/// The cell rectangle of every fixture: 47°N, 8°E, the rectangle of `terrain-shard.obcd`.
 const MIN_I: u32 = 19_251;
 const MIN_J: u32 = 16_871;
 const ROWS: u16 = 2;
 const COLS: u16 = 2;
 
-/// The synthetic terrain: a plane in lattice space, `100 + 3·di + 5·dj` metres. A plane is the one
-/// surface whose bilinear interpolation has a closed form independent of the interpolator, which
-/// is what makes it an oracle rather than a second copy of the code under test.
+/// A plane in lattice space, `100 + 3·di + 5·dj` metres: the surface of `terrain-shard.obcd`.
 fn plane(i: u32, j: u32) -> i16 {
     let (bi, bj) = base_sample();
     (100 + 3 * (i as i64 - bi as i64) + 5 * (j as i64 - bj as i64)) as i16
@@ -94,7 +91,7 @@ fn build(rows: u16, cols: u16, height: impl Fn(u32, u32) -> i16, present: impl F
     file
 }
 
-/// The whole 2 × 2 rectangle minus its far corner: a plane with a hole.
+/// The plane with the far cell absent.
 fn shard() -> Vec<u8> {
     build(ROWS, COLS, plane, |ci, cj| (ci, cj) != (MIN_I + 1, MIN_J + 1))
 }
@@ -104,50 +101,243 @@ fn coord(i: u32) -> i32 {
     lattice_coord(i, POSTING_LOG2)
 }
 
-/// The exact height of the plane at a µdeg coordinate, computed without interpolating, rounded
-/// half away from zero. This is the oracle the sampler is checked against.
-fn plane_oracle(lat: i32, lon: i32) -> i16 {
-    let p = 1i64 << POSTING_LOG2;
-    let (bi, bj) = base_sample();
-    let num = 100 * p + 3 * (lat as i64 - coord(bi) as i64) + 5 * (lon as i64 - coord(bj) as i64);
-    let rounded = if num >= 0 { (num + p / 2) / p } else { -((-num + p / 2) / p) };
-    rounded as i16
+fn splitmix(mut z: u64) -> u64 {
+    z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
 }
 
-/// A [`ByteSource`] that counts reads, for the cache-behaviour tests.
-struct Counting<'a> {
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = splitmix(self.0);
+        self.0
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+    fn pick<T: Copy>(&mut self, of: &[T]) -> T {
+        of[self.below(of.len() as u64) as usize]
+    }
+
+    /// One axis of a query: lattice offsets around every tile and cell edge of the rectangle and
+    /// just outside it, with the sub-posting remainders that land on rounding ties, and now and
+    /// then an end of the world box or of `i32`.
+    fn axis(&mut self, base: u32) -> i32 {
+        if self.below(40) == 0 {
+            let last = GRID_ORIGIN + (WORLD_SIDE - 1) as i32;
+            return self.pick(&[i32::MIN, GRID_ORIGIN - 1, GRID_ORIGIN, last, i32::MAX]);
+        }
+        let d = match self.below(3) {
+            0 => self.below(2 * CELL_SAMPLES as u64) as i64,
+            _ => self.pick(&[-1i64, 0, 1, 14, 15, 16, 17, 30, 31, 32, 33, 47, 48, 62, 63, 64]),
+        };
+        let frac = match self.below(3) {
+            0 => self.below(512) as i64,
+            _ => self.pick(&[0i64, 1, 128, 255, 256, 257, 384, 511]),
+        };
+        (coord(base) as i64 + d * 512 + frac) as i32
+    }
+
+    fn query(&mut self) -> (i32, i32) {
+        let (bi, bj) = base_sample();
+        (self.axis(bi), self.axis(bj))
+    }
+}
+
+/// Random terrain over a rectangle of one or two cells a side: small heights of both signs, so
+/// that half-metre ties are common, with the two extreme heights, `NODATA` samples and absent
+/// cells mixed in.
+struct Terrain {
+    seed: u64,
+    rows: u16,
+    cols: u16,
+    cells: u64,
+}
+
+impl Terrain {
+    fn new(seed: u64, rows: u16, cols: u16) -> Self {
+        Terrain { seed, rows, cols, cells: splitmix(seed ^ 0xCE11) }
+    }
+
+    fn height(&self, i: u32, j: u32) -> i16 {
+        let h = splitmix(self.seed ^ ((i as u64) << 32 | j as u64));
+        match h % 64 {
+            0 => NODATA,
+            1 => i16::MAX,
+            2 => -i16::MAX,
+            _ => ((h >> 8) % 41) as i16 - 20,
+        }
+    }
+
+    /// Three cells in four are in the file; no cell outside the rectangle is.
+    fn present(&self, ci: u32, cj: u32) -> bool {
+        let (Some(di), Some(dj)) = (ci.checked_sub(MIN_I), cj.checked_sub(MIN_J)) else { return false };
+        di < self.rows as u32 && dj < self.cols as u32 && (self.cells >> (8 * (di * 2 + dj))) & 3 != 0
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        build(self.rows, self.cols, |i, j| self.height(i, j), |ci, cj| self.present(ci, cj))
+    }
+
+    /// The sampling rules of `obct-terrain.md` in floats. Every product below is a multiple of
+    /// `2^-18` under `2^17`, so `f64` holds it exactly, and `f64::round` rounds half away from
+    /// zero.
+    fn model(&self, lat: i32, lon: i32) -> Option<i16> {
+        let p = 1i64 << POSTING_LOG2;
+        let (y, x) = (lat as i64 - GRID_ORIGIN as i64, lon as i64 - GRID_ORIGIN as i64);
+        let world = 0..WORLD_SIDE as i64;
+        if !world.contains(&y) || !world.contains(&x) {
+            return None;
+        }
+        let (i, j) = ((y / p) as u32, (x / p) as u32);
+        let (a, b) = ((y % p) as f64 / p as f64, (x % p) as f64 / p as f64);
+        let home = (i / CELL_SAMPLES, j / CELL_SAMPLES);
+        if !self.present(home.0, home.1) {
+            return None;
+        }
+        // A corner in a cell that the file lacks is the nearest sample of the home cell.
+        let corner = |i: u32, j: u32| {
+            let (i, j) = if self.present(i / CELL_SAMPLES, j / CELL_SAMPLES) {
+                (i, j)
+            } else {
+                (i.min((home.0 + 1) * CELL_SAMPLES - 1), j.min((home.1 + 1) * CELL_SAMPLES - 1))
+            };
+            let h = self.height(i, j);
+            (h != NODATA).then_some(h as f64)
+        };
+        let (v00, v10, v01, v11) = (corner(i, j)?, corner(i + 1, j)?, corner(i, j + 1)?, corner(i + 1, j + 1)?);
+        let h = v00 * (1.0 - a) * (1.0 - b) + v10 * a * (1.0 - b) + v01 * (1.0 - a) * b + v11 * a * b;
+        Some(h.round() as i16)
+    }
+}
+
+/// A [`ByteSource`] that counts reads and fails one on request, leaving junk in the buffer as a
+/// short read does.
+struct Medium<'a> {
     bytes: &'a [u8],
     reads: Cell<u32>,
+    /// Fail the read after this many more.
+    fail_after: Cell<Option<u64>>,
+    failed: Cell<bool>,
 }
 
-impl ByteSource for Counting<'_> {
+impl<'a> Medium<'a> {
+    fn new(bytes: &'a [u8]) -> Self {
+        Medium { bytes, reads: Cell::new(0), fail_after: Cell::new(None), failed: Cell::new(false) }
+    }
+
+    /// The reads since the last call.
+    fn take_reads(&self) -> u32 {
+        self.reads.replace(0)
+    }
+}
+
+impl ByteSource for Medium<'_> {
     fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), Error> {
         self.reads.set(self.reads.get() + 1);
-        SliceSource(self.bytes).read_at(offset, buf)
-    }
-    fn len(&self) -> u64 {
-        self.bytes.len() as u64
-    }
-}
-
-/// A [`ByteSource`] that can be armed to fail every read of the directory range, so a test can
-/// parse a good file and only then make the medium go bad under it.
-struct FlakyDirectory<'a> {
-    bytes: &'a [u8],
-    armed: Cell<bool>,
-    directory: core::ops::Range<u64>,
-}
-
-impl ByteSource for FlakyDirectory<'_> {
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<(), Error> {
-        if self.armed.get() && self.directory.contains(&offset) {
-            return Err(Error::Io);
+        match self.fail_after.get() {
+            Some(0) => {
+                self.fail_after.set(None);
+                self.failed.set(true);
+                buf.fill(0xA5);
+                return Err(Error::Io);
+            }
+            Some(n) => self.fail_after.set(Some(n - 1)),
+            None => {}
         }
         SliceSource(self.bytes).read_at(offset, buf)
     }
     fn len(&self) -> u64 {
         self.bytes.len() as u64
     }
+}
+
+/// The synthetic files of this suite have the layout of the published vector: the builder with
+/// the vector's surface writes the vector's bytes.
+#[test]
+fn the_builder_writes_the_published_vector() {
+    let (bi, bj) = base_sample();
+    let surface = |i: u32, j: u32| if (i - bi, j - bj) == (40, 5) { NODATA } else { plane(i, j) };
+    let built = build(ROWS, COLS, surface, |ci, cj| (ci, cj) != (MIN_I + 1, MIN_J + 1));
+    assert!(built == include_bytes!("../../../specs/vectors/terrain-shard.obcd"));
+}
+
+/// Every answer of the seam that consumers hold is the model's: lattice points, interpolation
+/// and its rounding, cell seams, the clamp at a coverage edge, holes, `NODATA` and the world box.
+/// A single cell file is the rectangle of one cell. One slot and four slots answer the same, so
+/// eviction never changes a height.
+#[test]
+fn sampling_matches_the_naive_model_on_random_terrain() {
+    fn run<const N: usize>(terrain: &Terrain, bytes: &[u8], rng: &mut Rng) -> u32 {
+        let src = SliceSource(bytes);
+        let mut elevation = TerrainElevation::<N>::parse(&src).unwrap();
+        let mut answered = 0;
+        for _ in 0..300 {
+            let (lat, lon) = rng.query();
+            let got = elevation.sample(lat, lon);
+            assert_eq!(got, terrain.model(lat, lon), "seed {} at ({lat}, {lon})", terrain.seed);
+            assert_eq!(NullElevation.sample(lat, lon), None);
+            answered += got.is_some() as u32;
+        }
+        answered
+    }
+    let mut answered = 0;
+    for seed in 0..48 {
+        let terrain = Terrain::new(seed, 1 + (seed % 2) as u16, 1 + (seed / 2 % 2) as u16);
+        let bytes = terrain.bytes();
+        let mut rng = Rng(seed);
+        answered += run::<1>(&terrain, &bytes, &mut rng) + run::<4>(&terrain, &bytes, &mut rng);
+    }
+    assert!(answered > 48 * 600 / 4, "{answered} queries had a height");
+}
+
+/// The bakers read the world box from `locate`, and no file reaches its edges: half open, and the
+/// ends of `i32` are outside and do not wrap.
+#[test]
+fn the_world_box_is_half_open_and_int32_safe() {
+    let last = GRID_ORIGIN + (WORLD_SIDE - 1) as i32;
+    assert!(locate(GRID_ORIGIN, GRID_ORIGIN, 9).is_some());
+    assert!(locate(last, last, 9).is_some());
+    for outside in [i32::MIN, GRID_ORIGIN - 1, last + 1, i32::MAX] {
+        assert!(locate(outside, 0, 9).is_none(), "latitude {outside}");
+        assert!(locate(0, outside, 9).is_none(), "longitude {outside}");
+    }
+}
+
+/// Two files with the same offsets and other heights share one cache, and the medium fails now
+/// and then. A query that saw a failed read has no height, and every other answer is the model's
+/// of its own file: a failed fill is never served, a failed directory read is never taken for an
+/// absent cell, and one file's tiles never answer for the other.
+#[test]
+fn a_failing_medium_and_a_shared_cache_never_change_a_height() {
+    let terrains = [Terrain::new(1001, ROWS, COLS), Terrain::new(1002, ROWS, COLS)];
+    let bytes = [terrains[0].bytes(), terrains[1].bytes()];
+    let media = [Medium::new(&bytes[0]), Medium::new(&bytes[1])];
+    let tables = [TerrainTables::parse(&media[0]).unwrap(), TerrainTables::parse(&media[1]).unwrap()];
+    let mut cache = TileCache::<2>::new();
+    let mut rng = Rng(7);
+    let (mut file, mut voided) = (0, 0);
+    for _ in 0..6000 {
+        if rng.below(8) == 0 {
+            file = 1 - file;
+        }
+        let (lat, lon) = rng.query();
+        let medium = &media[file];
+        medium.failed.set(false);
+        medium.fail_after.set((rng.below(3) == 0).then(|| rng.below(4)));
+        let got = tables[file].reader(medium).sample(&mut cache, lat, lon);
+        medium.fail_after.set(None);
+        if medium.failed.get() {
+            voided += 1;
+            assert_eq!(got, None, "a read failed under ({lat}, {lon})");
+        } else {
+            assert_eq!(got, terrains[file].model(lat, lon), "file {file} at ({lat}, {lon})");
+        }
+    }
+    assert!(voided > 100, "{voided} queries saw a failed read");
 }
 
 #[test]
@@ -184,219 +374,6 @@ fn v1_tiles_four_gib_apart_are_sampled_and_cached_separately() {
         assert_eq!(reader.sample(&mut cache, coord(i), coord(sample_j)), Some(plane(i, sample_j)));
     }
     assert_eq!(cache.stats().1, 2);
-}
-
-/// Sample through a fresh reader and cache.
-fn sample_all(bytes: &[u8], points: &[(i32, i32)]) -> Vec<Option<i16>> {
-    let src = SliceSource(bytes);
-    let reader = TerrainReader::parse(&src).expect("the builder writes a valid container");
-    let mut cache = TileCache::<4>::new();
-    points.iter().map(|&(lat, lon)| reader.sample(&mut cache, lat, lon)).collect()
-}
-
-/// The byte pin: every fixed field lands where the spec says and the sizes close. Hand-decoded
-/// here rather than through the reader, so a reader bug cannot hide a layout bug.
-#[test]
-fn the_container_layout_pins_the_spec_field_tables() {
-    let bytes = shard();
-    let dir_len = ROWS as usize * COLS as usize * DIR_ENTRY_LEN;
-    let cell_bytes = 4 * TILE_BYTES; // 2 × 2 tiles at this pairing
-
-    assert_eq!(&bytes[..4], b"OBCT");
-    assert_eq!(bytes[4], 1, "version");
-    assert_eq!(bytes[HDR_POSTING_LOG2], 9);
-    assert_eq!(bytes[HDR_CELL_LOG2], 14);
-    assert_eq!(bytes[HDR_FLAGS], 0, "v1 defines no flag bits");
-    assert_eq!(u32::from_le_bytes(bytes[HDR_CELL_MIN_I..HDR_CELL_MIN_I + 4].try_into().unwrap()), MIN_I);
-    assert_eq!(u32::from_le_bytes(bytes[HDR_CELL_MIN_J..HDR_CELL_MIN_J + 4].try_into().unwrap()), MIN_J);
-    assert_eq!(u16::from_le_bytes(bytes[HDR_CELL_ROWS..HDR_CELL_ROWS + 2].try_into().unwrap()), ROWS);
-    assert_eq!(u16::from_le_bytes(bytes[HDR_CELL_COLS..HDR_CELL_COLS + 2].try_into().unwrap()), COLS);
-    let dir_at = u32::from_le_bytes(bytes[HDR_DIRECTORY_OFFSET..HDR_DIRECTORY_OFFSET + 4].try_into().unwrap());
-    assert_eq!(dir_at as usize, HEADER_LEN, "v1 writes the directory straight after the header");
-    assert!(bytes[24..HEADER_LEN].iter().all(|&b| b == 0), "the reserved tail is zero");
-
-    // Three present cells at consecutive block offsets, and the hole reads as the absent sentinel.
-    let entry = |slot: usize| {
-        let at = HEADER_LEN + slot * DIR_ENTRY_LEN;
-        u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
-    };
-    assert_eq!(entry(0) as usize, HEADER_LEN + dir_len);
-    assert_eq!(entry(1) as usize, HEADER_LEN + dir_len + cell_bytes);
-    assert_eq!(entry(2) as usize, HEADER_LEN + dir_len + 2 * cell_bytes);
-    assert_eq!(entry(3), 0, "the absent cell's slot is the zero sentinel");
-    assert_eq!(bytes.len(), HEADER_LEN + dir_len + 3 * cell_bytes);
-
-    // Tile order inside a cell is row-major with rows advancing latitude, so cell-local
-    // (row 16, col 0) is the first sample of tile (1, 0).
-    let cell0 = entry(0) as usize;
-    let (bi, bj) = base_sample();
-    let read = |at: usize| i16::from_le_bytes(bytes[at..at + 2].try_into().unwrap());
-    assert_eq!(read(cell0), plane(bi, bj));
-    assert_eq!(read(cell0 + 2), plane(bi, bj + 1), "the next int16 is one posting east");
-    assert_eq!(read(cell0 + 32), plane(bi + 1, bj), "a tile row is 16 samples");
-    assert_eq!(read(cell0 + TILE_BYTES), plane(bi, bj + 16), "tile (0,1) is the next 512 B block");
-    assert_eq!(read(cell0 + 2 * TILE_BYTES), plane(bi + 16, bj), "tile (1,0) follows it");
-}
-
-/// A query exactly on a lattice point returns that sample untouched, including across all four
-/// tiles of a cell, which is the tile-addressing pin.
-#[test]
-fn a_lattice_point_returns_its_own_sample_in_every_tile() {
-    let bytes = shard();
-    let (bi, bj) = base_sample();
-    let points: Vec<_> = [0u32, 1, 15, 16, 17, 31]
-        .into_iter()
-        .flat_map(|di| [0u32, 1, 15, 16, 31].map(move |dj| (coord(bi + di), coord(bj + dj))))
-        .collect();
-    let got = sample_all(&bytes, &points);
-    for (k, (lat, lon)) in points.iter().enumerate() {
-        let (i, j) = (
-            bi + ((*lat as i64 - coord(bi) as i64) >> POSTING_LOG2) as u32,
-            bj + ((*lon as i64 - coord(bj) as i64) >> POSTING_LOG2) as u32,
-        );
-        assert_eq!(got[k], Some(plane(i, j)), "lattice sample ({i}, {j})");
-    }
-}
-
-/// Bilinear on a plane is exact: the sampler must agree with the closed form at every sub-posting
-/// offset, including the rounding ties.
-#[test]
-fn bilinear_on_a_plane_matches_the_closed_form_everywhere() {
-    let bytes = shard();
-    let (bi, bj) = base_sample();
-    let step = 1 << POSTING_LOG2;
-    let mut points = Vec::new();
-    // A dense walk across one tile plus the offsets that land on a half-metre tie.
-    for di in 0..17i64 {
-        for frac in [0i64, 1, 37, step / 4, step / 3, step / 2, step - 1] {
-            points.push((coord(bi) as i64 + di * step + frac, coord(bj) as i64 + frac * 2));
-        }
-    }
-    let points: Vec<(i32, i32)> = points.into_iter().map(|(a, b)| (a as i32, b as i32)).collect();
-    for (k, got) in sample_all(&bytes, &points).into_iter().enumerate() {
-        let (lat, lon) = points[k];
-        assert_eq!(got, Some(plane_oracle(lat, lon)), "at ({lat}, {lon})");
-    }
-}
-
-/// The seam rule, both halves. A point inside a cell samples identically whether that cell arrives
-/// as a 1 × 1 cell file or as one cell of a shard, and a point in the last posting before a cell's
-/// max edge interpolates across the seam into the neighbour, so the surface stays the plane.
-#[test]
-fn the_same_point_samples_identically_across_a_cell_seam() {
-    let full = shard();
-    // The lower-right cell on its own: a 1 × 1 rectangle is just a shard of one cell.
-    let alone = build(1, 1, plane, |ci, cj| (ci, cj) == (MIN_I, MIN_J));
-
-    let (bi, bj) = base_sample();
-    // Interior of cell (0,0) — covered identically by both files.
-    let interior: Vec<(i32, i32)> = (0..8).map(|k| (coord(bi + 3) + 100 * k, coord(bj + 5) + 61 * k)).collect();
-    assert_eq!(sample_all(&full, &interior), sample_all(&alone, &interior), "a cell file is a 1×1 shard");
-
-    // Straddling the seam between cell (0,0) and cell (1,0): the last posting of the first cell
-    // must fetch its upper corners out of the second.
-    let seam_i = bi + CELL_SAMPLES - 1;
-    let straddle: Vec<(i32, i32)> =
-        [1i64, 128, 256, 511].into_iter().map(|frac| ((coord(seam_i) as i64 + frac) as i32, coord(bj + 4))).collect();
-    for (k, got) in sample_all(&full, &straddle).into_iter().enumerate() {
-        let (lat, lon) = straddle[k];
-        assert_eq!(got, Some(plane_oracle(lat, lon)), "the cross-cell fetch keeps the plane a plane");
-    }
-    // The seam sample itself belongs to the upper cell under the half-open rule, and both
-    // approaches agree, because interpolation degenerates at a lattice point.
-    let on_seam = (coord(seam_i + 1), coord(bj + 4));
-    assert_eq!(sample_all(&full, &[on_seam])[0], Some(plane(seam_i + 1, bj + 4)));
-}
-
-/// Coverage edges clamp to the nearest sample of the containing cell rather than extrapolating,
-/// and a query whose own cell is missing is not covered at all.
-#[test]
-fn coverage_edges_clamp_and_holes_are_uncovered() {
-    let bytes = shard();
-    let (bi, bj) = base_sample();
-
-    // Half a posting past the last sample of the outer edge: no neighbour exists, so the longitude
-    // corner clamps and the surface flattens eastwards.
-    let last_j = bj + 2 * CELL_SAMPLES - 1;
-    let inside = (coord(bi + 2), coord(last_j));
-    let past = (coord(bi + 2), coord(last_j) + 256);
-    let got = sample_all(&bytes, &[inside, past]);
-    assert_eq!(got[0], Some(plane(bi + 2, last_j)));
-    assert_eq!(got[1], got[0], "clamped to the nearest covered sample, not extrapolated");
-
-    // The absent cell is a hole, so every query inside it is uncovered, even one beside three
-    // present cells.
-    let hole = (coord(bi + CELL_SAMPLES + 1), coord(bj + CELL_SAMPLES + 1));
-    let hole_corner = (coord(bi + CELL_SAMPLES), coord(bj + CELL_SAMPLES));
-    assert_eq!(sample_all(&bytes, &[hole, hole_corner]), vec![None, None]);
-
-    // …and a query outside the rectangle entirely, or outside the world box.
-    let outside = (coord(bi) - 1, coord(bj));
-    assert_eq!(sample_all(&bytes, &[outside])[0], None);
-    assert_eq!(sample_all(&bytes, &[(GRID_ORIGIN - 1, 0)])[0], None);
-}
-
-/// One `NODATA` corner voids the whole query, never a partial interpolation over three corners.
-#[test]
-fn a_nodata_corner_voids_the_sample_and_nothing_else() {
-    let (bi, bj) = base_sample();
-    let (hole_i, hole_j) = (bi + 20, bj + 7);
-    let bytes = build(ROWS, COLS, |i, j| if (i, j) == (hole_i, hole_j) { NODATA } else { plane(i, j) }, |_, _| true);
-
-    // Every query whose corner set touches the void is None.
-    let mut voided = Vec::new();
-    for di in [-1i64, 0] {
-        for dj in [-1i64, 0] {
-            voided.push(((coord(hole_i) as i64 + di * 256) as i32, (coord(hole_j) as i64 + dj * 256) as i32));
-        }
-    }
-    assert!(sample_all(&bytes, &voided).iter().all(Option::is_none), "no partial interpolation");
-
-    // Two postings away, the surface is untouched — the void does not spread.
-    let clear = (coord(hole_i + 2), coord(hole_j + 2));
-    assert_eq!(sample_all(&bytes, &[clear])[0], Some(plane(hole_i + 2, hole_j + 2)));
-}
-
-/// A failed directory read voids the sample: it must never be mistaken for "that cell is absent"
-/// and answered with the coverage clamp, which would hand back a plausible height on a card that
-/// just glitched.
-///
-/// The setup isolates the corner path: sample inside the home cell so the cell memo holds it, then
-/// arm the failure, then sample a point whose upper corners cross the cell seam. Only the
-/// neighbour's directory entry is read, which is the exact spot where absence and I/O failure
-/// look alike.
-#[test]
-fn a_failed_directory_read_voids_the_sample_instead_of_clamping() {
-    let bytes = shard();
-    let dir_len = (ROWS as u32) * (COLS as u32) * DIR_ENTRY_LEN as u32;
-    let src = FlakyDirectory {
-        bytes: &bytes,
-        armed: Cell::new(false),
-        directory: HEADER_LEN as u64..HEADER_LEN as u64 + u64::from(dir_len),
-    };
-    let reader = TerrainReader::parse(&src).expect("parse happens before the medium goes bad");
-    let mut cache = TileCache::<4>::new();
-    let (bi, bj) = base_sample();
-
-    // Half a posting below the cell seam: the upper corners live in the cell above.
-    let straddle = (coord(bi + CELL_SAMPLES - 1) + 256, coord(bj + 4));
-    let healthy = reader.sample(&mut cache, straddle.0, straddle.1);
-    assert_eq!(healthy, Some(plane_oracle(straddle.0, straddle.1)), "the healthy answer crosses the seam");
-
-    // Warm the memo with the home cell, then break the card.
-    let mut cache = TileCache::<4>::new();
-    assert!(reader.sample(&mut cache, coord(bi + 2), coord(bj + 4)).is_some());
-    src.armed.set(true);
-    assert_eq!(reader.sample(&mut cache, straddle.0, straddle.1), None, "an I/O error is not an absent cell");
-
-    // The clamp it must not have taken: read as absence, the seam query would have answered the
-    // home cell's edge sample, a wrong number that looks right.
-    let clamped_if_wrong = plane(bi + CELL_SAMPLES - 1, bj + 4);
-    assert_ne!(healthy, Some(clamped_if_wrong), "the two answers really are distinguishable");
-
-    // Disarmed, the same reader and the same warm cache answer normally again.
-    src.armed.set(false);
-    assert_eq!(reader.sample(&mut cache, straddle.0, straddle.1), healthy);
 }
 
 /// Every structural fault is refused at parse, before a query can read past the file.
@@ -455,72 +432,43 @@ fn the_parsed_header_describes_the_coverage_rectangle() {
     assert!((7_900_000..8_100_000).contains(&min_lon));
 }
 
-/// The cache is what makes a walk affordable: a repeated query costs no reads, and a walk inside
-/// one tile costs one tile read plus one directory read, not one per corner.
+/// The read budget of a walk: one directory entry and one tile for the four corners of a query,
+/// nothing for a repeat or a move inside the resident tile, and four slots hold the four tiles of
+/// a query on a tile corner. A view of the same parse keeps the warm cache.
 #[test]
 fn the_tile_cache_absorbs_the_corner_and_repeat_reads() {
-    let bytes = shard();
-    let src = Counting { bytes: &bytes, reads: Cell::new(0) };
-    let reader = TerrainReader::parse(&src).unwrap();
-    let mut cache = TileCache::<4>::new();
+    let bytes = build(ROWS, COLS, plane, |_, _| true);
+    let medium = Medium::new(&bytes);
+    let mut elevation = TerrainElevation::<4>::parse(&medium).unwrap();
     let (bi, bj) = base_sample();
+    let inside = |k: i32| (coord(bi + 3) + 60 * k, coord(bj + 3) + 60 * k);
 
-    src.reads.set(0);
-    let first = reader.sample(&mut cache, coord(bi + 3) + 100, coord(bj + 3) + 100);
-    assert!(first.is_some());
-    assert_eq!(src.reads.get(), 2, "one directory entry + one tile, for all four corners");
-
-    src.reads.set(0);
-    for _ in 0..16 {
-        assert_eq!(reader.sample(&mut cache, coord(bi + 3) + 100, coord(bj + 3) + 100), first);
-    }
-    assert_eq!(src.reads.get(), 0, "a repeat query touches the medium not at all");
-
-    src.reads.set(0);
+    medium.take_reads();
+    assert!(elevation.sample(inside(0).0, inside(0).1).is_some());
+    assert_eq!(medium.take_reads(), 2, "one directory entry and one tile");
     for k in 0..8 {
-        reader.sample(&mut cache, coord(bi + 3) + 60 * k, coord(bj + 3) + 60 * k);
+        elevation.sample(inside(k).0, inside(k).1);
     }
-    assert_eq!(src.reads.get(), 0, "…and neither does a walk inside the resident tile");
-    let (hits, misses) = cache.stats();
-    assert!(hits > misses, "{hits} hits vs {misses} misses");
-}
+    assert_eq!(medium.take_reads(), 0, "a walk inside the resident tile");
 
-/// The seam consumers hold: [`TerrainElevation`] answers the same numbers the reader does, and a
-/// [`NullElevation`] in its place answers `None`.
-#[test]
-fn the_elevation_source_seam_agrees_with_the_reader() {
-    let bytes = shard();
-    let src = SliceSource(&bytes);
-    let (bi, bj) = base_sample();
-    let points: Vec<(i32, i32)> = (0..12).map(|k| (coord(bi + 2) + 37 * k, coord(bj + 2) + 91 * k)).collect();
+    let tile_corner = (coord(bi + 15) + 256, coord(bj + 15) + 256);
+    elevation.sample(tile_corner.0, tile_corner.1);
+    assert_eq!(medium.take_reads(), 3, "the three other tiles around the corner");
+    elevation.sample(tile_corner.0, tile_corner.1);
+    elevation.sample(inside(0).0, inside(0).1);
+    assert_eq!(medium.take_reads(), 0, "four slots hold all four");
+    assert_eq!(elevation.stats(), (4 * 12 - 4, 4), "each corner is a hit or a miss, and a miss is a tile read");
+    assert_eq!(elevation.reader().header().cell_rows, ROWS);
 
-    let mut terrain = TerrainElevation::<4>::parse(&src).unwrap();
-    let through_seam: Vec<_> = points.iter().map(|&(lat, lon)| terrain.sample(lat, lon)).collect();
-    assert_eq!(through_seam, sample_all(&bytes, &points));
-    assert!(through_seam.iter().all(Option::is_some));
-
-    let mut null = obc_elevation::NullElevation;
-    assert!(points.iter().all(|&(lat, lon)| null.sample(lat, lon).is_none()));
-}
-
-#[test]
-fn borrowed_views_keep_the_validated_generation_and_cache() {
-    let bytes = shard();
-    let source = Counting { bytes: &bytes, reads: Cell::new(0) };
-    let tables = obc_elevation::TerrainTables::parse(&source).unwrap();
-    let (i, j) = base_sample();
-    let point = (coord(i + 3), coord(j + 4));
-    let mut cache = Box::new(TileCache::<4>::new());
-    let first = tables.reader(&source);
-    assert_eq!(first.sample(&mut cache, point.0, point.1), Some(plane(i + 3, j + 4)));
-    let reads = source.reads.get();
-    let next = tables.reader(&source);
-    assert_eq!(next.generation(), first.generation());
-    assert_eq!(next.sample(&mut cache, point.0, point.1), first.sample(&mut cache, point.0, point.1));
-    assert_eq!(source.reads.get(), reads, "views do not revalidate or discard warm tiles");
-    let replacement = obc_elevation::TerrainTables::parse(&source).unwrap();
-    assert_ne!(replacement.reader(&source).generation(), first.generation());
-    let reads = source.reads.get();
-    replacement.reader(&source).sample(&mut cache, point.0, point.1);
-    assert!(source.reads.get() > reads, "a newly validated source cannot reuse the old generation");
+    // Two slots and three tiles: the tile that was used last stays.
+    let tables = TerrainTables::parse(&medium).unwrap();
+    let mut cache = TileCache::<2>::new();
+    medium.take_reads();
+    let mut tile = |i: u32, j: u32| {
+        tables.reader(&medium).sample(&mut cache, coord(bi + i), coord(bj + j));
+        medium.take_reads()
+    };
+    assert_eq!((tile(3, 3), tile(3, 20), tile(3, 3)), (2, 1, 0));
+    assert_eq!(tile(20, 3), 1, "this fill evicts the idle tile");
+    assert_eq!(tile(3, 3), 0, "the tile in use is still resident, through a second view of the parse");
 }

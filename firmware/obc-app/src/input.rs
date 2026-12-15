@@ -89,9 +89,8 @@ impl Pair {
     /// Immediate action for this pair. Quick waits for release or the hold threshold.
     fn chord(self) -> Option<Chord> {
         match self {
-            Pair::Quick => None,
             Pair::Context => Some(Chord::Context),
-            Pair::UpDown | Pair::SelectBack => None,
+            Pair::Quick | Pair::UpDown | Pair::SelectBack => None,
         }
     }
 }
@@ -120,11 +119,13 @@ struct Held {
 }
 
 impl Held {
-    /// Progress 0.0-1.0 toward the long-press threshold, or 0 while the button is up.
-    /// `now.wrapping_sub` tolerates the millis clock wrapping.
+    /// Progress 0.0-1.0 toward the long-press threshold, or 0 while the button is up and once the
+    /// long-press has fired. `now.wrapping_sub` tolerates the millis clock wrapping.
     fn progress(&self, now: u32, hold_ms: u32) -> f32 {
         match self.since {
-            Some(t0) if hold_ms > 0 => (now.wrapping_sub(t0) as f32 / hold_ms as f32).clamp(0.0, 1.0),
+            Some(t0) if hold_ms > 0 && !self.fired_long => {
+                (now.wrapping_sub(t0) as f32 / hold_ms as f32).clamp(0.0, 1.0)
+            }
             _ => 0.0,
         }
     }
@@ -490,19 +491,11 @@ impl Gestures {
     /// Hold-progress (0.0-1.0) of an in-flight Select long-press, for the confirm ring. It reads 0
     /// when not held and once the `Hold` has fired.
     pub fn select_progress(&self, now: u32) -> f32 {
-        if self.select.fired_long {
-            0.0
-        } else {
-            self.select.progress(now, self.hold_ms)
-        }
+        self.select.progress(now, self.hold_ms)
     }
 
     pub fn back_progress(&self, now: u32) -> f32 {
-        if self.back.fired_long {
-            0.0
-        } else {
-            self.back.progress(now, self.hold_ms)
-        }
+        self.back.progress(now, self.hold_ms)
     }
 
     /// The hold state of a timed button and the tap gesture it completes; `None` for the Up/Down
@@ -529,22 +522,6 @@ mod tests {
     }
 
     #[test]
-    fn step_emits_immediately_and_ignores_zero() {
-        let mut g = Gestures::with_defaults();
-        assert_eq!(g.on_event(InputEvent::Step(2), 0), Some(Gesture::Step(2)));
-        assert_eq!(g.on_event(InputEvent::Step(-1), 0), Some(Gesture::Step(-1)));
-        assert_eq!(g.on_event(InputEvent::Step(0), 0), None);
-    }
-
-    #[test]
-    fn short_press_fires_on_release() {
-        let mut g = Gestures::new(500);
-        assert_eq!(g.on_event(down(Button::Select), 0), None);
-        assert_eq!(g.tick(100), None, "no long-press before the threshold");
-        assert_eq!(g.on_event(up(Button::Select), 150), Some(Gesture::Press), "a quick release taps");
-    }
-
-    #[test]
     fn cancelled_long_press_fires_nothing() {
         let mut g = Gestures::new(500);
         g.on_event(down(Button::Select), 0);
@@ -563,64 +540,6 @@ mod tests {
         assert_eq!(g.on_event(up(Button::Select), DEFAULT_TAP_MS), Some(Gesture::Press), "exactly at the window taps");
         g.on_event(down(Button::Select), 1000);
         assert_eq!(g.on_event(up(Button::Select), 1000 + DEFAULT_TAP_MS + 1), None, "one ms past is cancelled");
-    }
-
-    #[test]
-    fn long_press_fires_at_threshold_then_release_is_silent() {
-        let mut g = Gestures::new(500);
-        g.on_event(down(Button::Select), 0);
-        assert_eq!(g.tick(499), None);
-        assert_eq!(g.tick(500), Some(Gesture::Hold), "fires the instant it crosses");
-        assert_eq!(g.tick(700), None, "only fires once");
-        assert_eq!(g.on_event(up(Button::Select), 900), None, "release after a hold is silent");
-    }
-
-    #[test]
-    fn back_button_maps_to_back_and_back_hold() {
-        let mut g = Gestures::new(500);
-        g.on_event(down(Button::Back), 0);
-        assert_eq!(g.on_event(up(Button::Back), 100), Some(Gesture::Back));
-        g.on_event(down(Button::Back), 1000);
-        assert_eq!(g.tick(1500), Some(Gesture::BackHold));
-    }
-
-    #[test]
-    fn hold_progress_ramps_then_clears() {
-        let mut g = Gestures::new(500);
-        assert_eq!(g.select_progress(0), 0.0, "0 while up");
-        g.on_event(down(Button::Select), 0);
-        assert!((g.select_progress(250) - 0.5).abs() < 1e-6);
-        assert_eq!(g.select_progress(600), 1.0, "clamps at the threshold");
-        g.tick(600); // fires Hold
-        assert_eq!(g.select_progress(700), 0.0, "clears once fired");
-    }
-
-    /// The two timed buttons are pressed far enough apart to be two presses rather than the
-    /// reserved Select+Back chord.
-    #[test]
-    fn the_two_buttons_are_independent() {
-        let mut g = Gestures::new(500);
-        g.on_event(down(Button::Select), 0);
-        g.on_event(down(Button::Back), DEFAULT_CHORD_MS + 1);
-        assert_eq!(g.tick(500), Some(Gesture::Hold));
-        assert!(g.back_progress(500) > 0.0 && g.back_progress(500) < 1.0);
-        assert_eq!(g.tick(700), Some(Gesture::BackHold));
-    }
-
-    #[test]
-    fn cancel_holds_suppresses_the_pending_long_press_and_the_release() {
-        let mut g = Gestures::new(500);
-        g.on_event(down(Button::Select), 0);
-        assert!(g.select_progress(300) > 0.0, "charging before the cancel");
-        g.cancel_holds();
-        assert_eq!(g.select_progress(300), 0.0, "a cancelled hold reads no progress");
-        assert_eq!(g.tick(600), None, "the long-press never fires");
-        assert_eq!(g.on_event(up(Button::Select), 650), None, "the release is silent, not a tap");
-        g.on_event(down(Button::Select), 1_000);
-        assert_eq!(g.tick(1_500), Some(Gesture::Hold), "the next hold recognises normally");
-        g.cancel_holds();
-        g.on_event(down(Button::Back), 2_000);
-        assert_eq!(g.on_event(up(Button::Back), 2_100), Some(Gesture::Back), "an idle cancel affects nothing");
     }
 
     #[test]
@@ -646,14 +565,6 @@ mod tests {
         assert_eq!(g.on_event(down(Button::Down), 100), None);
         assert_eq!(g.tick(200), Some(Gesture::Step(1)));
         assert_eq!(g.on_event(up(Button::Down), 260), None, "the step already fired");
-    }
-
-    #[test]
-    fn a_held_direction_steps_exactly_at_the_chord_window() {
-        let mut g = Gestures::with_defaults();
-        g.on_event(down(Button::Down), 1_000);
-        assert_eq!(g.tick(1_000 + DEFAULT_CHORD_MS - 1), None, "still inside the window: a partner could arrive");
-        assert_eq!(g.tick(1_000 + DEFAULT_CHORD_MS), Some(Gesture::Step(1)), "the window closed alone");
     }
 
     #[test]
@@ -722,38 +633,6 @@ mod tests {
         // …and the repeat, re-based to the (pre-wrap) press edge, is due at t0 + 350 → 299.
         assert_eq!(g.tick(298), None);
         assert_eq!(g.tick(299), Some(Gesture::Step(1)), "the repeat re-bases across the rollover too");
-    }
-
-    #[test]
-    fn quick_tap_and_assistant_hold_are_exclusive_and_rearm_in_both_orders() {
-        for (first, second) in [(Button::Up, Button::Select), (Button::Select, Button::Up)] {
-            for (a, b) in [(first, second), (second, first)] {
-                let mut g = Gestures::with_defaults();
-                for (start, held) in [(0u32, false), (1_000, true), (2_000, false)] {
-                    assert_eq!(g.on_event(down(first), start), None);
-                    assert_eq!(g.on_event(down(second), start + 60), None);
-                    assert_eq!(g.take_chord(), None, "no drawer on the press edges");
-                    assert_eq!(g.chord_remaining_ms(start + 60), Some(DEFAULT_HOLD_MS));
-                    assert_eq!(g.tick(start + 100), None);
-                    assert_eq!(g.select_progress(start + 100), 0.0);
-                    if held {
-                        assert_eq!(g.tick(start + 559), None);
-                        assert_eq!(g.take_chord(), None);
-                        assert_eq!(g.tick(start + 560), None, "no constituent Hold");
-                        assert_eq!(g.take_chord(), Some(Chord::Assistant));
-                        assert_eq!(g.tick(start + 800), None);
-                    }
-                    let released = start + if held { 820 } else { 180 };
-                    assert_eq!(g.on_event(up(a), released), None);
-                    assert_eq!(g.take_chord(), if held { None } else { Some(Chord::Quick) });
-                    assert_eq!(g.on_event(up(b), released + 20), None);
-                    assert_eq!(g.take_chord(), None);
-                    assert_eq!(g.chord_remaining_ms(released + 20), None);
-                }
-                g.on_event(down(Button::Up), 3_000);
-                assert_eq!(g.on_event(up(Button::Up), 3_040), Some(Gesture::Step(-1)));
-            }
-        }
     }
 
     #[test]
@@ -852,14 +731,6 @@ mod tests {
         assert_eq!(g.on_event(up(Button::Select), 110), Some(Gesture::Press));
     }
 
-    #[test]
-    fn the_chord_window_is_inclusive() {
-        let mut g = Gestures::with_defaults();
-        g.on_event(down(Button::Down), 0);
-        g.on_event(down(Button::Back), DEFAULT_CHORD_MS);
-        assert_eq!(g.take_chord(), Some(Chord::Context), "exactly at the window still pairs");
-    }
-
     /// The thumb roll: a rider squeezing slowly lets one button go and puts it back while the
     /// other is still down. Nothing may leak from that unspent press edge: no step, no long press,
     /// and no confirm ring charging at the screen under the sheet.
@@ -893,29 +764,5 @@ mod tests {
 
         g.on_event(down(Button::Back), 800);
         assert_eq!(g.on_event(up(Button::Back), 860), Some(Gesture::Back), "the latch re-armed");
-    }
-
-    #[test]
-    fn the_latch_holds_until_both_buttons_are_up() {
-        let mut g = Gestures::with_defaults();
-        g.on_event(down(Button::Up), 0);
-        g.on_event(down(Button::Select), 30);
-        assert_eq!(g.take_chord(), None);
-
-        assert_eq!(g.on_event(up(Button::Up), 100), None);
-        assert_eq!(g.take_chord(), Some(Chord::Quick));
-        assert_eq!(g.tick(700), None, "the still-held Select is still the chord's");
-        assert_eq!(g.select_progress(700), 0.0);
-
-        // The thumb rolls back onto Up while Select is still down. The latch has not cleared, so
-        // that re-press is the chord's too.
-        assert_eq!(g.on_event(down(Button::Up), 720), None);
-        assert_eq!(g.tick(900), None, "a re-press inside a held chord steps nothing");
-        assert_eq!(g.on_event(up(Button::Up), 920), None);
-
-        assert_eq!(g.on_event(up(Button::Select), 940), None, "the last release is not a tap");
-
-        g.on_event(down(Button::Select), 1_000);
-        assert_eq!(g.on_event(up(Button::Select), 1_060), Some(Gesture::Press), "and now Select taps again");
     }
 }

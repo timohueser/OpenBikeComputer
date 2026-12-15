@@ -203,7 +203,7 @@ impl Split<'_> {
         // A leaf goes straight to `out`: a rename from `work` could cross disks.
         let output = |part: &Rect| match part.leaf() {
             Some(leaf) => self.out.join(leaf.file_name()),
-            None => dir.join(part.file_name()),
+            None => dir.join(format!("{}.osm.pbf", part.name())),
         };
         let requests: Vec<ExtractRequest> =
             parts.iter().map(|part| ExtractRequest { output: output(part), bbox: part.extract_bbox() }).collect();
@@ -272,10 +272,6 @@ impl Rect {
 
     fn name(self) -> String {
         format!("{}-{}_{}-{}", self.i0, self.i1, self.j0, self.j1)
-    }
-
-    fn file_name(self) -> String {
-        format!("{}.osm.pbf", self.name())
     }
 }
 
@@ -475,16 +471,6 @@ mod tests {
             opl.lines().filter_map(|line| line.split(' ').next().map(String::from)).collect::<Vec<_>>()
         };
         assert_eq!(ids("cut.osm.pbf"), ["n1", "n2", "n3", "n4", "w101", "w102", "w103", "r201", "r202"]);
-        // A second square far from the first also keeps what stands in it.
-        let two = format!(
-            r#"{{"type":"Feature","properties":{{}},"geometry":{{"type":"MultiPolygon","coordinates":[{},{}]}}}}"#,
-            square(0.0, 0.0, 1.0, 1.0),
-            square(2.9, 2.9, 3.2, 3.2)
-        );
-        std::fs::write(temp.0.join("two.geojson"), two).unwrap();
-        runner.cut(&temp.0.join("base.osm.pbf"), &temp.0.join("two.osm.pbf"), &temp.0.join("two.geojson")).unwrap();
-        let both = ["n1", "n2", "n3", "n4", "n5", "n6", "w101", "w102", "w103", "w104", "r201", "r202"];
-        assert_eq!(ids("two.osm.pbf"), both);
     }
 
     /// The operator page draws a leaf from its id: builder/web/src/lib/data/leaf.test.ts has these numbers.

@@ -137,7 +137,7 @@ async function buildCell(job: Extract<PlanRequest, { type: 'build' }>): Promise<
     let plan: CellPlan | undefined;
     try {
         const made = await requestOf(job);
-        plan = build(made.request, debug);
+        plan = build(made.request, debug, true);
         const mesh = debug
             ? debugMesh({ samples: plan.samples(), ways: plan.ways(), points: plan.points(), crossings: plan.crossings(), vertices: plan.vertices(), faces: plan.faces(), rings: plan.rings(), ring_vertices: plan.ring_vertices(), edges: plan.edges() }, words!, cell)
             : undefined;
@@ -158,19 +158,20 @@ async function buildRecords(job: Extract<PlanRequest, { type: 'cell' }>): Promis
         if (!request) return;
         const start = performance.now();
         // The build takes the request: nothing frees it after.
-        plan = build(request, false);
+        plan = build(request, false, job.mesh);
         const name = nameOf(job.cell);
         kept.get(name)?.free();
         kept.delete(name);
-        const block = farOf(plan), input = plan.mesh_input();
-        const words = input.records(), rim = plan.rim();
+        const block = farOf(plan), rim = plan.rim();
         if (job.mesh) {
-            kept.set(name, input);
+            kept.set(name, plan.mesh_input());
             for (const [old, value] of kept) if (kept.size > INPUTS) {
                 value.free();
                 kept.delete(old);
             }
-        } else input.free();
+        }
+        const words = plan.into_records();
+        plan = undefined;
         const transfer = [words.buffer, rim.buffer, ...(block instanceof Uint32Array ? [block.buffer] : [])];
         post({ id: job.id, ok: true, words, rim, far: block, ms: performance.now() - start, heap: output!.memory.buffer.byteLength } satisfies CellBuilt, transfer);
     } catch (error) {
@@ -200,7 +201,7 @@ function meshCell({ id, cell, rims }: Extract<PlanRequest, { type: 'mesh' }>): v
     const start = performance.now();
     try {
         // A near mesh hides the fallback, so a failed storey must reject the entire mesh.
-        const mesh = meshBytes(input.mesh(rims)!, input.storeys());
+        const mesh = meshBytes(input.mesh(rims), input.storeys());
         post({ id, ok: true, mesh, ms: performance.now() - start } satisfies Meshed, [mesh]);
     } catch (error) {
         failed(id, error);

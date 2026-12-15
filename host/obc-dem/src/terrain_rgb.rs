@@ -24,6 +24,16 @@ const SIZE: u32 = 512;
 /// The last zoom. Its tiles exist only where the archive holds the ground, south of
 /// [`FINE_NORTH`]: there zoom 12 is already 10 m or finer.
 const FINE: u32 = 13;
+
+/// The first pack boundary after the overview in tools/planner_runtime.py.
+pub const DETAIL: u32 = 7;
+
+#[derive(Clone, Copy)]
+pub(crate) enum Scope {
+    Whole,
+    Overview,
+    Square(u32, u32),
+}
 const FINE_NORTH: f64 = 58.4;
 
 fn latitude(y: f64, n: f64) -> f64 {
@@ -52,12 +62,26 @@ struct Level<'a> {
 }
 
 impl<'a> Level<'a> {
-    fn new(z: u32, [w, s, e, n]: [f64; 4], areas: &'a [[f64; 4]], terrain: &Terrain) -> Result<Self, String> {
+    fn new(
+        z: u32,
+        [w, s, e, n]: [f64; 4],
+        areas: &'a [[f64; 4]],
+        terrain: &Terrain,
+        scope: Scope,
+    ) -> Result<Self, String> {
         let count = f64::from(1u32 << z);
         let row = |lat: f64| (1.0 - (lat.to_radians().tan() + 1.0 / lat.to_radians().cos()).ln() / PI) / 2.0 * count;
         let west = ((w + 180.0) / 360.0 * count).floor() as u32;
         let east = (((e + 180.0) / 360.0 * count).ceil() as u32).min(count as u32);
         let (y, south) = (row(n).floor() as u32, (row(s).ceil() as u32).min(count as u32));
+        // Half-open integer bounds give each tile one owner even at a Mercator rounding boundary.
+        let (west, east, y, south) = match scope {
+            Scope::Square(i, j) => {
+                let span = 1 << (z - DETAIL);
+                (west.max(i * span), east.min((i + 1) * span), y.max(j * span), south.min((j + 1) * span))
+            }
+            _ => (west, east, y, south),
+        };
         let tiles = vec![(Vec::new(), false); (east - west) as usize];
         let wanted = Vec::new();
         let mut level = Self { z, areas, west, y, south, py: 0, lats: Vec::new(), tiles, wanted, spooled: Vec::new() };
@@ -177,6 +201,17 @@ pub fn write(
     bounds_text: &str,
     output: &Path,
 ) -> Result<(), String> {
+    write_scope(terrain, bounds, areas, bounds_text, output, Scope::Whole)
+}
+
+pub(crate) fn write_scope(
+    terrain: &mut Terrain,
+    bounds: [f64; 4],
+    areas: &[[f64; 4]],
+    bounds_text: &str,
+    output: &Path,
+    scope: Scope,
+) -> Result<(), String> {
     let [w, s, e, n] = bounds;
     if !bounds.iter().all(|v| v.is_finite()) || w < -180.0 || e > 180.0 || s < -85.0 || n > 85.0 || w >= e || s >= n {
         return Err("Invalid terrain bounds".into());
@@ -190,7 +225,13 @@ pub fn write(
     let spool = spool.map_err(|e| format!("{}: {e}", path.display()))?;
     std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
 
-    let mut levels: Vec<Level> = (0..=FINE).map(|z| Level::new(z, bounds, areas, terrain)).collect::<Result<_, _>>()?;
+    let zooms = match scope {
+        Scope::Whole => 0..=FINE,
+        Scope::Overview => 0..=DETAIL - 1,
+        Scope::Square(..) => DETAIL..=FINE,
+    };
+    let mut levels: Vec<Level> =
+        zooms.map(|z| Level::new(z, bounds, areas, terrain, scope)).collect::<Result<_, _>>()?;
     // The northmost pending pixel row decides the squares: no pending row needs one north of them.
     let mut last = None;
     while let Some(level) = levels.iter_mut().filter(|level| level.next().is_some()).max_by_key(|level| level.next()) {
@@ -222,6 +263,11 @@ pub fn write(
     }
     let identities = serde_json::to_string(&terrain.identities()?).expect("strings serialize");
     let maxzoom = levels.iter().rev().find(|level| !level.spooled.is_empty()).map_or(12, |level| level.z.max(12));
+    let credits = terrain.attribution();
+    if !matches!(scope, Scope::Whole) {
+        let list = serde_json::to_string(&credits).expect("strings serialize");
+        db.execute("INSERT INTO metadata VALUES ('terrain_credits', ?1)", params![list]).map_err(sql)?;
+    }
     for (key, value) in [
         ("name", "OpenBikeComputer terrain".into()),
         ("format", "webp".into()),
@@ -229,7 +275,7 @@ pub fn write(
         ("minzoom", "0".into()),
         ("maxzoom", maxzoom.to_string()),
         ("bounds", bounds_text.into()),
-        ("attribution", terrain.attribution().join("; ")),
+        ("attribution", credits.join("; ")),
         ("source_sha256", identities),
     ] {
         db.execute("INSERT INTO metadata VALUES (?1,?2)", params![key, value]).map_err(sql)?;

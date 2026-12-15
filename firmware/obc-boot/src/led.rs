@@ -1,4 +1,4 @@
-//! LED0 blink codes, the bootloader's only UI. The README holds the LED table; keep the two in
+//! LED1 blink codes, the bootloader's only UI. The README holds the LED table; keep the two in
 //! sync. Past the fast path the waits run through [`Com::delay_ms`], which keeps the panel COM
 //! wave alternating.
 
@@ -7,7 +7,7 @@ use embassy_nrf::gpio::Output;
 use crate::clock;
 use crate::com::Com;
 
-/// LED0 (P2_09, active-HIGH).
+/// LED1 (P1_25, active-HIGH).
 pub struct Led {
     pin: Output<'static>,
 }

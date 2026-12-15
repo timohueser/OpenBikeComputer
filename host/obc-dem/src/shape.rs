@@ -335,6 +335,12 @@ fn split(points: &[[f64; 2]]) -> Vec<Vec<[f64; 2]>> {
 pub const CLIP_M: f64 = 300.0;
 const _: () = assert!(PEAK_REACH_M + SNAP_M < CLIP_M && COAST_REACH_M < COAST_FACE_M && COAST_FACE_M < CLIP_M);
 
+pub(crate) fn padded([west, south, east, north]: [f64; 4]) -> [f64; 4] {
+    let dlat = CLIP_M / M_PER_DEG;
+    let dlon = dlat / south.abs().max(north.abs()).min(89.0).to_radians().cos();
+    [west - dlon, south - dlat, east + dlon, north + dlat]
+}
+
 /// The features of the OSM PBF file `pbf` within [`CLIP_M`] of `bounds` (west, south, east, north
 /// in degrees), by `osmium`. The filtered files go to `work`.
 pub fn read(osmium: &OsmiumRunner, pbf: &Path, bounds: [f64; 4], work: &Path) -> Result<Features, String> {
@@ -350,10 +356,7 @@ pub fn read(osmium: &OsmiumRunner, pbf: &Path, bounds: [f64; 4], work: &Path) ->
     // `-F pbf`: a store object has no file extension.
     let filters = ["n/natural=peak,volcano", "w/natural=coastline"];
     run(&[&"tags-filter", &"-F", &"pbf", &"--overwrite", &"-o", &filtered, &pbf, &filters[0], &filters[1]])?;
-    let [west, south, east, north] = bounds;
-    let dlat = CLIP_M / M_PER_DEG;
-    let dlon = dlat / south.abs().max(north.abs()).min(89.0).to_radians().cos();
-    let clip = [west - dlon, south - dlat, east + dlon, north + dlat].map(|v| v.to_string()).join(",");
+    let clip = padded(bounds).map(|v| v.to_string()).join(",");
     // The default strategy, `complete_ways`, drops a way with no node in the box even where one of
     // its segments crosses the box; that needs a segment longer than the box.
     run(&[&"extract", &"-b", &clip, &"--overwrite", &"-o", &clipped, &filtered])?;

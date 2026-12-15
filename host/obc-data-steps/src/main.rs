@@ -13,5 +13,10 @@ fn main() -> ExitCode {
             Err(error) => obc_data::cli::failed(error),
         };
     }
-    obc_data::cli::main(obc_data_steps::PRODUCTS, obc_data_steps::PREPARED, Some(obc_data_steps::ui::run))
+    obc_data::cli::main(
+        obc_data_steps::PRODUCTS,
+        obc_data_steps::PREPARED,
+        obc_data_steps::planner::BAKES,
+        Some(obc_data_steps::ui::run),
+    )
 }

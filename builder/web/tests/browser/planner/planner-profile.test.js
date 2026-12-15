@@ -1,10 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { CORS_PREFLIGHT, respond } from './stubs.js';
-
-const drawn = (id, kind, lon, from, to, extra = {}) => ({
-  id, kind, label: id, coordinate: [lon, 47], ...extra,
-  ...kind !== 'start' && { leg: 'drawn', drawn: [[lon - 0.05, 47, from], [lon - 0.025, 47, (from + to) / 2], [lon, 47, to]] },
-});
+import { CORS_PREFLIGHT, drawn, respond } from './stubs.js';
 
 // A plan of two days with drawn legs, so its line needs no routing request: 15.2 km along the parallel 47, the night in
 // the middle.

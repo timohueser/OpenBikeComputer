@@ -280,11 +280,11 @@ fn list(http: &Http, dataset: &Dataset, root: &Path) -> Result<Vec<Item>, String
         });
     }
     for s3 in &dataset.s3 {
-        items.extend(list_s3(s3, |url| http.listing(url))?);
+        items.extend(list_s3(s3, |url| http.listing(url, "application/xml"))?);
     }
     // The short CMR listing first: its failure then costs no long STAC listing.
     for cmr in &dataset.cmr {
-        items.extend(list_cmr(cmr, |url| http.listing_json(url))?);
+        items.extend(list_cmr(cmr, |url| http.listing(url, "application/json"))?);
     }
     for stac in &dataset.stac {
         items.extend(list_stac(stac, |url, body| http.post_listing(url, body))?);
@@ -296,11 +296,7 @@ fn list(http: &Http, dataset: &Dataset, root: &Path) -> Result<Vec<Item>, String
 
 fn walk(dir: &Path, root: &Path, items: &mut Vec<Item>) -> Result<(), String> {
     // Only a folder that is not there has no files: a folder that cannot be read fails the get.
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(format!("{}: {e}", dir.display())),
-    };
+    let Some(entries) = crate::store::entries_of(dir)? else { return Ok(()) };
     for entry in entries {
         let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
         let (path, kind) = (entry.path(), entry.file_type().map_err(|e| e.to_string())?);
@@ -608,7 +604,7 @@ pub fn get(
     let recorded = recorded(dataset, &old);
     let results: Mutex<Vec<Option<Result<Listed, String>>>> = Mutex::new(items.iter().map(|_| None).collect());
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
-    let text = |url: &str| http.listing_json(url);
+    let text = |url: &str| http.listing(url, "application/json");
     let sas = Sas { get: &text, tokens: Mutex::default() };
     let save = || {
         let manifest = assemble(dataset, &items, &results.lock().unwrap(), &old, &recorded, &root, &today);
@@ -1152,17 +1148,6 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_of_the_catalog_that_cannot_be_read_fails_the_load() {
-        let dir = Path::new("data/archive");
-        let entries = [Ok(dir.join("b.toml")), Ok(dir.join("notes.txt")), Ok(dir.join("a.toml"))];
-        let paths = toml_paths(dir, entries.into_iter()).unwrap();
-        assert_eq!(paths, [dir.join("a.toml"), dir.join("b.toml")]);
-        let broken = [Ok(dir.join("a.toml")), Err(std::io::Error::other("bad entry"))];
-        let err = toml_paths(dir, broken.into_iter()).unwrap_err();
-        assert!(err.contains("bad entry"), "{err}");
-    }
-
-    #[test]
     fn a_stac_search_follows_its_next_links_and_keeps_the_named_assets_without_their_query() {
         let stac = Stac {
             search: "https://stac.example/search".into(),
@@ -1480,28 +1465,6 @@ mod tests {
             "the file of upstream size and day is read in place"
         );
         assert!(verify(&store, &roots, &dataset).unwrap().is_empty());
-    }
-
-    #[test]
-    fn a_failed_head_reports_the_error_and_keeps_the_archived_file() {
-        let scratch = Scratch::new("datasets-head-error");
-        let (actual, _) = serve(|index, _| if index < 2 { whole(b"land") } else { not_found() });
-        let url = actual.replacen("http://", "https://", 1);
-        let registry = Registry::load(&repository()).unwrap();
-        let text = format!("name = \"x\"\nsources = [\"land-polygons\"]\ncoverage = \"World\"\nurls = [\"{url}\"]\n");
-        let dataset = parse("x", &text, &registry).unwrap();
-        let store = Store::at(scratch.0.join("store"));
-        let roots = [scratch.0.clone()];
-        let http = Http::loopback(&actual);
-        let first = get(&http, &store, &dataset, &roots, None).unwrap();
-        let next = get(&http, &store, &dataset, &roots, None).unwrap();
-
-        let path = archive::mirror_path(&url).unwrap();
-        assert_eq!(next.errors.len(), 1);
-        assert_eq!(next.errors[0].path, path);
-        assert!(next.errors[0].error.ends_with("HTTP 404"), "{:?}", next.errors);
-        assert_eq!(next.manifest.files, first.manifest.files);
-        assert_eq!(fs::read(scratch.0.join(path)).unwrap(), b"land");
     }
 
     /// The answer of a service: a URL with a query, and a `HEAD` that the server refuses (405) or

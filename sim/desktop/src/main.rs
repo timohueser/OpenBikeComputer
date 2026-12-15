@@ -35,9 +35,8 @@ use obc_host_core::{
     initial_camera, replay_advance, ActiveRouteSession, HostLoop, HostPlatform, PlanHold, ReplaySensors, TrackStore,
 };
 use obc_host_core::{FlatRideStore as RideStore, RideRepository};
-use obc_host_core::{FlatRouteStore as RouteStore, FlatTripStore as TripStore, RouteRepository};
+use obc_host_core::{FlatRouteStore as RouteStore, FlatTripStore as TripStore};
 use obc_replay::{gpx::Track, BaroSensor, GpxPlayer};
-use obc_route::RouteReader;
 
 /// The sim's factory name, the stand-in for the board's name from its FICR device id.
 const SIM_FACTORY_NAME: &str = "OBC-7A2F";
@@ -171,7 +170,7 @@ struct Args {
     /// Headless `--png` only: replace the Statistics grid's field selection with this
     /// comma-separated list of the catalogue's kebab-case ids. An unknown name fails with the full
     /// list. It stands in for walking the Fields editor with a long script just to place a tile.
-    stat_fields: Option<std::vec::Vec<obc_app::StatField>>,
+    stat_fields: Option<obc_app::StatFieldList>,
     /// One typed BLE fixture state for headless snapshots; `+` composes independent link facts.
     ble: Option<BleSeed>,
     /// One mutually-exclusive sensor fixture for headless snapshots.
@@ -291,12 +290,6 @@ impl Args {
     pub(crate) fn tracks_dir(&self) -> String {
         self.tracks_dir.clone().unwrap_or_else(|| "tracks".to_string())
     }
-
-    /// The persisted-settings file, standing in for the device's RRAM. It holds the shared
-    /// [`obc_app::settings`] blob, so relaunching restores units, clock and intervals.
-    pub(crate) fn settings_path(&self) -> String {
-        "obc-settings.bin".to_string()
-    }
 }
 
 /// Parse a `--clock` value `YYYY-MM-DDTHH:MM` into an [`obc_ports::DateTime`]. An out-of-range
@@ -375,8 +368,7 @@ fn empty_stat_field_list() -> obc_app::StatFieldList {
 ///
 /// Every name is also pushed onto a real [`StatFieldList`](obc_app::StatFieldList) as it is parsed,
 /// so a list the grid cannot hold fails here instead of truncating into a snapshot.
-fn parse_stat_fields(s: &str) -> Result<std::vec::Vec<obc_app::StatField>, String> {
-    let mut fields = std::vec::Vec::new();
+fn parse_stat_fields(s: &str) -> Result<obc_app::StatFieldList, String> {
     let mut grid = empty_stat_field_list();
     for n in s.split(',').map(str::trim).filter(|n| !n.is_empty()) {
         let f = obc_app::StatField::ALL.into_iter().find(|f| stat_field_id(*f) == n).ok_or_else(|| {
@@ -390,9 +382,8 @@ fn parse_stat_fields(s: &str) -> Result<std::vec::Vec<obc_app::StatField>, Strin
                 grid.len()
             ));
         }
-        fields.push(f);
     }
-    Ok(fields)
+    Ok(grid)
 }
 
 fn parse_nav_failure(s: &str, flag: &str) -> Result<NavFailure, String> {
@@ -842,11 +833,7 @@ fn settle_at(
     for _ in 0..MAX_SETTLE_PASSES {
         session.sync(app, stores.routes);
         let (mut plan, owed) = {
-            let src = stores.routes.active_source();
-            let route = match (session.index(), src) {
-                (Some(idx), Some(s)) => Some(RouteReader::new(idx, s)),
-                _ => None,
-            };
+            let route = obc_host_core::frame::active_route(session, stores.routes);
             let fix = None;
             let mut loc = crate::sim_location::SimLocationSource::new(fix);
             let sensors = obc_ports::Sensors::new(&mut loc);
@@ -1363,10 +1350,7 @@ fn main() {
             if args.sensors == Some(SensorSeed::Demo) {
                 use obc_app::StatField;
                 (settings.max_hr, settings.ftp_w) = (185, 250);
-                let mut sf = settings.stat_fields;
-                while !sf.is_empty() {
-                    sf.remove(0);
-                }
+                let mut sf = empty_stat_field_list();
                 for f in [
                     StatField::HeartRate,
                     StatField::Power,
@@ -1382,15 +1366,8 @@ fn main() {
             // `--stat-fields` replaces the grid selection wholesale, so a snapshot can put any
             // field on the visible page without walking the Fields editor. Applied after
             // `--sensors demo`, so an explicit list wins.
-            if let Some(fields) = &args.stat_fields {
-                let mut sf = empty_stat_field_list();
-                for f in fields {
-                    // Cannot fail: `parse_stat_fields` pushed the identical list onto an identical
-                    // grid and rejected the argument if any of it did not fit.
-                    let added = sf.push(*f);
-                    debug_assert!(added, "`--stat-fields` is validated at parse time");
-                }
-                settings.stat_fields = sf;
+            if let Some(fields) = args.stat_fields {
+                settings.stat_fields = fields;
             }
             // `--sensors screen`: two saved slots, so the row screen reads Connected and Searching
             // and the third stays unset. A settings write, so it survives into the row status gate;
@@ -1442,8 +1419,7 @@ fn main() {
             }
         }
         let mut trip_store = trips;
-        app.set_trips(&trip_store.inputs());
-        app.set_trip_progress(trip_store.progress().iter().cloned());
+        obc_host_core::TripCatalog::refeed(&trip_store, &mut app);
         let join = obc_host_core::day_join(&app, &store, &trip_store);
         app.set_day_join(join);
         // The complete saved-ride projection comes from the same card as the map and routes.
@@ -1514,54 +1490,27 @@ fn main() {
         let mut stores =
             Stores { routes: &mut store, rides: &mut ride_store, trips: &mut trip_store, tracks: &mut tracks };
         let mut settle_now =
-            |app: &mut App, stores: &mut Stores<'_>, host: &mut HostLoop, platform: &mut HeadlessPlatform| {
-                settle(host, &mut session, app, stores, map.planner_map(), &mut *elev, platform, script_now);
+            |app: &mut App, stores: &mut Stores<'_>, host: &mut HostLoop, platform: &mut HeadlessPlatform, now: u32| {
+                settle(host, &mut session, app, stores, map.planner_map(), &mut *elev, platform, now);
             };
-        settle_now(&mut app, &mut stores, &mut host, &mut platform);
+        settle_now(&mut app, &mut stores, &mut host, &mut platform, script_now);
 
         // The scripted injections. Each is what the device sees: an outcome answering the
         // operation the rider started, carrying the token the executor holds for it, or an external
         // fact nobody asked for. The pass consumes them at its first two stages, so the snapshot
-        // pins the same seam the board runs.
-        if let Some(Injection::NavFail(kind)) = args.inject {
+        // pins the same seam the board runs. A detour failure answers the detour search the script
+        // left running.
+        if let Some(inject @ (Injection::NavFail(kind) | Injection::DetourFail(kind))) = args.inject {
             let error = obc_app::navigator::NavigatorError::Plan(nav_error(kind));
             if let Some(token) = host.plan_token() {
                 let _ =
                     host.outcomes().navigator.try_put(obc_app::navigator::NavigatorOutcome::Failed { token, error });
-            } else {
+            } else if matches!(inject, Injection::NavFail(_)) {
                 eprintln!("warning: --inject nav-fail= has no planning operation to answer");
-            }
-            settle(
-                &mut host,
-                &mut session,
-                &mut app,
-                &mut stores,
-                map.planner_map(),
-                &mut *elev,
-                &mut platform,
-                script_now,
-            );
-        }
-
-        // The detour twin: the same failure, against the detour search the script left running.
-        if let Some(Injection::DetourFail(kind)) = args.inject {
-            let error = obc_app::navigator::NavigatorError::Plan(nav_error(kind));
-            if let Some(token) = host.plan_token() {
-                let _ =
-                    host.outcomes().navigator.try_put(obc_app::navigator::NavigatorOutcome::Failed { token, error });
             } else {
                 eprintln!("warning: --inject detour-fail= has no detour operation to answer");
             }
-            settle(
-                &mut host,
-                &mut session,
-                &mut app,
-                &mut stores,
-                map.planner_map(),
-                &mut *elev,
-                &mut platform,
-                script_now,
-            );
+            settle_now(&mut app, &mut stores, &mut host, &mut platform, script_now);
         }
 
         // A committed route upload: the catalog above is the already-rescanned store, and this is
@@ -1571,30 +1520,12 @@ fn main() {
         if let Some(Injection::Upload { id, replaced }) = args.inject {
             let elevation = routes::elevation_sparkline(stores.routes, id);
             host.facts().note_route_upload(obc_app::device_core::RouteUpload { id, replaced, elevation });
-            settle(
-                &mut host,
-                &mut session,
-                &mut app,
-                &mut stores,
-                map.planner_map(),
-                &mut *elev,
-                &mut platform,
-                script_now,
-            );
+            settle_now(&mut app, &mut stores, &mut host, &mut platform, script_now);
         }
         // Import fixture numbers were resolved to committed trip identities at startup.
         if let Some(Injection::TripUpload { id }) = args.inject {
             host.facts().note_trip_upload(obc_app::device_core::TripUpload { id, replaced: false });
-            settle(
-                &mut host,
-                &mut session,
-                &mut app,
-                &mut stores,
-                map.planner_map(),
-                &mut *elev,
-                &mut platform,
-                script_now,
-            );
+            settle_now(&mut app, &mut stores, &mut host, &mut platform, script_now);
         }
         // The board's live map-transfer state: a level the ride loop polls each pass, and a feeder
         // rather than a fact.
@@ -1605,16 +1536,7 @@ fn main() {
         // arrive as the fact the board raises.
         if let Some(Injection::Warning(w)) = args.inject {
             host.facts().raise_alerts(w);
-            settle(
-                &mut host,
-                &mut session,
-                &mut app,
-                &mut stores,
-                map.planner_map(),
-                &mut *elev,
-                &mut platform,
-                script_now,
-            );
+            settle_now(&mut app, &mut stores, &mut host, &mut platform, script_now);
         }
 
         // DFU sideload snapshots. The scan ran above, answered by the staged platform when the
@@ -1631,16 +1553,7 @@ fn main() {
                 let now = script_now.max(500_000);
                 feed(&mut app, now, vec![InputEvent::Button(ButtonEvent::Down(Button::Select))]);
                 feed(&mut app, now + 80, vec![InputEvent::Button(ButtonEvent::Up(Button::Select))]);
-                settle(
-                    &mut host,
-                    &mut session,
-                    &mut app,
-                    &mut stores,
-                    map.planner_map(),
-                    &mut *elev,
-                    &mut platform,
-                    now + 80,
-                );
+                settle_now(&mut app, &mut stores, &mut host, &mut platform, now + 80);
             }
         }
         // The one-time post-update toast and its failure twin: this boot's update result is a fact,
@@ -1658,7 +1571,7 @@ fn main() {
         if let Some(result) = boot_update {
             let _ = host.facts().note_update_result(result);
             let now = script_now.max(500_000);
-            settle(&mut host, &mut session, &mut app, &mut stores, map.planner_map(), &mut *elev, &mut platform, now);
+            settle_now(&mut app, &mut stores, &mut host, &mut platform, now);
         }
 
         // `--sensors screen`: once the script lands on the Sensors screen or its scan list, push
@@ -1690,18 +1603,14 @@ fn main() {
             let step = ((replay_to - replay_from) / 400.0).clamp(1.0, 8.0);
             let mut t = replay_from;
             // `--sensors demo`: the synthetic straps ride along on the replay's own clock.
-            let mut demo = crate::sim_sensors::SimSensors::new();
+            let mut demo = crate::sim_sensors::SimSensors::default();
             (demo.cfg.hr_enabled, demo.cfg.power_enabled, demo.cfg.cadence_enabled) = (true, true, true);
             demo.cfg.cadence_rpm = 88;
             let demo_on = args.sensors == Some(SensorSeed::Demo);
             while t < replay_to {
                 session.sync(&app, stores.routes);
                 let mut plan = {
-                    let src = stores.routes.active_source();
-                    let route = match (session.index(), src) {
-                        (Some(i), Some(s)) => Some(RouteReader::new(i, s)),
-                        _ => None,
-                    };
+                    let route = obc_host_core::frame::active_route(&session, stores.routes);
                     let dt = if args.script_at.is_some() { step.min(replay_to - t) } else { step };
                     let sensors = if demo_on {
                         let at = p.time() + dt;
@@ -1803,17 +1712,8 @@ fn main() {
         }
 
         peak_runtime.finish(&mut app);
-        let size = (args.width as f32, args.height as f32);
         let mut t0 = std::time::Instant::now();
-        let mut stats = map_file::render_frame(
-            &mut app,
-            &mut scratch,
-            &mut fb,
-            scene,
-            peak_runtime.panorama(),
-            size,
-            device_rgb888,
-        );
+        let mut stats = map_file::render_frame(&mut app, &mut scratch, &mut fb, scene, peak_runtime.panorama());
         // A frame states the panel size, and only then may a pass step the map's bounded icon
         // query. Close it as the device's next passes would, and draw the frame again.
         if app.map_icons_pending() {
@@ -1832,15 +1732,7 @@ fn main() {
             let route = obc_host_core::frame::active_route(&session, stores.routes);
             let scene = obc_host_core::frame::Scene { reader: &reader, route: route.as_ref() };
             t0 = std::time::Instant::now();
-            stats = map_file::render_frame(
-                &mut app,
-                &mut scratch,
-                &mut fb,
-                scene,
-                peak_runtime.panorama(),
-                size,
-                device_rgb888,
-            );
+            stats = map_file::render_frame(&mut app, &mut scratch, &mut fb, scene, peak_runtime.panorama());
         }
         stats.render_us = t0.elapsed().as_micros() as u32;
         peak_runtime.note_frame_presented(&app);

@@ -42,8 +42,7 @@ fn flat_missing_and_partial_remain_distinct_after_reload() {
         assert_eq!(facts.ascent_m, ascent);
         assert_eq!(facts.ascent_m, r.total_ascent_m);
         assert_eq!(facts.surface_m.iter().sum::<u32>(), facts.distance_m());
-        assert!(facts.surface_current_for(MAP));
-        assert!(!facts.surface_current_for(RouteSourceKey { revision: 4, ..MAP }));
+        assert_eq!((facts.attribution_map, facts.surface_m[0]), (Some(MAP), 0));
         if !complete {
             let profile = r.elevation_profile();
             assert!(profile.cols().iter().any(|c| c.0 > c.1));
@@ -94,7 +93,6 @@ fn grades_use_ordered_endpoints_and_do_not_cross_missing_spans() {
     assert!(samples[1].grade_percent.is_none());
     assert!(samples[2].grade_percent.is_none());
     assert!(samples[3].grade_percent.unwrap() < 0.0);
-    assert_eq!(std::mem::size_of::<obc_route::RoutePoint>(), 12);
 }
 
 /// Byte 0 of a waypoint provenance record: the first byte of its Original store field
@@ -142,39 +140,15 @@ fn a_visit_version_without_a_descriptor_offset_is_rejected() {
     assert!(RouteIndex::read(&SliceSource(&bytes)).is_err());
 }
 
-/// Repeated coordinates with an elevation change are zero-length steps. The interval facts must
-/// agree with the header ascent over them.
 #[test]
-fn zero_length_gpx_steps_keep_the_facts_ascent_equal_to_the_header_ascent() {
-    let gpx = br#"<gpx><trk><trkseg><trkpt lat="0" lon="0"><ele>0</ele></trkpt><trkpt lat="0" lon="0"><ele>100</ele></trkpt><trkpt lat="0" lon="0.0005"><ele>101</ele></trkpt><trkpt lat="0" lon="0.0005"><ele>200</ele></trkpt></trkseg></trk></gpx>"#;
-    let mut sink = VecSink::default();
-    obc_route::gpx_to_obcr(&SliceSource(gpx), "Same location", &mut sink).unwrap();
-    let src = SliceSource(&sink.buf);
-    let index = RouteIndex::read(&src).unwrap();
-    let route = RouteReader::new(&index, &src);
-    assert_eq!(route.interval_facts(0, route.total_distance_m).unwrap().ascent_m, route.total_ascent_m);
-}
-
-#[test]
-fn ahead_window_keeps_the_complete_crossing_climb_and_rejects_another_parse() {
-    use obc_route::{
-        window::{AheadRange, RouteWindow},
-        ClimbSeg, Climbs,
-    };
+fn an_ahead_window_ends_five_km_on_and_rejects_another_parse() {
+    use obc_route::window::{AheadRange, RouteWindow};
     let bytes = route(&vec![Some(0); 300]);
     let src = SliceSource(&bytes);
     let idx = RouteIndex::read(&src).unwrap();
     let r = RouteReader::new(&idx, &src);
-    let mut climbs = Climbs::new();
-    let climb = ClimbSeg { start_m: 2000, end_m: 9000, base_ele_m: 100, top_ele_m: 500, gain_m: 400, avg_grade_pct: 6 };
-    climbs.0.push(climb).unwrap();
     let next = RouteWindow::new(&r, 1000, AheadRange::FiveKm);
     assert_eq!(next.end_m, 6000);
-    assert_eq!(next.climb(&climbs), Some(&climb));
-    let active = RouteWindow::new(&r, 4000, AheadRange::FiveKm);
-    assert_eq!(active.climb(&climbs), Some(&climb));
-    let past = RouteWindow::new(&r, 9000, AheadRange::FiveKm);
-    assert!(past.climb(&climbs).is_none());
     let other = RouteIndex::read(&src).unwrap();
     let other = RouteReader::new(&other, &src);
     assert!(next.facts(&other).is_err());

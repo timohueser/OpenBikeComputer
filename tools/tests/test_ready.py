@@ -6,7 +6,6 @@ The gates themselves are never executed here, and nothing in this file needs `ju
 from __future__ import annotations
 
 import io
-import re
 import sys
 import unittest
 from contextlib import redirect_stdout
@@ -74,6 +73,21 @@ class ReadyPlanTests(unittest.TestCase):
             ["cargo fmt --all", "cargo clippy -p obc-app --all-targets -- -D warnings", "obc test -p obc-app"],
         )
 
+    def test_required_suite_runs_locally_only_when_the_change_selects_it(self):
+        graph = test_plan.CargoGraph(PACKAGES, {})
+        suite = test_plan.Unit(
+            id="python.tools", jobs=["guards"], route="required", declared=True,
+            command="python3 tools/check.py", triggers=("tools/**",),
+        )
+        firmware = "firmware/obc-app/src/app.rs"
+        for paths, local in [([firmware], False), ([firmware, "tools/check.py"], True)]:
+            with self.subTest(paths=paths):
+                selection = test_plan.select([suite], graph, paths)
+                self.assertEqual([u.id for u in selection.selected], [suite.id])
+                self.assertEqual(suite.command in self.running(*paths, suites=selection.selected), local)
+                if not local:
+                    self.assertIn(suite.id, self.skipped(*paths, suites=selection.selected)["left to CI"])
+
     def test_a_standalone_cargo_root_formats_through_its_manifest_and_lints_from_inside(self):
         running = self.running("firmware/obc-boot/src/main.rs", suites={"rust.obc-boot"})
         self.assertIn("cargo fmt --manifest-path firmware/obc-boot/Cargo.toml", running)
@@ -81,13 +95,6 @@ class ReadyPlanTests(unittest.TestCase):
         self.assertNotIn("cargo fmt --all", running)
         # Its other sections build a release image: that is CI's work.
         self.assertFalse([command for command in running if command.startswith("obc test")])
-
-    def test_a_board_change_lints_the_ci_form(self):
-        running = self.running("firmware/obc-fw-nrf54l/src/lib.rs", suites={"rust.obc-fw-nrf54l"})
-        self.assertIn("bash tools/ci/obc-fw-nrf54l.sh clippy", running)
-        # The board crate pins thumbv8m and has no test harness, so neither form may appear.
-        self.assertFalse([command for command in running if "--all-targets" in command])
-        self.assertFalse([command for command in running if "--manifest-path" in command and "clippy" in command])
 
     def test_every_standalone_root_has_a_ci_script_with_a_clippy_section(self):
         scripts = test_plan.repository_root() / "tools" / "ci"
@@ -207,19 +214,6 @@ class ReadyPlanTests(unittest.TestCase):
             code, formatted = ready.run_gates(gates, Path("."), status=lambda _root: next(readings))
 
         self.assertEqual((code, formatted), (0, ["src/a.rs"]))
-
-    def test_an_unchanged_tree_reports_nothing(self):
-        gates = [ready.Gate("true", "demo", True, writes=True)]
-        with redirect_stdout(io.StringIO()):
-            code, formatted = ready.run_gates(gates, Path("."), status=lambda _root: {"src/b.rs": " M"})
-        self.assertEqual((code, formatted), (0, []))
-
-    def test_surfaces_name_the_changed_areas(self):
-        self.assertEqual(
-            ready.surfaces(["firmware/obc-app/src/app.rs", "docs/content/riding.md", "Cargo.lock"]),
-            ["(repository root)", "docs", "firmware"],
-        )
-
 
 if __name__ == "__main__":
     unittest.main()

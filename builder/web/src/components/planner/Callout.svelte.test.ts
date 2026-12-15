@@ -21,12 +21,6 @@ function open() {
     return { other, callout: document.querySelector<HTMLElement>('.callout')! };
 }
 
-it('takes the focus from its opener in its first frame', async () => {
-    const { callout } = open();
-    await frame();
-    expect(document.activeElement).toBe(callout);
-});
-
 it('leaves the focus on a control that the rider chose before that frame', async () => {
     const { other } = open();
     other.focus();

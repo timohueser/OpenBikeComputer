@@ -190,7 +190,7 @@ impl Target {
     pub fn missing(&self, files: &[(String, u64)]) -> Result<Vec<String>, String> {
         let dir = match self {
             Target::Dir(dir) => dir,
-            Target::R2(remote) => return r2_missing(remote, files, &BTreeSet::new()),
+            Target::R2(remote) => return missing_in(&remote.writer()?.bucket()?, files, &BTreeSet::new()),
         };
         let mut missing = Vec::new();
         for (key, size) in files {
@@ -218,7 +218,7 @@ impl Target {
         brotli: &BTreeSet<String>,
     ) -> Result<Vec<String>, String> {
         match self {
-            Target::R2(remote) => r2_missing(remote, files, brotli),
+            Target::R2(remote) => missing_in(&remote.writer()?.bucket()?, files, brotli),
             Target::Dir(_) => self.missing(files),
         }
     }
@@ -406,16 +406,12 @@ impl Target {
     pub fn list(&self) -> Result<Vec<Listed>, String> {
         let dir = match self {
             Target::Dir(dir) => dir,
-            Target::R2(remote) => return r2_list(remote),
+            Target::R2(_) => return Ok([self.list_under("objects")?, self.list_under("releases")?].concat()),
         };
         let mut listed = Vec::new();
         let mut pending = vec![dir.clone()];
         while let Some(folder) = pending.pop() {
-            let entries = match fs::read_dir(&folder) {
-                Ok(entries) => entries,
-                Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                Err(e) => return Err(format!("{}: {e}", folder.display())),
-            };
+            let Some(entries) = crate::store::entries_of(&folder)? else { continue };
             for entry in entries {
                 let path = entry.map_err(|e| format!("{}: {e}", folder.display()))?.path();
                 let found = fs::symlink_metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -472,14 +468,6 @@ impl Target {
         }
     }
 
-    /// The folder `folder` of the target, as a target of its own.
-    pub fn within(&self, folder: &str) -> Target {
-        match self {
-            Target::Dir(dir) => Target::Dir(dir.join(folder)),
-            Target::R2(remote) => Target::R2(r2::Remote { prefix: remote.key(folder), ..remote.clone() }),
-        }
-    }
-
     /// The time of now by the clock of the target: of this machine for a dir target, of the
     /// server for an R2 target.
     pub fn now(&self) -> Result<u64, String> {
@@ -488,11 +476,6 @@ impl Target {
             Target::R2(remote) => Ok(remote.writer()?.head(crate::release::SERVING)?.1),
         }
     }
-}
-
-/// The keys of `files` that the R2 target `remote` lacks; a key with another size is refused.
-fn r2_missing(remote: &r2::Remote, files: &[(String, u64)], brotli: &BTreeSet<String>) -> Result<Vec<String>, String> {
-    missing_in(&remote.writer()?.bucket()?, files, brotli)
 }
 
 pub(crate) fn missing_in(
@@ -515,18 +498,6 @@ pub(crate) fn missing_in(
         }
     }
     Ok(missing)
-}
-
-/// The keys of the R2 target `remote` under `objects/` and `releases/`, sorted.
-fn r2_list(remote: &r2::Remote) -> Result<Vec<Listed>, String> {
-    let bucket = remote.writer()?.bucket()?;
-    let mut listed = Vec::new();
-    for folder in ["objects", "releases"] {
-        let objects = bucket.list(folder)?;
-        listed.extend(objects.into_iter().map(|object| Listed { key: object.key, size: object.bytes }));
-    }
-    listed.sort_by(|a, b| a.key.cmp(&b.key));
-    Ok(listed)
 }
 
 /// The client of the reads of an R2 target: one for the process, so its connections stay open.
@@ -570,8 +541,8 @@ mod tests {
         assert_eq!(targets["prod"], Target::R2(prod));
         assert_eq!(targets["local"], Target::Dir(beside.join("local")), "beside the store");
         let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let device = ["prod", "local", "tune-1", "tune-2"].map(|name| needs_device(&repository, name));
-        assert_eq!(device, [true, false, false, false], "a folder may hold the planner catalogue alone");
+        let device = ["prod", "local"].map(|name| needs_device(&repository, name));
+        assert_eq!(device, [true, false], "a folder may hold the planner catalogue alone");
         let r2 = "kind = \"r2\"\npublic = \"https://maps.example\"\nbucket = \"maps\"\n";
         let folder = parse(&format!("[t]\n{r2}prefix = \"test/run-1\"\n"), None);
         let test =

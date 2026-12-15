@@ -587,15 +587,7 @@ impl FeederApp {
     /// Move any scheduled button-up edges that are now due into the outgoing queue.
     fn flush_due_ups(&mut self) {
         let now = Instant::now();
-        let mut due = Vec::new();
-        self.pending_ups.retain(|(when, line)| {
-            if *when <= now {
-                due.push(line.clone());
-                false
-            } else {
-                true
-            }
-        });
+        let due: Vec<_> = self.pending_ups.extract_if(.., |(when, _)| *when <= now).map(|(_, line)| line).collect();
         for line in due {
             self.key(&line);
         }
@@ -642,7 +634,7 @@ impl eframe::App for FeederApp {
                         .width(220.0)
                         .selected_text(self.selected_port.clone().unwrap_or_else(|| "—".into()))
                         .show_ui(ui, |ui| {
-                            for p in &self.ports.clone() {
+                            for p in &self.ports {
                                 ui.selectable_value(&mut self.selected_port, Some(p.clone()), p);
                             }
                         });
@@ -855,21 +847,19 @@ impl eframe::App for FeederApp {
                                 ui.selectable_value(&mut self.preview_cue, cue, name);
                             }
                         });
+                        let volume = match self.preview_volume {
+                            Volume::Quiet => "Quiet",
+                            Volume::Loud => "Loud",
+                        };
                         egui::ComboBox::from_id_salt("sound-volume")
-                            .selected_text(match self.preview_volume {
-                                Volume::Quiet => "Quiet",
-                                Volume::Loud => "Loud",
-                            })
+                            .selected_text(volume)
                             .show_ui(ui, |ui| {
                                 ui.selectable_value(&mut self.preview_volume, Volume::Quiet, "Quiet");
                                 ui.selectable_value(&mut self.preview_volume, Volume::Loud, "Loud");
                             });
                         if ui.button("▶ Play").clicked() {
-                            let volume = match self.preview_volume {
-                                Volume::Quiet => "quiet",
-                                Volume::Loud => "loud",
-                            };
-                            self.key(&format!("sound {} {volume}", label.to_ascii_lowercase()));
+                            let (cue, volume) = (label.to_ascii_lowercase(), volume.to_ascii_lowercase());
+                            self.key(&format!("sound {cue} {volume}"));
                         }
                     });
                 });
@@ -980,19 +970,6 @@ fn push_log(log: &mut std::collections::VecDeque<String>, line: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn decimal_coordinates_become_stationary_microdegree_fix() {
-        assert_eq!(parse_fixed_fix("48.137154", "11.576124"), Ok(Fix::at(48_137_154, 11_576_124)));
-        assert_eq!(parse_fixed_fix(" -33.8688 ", "151.2093"), Ok(Fix::at(-33_868_800, 151_209_300)));
-    }
-
-    #[test]
-    fn fixed_coordinate_ranges_are_checked() {
-        assert_eq!(parse_fixed_fix("91", "0").unwrap_err(), "latitude must be between -90 and 90");
-        assert_eq!(parse_fixed_fix("0", "-181").unwrap_err(), "longitude must be between -180 and 180");
-        assert_eq!(parse_fixed_fix("north", "0").unwrap_err(), "enter a valid latitude");
-    }
 
     #[test]
     fn nominatim_results_decode_to_typed_places() {

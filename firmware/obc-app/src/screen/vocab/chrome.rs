@@ -20,13 +20,17 @@ pub(crate) const LIST_TOP: i32 = TITLE_BAR_H + 8;
 /// caller fills the body below [`LIST_TOP`]. For the BLE indicator in the right slot, call
 /// [`title_frame_ble`].
 pub(crate) fn title_frame(cv: &mut impl Surface, w: i32, h: i32, title: &str, right: &str) {
-    title_frame_ble(cv, w, h, title, right, false)
+    frame(cv, w, h, Title::Screen(title), right)
 }
 
 /// [`title_frame`] for a name the rider owns, a route, a trip or a ride: drawn as it is written.
 pub(crate) fn name_frame(cv: &mut impl Surface, w: i32, h: i32, name: &str, right: &str) {
+    frame(cv, w, h, Title::Name(name), right)
+}
+
+pub(crate) fn frame(cv: &mut impl Surface, w: i32, h: i32, title: Title, right: &str) {
     cv.clear(palette::PARCHMENT);
-    chrome(cv, w, h, Title::Name(name), right, w - 14);
+    chrome(cv, w, h, title, right, w - 14);
 }
 
 /// [`title_frame`] plus the BLE connected indicator: a small Bluetooth rune in the title bar's
@@ -85,7 +89,7 @@ const TITLE_GAP: i32 = 8;
 
 /// What the title bar names: a device screen, in capitals, or a name the rider owns, as written.
 #[derive(Clone, Copy)]
-enum Title<'a> {
+pub(crate) enum Title<'a> {
     Screen(&'a str),
     Name(&'a str),
 }
@@ -152,20 +156,9 @@ pub(crate) fn card_triangle(cv: &mut impl Surface, center: Point, k: i32) {
     cv.disc(Point::new(cx, cy + k / 2 + 1), 2, ON_ACCENT);
 }
 
-/// Draw the shared card check glyph near `center`, `k` its half-width. The two strokes are stepped
-/// out of discs, because the canvas has no diagonal thick-line primitive.
+/// Draw the shared card check glyph near `center`, `k` its half-width.
 pub(crate) fn card_check(cv: &mut impl Surface, center: Point, k: i32) {
-    fn seg(cv: &mut impl Surface, a: (i32, i32), b: (i32, i32)) {
-        const N: i32 = 14;
-        for s in 0..=N {
-            let x = a.0 + (b.0 - a.0) * s / N;
-            let y = a.1 + (b.1 - a.1) * s / N;
-            cv.disc(Point::new(x, y), 3, palette::AMBER);
-        }
-    }
-    let (cx, cy) = (center.x, center.y);
-    seg(cv, (cx - k, cy), (cx - k / 3, cy + k * 2 / 3));
-    seg(cv, (cx - k / 3, cy + k * 2 / 3), (cx + k, cy - k * 2 / 3));
+    check::<14>(cv, center, k, 3, palette::AMBER);
 }
 
 /// The half-width of [`row_check`].
@@ -173,17 +166,18 @@ pub(crate) const ROW_CHECK_HALF: i32 = 5;
 
 /// The two-stroke check at list-row scale, centred at `c` on the cap of a row's name line.
 pub(crate) fn row_check(cv: &mut impl Surface, c: Point, color: u16) {
-    fn seg(cv: &mut impl Surface, a: (i32, i32), b: (i32, i32), color: u16) {
-        const N: i32 = 8;
+    check::<8>(cv, c, ROW_CHECK_HALF, 1, color);
+}
+
+/// The two strokes of a check, each stepped out of `N + 1` discs of radius `r`, because the canvas
+/// has no diagonal thick-line primitive.
+fn check<const N: i32>(cv: &mut impl Surface, c: Point, k: i32, r: u32, color: u16) {
+    let (a, m, b) = ((c.x - k, c.y), (c.x - k / 3, c.y + k * 2 / 3), (c.x + k, c.y - k * 2 / 3));
+    for (p, q) in [(a, m), (m, b)] {
         for s in 0..=N {
-            let x = a.0 + (b.0 - a.0) * s / N;
-            let y = a.1 + (b.1 - a.1) * s / N;
-            cv.disc(Point::new(x, y), 1, color);
+            cv.disc(Point::new(p.0 + (q.0 - p.0) * s / N, p.1 + (q.1 - p.1) * s / N), r, color);
         }
     }
-    let k = ROW_CHECK_HALF;
-    seg(cv, (c.x - k, c.y), (c.x - k / 3, c.y + k * 2 / 3), color);
-    seg(cv, (c.x - k / 3, c.y + k * 2 / 3), (c.x + k, c.y - k * 2 / 3), color);
 }
 
 pub(crate) fn wrapped_line_pitch(font: Font) -> i32 {

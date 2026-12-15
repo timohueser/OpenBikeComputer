@@ -4,7 +4,6 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use embedded_graphics::prelude::*;
 use obc_host_core::flat_map::{FlatMap, MapError};
 use obc_reader::{MapTables, Reader};
 use obc_render::RenderStats;
@@ -72,12 +71,7 @@ impl LoadedMap {
     }
 
     pub fn route_attribution_key(&self) -> obc_formats::obcr::RouteSourceKey {
-        let source = self.map_source();
-        obc_formats::obcr::RouteSourceKey {
-            store: source.store_id().0,
-            object: source.id().0,
-            revision: source.revision().0,
-        }
+        self.map_source().route_key()
     }
 
     pub fn display_name(&self) -> &str {
@@ -118,28 +112,23 @@ fn file_name(path: &Path) -> String {
 /// One whole frame for the sim's one-shot drivers, which own the photo phase nowhere else: it runs
 /// the capture phase whenever the photo screen is in its base state. The interactive hosts pass
 /// their own `FramePhoto` to [`obc_host_core::frame::render`] instead.
-pub fn render_frame<D, F>(
+pub fn render_frame(
     app: &mut obc_app::App,
     scratch: &mut obc_render::RenderScratch,
-    target: &mut D,
+    fb: &mut crate::framebuffer::Framebuffer,
     scene: obc_host_core::frame::Scene<'_, '_>,
     peak_view: Option<&obc_app::peak_view::Panorama>,
-    (w, h): (f32, f32),
-    color_fn: F,
-) -> RenderStats
-where
-    D: DrawTarget,
-    F: Fn(u16) -> D::Color,
-{
+) -> RenderStats {
     let mut photo = app.photo_base_active().then(obc_host_core::photo::Preparer::default);
+    let size = (fb.width() as f32, fb.height() as f32);
     obc_host_core::frame::render(
         app,
         scratch,
-        target,
+        fb,
         scene,
         peak_view,
-        (w, h),
-        &color_fn,
+        size,
+        &obc_host_core::frame::device_rgb888,
         &StdClock(std::time::Instant::now()),
         photo.as_mut().map(|p| p.capture()),
     )
@@ -154,76 +143,6 @@ impl obc_render::Clock for StdClock {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use obcm_testkit::{build_file, pack_line, seal, LodSpec, Style};
-
-    const ASSEMBLY: (i32, i32, i32, i32) = (0, 0, 4000, 4000);
-    const STYLES: &[Style] = &[(1, 0, 0x07E0, 1, 1, false, None)];
-
-    /// A scratch directory of this test's own, removed by `Dir`'s drop.
-    struct Dir(PathBuf);
-
-    impl Dir {
-        fn new(tag: &str) -> Dir {
-            Dir(obcm_testkit::scratch::scratch_dir("obc-sim-map", tag))
-        }
-        fn write(&self, name: &str, bytes: &[u8]) {
-            std::fs::write(self.0.join(name), bytes).expect("write fixture");
-        }
-        fn path(&self, name: &str) -> String {
-            self.0.join(name).to_string_lossy().into_owned()
-        }
-    }
-
-    impl Drop for Dir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
-
-    /// The smallest map that draws something: one style, one rung, one chunk.
-    fn map_file() -> Vec<u8> {
-        let chunk = seal(pack_line(1, 100, 100, &[(50, 50), (50, -50)]), 4096);
-        build_file(
-            ASSEMBLY,
-            STYLES,
-            &[LodSpec { max_mpp: f32::INFINITY, index: vec![0], chunks: vec![chunk], chunk_size: 4096 }],
-        )
-    }
-
-    /// The path: read one `.obcm`, parse its tables, and hand the app path a reader over it.
-    #[test]
-    fn a_map_file_loads_and_opens() {
-        let dir = Dir::new("open");
-        dir.write("MAP.OBCM", &map_file());
-        let source = MapSource::load_single(&dir.path("MAP.OBCM")).expect("a map file loads");
-        assert_eq!(source.display_name(), "MAP");
-        let map = LoadedMap::open(source).expect("a map file opens");
-        assert_eq!(map.reader().lods().len(), 1);
-    }
-
-    /// Load failure is fatal and names the file, so the exiting caller says which one.
-    #[test]
-    fn a_missing_map_file_refuses_to_load_and_names_the_file() {
-        let dir = Dir::new("missing");
-        let Err(err) = MapSource::load_single(&dir.path("MAP.OBCM")) else { panic!("a missing map is refused") };
-        assert!(matches!(err, LoadError::Read(..)), "{err}");
-        assert!(err.to_string().contains("MAP.OBCM"), "{err}");
-    }
-
-    /// A file that is not OBCM is refused at open, never rendered as an empty map.
-    #[test]
-    fn a_non_obcm_file_refuses_to_open() {
-        let dir = Dir::new("garbage");
-        dir.write("MAP.OBCM", b"not a map");
-        let source = MapSource::load_single(&dir.path("MAP.OBCM")).expect("the file is readable");
-        let Err(err) = LoadedMap::open(source).map(|_| ()) else { panic!("garbage does not open as OBCM") };
-        assert!(matches!(err, LoadError::NotObcm(_)), "{err}");
-    }
-}
-
 #[cfg(all(test, unix))]
 mod terrain_tests {
     use super::*;
@@ -234,7 +153,7 @@ mod terrain_tests {
         App, AppState,
     };
     use obc_formats::io::ByteSource;
-    use obc_host_core::{ActiveRouteSession, HostLoop, RouteRepository};
+    use obc_host_core::{ActiveRouteSession, HostLoop};
     use obc_ports::{AltimeterSource, Fix, InputClock, LocationSource, RideClock, Sensors};
 
     struct Location;

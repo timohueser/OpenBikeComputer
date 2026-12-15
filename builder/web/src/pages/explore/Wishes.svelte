@@ -38,7 +38,9 @@
     <section>
         <h3>On the way</h3>
         <div class="wishes">
-            {#each [...passes, ...WAY_WISHES] as wish (wish)}{@render row(wish)}{/each}
+            {#each [...passes, ...WAY_WISHES] as wish (wish)}
+                {#if query.activity === 'hiking' || !['ridge', 'alpine'].includes(wish)}{@render row(wish)}{/if}
+            {/each}
         </div>
         <p class="hint"><Icon name="pin" size={14} />Or click a summit, hut or lake on the map.</p>
     </section>

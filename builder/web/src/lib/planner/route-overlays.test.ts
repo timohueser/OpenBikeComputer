@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { LineLayerSpecification, Map as MapLibreMap, MapMouseEvent } from 'maplibre-gl';
-import { networkScope, RouteOverlays, routeWebsite } from './route-overlays';
+import { RouteOverlays, routeWebsite } from './route-overlays';
 import { trailMarker } from './trail-markers';
 import { mapStyle, PLANNER_LINES } from './map-style';
 import { createPropertyExpression, v8, type StylePropertySpecification } from '@maplibre/maplibre-gl-style-spec';
@@ -181,12 +181,6 @@ it('hints at the route under a resting pointer, and takes clicks only on access 
     expect(view.hint).toHaveBeenLastCalledWith(null);
     view.layer.destroy();
     vi.useRealTimers();
-});
-
-it('names the reach of a cycling or a walking network', () => {
-    expect(networkScope({ network: 'rcn' })).toBe('Regional');
-    expect(networkScope({ network: 'iwn' })).toBe('International');
-    expect(networkScope({ network: '' })).toBe('');
 });
 
 it('only links valid route websites', () => {

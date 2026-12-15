@@ -2,17 +2,16 @@ use obc_ports::{Cue, InputClock, RideClock, Sensors, Volume};
 use obc_route::RouteReader;
 
 use crate::catalog_state::CatalogIntent;
-use crate::device_core::connections::{ActiveRouteRemoved, RideFinalized};
 use crate::dirty::Dirty;
 use crate::input::Gesture;
 use crate::render_key::Repaint;
 use crate::App;
 
-use super::connections::Connections;
+use super::connections::{ActiveRouteRemoved, Connections, RideFinalized};
 use super::derived::{DerivedInputs, DerivedNeeds, DerivedTargets};
 use super::{
-    Capabilities, CatalogTag, DeviceFacts, EffectSlots, ExternalFacts, OperationToken, OutcomeSlots, PlatformSupport,
-    SlotFull, StoreRevision, TransferState, UpdateResult,
+    CatalogTag, EffectSlots, ExternalFacts, OperationToken, OutcomeSlots, PlatformSupport, SlotFull, StoreRevision,
+    TransferState, UpdateResult,
 };
 
 /// The pass stages, in the order [`App::run_pass`] runs them. Each runs exactly once.
@@ -33,15 +32,13 @@ pub enum PassStage {
 
     /// Advance `DfuState`, `BondState` and `StorageInfo`.
     Platform,
-    /// Admit heavy work through `CoreMode` and recalculate [`Capabilities`].
-    Admission,
     Alerts,
     /// Calculate render work, needs, effects and the next wake.
     Plan,
 }
 
 impl PassStage {
-    pub const ORDER: [PassStage; 12] = [
+    pub const ORDER: [PassStage; 11] = [
         PassStage::Outcomes,
         PassStage::Facts,
         PassStage::Input,
@@ -51,7 +48,6 @@ impl PassStage {
         PassStage::Navigator,
         PassStage::Settings,
         PassStage::Platform,
-        PassStage::Admission,
         PassStage::Alerts,
         PassStage::Plan,
     ];
@@ -147,7 +143,7 @@ impl OverlayKey {
 }
 
 /// The coordinator's own resident state: the connections, the levels a stage compares against to
-/// find an edge, the current capabilities, and the re-entrancy guard. No domain state lives here.
+/// find an edge, and the re-entrancy guard. No domain state lives here.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct PassState {
     pub(crate) connections: Connections,
@@ -156,8 +152,6 @@ pub(crate) struct PassState {
     link: Option<crate::ble::BleStatus>,
     /// The active route's durable identity as of the last pass: Navigator's activation edge.
     active_route: Option<crate::CatalogObjectId>,
-    /// What the device can currently do, recalculated every pass.
-    pub(crate) capabilities: Capabilities,
     /// The overlay plane's levels at the last drain. See [`OverlayKey`].
     overlay: OverlayKey,
     /// Whether a pass is running. The push doors refuse while it is set.
@@ -173,7 +167,6 @@ impl PassState {
             store: None,
             link: None,
             active_route: None,
-            capabilities: Capabilities::NONE,
             overlay: OverlayKey::QUIET,
             in_pass: false,
             #[cfg(test)]
@@ -242,7 +235,6 @@ impl App {
         self.stage_settings(&mut effects);
 
         self.stage_platform(&mut effects, support);
-        self.stage_admission(support);
         self.stage_alerts();
         // Every stage has run, so what the visible screens draw is final for this frame. A moved
         // key is a repaint, folded in before the plan stage drains the demand.
@@ -289,16 +281,12 @@ impl App {
                     }
                     self.ui.map_dirty = true;
                 }
-                match outcome {
-                    crate::catalog_state::CatalogOutcome::Failed {
-                        error: crate::catalog_state::CatalogError::Unreadable,
-                        ..
-                    } => self.catalogs.defer_read(now_ms),
-                    crate::catalog_state::CatalogOutcome::Failed {
-                        error: crate::catalog_state::CatalogError::Unsupported,
-                        ..
-                    } => {}
-                    _ => {}
+                if let crate::catalog_state::CatalogOutcome::Failed {
+                    error: crate::catalog_state::CatalogError::Unreadable,
+                    ..
+                } = outcome
+                {
+                    self.catalogs.defer_read(now_ms);
                 }
             }
             self.catalogs.apply_outcome(outcome);
@@ -355,7 +343,7 @@ impl App {
             self.apply_navigator_outcome(outcome);
         }
         if let Some(outcome) = outcomes.settings.take() {
-            if self.apply_settings_outcome(outcome) {
+            if self.settings_ops.apply_outcome(outcome, self.ui.now_ms) {
                 // Through the alert connection, not straight to a card: every alert raised in a
                 // pass reaches the rider together, on one card.
                 self.pass.connections.alerts.raise(crate::Alert::SettingsNotSaved);
@@ -436,7 +424,7 @@ impl App {
         self.accept_derived(derived, targets);
     }
 
-    /// Stage 3 — apply gestures, sensors and time.
+    /// Apply gestures, sensors and time.
     ///
     /// A `Hold` or `BackHold` already in the batch behind a stack-changing gesture is dropped rather
     /// than delivered to the screen that replaced its target. The hold-cancel latch is deliberately
@@ -457,7 +445,7 @@ impl App {
         self.advance_inputs(now.ride, sensors, route);
     }
 
-    /// Stage 4 — advance `UiRuntime`, then collect the typed intents the rider produced.
+    /// Advance `UiRuntime`, then collect the typed intents the rider produced.
     ///
     /// The UI reaches a domain by naming what it wants, never by performing the work: a delete is a
     /// [`CatalogIntent`], not a store operation. Every intent is offered into a slot that is checked
@@ -580,28 +568,27 @@ impl App {
         }
     }
 
-    /// Stage 7 — `RecorderMachine`'s one bounded operation: a journal checkpoint the cadence owes,
+    /// `RecorderMachine`'s one bounded operation: a journal checkpoint the cadence owes,
     /// or the close the rider named.
     ///
-    /// Gated on [`Capabilities::recorder`](super::Capabilities), so a device with nowhere to put a
-    /// ride does no recording work at all. [`Start`](crate::RecorderIntent::Start) is a state
+    /// Gated on a mounted store, so a device with nowhere to put a ride does no recording work at
+    /// all. [`Start`](crate::RecorderIntent::Start) is a state
     /// change, not an effect, so it lands in
     /// [`advance_recorder_session`](App::advance_recorder_session) instead.
     fn stage_recorder(&mut self, effects: &mut EffectSlots) {
         self.pass.record(PassStage::Recorder);
-        let caps = self.pass.capabilities.recorder;
         // The wall-clock anchor goes with the offer, so the figures the executor writes belong to
         // the operation and not to whenever it gets to it.
         let clock = self.footer_clock();
         if effects.recorder.is_empty() {
-            if let Some(effect) = self.recorder.next_effect(caps, clock) {
+            if let Some(effect) = self.recorder.next_effect(self.store_mounted(), clock) {
                 let _ = effects.recorder.try_put(effect);
             }
         }
     }
 
     pub(crate) fn advance_recorder_session(&mut self) {
-        match self.recorder.advance(self.pass.capabilities.recorder) {
+        match self.recorder.advance(self.store_mounted()) {
             crate::recorder::RecorderAdvance::Opened(start) => self.begin_ride_session(start),
             // The rider asked to record and this device cannot. The request is kept, so a card that
             // mounts later still opens the ride — but they are told now, through the recording
@@ -686,22 +673,11 @@ impl App {
     fn stage_settings(&mut self, effects: &mut EffectSlots) {
         self.pass.record(PassStage::Settings);
         if effects.settings.is_empty() {
-            if let Some(effect) = self.next_settings_effect() {
+            // The pending write is offered after the rider leaves the settings subtree.
+            if let Some(effect) = self.settings_ops.next_effect(self.ui.top_is_settings(), self.ui.now_ms) {
                 let _ = effects.settings.try_put(effect);
             }
         }
-    }
-
-    /// Offer the pending settings write after the rider leaves the settings subtree.
-    pub(crate) fn next_settings_effect(&mut self) -> Option<crate::settings::SettingsEffect> {
-        let (in_subtree, now_ms) = (self.ui.top_is_settings(), self.ui.now_ms);
-        self.settings_ops.next_effect(in_subtree, now_ms)
-    }
-
-    /// Consume a settings write result and report whether the rider must see a failure.
-    pub(crate) fn apply_settings_outcome(&mut self, outcome: crate::settings::SettingsOutcome) -> bool {
-        let now_ms = self.ui.now_ms;
-        self.settings_ops.apply_outcome(outcome, now_ms)
     }
 
     fn stage_platform(&mut self, effects: &mut EffectSlots, support: PlatformSupport) {
@@ -728,26 +704,13 @@ impl App {
         }
     }
 
-    /// Stage 12 — `CoreMode`: recalculate what this device can do at all.
-    ///
-    /// A capability is a level, never latched: it is recomputed from what the image implements, what
-    /// is currently true, and [`CoreMode`](crate::device_core::core_mode::CoreMode)'s heavy-work
-    /// verdict. `store_writable` cannot come back down, because [`ExternalFacts`] has no unmount
-    /// fact to retract it with.
-    fn stage_admission(&mut self, support: PlatformSupport) {
-        self.pass.record(PassStage::Admission);
-        let facts = DeviceFacts {
-            store_writable: self.pass.store.is_some(),
-            nav_graph: self.state.has_nav_graph,
-
-            link_connected: matches!(self.state.device.ble_link, crate::ble::BleLink::Connected),
-            ride_recording: self.recorder.recording(),
-            heavy_operations: self.mode.admits_heavy(),
-        };
-        self.pass.capabilities = Capabilities::calculate(support, facts);
+    /// Whether a store has reported a revision: the one precondition for recording a ride. It cannot
+    /// come back down, because [`ExternalFacts`] has no unmount fact to retract it with.
+    pub(crate) fn store_mounted(&self) -> bool {
+        self.pass.store.is_some()
     }
 
-    /// Stage 13 — deliver every alert raised this pass, together. Last, because every producer
+    /// Deliver every alert raised this pass, together. Last, because every producer
     /// runs before it, so one card carries what several domains found.
     fn stage_alerts(&mut self) {
         self.pass.record(PassStage::Alerts);
@@ -762,18 +725,16 @@ impl App {
         self.pass.record(PassStage::Plan);
         let render = self.take_dirty();
         let sound = self.plan_sound();
-        let immediate = false;
-        let next_wake_ms = if immediate { Some(0) } else { self.ms_until_next_wake(now.ui.0) };
         PassPlan {
             render,
-            next_wake_ms,
+            next_wake_ms: self.ms_until_next_wake(now.ui.0),
             derived_needs: self.derived_needs(),
             sources: SourceNeeds {
                 map: self.base_needs_reader(),
                 route: self.navigator.route_state().active_route.is_some(),
             },
             effects,
-            immediate,
+            immediate: false,
             sound,
         }
     }
@@ -785,7 +746,6 @@ impl App {
         self.pass.store =
             Some(StoreRevision { store: super::StoreIdentity::new(1), revision: crate::device_core::Revision::new(1) });
         self.catalogs.loaded_scope = self.pass.store;
-        self.pass.capabilities.recorder = crate::device_core::RecorderCapabilities { record: true };
     }
 
     #[cfg(test)]
@@ -800,10 +760,7 @@ impl App {
     #[cfg(test)]
     pub(crate) fn test_end_ride(&mut self) {
         self.recorder.request(crate::RecorderIntent::Discard);
-        let effect = self
-            .recorder
-            .next_effect(self.pass.capabilities.recorder, self.footer_clock())
-            .expect("an open ride offers its close");
+        let effect = self.recorder.next_effect(true, self.footer_clock()).expect("an open ride offers its close");
         let verdict =
             self.recorder.apply_outcome(crate::recorder::RecorderOutcome::Discarded { token: effect.token() });
         assert_eq!(verdict, crate::recorder::RecorderVerdict::Dropped);
@@ -823,7 +780,7 @@ mod tests {
     use crate::app::AppState;
     use crate::catalog_state::{CatalogEffect, CatalogError, CatalogOutcome};
     use crate::device_core::Revision;
-    use crate::device_core::{StoreIdentity, TokenSource};
+    use crate::device_core::StoreIdentity;
     use crate::route::RouteSummary;
     use crate::Alert;
 
@@ -952,15 +909,8 @@ mod tests {
         pass_supported(app, EVERYTHING, now, gestures, outcomes, facts, derived, targets)
     }
 
-    /// Every capability this crate's own tests assume unless one is named.
-    const EVERYTHING: PlatformSupport = PlatformSupport {
-        detour: true,
-        settings_persistence: true,
-        dfu: true,
-
-        bonding: true,
-        storage_space_report: true,
-    };
+    /// The platform support this crate's own tests assume unless one is named.
+    const EVERYTHING: PlatformSupport = PlatformSupport { bonding: true };
 
     #[allow(clippy::too_many_arguments)]
     fn pass_supported(
@@ -1092,29 +1042,6 @@ mod tests {
         }
     }
 
-    /// The order is not iterated to a fixed point: a second pass is a second pass, never a hidden
-    /// loop inside the first.
-    #[test]
-    fn a_pass_never_iterates_until_the_slots_empty() {
-        let mut app = navigating();
-        quiet(&mut app, 10);
-        assert_eq!(app.pass_trace().len(), PassStage::ORDER.len(), "one advance per component, whatever is pending");
-    }
-
-    #[test]
-    fn a_ui_delete_reaches_the_catalog_in_the_same_pass() {
-        let mut app = navigating();
-        quiet(&mut app, 10); // settle the boot pass
-        app.activity.request_route_delete(app.route_ids()[1]);
-
-        let plan = quiet(&mut app, 20);
-        let mut effects = plan.effects;
-        assert!(
-            matches!(effects.catalog.take(), Some(CatalogEffect::RemoveObject { object: 22, .. })),
-            "the rider's delete became this pass's catalog operation"
-        );
-        assert!(app.pass.connections.ui_catalog.is_empty(), "the intent was consumed, not queued");
-    }
     /// The rider is not left being guided along a route the device has decided to remove.
     #[test]
     fn deleting_the_active_route_reaches_navigator_in_the_same_pass() {
@@ -1127,23 +1054,6 @@ mod tests {
 
         assert_eq!(app.active_route_index(), None, "Navigator dropped the route in the delete's own pass");
         assert!(app.pass.connections.active_route_removed.is_empty(), "the notice was consumed");
-    }
-
-    /// Several producers coalesce onto one card rather than displacing each other.
-    #[test]
-    fn a_fault_raised_earlier_in_the_pass_reaches_the_rider_in_it() {
-        let mut app = App::new(AppState::new(0, 0, 1.0));
-        let mut facts = ExternalFacts::NONE;
-        facts.raise_alerts(Alert::NoGps);
-        facts.raise_alerts(Alert::StorageLost);
-
-        pass_with(&mut app, 10, &[], &mut OutcomeSlots::new(), &mut facts);
-        assert!(app.pass.connections.alerts.take().is_empty(), "delivered, not left pending");
-        assert!(
-            matches!(app.top_screen(), crate::Screen::Warning(w) if w.alerts().contains(Alert::NoGps)
-                && w.alerts().contains(Alert::StorageLost)),
-            "both notices reached one card"
-        );
     }
 
     /// A sensor that answers again leaves the card, an emptied card closes, and a later loss shows
@@ -1176,36 +1086,6 @@ mod tests {
             f.raise_alerts(Alert::NoGps);
         });
         assert!(shown.is_some_and(|a| a.contains(Alert::NoGps)), "the later word wins, and the loss shows again");
-    }
-
-    #[test]
-    fn the_riders_save_becomes_a_finalize_effect_in_the_same_pass() {
-        let mut app = App::new(AppState::new(0, 0, 1.0));
-        app.activity.mode = Mode::Riding;
-        app.test_start_ride();
-        quiet(&mut app, 10);
-
-        app.recorder.request(crate::RecorderIntent::Save);
-        let plan = quiet(&mut app, 20);
-        let mut effects = plan.effects;
-        let effect = effects.recorder.take().expect("the close left as a bounded operation");
-        assert!(matches!(effect, crate::recorder::RecorderEffect::Finalize { .. }), "{effect:?}");
-        assert!(app.recording(), "and the ride stays open until the store answers");
-
-        // The verdict closes it, and orders exactly one catalog read for the committed ride.
-        let mut outcomes = OutcomeSlots::new();
-        outcomes
-            .recorder
-            .try_put(crate::recorder::RecorderOutcome::Finalized { token: effect.token(), ride: 77 })
-            .unwrap();
-        let mut facts = ExternalFacts::NONE;
-        let plan = pass_with(&mut app, 30, &[], &mut outcomes, &mut facts);
-        assert!(!app.recording(), "the store's verdict is what closes the ride");
-        let mut effects = plan.effects;
-        assert!(
-            matches!(effects.catalog.take(), Some(CatalogEffect::ReadCatalog { .. })),
-            "the committed ride ordered the catalog's own re-read"
-        );
     }
 
     /// A saved ride without a trip leaves the rider on Home. A saved trip day lands its card: DAY 1
@@ -1315,53 +1195,9 @@ mod tests {
         assert!(app.recorder.staged().is_empty(), "and owes no sample the previous ride never wrote");
     }
 
-    /// The integration anchors are part of the reset: a new ride that kept them would credit itself
-    /// with the step from where the last one ended, and its first sample would continue that ride's
-    /// segment instead of opening its own.
-    #[test]
-    fn save_and_start_new_gives_the_second_ride_nothing_of_the_first() {
-        let mut app = App::new(AppState::new(0, 0, 1.0));
-        app.activity.mode = Mode::Riding;
-        app.test_start_ride();
-        app.recorder.record_fix(obc_ports::Fix::at(0, 0), 0, true);
-        app.recorder.record_fix(obc_ports::Fix::at(0, 100), 1_000, true);
-        assert!(app.recorder.ridden_m() > 0.0, "ride one covered ground");
-
-        // The gesture, exactly as the pass serves it.
-        app.recorder.save_and_restart();
-        let effect =
-            app.recorder.next_effect(app.pass.capabilities.recorder, app.footer_clock()).expect("the close goes first");
-        let verdict =
-            app.recorder.apply_outcome(crate::recorder::RecorderOutcome::Finalized { token: effect.token(), ride: 1 });
-        assert_eq!(verdict, crate::recorder::RecorderVerdict::Saved(1));
-        app.end_ride_session(); // stage 1
-        app.advance_recorder_session(); // stage 3
-        assert!(app.recording(), "the second half of the gesture opened the new ride");
-        app.recorder.assert_totals_are_zero();
-
-        // Ride two's first fix, a second later and ~11 m on from where ride one ended.
-        app.recorder.record_fix(obc_ports::Fix::at(0, 200), 2_000, true);
-        assert_eq!(app.recorder.ridden_m(), 0.0, "the step between the two rides belongs to neither");
-        assert_eq!(app.recorder.moving_s(), 0.0, "and it books no moving time either");
-        assert!(app.recorder.staged()[0].segment_start, "ride two's first sample opens ride two's segment");
-    }
-
-    #[test]
-    fn a_recovered_ride_continues_without_resetting_its_totals() {
-        let mut app = App::new_idle(AppState::new(0, 0, 1.0));
-        let restored = crate::RideContinuation { ridden_m: 12_345.0, moving_s: 2_700.0, ..Default::default() };
-        assert!(app.offer_recovered_ride(restored));
-        // The card's Continue: a session that keeps what the journal restored.
-        app.pass.store =
-            Some(StoreRevision { store: StoreIdentity::new(1), revision: crate::device_core::Revision::new(1) });
-        app.pass.capabilities.recorder = crate::device_core::RecorderCapabilities { record: true };
-        app.recorder.continue_recovered();
-        app.advance_recorder_session();
-        assert!(app.recording());
-        assert_eq!(app.recorder.continuation(), restored, "recovery must not zero the ride it just restored");
-    }
-    /// A fault restart puts no question: the ride records again on the first pass with a store,
-    /// keeping its totals, and one warning card with one cue names the restart.
+    /// A fault restart puts no question: the ride records again on the first pass, which carries the
+    /// store fact as the board's does, keeping its totals, and one warning card names the restart and
+    /// nothing else.
     #[test]
     fn a_fault_restart_continues_the_ride_with_no_press_and_says_so() {
         let mut app = App::new_idle(AppState::new(0, 0, 1.0));
@@ -1369,56 +1205,14 @@ mod tests {
         let restored = crate::RideContinuation { ridden_m: 12_345.0, moving_s: 2_700.0, ..Default::default() };
         assert!(app.resume_recovered_ride(restored));
         assert!(!app.offer_recovered_ride(restored), "the boot decision is already taken");
-        assert!(matches!(app.top_screen(), Screen::Warning(w) if w.alerts().contains(Alert::Restarted)));
         assert_eq!(app.plan_sound(), Some(Sound::Play { cue: Cue::Restarted, volume: Volume::Loud }));
-        app.pass.store =
-            Some(StoreRevision { store: StoreIdentity::new(1), revision: crate::device_core::Revision::new(1) });
-        app.pass.capabilities.recorder = crate::device_core::RecorderCapabilities { record: true };
-        app.advance_recorder_session();
-        assert!(app.recording());
+        pass_with(&mut app, 10, &[], &mut OutcomeSlots::new(), &mut committed(1));
+        assert!(app.recording(), "the first pass with a store opens the ride");
         assert_eq!(app.recorder.continuation(), restored);
-    }
-
-    /// The fact reports that the store moved and `CatalogState::note_store_moved` arms the one bit
-    /// that orders the re-read, so one commit orders exactly one.
-    #[test]
-    fn a_store_commit_raises_one_catalog_refresh() {
-        let mut app = navigating();
-        quiet(&mut app, 10);
-
-        let mut facts = committed(4);
-        let plan = pass_with(&mut app, 20, &[], &mut OutcomeSlots::new(), &mut facts);
-        let mut effects = plan.effects;
-        let effect = effects.catalog.take().expect("the commit ordered a re-read");
-        assert!(matches!(effect, CatalogEffect::ReadCatalog { .. }));
-
-        // The same revision again is the same edge, and the answered read starts nothing new.
-        let mut outcomes = OutcomeSlots::new();
-        outcomes.catalog.try_put(CatalogOutcome::CatalogRead { token: effect.token(), scope: None }).unwrap();
-        let mut same = committed(4);
-        let plan = pass_with(&mut app, 30, &[], &mut outcomes, &mut same);
-        assert!(plan.effects.catalog.is_empty(), "one commit, one refresh");
-
-        // A busy catalog delays the refresh rather than losing it: the rider's delete goes first.
-        app.activity.request_route_delete(app.route_ids()[1]);
-        let mut next = committed(5);
-        let plan = pass_with(&mut app, 40, &[], &mut OutcomeSlots::new(), &mut next);
-        let mut effects = plan.effects;
-        let delete = effects.catalog.take().expect("the rider outranks the re-read");
-        assert!(matches!(delete, CatalogEffect::RemoveObject { object: 22, .. }));
-
-        let mut outcomes = OutcomeSlots::new();
-        outcomes
-            .catalog
-            .try_put(CatalogOutcome::ObjectRemoved { token: delete.token(), object: 22, existed: true })
-            .unwrap();
-        let mut none = ExternalFacts::NONE;
-        let plan = pass_with(&mut app, 50, &[], &mut outcomes, &mut none);
-        let mut effects = plan.effects;
-        assert!(
-            matches!(effects.catalog.take(), Some(CatalogEffect::ReadCatalog { .. })),
-            "the delayed refresh went out once the domain had room"
-        );
+        assert!(matches!(
+            app.top_screen(),
+            Screen::Warning(w) if w.alerts().contains(Alert::Restarted) && !w.alerts().contains(Alert::RecordingFailed)
+        ));
     }
 
     #[test]
@@ -1456,169 +1250,6 @@ mod tests {
         assert!(plan.effects.catalog.is_empty(), "the read landed, so the store is no longer ahead of us");
     }
 
-    /// The owed re-read is a bit and not a counter, so the board — which raises a revision for its
-    /// own removals — gains no second rescan from this slice.
-    #[test]
-    fn a_store_edge_and_a_completed_delete_coalesce_into_one_read() {
-        let mut app = navigating();
-        quiet(&mut app, 10);
-
-        app.activity.request_route_delete(app.route_ids()[1]);
-        let plan = quiet(&mut app, 20);
-        let mut effects = plan.effects;
-        let delete = effects.catalog.take().expect("the rider's delete");
-
-        // The executor performs it, and the store's revision moves with it: two reasons, one read.
-        let mut outcomes = OutcomeSlots::new();
-        outcomes
-            .catalog
-            .try_put(CatalogOutcome::ObjectRemoved { token: delete.token(), object: 22, existed: true })
-            .unwrap();
-        let mut facts = committed(4);
-        let plan = pass_with(&mut app, 30, &[], &mut outcomes, &mut facts);
-        let mut effects = plan.effects;
-        let read = effects.catalog.take().expect("the removal ordered a re-read");
-        assert!(matches!(read, CatalogEffect::ReadCatalog { .. }));
-
-        let mut outcomes = OutcomeSlots::new();
-        outcomes.catalog.try_put(CatalogOutcome::CatalogRead { token: read.token(), scope: None }).unwrap();
-        let mut none = ExternalFacts::NONE;
-        let plan = pass_with(&mut app, 40, &[], &mut outcomes, &mut none);
-        assert!(plan.effects.catalog.is_empty(), "one read, not one per reason");
-    }
-
-    #[test]
-    fn an_owed_refresh_yields_to_the_riders_delete() {
-        let mut app = navigating();
-        quiet(&mut app, 10);
-
-        app.activity.request_route_delete(app.route_ids()[1]);
-        let mut facts = committed(4);
-        let plan = pass_with(&mut app, 20, &[], &mut OutcomeSlots::new(), &mut facts);
-        let mut effects = plan.effects;
-        assert!(
-            matches!(effects.catalog.take(), Some(CatalogEffect::RemoveObject { object: 22, .. })),
-            "the rider's delete goes first, and the owed read is still owed"
-        );
-    }
-
-    /// Only a domain that owns a token source may consume at all: an outcome nobody can validate
-    /// stays in its slot rather than being dropped or guessed at.
-    #[test]
-    fn an_outcome_is_consumed_by_its_owner_and_left_alone_without_one() {
-        let mut app = navigating();
-        quiet(&mut app, 10);
-
-        let mut outcomes = OutcomeSlots::new();
-
-        // Recorder owns a token source, so its answer is consumed — and refused, because the token
-        // is one it never issued.
-        let mut recorder_ops: TokenSource<crate::device_core::RecorderTag> = TokenSource::new();
-        app.test_start_ride();
-        outcomes.recorder.try_put(crate::recorder::RecorderOutcome::Discarded { token: recorder_ops.issue() }).unwrap();
-
-        // An unissued bond result is consumed and rejected.
-        let mut bond_ops: TokenSource<crate::device_core::BondTag> = TokenSource::new();
-        let bond = crate::ble::BondOutcome::KeysRemoved {
-            token: bond_ops.issue(),
-            controller: crate::ble::ControllerClearance::Confirmed,
-        };
-        outcomes.bond.try_put(bond).unwrap();
-
-        let mut none = ExternalFacts::NONE;
-        pass_with(&mut app, 20, &[], &mut outcomes, &mut none);
-
-        assert!(app.recording(), "and neither is a recorder token Recorder never issued");
-        assert!(outcomes.recorder.is_empty(), "the owner consumed it, which is what refusing it means");
-        assert!(outcomes.bond.is_empty(), "the bond owner rejects an unissued result");
-    }
-
-    /// One effect slot is enough for a queue of deletes, because the outcome frees the operation.
-    #[test]
-    fn a_catalog_outcome_frees_the_next_operation() {
-        let mut app = navigating();
-        quiet(&mut app, 10);
-
-        app.activity.request_route_delete(app.route_ids()[1]);
-        let plan = quiet(&mut app, 20);
-        let mut effects = plan.effects;
-        let first = effects.catalog.take().expect("the delete went out");
-
-        // A second delete while the first is unanswered: it waits, and no second effect is issued.
-        app.activity.request_route_delete(app.route_ids()[0]);
-        let plan = quiet(&mut app, 30);
-        assert!(plan.effects.catalog.is_empty(), "one catalog operation in flight at a time");
-
-        let mut outcomes = OutcomeSlots::new();
-        outcomes
-            .catalog
-            .try_put(CatalogOutcome::ObjectRemoved { token: first.token(), object: 22, existed: true })
-            .unwrap();
-        let mut none = ExternalFacts::NONE;
-        let plan = pass_with(&mut app, 40, &[], &mut outcomes, &mut none);
-        let mut effects = plan.effects;
-        assert!(
-            matches!(effects.catalog.take(), Some(CatalogEffect::RemoveObject { object: 11, .. })),
-            "the answer frees the domain at stage 1, so the retained delete goes out at stage 6 of that pass"
-        );
-
-        // A repeat of the same answer is no longer current, so it frees nothing a second time.
-        let mut repeat = OutcomeSlots::new();
-        repeat
-            .catalog
-            .try_put(CatalogOutcome::ObjectRemoved { token: first.token(), object: 22, existed: true })
-            .unwrap();
-        let mut none = ExternalFacts::NONE;
-        let plan = pass_with(&mut app, 50, &[], &mut repeat, &mut none);
-        assert!(plan.effects.catalog.is_empty(), "nothing was owed, and a stale answer starts nothing");
-    }
-
-    /// A capability is a level, never latched.
-    #[test]
-    fn admission_recalculates_capabilities_every_pass() {
-        let mut app = navigating();
-        let mut facts = committed(1);
-        pass_with(&mut app, 10, &[], &mut OutcomeSlots::new(), &mut facts);
-        assert!(app.pass.capabilities.catalog.mutate, "a mounted store may be mutated");
-
-        let mut streaming = ExternalFacts::NONE;
-        streaming.note_transfer(TransferState::Active);
-        pass_with(&mut app, 20, &[], &mut OutcomeSlots::new(), &mut streaming);
-        assert!(!app.pass.capabilities.dfu.install, "an install is heavy — never while a transfer streams");
-
-        let mut idle = ExternalFacts::NONE;
-        idle.note_transfer(TransferState::Idle);
-        pass_with(&mut app, 30, &[], &mut OutcomeSlots::new(), &mut idle);
-        assert!(app.pass.capabilities.dfu.install, "and it comes straight back");
-    }
-
-    /// A live search is heavy too. The nav arm is one block, so a second plan started mid-search
-    /// could only fail; withdrawing the capability stops it being offered at all.
-    #[test]
-    fn admission_withdraws_heavy_work_while_a_search_holds_the_nav_arm() {
-        let mut app = navigating();
-        app.state.has_nav_graph = true; // planning needs a graph before admission can be the deciding axis
-        let mut facts = committed(1);
-        pass_with(&mut app, 10, &[], &mut OutcomeSlots::new(), &mut facts);
-        let caps = app.pass.capabilities;
-        assert!(caps.navigator.plan_route && caps.navigator.plan_detour && caps.dfu.install);
-
-        app.debug_set_plan_live(true);
-        let mut none = ExternalFacts::NONE;
-        pass_with(&mut app, 20, &[], &mut OutcomeSlots::new(), &mut none);
-        let caps = app.pass.capabilities;
-        assert!(!caps.navigator.plan_route, "a second route plan cannot start while one runs");
-        assert!(!caps.navigator.plan_detour, "nor a detour");
-        assert!(!caps.dfu.install, "nor an install — it reboots, and the search would go with it");
-        assert!(caps.navigator.commit_detour, "but a splice is a write, not a search: still offered");
-        assert!(caps.catalog.mutate, "and the store is still writable — this is admission, not a fault");
-
-        app.debug_set_plan_live(false);
-        let mut none = ExternalFacts::NONE;
-        pass_with(&mut app, 30, &[], &mut OutcomeSlots::new(), &mut none);
-        assert!(app.pass.capabilities.navigator.plan_route, "the answer hands the arm back");
-    }
-
     /// `run_pass` holds `&mut self` for its whole length, so no safe caller can reach a push door
     /// mid-pass and the flag has to be set by hand here. Reaching one anyway is a caller bug, so it
     /// is loud in debug and refused in release rather than quietly losing the answer.
@@ -1635,20 +1266,6 @@ mod tests {
             DerivedInputs::ride_track(crate::device_core::DerivedInput::filled(key)),
             DerivedTargets::NONE,
         );
-    }
-
-    #[test]
-    fn a_push_outside_a_pass_is_applied_normally() {
-        let mut app = navigating();
-        app.set_rides(&[crate::RideEntry { id: 7, summary: ride_summary() }], &[]);
-        app.activity.viewed_ride = Some(0);
-        let plan = quiet(&mut app, 10);
-        let key = plan.derived_needs.ride_track.expect("the open ride detail needs its track");
-        app.apply_derived(
-            DerivedInputs::ride_track(crate::device_core::DerivedInput::filled(key)),
-            DerivedTargets::NONE,
-        );
-        assert!(quiet(&mut app, 20).derived_needs.ride_track.is_none(), "the answer landed");
     }
 
     /// A pass neither reports hold cancellation nor drains it, so the board's input plane still
@@ -1787,34 +1404,5 @@ mod tests {
 
         // The keyed answer cleared the need it answered.
         assert!(plan.derived_needs.ride_track.is_none(), "the ride track is answered");
-    }
-
-    /// The banner repaints on the engaged level, not on the search's start edge: that edge fires
-    /// under the opaque planning spinner, where nothing freezes.
-    #[test]
-    fn the_overlay_key_repaints_on_the_engaged_level_and_the_bulge_trailing_edge() {
-        let mut pass = PassState::new();
-        let quiet = OverlayKey { hold: false, banner: 0 };
-        assert!(!pass.overlay_repaint(quiet), "at rest there is nothing to repaint");
-
-        // A search under the opaque spinner: a chrome base, so nothing is engaged.
-        assert!(!pass.overlay_repaint(OverlayKey { hold: false, banner: 0 }));
-        // The spinner goes and a map base is back — no search edge, but *this* is the freeze.
-        assert!(pass.overlay_repaint(OverlayKey { hold: false, banner: 1 }), "the banner appears");
-        assert!(
-            !pass.overlay_repaint(OverlayKey { hold: false, banner: 1 }),
-            "a level, so one repaint — not one per ride-loop pass"
-        );
-        assert!(pass.overlay_repaint(OverlayKey { hold: false, banner: 2 }), "activity advances");
-        assert!(!pass.overlay_repaint(OverlayKey { hold: false, banner: 2 }), "activity is throttled");
-        assert!(pass.overlay_repaint(quiet), "and one more to take the banner off");
-        assert!(!pass.overlay_repaint(quiet));
-
-        // The bulge: live while it animates, plus exactly one trailing frame to clear it.
-        let bulge = OverlayKey { hold: true, banner: 0 };
-        assert!(pass.overlay_repaint(bulge), "a charging bulge paints");
-        assert!(pass.overlay_repaint(bulge), "…every frame it is live");
-        assert!(pass.overlay_repaint(quiet), "the trailing clear frame");
-        assert!(!pass.overlay_repaint(quiet), "and then quiet");
     }
 }

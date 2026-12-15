@@ -72,7 +72,7 @@ pub(crate) use arrival::ArrivalView;
 pub use assistant::AssistantScreen;
 pub use climb::ClimbScreen;
 pub(crate) use context_drawer::ContextFacts;
-pub use context_drawer::{ContextDrawerScreen, ContextMenu, ContextValue};
+pub use context_drawer::{ContextDrawerScreen, ContextMenu};
 pub use day_done::DayDoneScreen;
 pub(crate) use day_done::RideTotals;
 pub use detour::{DetourPreviewScreen, DetourScreen};
@@ -106,7 +106,7 @@ pub use poi_list::{PoiListScreen, PoiScratch};
 /// one and a retune cannot leave that helper acting mid-slide.
 #[cfg(test)]
 pub(crate) use quick_drawer::OPEN_MS as QUICK_OPEN_MS;
-pub use quick_drawer::{QuickDrawerScreen, BRIGHTNESS_LEVELS, BRIGHTNESS_MAX};
+pub use quick_drawer::{QuickDrawerScreen, BRIGHTNESS_MAX};
 pub use ride_control::RideControl;
 pub use ride_detail::RideDetailScreen;
 pub use ride_recovery::{RecoveryMode, RideRecoveryScreen};
@@ -129,7 +129,6 @@ pub use start_away::StartAwayScreen;
 pub use statistics::StatisticsScreen;
 pub use trip_delete::TripDeleteScreen;
 mod whats_next;
-pub use poi_display::OFF_ROUTE_HINT_M;
 /// The wait spinner's dirty disc is part of the host-facing repaint contract
 /// (`ScreenTick::region`), so it is re-exported for the integration tests that pin it. In-crate
 /// callers still import `vocab::spinner`.
@@ -187,18 +186,16 @@ pub(crate) fn base_screen(stack: &Stack) -> Option<&Screen> {
     stack.get(base_index(stack))
 }
 
-/// Nothing lands on top of a drawer: take any open sheet off the top of `stack`, and report whether
-/// one was there. Called wherever an ordinary screen arrives. A host card burying a sheet would
+/// Nothing lands on top of a drawer: take any open sheet off the top of `stack`. Called wherever an
+/// ordinary screen arrives. A host card burying a sheet would
 /// strand it, so every arrival passes through here.
-pub(crate) fn close_drawers(stack: &mut Stack) -> bool {
+pub(crate) fn close_drawers(stack: &mut Stack) {
     // The guard for the powering-off frame belongs in the caller: refusing to pop here would leave
     // the sheet under whatever lands, so `land` refuses the card outright instead.
     debug_assert!(!powering_off(stack), "a card must not land on a device that is switching off");
-    let had = stack.last().is_some_and(|top| top.is_overlay());
     while stack.last().is_some_and(|top| top.is_overlay()) {
         stack.pop();
     }
-    had
 }
 
 /// Apply a [`Transition`] to the stack. The root is never popped, so `back`
@@ -245,9 +242,24 @@ pub fn apply(stack: &mut Stack, t: Transition) {
     }
 }
 
+/// Work a screen requests from App after its stack transition, within this gesture.
+#[derive(Clone, Copy)]
+pub(crate) enum Action {
+    None,
+    FindPlace,
+    WhatsNext,
+    EasierRoutes,
+    Landmarks,
+    Help,
+    Visit,
+    Easier(crate::easier::Action),
+    Find(crate::find_place::Action),
+}
+
 /// Logic context handed to [`Screen::handle`]: the mutable app state a screen adjusts. The render
 /// half is [`Render`].
 pub struct Ctx<'a> {
+    pub(crate) action: Action,
     pub find: &'a mut crate::find_place::FindState,
     pub landmarks: &'a mut crate::landmarks::Landmarks,
     pub ahead: &'a mut crate::whats_next::AheadState,
@@ -310,8 +322,8 @@ impl Ctx<'_> {
 
     /// The base facts a context row's availability and value read, from an input context. The same
     /// answer [`Render::context_facts`] gives the frame that drew the row.
-    pub(crate) fn context_facts(&self) -> context_drawer::ContextFacts<'_> {
-        context_drawer::ContextFacts {
+    pub(crate) fn context_facts(&self) -> ContextFacts<'_> {
+        ContextFacts {
             state: self.state,
             navigation: self.navigator.route_state(),
             settings: self.settings,
@@ -337,6 +349,7 @@ pub(crate) fn test_ctx<'a>(state: &'a mut AppState, activity: &'a mut Activity, 
     // serves every caller. A test-local temporary could not outlive this call.
     static EMPTY_SCRATCH: PoiScratch = PoiScratch::new();
     Ctx {
+        action: Action::None,
         find: Box::leak(Box::new(crate::find_place::FindState::new())),
         landmarks: Box::leak(Box::new(crate::landmarks::Landmarks::new())),
         ahead: Box::leak(Box::new(crate::whats_next::AheadState::new())),
@@ -520,8 +533,8 @@ impl Render<'_> {
     }
 
     /// The base facts a context row's availability and value read, from a draw context.
-    pub(crate) fn context_facts(&self) -> context_drawer::ContextFacts<'_> {
-        context_drawer::ContextFacts {
+    pub(crate) fn context_facts(&self) -> ContextFacts<'_> {
+        ContextFacts {
             state: self.state,
             navigation: self.navigation,
             settings: self.settings,
@@ -701,7 +714,7 @@ pub enum RenderKeyKind {
 ///
 /// Built with the const archetype constructors ([`nav`](Caps::nav), [`map`](Caps::map),
 /// [`riding`](Caps::riding), [`settings`](Caps::settings), [`modal`](Caps::modal)) and refined with
-/// the const chaining setters, so a row reads `Caps::nav().exempt()`. Not stored in the [`Screen`]
+/// the const chaining setters, so a row reads `Caps::modal().blocking()`. Not stored in the [`Screen`]
 /// enum, which would inflate every stack slot; it compiles to a `const` per variant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Caps {
@@ -798,11 +811,6 @@ impl Caps {
 
     pub const fn ride_view(mut self) -> Self {
         self.ride_view = true;
-        self
-    }
-
-    pub const fn exempt(mut self) -> Self {
-        self.idle_exempt = true;
         self
     }
 
@@ -1022,7 +1030,7 @@ screens! {
     /// Keep riding. Only the card scheduler opens it, and it waits until the rider has closed
     /// everything over the riding page.
     Arrival(ArrivalScreen) => Caps::modal(),
-    RouteSwap(RouteSwapScreen) => Caps::nav().exempt(),
+    RouteSwap(RouteSwapScreen) => Caps::modal(),
     /// The idle route-upload prompt: View route or Close. Host-pushed, and auto-closes
     /// after [`UPLOAD_POPUP_TIMEOUT_MS`]. Advisory: the route is already committed.
     RouteReceived(RouteReceivedScreen) => Caps::modal(),
@@ -1210,9 +1218,7 @@ impl Screen {
             Screen::Arrival(s) => s.selection_is_guarded(route_ids),
             Screen::Reset(s) => s.hold_fill_active(),
             Screen::StatFields(s) => s.selection_is_deletable(settings),
-            Screen::Connections(s) => {
-                s.selection_is_guarded(&context_drawer::ContextFacts { state, navigation, settings, recording })
-            }
+            Screen::Connections(s) => s.selection_is_guarded(&ContextFacts { state, navigation, settings, recording }),
             Screen::QuickDrawer(s) => s.selection_is_guarded(),
             Screen::Sensors(s) => s.selection_is_guarded(settings),
             Screen::RouteOverview(s) => s.selection_is_guarded(navigation, recording, route_ids),
@@ -1253,7 +1259,7 @@ impl Screen {
             Screen::Map(s) => {
                 s.tick_timers(now_ms, now, ms_to_next_minute, w, pan_active, settings.map_clock, tracking)
             }
-            Screen::Menu(s) => s.tick_timers(now_ms),
+            Screen::Menu(s) => s.tick_timers(now_ms, w, h),
             // The upload popups' auto-close deadline only arms the host's wake; the removal itself
             // runs in the App's popup sweep.
             Screen::RouteReceived(s) => s.tick_timers(now_ms),
@@ -1306,10 +1312,7 @@ pub const UPLOAD_POPUP_TIMEOUT_MS: u32 = 30_000;
 /// `[Home, Map]` stack. Shared by the Route overview's START RIDE press and the route-received
 /// popup's *Start navigation*, so the two cannot drift. A missing route pops instead.
 pub(crate) fn start_ride(cx: &mut Ctx, i: crate::CatalogObjectId) -> Transition {
-    if !cx.route_available(i) {
-        return Transition::Pop;
-    }
-    let Some(route) = cx.route(i) else {
+    let Some(route) = cx.route(i).filter(|_| cx.route_available(i)) else {
         return Transition::Pop;
     };
     let (lon, lat) = (route.start_lon, route.start_lat);
@@ -1354,13 +1357,6 @@ pub(crate) fn riding_common(g: Gesture, cx: &mut Ctx) -> Transition {
     }
 }
 
-/// The "explorer's field map" palette in RGB565, so screen text and chrome quantize through the
-/// host `color_fn` exactly like map styles.
-///
-/// Tuned to the 64-colour (RGB222) gamut: the panel has 4 levels per channel (0/85/170/255), so
-/// each value is chosen for the quantized result. The trailing comment on each is the device-64 RGB
-/// it lands on; `tests/palette.rs` asserts every one, so a retune that forgets to update a comment
-/// fails the build.
 /// One RGB222 channel level, stepped down. Index by the channel's stored level (0-3); the result is
 /// another level, so the dimmed colour stays exactly on the device gamut and nothing has to be
 /// re-quantized.

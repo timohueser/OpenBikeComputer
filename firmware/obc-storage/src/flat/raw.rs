@@ -3,13 +3,7 @@
 //! Every record in this format is fixed-size, so each decoder checks its one length precondition once
 //! and then indexes directly. That is why none of these is fallible.
 
-pub fn u16_at(bytes: &[u8], off: usize) -> u16 {
-    u16::from_le_bytes([bytes[off], bytes[off + 1]])
-}
-
-pub fn u32_at(bytes: &[u8], off: usize) -> u32 {
-    u32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]])
-}
+pub use obc_formats::io::{put_u16, put_u32, rd_u16 as u16_at, rd_u32 as u32_at};
 
 pub fn u64_at(bytes: &[u8], off: usize) -> u64 {
     let mut raw = [0u8; 8];
@@ -21,14 +15,6 @@ pub fn bytes16_at(bytes: &[u8], off: usize) -> [u8; 16] {
     let mut raw = [0u8; 16];
     raw.copy_from_slice(&bytes[off..off + 16]);
     raw
-}
-
-pub fn put_u16(out: &mut [u8], off: usize, value: u16) {
-    out[off..off + 2].copy_from_slice(&value.to_le_bytes());
-}
-
-pub fn put_u32(out: &mut [u8], off: usize, value: u32) {
-    out[off..off + 4].copy_from_slice(&value.to_le_bytes());
 }
 
 pub fn put_u64(out: &mut [u8], off: usize, value: u64) {

@@ -6,8 +6,8 @@ import { localQuery } from './local-query.mjs';
 const withContent = place => ({ ...place, content: place.content ? JSON.parse(place.content) : undefined });
 
 export async function answerQuery(db, input, parser, hours) {
+  const now = input.now === undefined ? Date.now() : Date.parse(input.now);
   if (input.source) {
-    const now = input.now === undefined ? Date.now() : Date.parse(input.now);
     const results = db.rows({sql: 'SELECT p.* FROM {c}.places p WHERE p.source = ?', params: [input.source], limit: 1, bounds: input.view});
     return {type:'places', request:{type:'place',name:input.q}, results:results.map(place=>({
       ...withContent(place), precision:'place', distance:0, hoursStatus:hours.currentOpening(place,now),
@@ -67,7 +67,6 @@ export async function answerQuery(db, input, parser, hours) {
   } catch (error) {
     answer = { type: 'unresolved', results: [], note: error.message, code: error.code === 'location' ? 'location' : undefined };
   }
-  const now = input.now === undefined ? Date.now() : Date.parse(input.now);
   if (answer.results) answer.results = answer.results.map(place => ({ ...withContent(place), hoursStatus: hours.currentOpening(place, now) }));
   return { ...answer, request, notice, canRetry, parserMs: elapsed };
 }

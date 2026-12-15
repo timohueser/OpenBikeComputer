@@ -1,20 +1,16 @@
-//! The shared repository conformance suite: one set of assertions every host store — the in-memory
-//! [`FlatRouteStore`](crate::FlatRouteStore) family and `obc-sim`'s folder-backed stores — must
-//! pass, so both shapes prove the same identity-remap, delete, active-replacement, nav-commit and
-//! track-lifecycle behaviour the shared dispatcher relies on.
-//!
-//! Each entry takes a repository already seeded by the caller plus the small extra facts a shape
-//! needs, and asserts the store-family-independent invariants.
+//! The repository conformance suite: the identity-remap, delete, active-replacement, nav-commit and
+//! track-lifecycle behaviour the shared dispatcher relies on, asserted on a repository that the
+//! caller has seeded.
 
 use obc_app::recorder::RideClose;
 use obc_app::{App, AppState};
 
-use crate::{RideRepository, RouteRepository, TrackRepository};
+use crate::{FlatRouteStore, TrackRepository};
 
 /// Route-store invariants: active-route replacement (the reparse signal), delete + id retirement,
 /// and the reserved nav-route commit. `repo` must be seeded with **≥ 2** routes; `nav_bytes` is a
 /// valid OBCR to commit as the computed route.
-pub fn route_repository_suite(repo: &mut dyn RouteRepository, nav_bytes: &[u8]) {
+pub fn route_repository_suite(repo: &mut FlatRouteStore, nav_bytes: &[u8]) {
     assert!(repo.catalog().len() >= 2, "seed the route conformance repo with ≥2 routes");
     assert_eq!(repo.catalog().len(), repo.ids().len(), "catalog and ids stay parallel");
 
@@ -49,7 +45,7 @@ pub fn route_repository_suite(repo: &mut dyn RouteRepository, nav_bytes: &[u8]) 
 /// The app-driven identity remap: with the app fed the seeded catalog and an active route selected,
 /// deleting a *different* route and re-feeding keeps the active route on its durable id (the remap
 /// the Route/Rides screens rely on). `repo` must be seeded with **≥ 2** routes.
-pub fn route_identity_remap(repo: &mut dyn RouteRepository) {
+pub fn route_identity_remap(repo: &mut FlatRouteStore) {
     assert!(repo.catalog().len() >= 2, "seed the identity-remap repo with ≥2 routes");
     let mut app = App::new_idle(AppState::new(0, 0, 1.0));
     app.set_routes_with_ids(repo.catalog(), repo.ids());
@@ -65,32 +61,6 @@ pub fn route_identity_remap(repo: &mut dyn RouteRepository) {
 
     let idx = app.active_route_index().expect("the active route survived the delete");
     assert_eq!(repo.ids()[idx], active_id, "the active route stays on its durable id across the remap");
-}
-
-/// Ride-store invariants: delete + id retirement, and the unknown-id track reads. `expects_track`
-/// says whether a *known* id yields a real profile/preview (a folder-backed store with ride
-/// object bytes) — a memory store answers `None` for every id.
-pub fn ride_repository_suite(repo: &mut dyn RideRepository, expects_track: bool) {
-    assert!(!repo.catalog().is_empty(), "seed the ride conformance repo with ≥1 ride");
-
-    // Unknown ids never read.
-    let unknown = repo.catalog().iter().map(|entry| entry.id).max().unwrap_or(0).wrapping_add(7);
-    let (mut profile, mut facts) = (obc_route::Profile::EMPTY, obc_route::RideTrackFacts::EMPTY);
-    assert!(repo.fill_track(unknown, &mut profile, &mut facts).is_none(), "an unknown ride has no track");
-
-    let known = repo.catalog()[0].id;
-    let preview = repo.fill_track(known, &mut profile, &mut facts);
-    if expects_track {
-        assert!(!preview.expect("a stored ride yields its recorded track").is_empty());
-    } else {
-        assert!(preview.is_none(), "a memory ride has no stored track");
-    }
-
-    // Delete + id retirement.
-    let before = repo.catalog().len();
-    assert_eq!(repo.delete_by_id(known), Ok(true), "a present ride deletes");
-    assert_eq!(repo.catalog().len(), before - 1);
-    assert_eq!(repo.delete_by_id(known), Ok(false), "a retired ride id is a no-op");
 }
 
 /// Track-lifecycle invariants, one per [`RecorderEffect`](obc_app::recorder::RecorderEffect) the
@@ -169,8 +139,7 @@ fn stats() -> obc_route::RideStats {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{FlatRouteStore, MemRideStore, MemTrackStore};
-    use obc_app::RideSummary;
+    use crate::FlatRouteStore;
 
     // Two distinct valid OBCR blobs the flat route store imports from. The bytes only need to parse
     // as a `RouteSummary`; identity and index mechanics are what is under test.
@@ -183,39 +152,5 @@ mod tests {
 
         let mut repo = FlatRouteStore::from_bytes(&[ROUTE, ROUTE]).unwrap();
         route_identity_remap(&mut repo);
-    }
-
-    #[test]
-    fn mem_ride_store_passes_the_conformance_suite() {
-        let rides = vec![
-            RideSummary {
-                name: Default::default(),
-                start_time: 2,
-                distance_m: 10,
-                moving_time_s: 5,
-                climb_m: 1,
-                synced: false,
-                synced_at_utc: 0,
-                ..Default::default()
-            },
-            RideSummary {
-                name: Default::default(),
-                start_time: 1,
-                distance_m: 20,
-                moving_time_s: 6,
-                climb_m: 2,
-                synced: true,
-                synced_at_utc: 0,
-                ..Default::default()
-            },
-        ];
-        let mut repo = MemRideStore::new(rides);
-        ride_repository_suite(&mut repo, false);
-    }
-
-    #[test]
-    fn mem_track_store_passes_the_conformance_suite() {
-        let mut tracks = MemTrackStore::new();
-        track_lifecycle(&mut tracks);
     }
 }

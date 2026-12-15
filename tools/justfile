@@ -167,7 +167,7 @@ flash-boot *args:
     # `if`, not a trailing `[[ … ]] && …`: as the recipe's LAST statement, a false test would be the
     # script's exit status, so `flash-boot build` would "fail" after building perfectly.
     if [[ "$action" == run ]]; then
-      _say "power-cycle the DK: one short LED0 blink (bootloader), then the app"
+      _say "power-cycle the DK: one short LED1 blink (bootloader), then the app"
     fi
 
 # Drive a debug-uart board over VCOM (obc-usb-host). A GPX is optional: without one, the feeder's
@@ -291,7 +291,7 @@ inspect *args:
 # `obc data serve` serves `local` to the apps and follows its updates. `obc data setup` shows
 # what this machine can do; `obc data ui` serves its page, and `obc data open HOST` opens the
 # page of the machine HOST. Every command takes `--json`. Read commands change nothing.
-[doc("Data targets, sources and the store. Args: update TARGET [--region ID | --box W,S,E,N] [--add L] [--remove L] [--source S@V] [--only L,…] | sources --region ID|--box W,S,E,N | get SOURCE… --region ID|--box W,S,E,N [--dry-run | --expect ID] | areas [QUERY] | fetch SOURCE[@VERSION] | runs [RUN] | serve [TARGET] | clean [--apply [--yes]] | setup | ui | open HOST [--json]")]
+[doc("Data targets, sources and the store. Args: bake routing|trailview (--region ID | --box W,S,E,N) --out DIR | publish prod [--expect ID] | rollback TARGET | update TARGET [--region ID | --box W,S,E,N] [--add L] [--remove L] [--source S@V] [--only L,…] | sources --region ID|--box W,S,E,N | get SOURCE… --region ID|--box W,S,E,N [--dry-run | --expect ID] | areas [QUERY] | fetch SOURCE[@VERSION] | runs [RUN] | serve [TARGET] | clean [--apply [--yes]] | setup | ui | open HOST [--json]")]
 [group('maps')]
 data *args:
     #!/usr/bin/env bash
@@ -498,31 +498,6 @@ site *args:
     # *serving* directory and vanished the moment we left the repo root.
     _run python3 -m http.server "$port" --directory "$fe/dist/planner"
 
-# Builds the wasm bridges and the planner, with no VITE_PLANNER_CONFIG and no VITE_FAKE_DEVICE, so it
-# reads the active planner release or VITE_PLANNER_CATALOG, and runs a UX study of it
-# (builder/web/tests/browser/ux-study/). The study calls the Anthropic
-# API with OBC_UX_API_KEY, from the environment or from ~/.config/openbikecomputer/credentials.env.
-[doc("Run a UX study of the web planner. Args: [--task ID] [--model ID]")]
-[group('run')]
-ux *args:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    source "{{lib}}"; obc_init
-    fe="$OBC_ROOT/builder/web"
-    credentials="$HOME/.config/openbikecomputer/credentials.env"
-    if [[ -z "${OBC_UX_API_KEY:-}" && -f "$credentials" ]]; then
-        OBC_UX_API_KEY="$(sed -nE 's/^OBC_UX_API_KEY=(.*)$/\1/p' "$credentials" | tail -n 1)"
-        export OBC_UX_API_KEY
-    fi
-    [[ -n "${OBC_UX_API_KEY:-}" ]] || { _err "OBC_UX_API_KEY is not set"; exit 1; }
-    [[ -d "$fe/node_modules" ]] || ( cd "$fe" && _run npm ci )
-    # Small, and a stale install lacks the SDK of the study.
-    ( cd "$fe/tests/browser" && _run npm ci )
-    _run npm run ux-study --prefix "$fe/tests/browser" -- --check "$@"
-    ( cd "$fe" && _run npm run build:wasm )
-    ( cd "$fe" && unset VITE_PLANNER_CONFIG VITE_FAKE_DEVICE && _run npm run build:planner )
-    _run npm run ux-study --prefix "$fe/tests/browser" -- "$@"
-
 # A scope is required: `obc test -p obc-pack` runs nextest and then the same scope's doctests;
 # `--lib` runs the library target alone and no doctests. Two modes serve `obc ready` and people:
 #
@@ -686,9 +661,9 @@ ready *args:
     _run python3 "$OBC_TOOLS/ready.py" "$@"
 
 # The agent's side of the TrailView tune hub: tune/README.md. A unit is region/ID, country/ID or task/ID.
-#   obc tune brief region/dinaric      obc tune shoot region/dinaric
+#   obc tune brief region/dinaric      obc tune shoot region/dinaric --bake DIR --spot dinaric-sedlo
 #   obc tune submit region/dinaric --notes notes.md
-[doc("The TrailView tune. Args: units | next [--wait] | brief UNIT | shoot UNIT [--spot ID,…] | submit UNIT --notes FILE [--images DIR] | block UNIT --reason TEXT | scope | land UNIT | catalog | dispatch [--slots N]")]
+[doc("The TrailView tune. Args: units | next [--wait] | brief UNIT | shoot UNIT --bake DIR [--spot ID,…] | submit UNIT --notes FILE [--images DIR] | block UNIT --reason TEXT | scope | land UNIT | catalog | dispatch [--slots N]")]
 [group('agent')]
 tune *args:
     #!/usr/bin/env bash

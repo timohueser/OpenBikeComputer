@@ -8,33 +8,13 @@ pub(super) fn map_bytes() -> Vec<u8> {
     map_bytes_with(&mut obc_route::NullElevation)
 }
 fn map_bytes_with(elevation: &mut dyn obc_route::ElevationSource) -> Vec<u8> {
-    use obc_network::nav::{Edge, NavGraph, Node};
-    let coords = [(500_000, 500_000), (520_000, 500_000), (510_000, 510_000)];
-    let nodes = coords.iter().enumerate().map(|(id, &coord)| Node { id: id as u32, coord }).collect();
-    let edges = [(0, 1, 2400), (0, 2, 1700), (2, 1, 1700)]
-        .into_iter()
-        .map(|(a, b, length_m)| Edge {
-            a,
-            b,
-            polyline: vec![coords[a as usize], coords[b as usize]],
-            length_m,
-            kind: 0,
-            no_ride: 0,
-        })
-        .collect();
-    let bbox = (490_000, 490_000, 530_000, 520_000);
-    let lods = [obc_draw::serialize::LodLayer {
-        max_mpp: None,
-        chunk_size: 2048,
-        root: obc_draw::serialize::Node::Leaf { bbox, features: vec![] },
-    }];
-    let profiles = [obc_map_core::serialize::NavProfile {
-        name: "Neutral".into(),
-        highway: [16; 32],
-        surface: [16; 8],
-        climb_weight: 0,
-    }];
-    obc_bake::serialize::serialize_lods(&lods, &[], 0, bbox, &[], &NavGraph { nodes, edges }, &profiles, elevation).0
+    tests::nav_map(
+        (490_000, 490_000, 530_000, 520_000),
+        &[(500_000, 500_000), (520_000, 500_000), (510_000, 510_000)],
+        [(0, 1, 2400), (0, 2, 1700), (2, 1, 1700)],
+        &[],
+        elevation,
+    )
 }
 
 struct Planner {
@@ -110,7 +90,7 @@ impl Planner {
             self.call(|token| NavigatorEffect::Acquire {
                 token,
                 work: PlannerWork::Detour(obc_app::DetourRequest {
-                    route: source.id(),
+                    route: source.id().0,
                     from: (500_000, 500_000),
                     progress_m: 0,
                     target_m: index.total_distance_m,
@@ -234,7 +214,7 @@ fn retained_original_route_cannot_authorize_a_detour_after_replacement() {
     p.card
         .import(
             ObjectKind::Route,
-            Some((ObjectId(held.id()), Revision(1))),
+            Some((held.id(), Revision(1))),
             &mut &bytes[..],
             bytes.len() as u64,
             DisplayName::default(),
@@ -293,7 +273,7 @@ fn cancelled_self_detour_preserves_the_original_computed_route() {
     p.release(PlanFamily::Detour, false);
     assert_eq!(p.routes.ids(), &[original]);
     p.routes.sync_active(Some(0));
-    assert!(held.matches(&p.routes.pin_active().unwrap()));
+    assert!(held.same_revision(&p.routes.pin_active().unwrap()) && held.is_current());
     assert!(obc_route::RouteIndex::read(&held).is_ok());
 }
 
@@ -442,13 +422,7 @@ fn easier_production_batch_is_bounded_deduplicates_and_accepts_only_on_explicit_
     let mut session = ActiveRouteSession::new();
     let mut rides = crate::MemRideStore::new(vec![]);
     let mut tracks = crate::MemTrackStore::new();
-    let support = PlatformSupport {
-        detour: true,
-        settings_persistence: false,
-        dfu: false,
-        bonding: false,
-        storage_space_report: false,
-    };
+    let support = PlatformSupport { bonding: false };
     let (mut trials, mut rebuilds) = (0, 0);
     let mut opened = None;
     let mut reviewed = false;

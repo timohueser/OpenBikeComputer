@@ -1,4 +1,4 @@
-<!-- The card of a route over the map: its picture, its name, its figures and profile, its buttons and its facts. The link
+<!-- The card of a route in the sidebar or over the map: its picture, its name, its figures and profile, its buttons and its facts. The link
      of the name covers the card under the buttons. The card has one width and one layout for its width in each place that
      shows it. -->
 <script lang="ts">
@@ -8,7 +8,7 @@
     import { split, type Figure } from '../../lib/ui/figure';
     import MiniProfile from './MiniProfile.svelte';
 
-    let { name, href, onopen, icon, meta, figures = [], profile, state, failure, picture, mark, more, buttons, onclose }: {
+    let { name, href, onopen, icon, meta, figures = [], profile, back, reverse, state, failure, picture, mark, more, buttons, onclose }: {
         name: string;
         /** With it, the name is the link that covers the card; without it, the name is a plain heading. */
         href?: string;
@@ -20,6 +20,8 @@
         meta: (string | false | { text: string; onclick: () => void })[];
         figures?: Figure[];
         profile?: Pick<Summary, 'line' | 'heights'>;
+        back?: boolean;
+        reverse?: boolean;
         state?: string;
         failure?: string;
         picture: Snippet;
@@ -29,15 +31,15 @@
         more?: Snippet;
         /** Keys of the shared parts: the one action amber, the others quiet. */
         buttons?: Snippet;
-        /** With it, the card has a button that closes it. */
         onclose?: () => void;
     } = $props();
 
+    const inline = $derived(!onclose);
     const metaParts = $derived(meta.filter((part): part is Exclude<typeof part, false> => !!part));
 </script>
 
 <div class="frame">
-    <section class="card obc-float" aria-label={name}>
+    <section class="card" class:obc-float={!inline} class:inline aria-label={name}>
         <div class="picture">{@render picture()}</div>
         <div class="text">
             <h2>{#if mark}<span class="mark">{@render mark()}</span>{/if}{#if href}<a class="open" {href} onclick={onopen}>{name}</a>{:else}{name}{/if}</h2>
@@ -53,7 +55,7 @@
                 {/each}
             </div>
         {/if}
-        {#if profile}<div class="profile"><MiniProfile summary={profile} /></div>{/if}
+        {#if profile}<div class="profile"><MiniProfile summary={profile} {back} {reverse} /></div>{/if}
         <div class="buttons">{@render buttons?.()}</div>
         {#if more}<div class="more">{@render more()}</div>{/if}
         {#if onclose}<button type="button" class="close" aria-label="Close" onclick={onclose}><Icon name="close" size={18} /></button>{/if}
@@ -407,5 +409,28 @@
                 grid-row: 3;
             }
         }
+    }
+    .card.inline {
+        padding: 16px 2px;
+        row-gap: 16px;
+    }
+    .inline h2 {
+        display: block;
+        overflow-wrap: anywhere;
+        padding: 0;
+    }
+    .inline .profile {
+        height: 88px;
+    }
+    .inline .more {
+        overflow: visible;
+        border-top: 1px solid var(--line);
+        padding-top: 16px;
+    }
+    .inline .open::after {
+        display: none;
+    }
+    .inline .open:focus-visible {
+        outline: 2px solid var(--ink);
     }
 </style>

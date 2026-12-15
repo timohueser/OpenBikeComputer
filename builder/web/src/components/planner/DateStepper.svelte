@@ -20,7 +20,7 @@
     import DateCalendar from './DateCalendar.svelte';
 
     /** The previous day, the date that opens the calendar, and the next day. `label` names the date button for a screen reader. */
-    let { date, text, label, onDate, below = false }: { date: string; text: string; label: string; onDate: (date: string) => void; below?: boolean } = $props();
+    let { date, text, label, onDate, below = false, months = false }: { date: string; text: string; label: string; onDate: (date: string) => void; below?: boolean; months?: boolean } = $props();
 
     let open = $state(false);
     let picker: HTMLElement;
@@ -39,10 +39,18 @@
 <svelte:window onpointerdown={(event) => { if (open && !picker.contains(event.target as Node)) open = false; }} />
 
 <div class="stepper obc-join" bind:this={picker}>
-    <button type="button" class="obc-key obc-small obc-square" aria-label="Previous day" onclick={() => onDate(addDays(date, -1))}><Icon path="m15 5-7 7 7 7" /></button>
+    {#if months}
+        <button type="button" class="obc-key obc-small obc-square" aria-label="Previous month" title="Previous month"
+            onclick={() => onDate(addMonths(date, -1))}><Icon path="m12 6-6 6 6 6m6-12-6 6 6 6" /></button>
+    {/if}
+    <button type="button" class="obc-key obc-small obc-square" title="Previous day" aria-label="Previous day" onclick={() => onDate(addDays(date, -1))}><Icon path="m15 5-7 7 7 7" /></button>
     <button type="button" class="date obc-key obc-small" bind:this={toggle} aria-haspopup="dialog" aria-expanded={open} aria-label={label}
         title="Choose a day. Arrow keys change the day, Shift the week" onclick={() => open = !open} onkeydown={(event) => dayKey(event, date, onDate)}>{text}<Icon name="calendar" size={14} /></button>
-    <button type="button" class="obc-key obc-small obc-square" aria-label="Next day" onclick={() => onDate(addDays(date, 1))}><Icon name="chevron" /></button>
+    <button type="button" class="obc-key obc-small obc-square" title="Next day" aria-label="Next day" onclick={() => onDate(addDays(date, 1))}><Icon name="chevron" /></button>
+    {#if months}
+        <button type="button" class="obc-key obc-small obc-square" aria-label="Next month" title="Next month"
+            onclick={() => onDate(addMonths(date, 1))}><Icon path="m6 6 6 6-6 6m6-12 6 6-6 6" /></button>
+    {/if}
     {#if open}
         <div class="popover" class:below><DateCalendar {date} onPick={(day) => { onDate(day); close(); }} onClose={close} /></div>
     {/if}

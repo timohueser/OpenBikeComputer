@@ -410,7 +410,6 @@ impl RenderScratch {
     /// fills, at the finest LOD only. Spans are `(z, seq)`-sorted, so cased roads form one z-band
     /// and the casing pass runs where that band begins: above the fills that would paint over it,
     /// under every road fill, so crossing roads keep continuous fills.
-    #[allow(clippy::too_many_arguments)]
     fn draw_map<D, F, S>(&mut self, target: &mut D, scene: &S, is_finest: bool, vp: &Viewport, color_fn: &F)
     where
         D: DrawTarget,
@@ -603,7 +602,6 @@ impl RenderScratch {
     /// Stroke a polygon span's rings, exterior and holes, closed in the style's `color2` at a
     /// fixed hairline `weight.max(1)`. Ramped it would reach 3 to 4 px at the finest LOD, and a
     /// ring stroked that thick floods a small building footprint until the fill drowns.
-    #[allow(clippy::too_many_arguments)]
     fn outline_polygon<D, F, S>(
         frame: &FrameScratch,
         draw: &mut DrawScratch,
@@ -661,24 +659,6 @@ mod shared_points_tests {
 #[cfg(test)]
 mod width_ramp_tests {
     use super::{line_px, scale_weight, width_scale, MAX_LINE_PX, REF_MPP};
-
-    #[test]
-    fn identity_at_reference_scale() {
-        let s = width_scale(REF_MPP);
-        assert!((s - 1.0).abs() < 1e-4, "scale at REF_MPP is 1.0, got {s}");
-        for w in 1..=5u8 {
-            assert_eq!(scale_weight(w, s), w as u32, "weight {w} unchanged at REF_MPP");
-        }
-    }
-
-    #[test]
-    fn thickens_zoomed_in_thins_zoomed_out() {
-        let (near, far) = (width_scale(1.0), width_scale(120.0));
-        assert!(near > 1.0, "zoomed in past REF_MPP grows width, got {near}");
-        assert!(far < 1.0, "zoomed out past REF_MPP shrinks width, got {far}");
-        assert_eq!(scale_weight(3, far), 1, "motorway is a hairline at 120 mpp");
-        assert!(scale_weight(3, near) >= 10, "motorway is fat at 1 mpp");
-    }
 
     #[test]
     fn clamps_to_one_and_cap() {

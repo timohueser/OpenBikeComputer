@@ -1,6 +1,5 @@
 <script lang="ts" generics="T">
     import { command, runCli, type CliError } from "../../lib/data/cli";
-    import type { CliQuery } from "../../lib/data/query.svelte";
     import Failure from "./Failure.svelte";
 
     // The page can do only what the CLI can: a button runs exactly the command it shows.
@@ -8,24 +7,20 @@
         args,
         label,
         ondone,
-        query,
         disabled = false,
         primary = false,
         folded = false,
+        onerror,
     }: {
+        args: readonly string[];
         label: string;
-        ondone?: (output: T) => void;
+        ondone: (output: T) => void;
         disabled?: boolean;
         primary?: boolean;
-        /** The command shows under "In a terminal" instead of beside the button. */
+        /** The command shows under "Command" instead of beside the button. */
         folded?: boolean;
-    } & (
-        | { args: readonly string[]; query?: never }
-        /** The Action runs the args of the query and gives it the answer; the view of the query
-         *  shows the error. */
-        | { query: CliQuery<T>; args?: never }
-    ) = $props();
-    const argv = $derived((query?.args ?? args) as readonly string[]);
+        onerror?: (error: CliError) => void;
+    } = $props();
 
     let running = $state(false);
     let error = $state<CliError | null>(null);
@@ -33,21 +28,22 @@
     async function run() {
         running = true;
         error = null;
-        const take = query?.ask();
-        const result = await runCli<T>(argv);
+        const result = await runCli<T>(args);
         running = false;
-        take?.(result);
-        if (result.ok) ondone?.(result.output);
-        else if (!query) error = result.error;
+        if (result.ok) ondone(result.output);
+        else {
+            error = result.error;
+            onerror?.(error);
+        }
     }
 </script>
 
 <div class="action">
     <button type="button" class:primary disabled={running || disabled} aria-busy={running} onclick={run}>{label}</button>
     {#if folded}
-        <details class="terminal"><summary>In a terminal</summary><code>{command(argv)}</code></details>
+        <details class="terminal"><summary>Command</summary><code>{command(args)}</code></details>
     {:else}
-        <code>{command(argv)}</code>
+        <code>{command(args)}</code>
     {/if}
     {#if error}<Failure {error} />{/if}
 </div>
@@ -69,6 +65,7 @@
     }
     .terminal summary {
         color: var(--ink-soft);
+        font-size: 13px;
         cursor: pointer;
     }
     .terminal code {

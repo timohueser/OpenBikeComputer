@@ -28,7 +28,6 @@ pub(crate) fn on_step(selected: &mut usize, n: i32, len: usize) -> Transition {
 
 /// First visible index of a scrolling list that keeps `selected` on screen within `visible` rows
 /// of `total` items. It is a pure function of the selection, so list screens keep no scroll state.
-/// Cast to `i32`, this is the default `first` for [`draw_rows`].
 pub(crate) fn window_start(selected: usize, visible: usize, total: usize) -> usize {
     if total <= visible || selected < visible {
         0
@@ -86,23 +85,21 @@ impl RowCtx {
     }
 }
 
-/// Draw a windowed list: for each visible slot, the cursor fill and the screen's row body;
-/// then the scrollbar. `first` is signed, because a window can start before the
-/// list; slots outside `0..total` draw as empty space.
+/// Draw the [`window_start`] window of a list: for each visible slot, the cursor fill and the
+/// screen's row body; then the scrollbar. Slots past `total` draw as empty space.
 pub(crate) fn draw_rows<S: Surface>(
     cv: &mut S,
     geo: ListGeometry,
     total: usize,
     selected: usize,
-    first: i32,
     mut row_fn: impl FnMut(&mut S, RowCtx),
 ) {
+    let first = window_start(selected, geo.visible, total);
     for slot in 0..geo.visible {
-        let idx = first + slot as i32;
-        if idx < 0 || idx as usize >= total {
+        let idx = first + slot;
+        if idx >= total {
             continue;
         }
-        let idx = idx as usize;
         let y = geo.top + slot as i32 * geo.row_h;
         let area = rect(geo.side_inset, y, geo.w - 2 * geo.side_inset, geo.row_h - geo.row_gap);
         let is_selected = idx == selected;
@@ -113,8 +110,7 @@ pub(crate) fn draw_rows<S: Surface>(
         row_fn(cv, RowCtx { index: idx, area, selected: is_selected });
     }
 
-    let sb_first = first.clamp(0, total.saturating_sub(geo.visible) as i32) as usize;
-    scrollbar(cv, geo.w - 8, geo.top, geo.visible as i32 * geo.row_h, total, sb_first, geo.visible);
+    scrollbar(cv, geo.w - 8, geo.top, geo.visible as i32 * geo.row_h, total, first, geo.visible);
 }
 
 /// [`title_frame`] with the [`counter`] on the right.
@@ -143,7 +139,7 @@ pub(crate) fn scrollbar(
     first: usize,
     visible: usize,
 ) {
-    if total <= visible || total == 0 {
+    if total <= visible {
         return;
     }
     cv.round(rect(x, top, 3, height), 1, palette::RULE);
@@ -155,19 +151,6 @@ pub(crate) fn scrollbar(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use embedded_graphics::prelude::Point;
-    use obc_render::text::{Font, TextAlign};
-
-    #[test]
-    fn step_selection_wraps_backward_past_the_top() {
-        assert_eq!(step_selection(0, -1, 4), 3, "up from the first item lands on the last");
-        assert_eq!(step_selection(0, -1, 1), 0, "a single-item list stays put");
-    }
-
-    #[test]
-    fn step_selection_wraps_forward_past_the_bottom() {
-        assert_eq!(step_selection(3, 1, 4), 0, "down from the last item lands on the first");
-    }
 
     #[test]
     fn step_selection_wraps_multiple_steps() {
@@ -181,49 +164,5 @@ mod tests {
         assert_eq!(step_selection(0, 1, 0), 0, "a forward step on an empty list stays at 0");
         assert_eq!(step_selection(0, -1, 0), 0, "a backward step on an empty list stays at 0");
         assert_eq!(step_selection(7, 3, 0), 7, "the selection is returned unchanged, not modulo'd");
-    }
-
-    /// A draw target that swallows every primitive.
-    struct NullSurface;
-    impl Surface for NullSurface {
-        fn clear(&mut self, _color: u16) {}
-        fn fill(&mut self, _area: Rectangle, _color: u16) {}
-        fn round(&mut self, _area: Rectangle, _radius: u32, _color: u16) {}
-        fn round_outline(&mut self, _area: Rectangle, _radius: u32, _color: u16) {}
-        fn line(&mut self, _a: Point, _b: Point, _color: u16) {}
-        fn triangle(&mut self, _a: Point, _b: Point, _c: Point, _color: u16) {}
-        fn disc(&mut self, _center: Point, _radius: u32, _color: u16) {}
-        fn text(&mut self, _s: &str, at: Point, _font: Font, _align: TextAlign, _color: u16) -> Point {
-            at
-        }
-    }
-
-    fn geo(visible: usize) -> ListGeometry {
-        ListGeometry { w: 240, top: LIST_TOP, row_h: 46, row_gap: 6, side_inset: 14, visible }
-    }
-
-    /// Rows drawn for a signed window: `(index, y)` per body invocation.
-    fn drawn(g: ListGeometry, total: usize, first: i32) -> heapless::Vec<(usize, i32), 8> {
-        let mut seen = heapless::Vec::new();
-        draw_rows(&mut NullSurface, g, total, 0, first, |_, row| {
-            let _ = seen.push((row.index, row.area.top_left.y));
-        });
-        seen
-    }
-
-    #[test]
-    fn draw_rows_skips_slots_before_the_list() {
-        let g = geo(5);
-        let seen = drawn(g, 14, -2);
-        let y = |slot: i32| g.top + slot * g.row_h;
-        assert_eq!(&seen[..], [(0, y(2)), (1, y(3)), (2, y(4))], "slots 0–1 empty, items 0–2 in slots 2–4");
-    }
-
-    #[test]
-    fn draw_rows_skips_slots_past_the_list() {
-        let g = geo(5);
-        let seen = drawn(g, 10, 8);
-        let y = |slot: i32| g.top + slot * g.row_h;
-        assert_eq!(&seen[..], [(8, y(0)), (9, y(1))], "only the last two items draw; slots 2–4 empty");
     }
 }

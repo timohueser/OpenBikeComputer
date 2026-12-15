@@ -151,7 +151,7 @@ impl Measure {
     pub fn new() -> Self {
         Self {
             stations: Stations::new(),
-            facts: crate::facts::FactsAccumulator::new(0, None, 0, u32::MAX),
+            facts: crate::facts::FactsAccumulator::new(None, 0, u32::MAX),
             points: 0,
             previous: None,
             written: 0,

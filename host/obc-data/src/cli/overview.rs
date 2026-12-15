@@ -49,6 +49,12 @@ pub struct Machine {
 
 #[derive(Serialize, JsonSchema)]
 pub struct TargetState {
+    /// Suggested OSM day for this folder, never earlier than the served roads.
+    pub road_day: String,
+    pub actions: Vec<UpdateAction>,
+    /// The local release offered for publication after a separate review.
+    pub publish: Option<String>,
+    pub publish_blocked: Vec<String>,
     pub target: String,
     /// `dir` or `r2`, as `data/targets.toml` says.
     pub kind: String,
@@ -93,6 +99,7 @@ pub struct TargetState {
 /// What a release that a target keeps holds, and who made it when.
 #[derive(Serialize, JsonSchema)]
 pub struct ReleaseSummary {
+    pub contents: Vec<String>,
     pub region: String,
     /// The name of the region; its id when the registry has no such region.
     pub area: String,
@@ -120,7 +127,7 @@ pub(super) fn area_name(release: &Release) -> String {
     regions.and_then(|regions| Some(regions.get(region)?.name.clone())).unwrap_or_else(|| region.clone())
 }
 
-fn summary(release: &Release) -> ReleaseSummary {
+fn summary(products: &[&dyn Product], release: &Release) -> ReleaseSummary {
     let mut reads: BTreeMap<(&str, &str), BTreeSet<&str>> = BTreeMap::new();
     for output in &release.outputs {
         for (source, read) in &output.snapshots {
@@ -128,6 +135,7 @@ fn summary(release: &Release) -> ReleaseSummary {
         }
     }
     ReleaseSummary {
+        contents: super::choices::contents(products, &release.settings.layers),
         region: release.settings.region.clone(),
         area: area_name(release),
         parts: release.settings.layers.clone(),
@@ -205,12 +213,6 @@ pub struct Lock {
     pub died: bool,
 }
 
-impl Lock {
-    pub fn of(store: &Store, holder: Holder) -> Self {
-        Lock { ended: runs::ended(store, &holder), died: runs::died(store, &holder), holder }
-    }
-}
-
 pub fn overview(
     root: &Path,
     (products, producers): (&[&dyn Product], &[&dyn Prepared]),
@@ -228,9 +230,14 @@ pub fn overview(
     };
     // What a publish to an R2 target gives: the release of this computer.
     let given = targets.get(super::publish_cli::FROM).and_then(|target| release::serving(target).ok().flatten());
-    let given = given.map(|(given, _)| given.serving.id);
+    let given = given.and_then(|(given, _)| {
+        let local = targets.get(super::publish_cli::FROM)?;
+        let id = given.serving.id;
+        let release = super::update_cli::read(super::publish_cli::FROM, local, &id).ok()?;
+        Some((id, release))
+    });
     let targets = targets.iter().map(|(name, target)| {
-        state(root, &store, &http, (products, producers), (&sources, &index), (name, target), given.as_deref())
+        state(root, &store, &http, (products, producers), (&sources, &index), (name, target), given.as_ref())
     });
     let limits = Limits::machine();
     let free = crate::store::free_bytes(store.root())?.map(|(_, free)| free);
@@ -286,6 +293,9 @@ pub fn overview(
         for layer in target.layers.iter().flatten().filter(|layer| layer.state == Verdict::Stale) {
             rows.push(vec![format!("  stale {}", layer.layer), layer.text.clone().unwrap_or_default()]);
         }
+        for action in &target.actions {
+            rows.push(vec!["  optional".into(), format!("obc data {}", action.args.join(" "))]);
+        }
         for blocked in &target.blocked {
             rows.push(vec![format!("  blocked {}", blocked.layer), blocked.reason.clone()]);
         }
@@ -332,13 +342,17 @@ fn state(
     (products, producers): (&[&dyn Product], &[&dyn Prepared]),
     (sources, index): (&[Source], Index),
     (name, target): (&str, &Target),
-    given: Option<&str>,
+    given: Option<&(String, Release)>,
 ) -> TargetState {
     let (kind, at) = match target {
         Target::Dir(dir) => ("dir", dir.display().to_string()),
         Target::R2(remote) => ("r2", remote.url("").trim_end_matches('/').to_string()),
     };
     let mut state = TargetState {
+        road_day: proposed(crate::date::today()),
+        actions: Vec::new(),
+        publish: None,
+        publish_blocked: Vec::new(),
         target: name.into(),
         kind: kind.into(),
         at,
@@ -365,10 +379,16 @@ fn state(
     let r2 = matches!(target, Target::R2(_));
     let (first, update) = match r2 {
         false => (format!("obc data update {name} --region ID"), format!("obc data update {name}")),
-        true => (format!("obc data publish {name} --dry-run"), format!("obc data publish {name} --dry-run")),
+        true => (format!("obc data publish {name}"), format!("obc data publish {name}")),
     };
     match lock::holder(target) {
-        Ok(holder) => state.lock = holder.map(|holder| Lock::of(store, holder)),
+        Ok(holder) => {
+            state.lock = holder.map(|holder| Lock {
+                ended: runs::ended(store, &holder),
+                died: runs::died(store, &holder),
+                holder,
+            })
+        }
         Err(error) => state.lock_error = Some(error),
     }
     let judged = (|| -> Result<(), Error> {
@@ -378,13 +398,13 @@ fn state(
         };
         let serving: Serving = serde_json::from_slice(&bytes).map_err(|e| format!("{SERVING}: {e}"))?;
         let published = |id: &str| serving.serving.id == id || serving.rollback.as_ref().is_some_and(|r| r.id == id);
-        let due = given.is_some_and(|given| !published(given));
+        let due = given.is_some_and(|(id, _)| !published(id));
         let release = super::update_cli::read(name, target, &serving.serving.id)?;
         let files = release.load(release::in_store(&store.reading(target)))?;
         // A rollback that cannot be read hides only its own summary: the target still serves.
         let rollback = serving.rollback.as_ref().and_then(|role| super::update_cli::read(name, target, &role.id).ok());
-        state.rollback = rollback.as_ref().map(summary);
-        (state.release, state.serving) = (Some(serving), Some(summary(&release)));
+        state.rollback = rollback.as_ref().map(|r| summary(products, r));
+        (state.release, state.serving) = (Some(serving), Some(summary(products, &release)));
         let mut versions: BTreeMap<(&str, &str), Option<&str>> = BTreeMap::new();
         for fetched in &files.sources {
             let first = versions.entry((&fetched.source, &fetched.version)).or_default();
@@ -402,21 +422,57 @@ fn state(
         state.drift = release::drift(target, &release)?;
         let regions = release.settings.regions()?;
         state.area = area(&regions, &release.settings.region, index);
-        let mut inputs = Inputs::new(release.settings.clone(), release.versions(), sources);
+        let mut settings = release.settings.clone();
+        settings.layers = super::choices::resolve(root, name, products, &settings.layers, &[], &[])?;
+        let mut inputs = Inputs::new(settings, release.versions(), sources);
         crate::prepared::resolve(http.roots(), (sources, producers), &mut inputs)?;
         let fetch = listing::fetcher(root, store, http, sources, None, false);
         let listed = listing::steps(root, products, &mut inputs, &regions, store, true, fetch)?;
         state.blocked = listed.blocked;
         state.notes = listed.notes;
         let outputs = files.outputs.into_iter().map(|output| (output.step.clone(), output)).collect();
-        let layers = crate::engine::state::state(store, &listed.steps, &outputs)?;
+        let layers = crate::engine::state::state(store, &listed.steps, &outputs, &crate::product::refreshes(products))?;
         let due = if r2 { due } else { layers.iter().any(|layer| layer.state == Verdict::Stale) };
-        state.next = (due || !state.drift.is_empty()).then(|| update.clone());
+        state.next = (due || !state.drift.is_empty()).then_some(update);
         state.layers = Some(layers);
         Ok(())
     })();
     if let Err(error) = judged {
         (state.error, state.fix) = (Some(error.message), Some(error.fix));
+    }
+    let available =
+        state.lock.as_ref().is_none_or(|lock| lock.died) && state.lock_error.is_none() && state.error.is_none();
+    if r2 {
+        if let Some((id, release)) = given {
+            state.publish_blocked = super::publish_cli::refusals(root, name, products, release);
+            if available && state.next.is_some() {
+                if state.publish_blocked.is_empty() {
+                    state.publish = Some(id.clone());
+                } else {
+                    state.next = Some(format!("Bake the missing products on {} first", super::publish_cli::FROM));
+                }
+            }
+        }
+    } else if let Some(serving) = &state.serving {
+        let road = serving.reads.iter().filter(|r| r.source == ROADS).map(|r| &r.version).max();
+        if let Some(day) = road {
+            state.road_day = state.road_day.max(day.clone());
+        }
+        if available {
+            if road.is_some_and(|day| day < &state.road_day) {
+                state.actions.push(action(name, "roads", "--source", &format!("{ROADS}@{}", state.road_day)));
+            }
+            if state.next.is_some() {
+                state.actions.push(UpdateAction {
+                    name: "stale".into(),
+                    args: ["update", name, "--dry-run"].map(String::from).into(),
+                });
+            }
+            let refreshes: BTreeSet<_> = state.layers.iter().flatten().filter_map(|l| l.refresh.as_deref()).collect();
+            for refresh in refreshes {
+                state.actions.push(action(name, refresh, "--refresh", refresh));
+            }
+        }
     }
     match &state.lock {
         Some(Lock { holder, ended: false, .. }) => {
@@ -428,10 +484,34 @@ fn state(
     state
 }
 
+const ROADS: &str = "geofabrik-extracts";
+
+/// Geofabrik retains monthly extracts. Today's extract isn't complete yet.
+fn proposed(today: i64) -> String {
+    format!("{}-01", &crate::date::format(today - 1)[..7])
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct UpdateAction {
+    pub name: String,
+    pub args: Vec<String>,
+}
+
+fn action(target: &str, name: &str, flag: &str, value: &str) -> UpdateAction {
+    UpdateAction { name: name.into(), args: ["update", target, flag, value, "--dry-run"].map(String::from).into() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::regions::Region;
+
+    #[test]
+    fn the_proposed_month_starts_after_its_first_extract_is_available() {
+        let first = crate::date::parse("2026-01-01").unwrap();
+        assert_eq!(proposed(first), "2025-12-01");
+        assert_eq!(proposed(first + 1), "2026-01-01");
+    }
 
     #[test]
     fn the_area_of_a_box_and_of_two_geofabrik_areas_is_their_boxes() {

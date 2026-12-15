@@ -1,6 +1,7 @@
 {
     "id": "2026-10-12-101500",
     "args": ["update", "local", "--region", "dach", "--expect", "a91d222222222222222222222222222222222222222222222222222222222222"],
+    "intent": {"review_args": ["update", "local", "--region", "dach", "--dry-run"], "planning": false, "only": [], "refresh": null, "sources": []},
     "pid": 48211,
     "state": "running",
     "started": "2026-10-12T10:15:00Z",
@@ -34,6 +35,6 @@
     "log_path": "/Users/rider/.cache/openbikecomputer/store/runs/2026-10-12-101500/log",
     "switched": [],
     "region": "freiburg",
-    "parts": ["device", "map", "search"],
+    "parts": ["device", "map", "routing", "search"],
     "review": null
 }

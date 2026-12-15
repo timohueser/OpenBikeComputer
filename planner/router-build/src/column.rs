@@ -14,21 +14,16 @@ use std::path::{Path, PathBuf};
 compile_error!("a stored column holds little-endian values: the bake runs only on a little-endian target");
 
 /// A fixed-width value without references or heap data, which a work file can hold.
-pub trait Plain: Copy + sealed::Sealed {}
-
-mod sealed {
-    pub trait Sealed {}
-}
+pub trait Plain: Copy {}
 
 macro_rules! plain {
     ($($type:ty),*) => {
-        $(impl sealed::Sealed for $type {} impl Plain for $type {})*
+        $(impl Plain for $type {})*
     };
 }
 
 plain!(bool, [i32; 2], [u8; 2]);
 
-impl<A: Plain, B: Plain> sealed::Sealed for (A, B) {}
 impl<A: Plain, B: Plain> Plain for (A, B) {}
 
 /// A value that a stored column holds: an integer, or a `#[repr(C)]` record of integers whose
@@ -42,7 +37,6 @@ pub trait Stored: Plain {
 macro_rules! stored {
     ($($type:ty),*) => {
         $(
-            impl sealed::Sealed for $type {}
             impl Plain for $type {}
             impl Stored for $type {
                 const NAME: &'static str = stringify!($type);
@@ -65,7 +59,6 @@ stored!(
     crate::Turn
 );
 
-impl sealed::Sealed for Point {}
 impl Plain for Point {}
 impl Stored for Point {
     const NAME: &'static str = "Point";
@@ -347,7 +340,6 @@ impl<T: Plain> Lists<T> {
 /// `layout.json`, `{"format": 1, "files": {name: {"type", "len"}}}`. A step saves each column into
 /// its folder and writes the layout last; a reader opens a file only when its type and count are
 /// those of the layout. `Lists` take two files, `<name>.ends` and `<name>.values`.
-#[derive(Default)]
 pub struct Layout {
     files: BTreeMap<String, (String, u64)>,
     /// The folder that a step saves into.
@@ -391,6 +383,18 @@ impl Layout {
             (None, Some(path)) => Ok(path.clone()),
             (None, None) => Err(format!("the layer has no file {name}")),
         }
+    }
+
+    /// The bytes of the file `name`.
+    pub fn bytes(&self, name: &str) -> Result<Vec<u8>, String> {
+        let path = self.path(name)?;
+        std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Writes the file `name`.
+    pub fn write(&self, name: &str, bytes: &[u8]) -> Result<(), String> {
+        let path = self.path(name)?;
+        std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))
     }
 
     pub fn save<T: Stored>(&mut self, name: &str, column: Column<T>) -> Result<(), String> {
@@ -456,16 +460,6 @@ mod tests {
         assert!(path.exists());
         drop(column);
         assert!(!path.exists(), "a dropped column removes its file");
-    }
-
-    #[test]
-    fn lists_read_back_what_they_took() {
-        let taken: [&[i64]; 4] = [&[3, 1], &[], &[i64::MIN], &[7, 7, 7]];
-        let mut lists = Lists::default();
-        for list in taken {
-            lists.push(list);
-        }
-        assert_eq!((0..taken.len()).map(|i| lists.get(i)).collect::<Vec<_>>(), taken);
     }
 
     #[test]

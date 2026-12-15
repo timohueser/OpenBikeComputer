@@ -1,16 +1,12 @@
 // Where a feature tile is built up: its buildings' outlines in a grid of world cells, made once per tile.
-// The town rules read it: the sidewalks, the paved footways, the houses' fronts and the street lamps.
+// The paved footways, houses' fronts and street lamps read it.
 import type { Shapes } from './bins';
+import { TileMap } from '../stream/features';
 
-/**
- * A place is in a town where a building comes within BUILT_M metres of it. A sidewalk changes the heights
- * up to 16 m from a piece of road (its edge, its sidewalk and its cut and fill), so the buildings within
- * BUILT_M of the piece's middle, 4 m from its ends, lie in the 40 m buffer of every feature tile that
- * stamps those heights: each tile decides alike.
- */
+/** A place is in town where a building comes within this many metres. */
 export const BUILT_M = 20;
 /** The sides of a line from a to b; world y runs south, so its right is where the cross product is positive. */
-export const LEFT = 1, RIGHT = 2;
+export { WALK_LEFT as LEFT, WALK_RIGHT as RIGHT } from '../stream/features';
 /** The granite of a town's kerbs in the ground's paint. */
 export const KERB = '#c3c0b8';
 /** Cells of 2^SHIFT world units: about 50 m in the Alps. */
@@ -21,7 +17,7 @@ export interface Grid { boxes: number[][]; cells: Map<number, number[]>; marks: 
 /** The first outer ring of each building in a grid of their boxes. */
 export interface Town extends Grid { rings: number[][] }
 
-const towns = new WeakMap<Shapes['buildings'], Town>();
+const towns = new TileMap<Shapes['buildings'], Town>();
 const key = (i: number, j: number) => i * 2 ** 20 + j;
 
 export function gridOf(boxes: number[][], shift = SHIFT): Grid {
@@ -79,7 +75,7 @@ export const along = (ax: number, ay: number, bx: number, by: number, x: number,
  * cells of 2^COVER_SHIFT world units, about 26 m in the Alps, COVER_CELLS to each side of a place's cell: a square about 130 m across.
  */
 const HOUSE_M2 = 1000, COVER_SHIFT = 10, COVER_CELLS = 2;
-const covers = new WeakMap<Town, Map<number, number>>();
+const covers = new TileMap<Town, Map<number, number>>();
 
 /**
  * The share of the ground about x, y that houses cover, each house counted whole in the cell of its box's middle.

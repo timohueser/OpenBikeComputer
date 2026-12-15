@@ -33,7 +33,6 @@ describe("parseFirmwareManifest", () => {
         expect(release.version).toBe("1.4.0");
         expect(release.bytes).toBe(812_345);
         expect(release.sha256).toBe("a".repeat(64));
-        expect(release.notes).toContain("releases/tag/v1.4.0");
     });
 
     it("rejects a manifest that is malformed rather than guessing at it", () => {

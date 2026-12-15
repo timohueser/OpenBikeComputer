@@ -9,7 +9,7 @@
 //! [`Crc32`] is `Copy` and [`finalize`](Crc32::finalize) does not consume the hasher: a partial
 //! CRC is a resume anchor.
 //!
-//! `obc-ble` puts one CRC on each whole transferred object, never per chunk. Not an on-air check,
+//! `obc-link` puts one CRC on each whole transferred object, never per chunk. Not an on-air check,
 //! because the BLE Link Layer already CRCs every packet, but an end-to-end one covering encode
 //! bugs and storage write errors. It must stay byte-identical to the companion app's Swift
 //! hasher, and the shared vector fixtures pin both sides.

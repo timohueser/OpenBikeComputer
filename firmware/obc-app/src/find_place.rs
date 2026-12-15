@@ -240,20 +240,13 @@ impl crate::App {
             self.ui.poi_scratch.cancel();
             self.ui.landmarks.invalidate();
             self.state.peak_view_peak_count = 0;
-            for screen in &mut self.ui.stack {
-                if let Screen::PeakView(peak) = screen {
-                    peak.invalidate_map();
-                }
-            }
-            for screen in &mut self.ui.stack {
-                if let Screen::LandmarkPhoto(photo) = screen {
-                    photo.invalidate_source();
-                }
-            }
             self.ui.corridor_scratch.cancel();
             for screen in &mut self.ui.stack {
-                if let Screen::PoiDetail(detail) = screen {
-                    detail.invalidate_source();
+                match screen {
+                    Screen::PeakView(peak) => peak.invalidate_map(),
+                    Screen::LandmarkPhoto(photo) => photo.invalidate_source(),
+                    Screen::PoiDetail(detail) => detail.invalidate_source(),
+                    _ => {}
                 }
             }
             if self.ui.find.owns_pages() || self.ui.stack.iter().any(|s| matches!(s, Screen::VisitReview(_))) {
@@ -427,22 +420,18 @@ impl crate::App {
             self.ui.corridor_scratch.disarm();
         }
     }
-    pub(crate) fn activate_place_detail(&mut self) -> bool {
-        let Some(Screen::PoiDetail(detail)) = self.ui.stack.last() else { return false };
+    pub(crate) fn activate_place_detail(&mut self) {
+        let Some(Screen::PoiDetail(detail)) = self.ui.stack.last() else { return };
         let poi = detail.poi().clone();
         if detail.visit_error == Some(crate::navigator::VisitUnavailable::SourceChanged)
             || (detail.is_landmark() && poi.metadata.approach.is_none())
             || detail.hours_pending(&self.ui.poi_scratch)
             || !self.ui.poi_scratch.detail_valid
         {
-            return true;
+            return;
         }
-        let Some(map) = self.ui.find.bound_map else { return true };
-        let name = if poi.name.is_empty() {
-            obc_formats::obcm::poi_label_of(poi.subtype).unwrap_or("Place")
-        } else {
-            poi.name.as_str()
-        };
+        let Some(map) = self.ui.find.bound_map else { return };
+        let name = place_name(&poi);
         match self.request_visit(VisitTarget { map, metadata: poi.metadata, display: (poi.lon, poi.lat) }, name) {
             Ok(()) => {
                 self.ui.find.selected_review = true;
@@ -450,17 +439,25 @@ impl crate::App {
                 self.ui.find.review = ReviewStatus::Planning;
                 let screen = VisitReviewScreen::new(name).route_choices(self.active_route_index().is_some());
                 crate::screen::apply(&mut self.ui.stack, crate::screen::Transition::Push(Screen::VisitReview(screen)));
-                self.ui.map_dirty = true;
-                true
             }
             Err(error) => {
                 if let Some(Screen::PoiDetail(detail)) = self.ui.stack.last_mut() {
                     detail.visit_error = Some(error);
                 }
-                self.ui.map_dirty = true;
-                true
             }
         }
+    }
+    /// The profile, clock authority or route the search was taken for no longer holds.
+    fn find_inputs_changed(&self, local: Option<(u8, u16)>) -> bool {
+        self.ui.find.profile != self.settings().bike_type
+            || self.ui.find.clock != (local.is_some(), self.settings().utc_offset_min)
+            || self.ui.find.route != self.active_route_index().and_then(|i| self.route_ids().get(i)).copied()
+    }
+    /// The frozen review context no longer accepts where the rider is.
+    fn find_origin_moved(&self) -> bool {
+        self.ui.find.context.is_some_and(|context| {
+            self.current_review_origin().is_none_or(|origin| !context.accepts_origin(self.settings().bike_type, origin))
+        })
     }
     /// A pressed result composes its route now: the list held only the measured legs.
     fn preview_find_result(&mut self, reader: &Reader, selected: usize) {
@@ -474,12 +471,7 @@ impl crate::App {
         {
             return;
         }
-        let local = self.place_local_time();
-        if self.ui.find.map != self.place_map_key()
-            || self.ui.find.profile != self.settings().bike_type
-            || self.ui.find.clock != (local.is_some(), self.settings().utc_offset_min)
-            || self.ui.find.route != self.active_route_index().and_then(|i| self.route_ids().get(i)).copied()
-        {
+        if self.ui.find.map != self.place_map_key() || self.find_inputs_changed(self.place_local_time()) {
             self.ui.find.state = State::Stale;
             self.cancel_assistant();
             return;
@@ -497,11 +489,7 @@ impl crate::App {
             return;
         }
         let Some(map) = self.ui.find.map else { return };
-        let name = if poi.name.is_empty() {
-            obc_formats::obcm::poi_label_of(poi.subtype).unwrap_or("Place")
-        } else {
-            poi.name.as_str()
-        };
+        let name = place_name(&poi);
         let still_here = self.ui.find.context.is_some_and(|context| {
             self.current_review_origin().is_some_and(|origin| context.accepts_origin(self.settings().bike_type, origin))
         });
@@ -681,19 +669,13 @@ impl crate::App {
             }
             self.ui.find.state = State::Querying;
         }
-        if self.ui.find.profile != self.settings().bike_type
-            || self.ui.find.clock != (local.is_some(), self.settings().utc_offset_min)
-            || self.ui.find.route != self.active_route_index().and_then(|i| self.route_ids().get(i)).copied()
-        {
+        if self.find_inputs_changed(local) {
             self.ui.find.state = State::Stale;
             self.cancel_assistant();
             return;
         }
         if self.ui.find.state == State::Ready && !self.ui.find.places.is_empty() {
-            if self.ui.find.context.is_some_and(|context| {
-                self.current_review_origin()
-                    .is_none_or(|origin| !context.accepts_origin(self.settings().bike_type, origin))
-            }) {
+            if self.find_origin_moved() {
                 self.ui.find.state = State::Stale;
                 self.cancel_assistant();
                 return;
@@ -774,15 +756,10 @@ impl crate::App {
         if self.ui.find.state != State::Planning {
             return;
         }
-        if let Some(context) = self.ui.find.context {
-            if self
-                .current_review_origin()
-                .is_none_or(|origin| !context.accepts_origin(self.settings().bike_type, origin))
-            {
-                self.ui.find.state = State::Stale;
-                self.cancel_assistant();
-                return;
-            }
+        if self.find_origin_moved() {
+            self.ui.find.state = State::Stale;
+            self.cancel_assistant();
+            return;
         }
         if let Some(legs) = self.ui.find.measured.take() {
             if let Some(stop) = self.ui.find.measuring.take() {
@@ -897,6 +874,15 @@ impl crate::App {
             added_m,
             added_ascent_m: facts.legs_ascent_m,
         })
+    }
+}
+
+/// The name a visit review shows: the place's own, or its subtype label.
+fn place_name(poi: &Poi) -> &str {
+    if poi.name.is_empty() {
+        obc_formats::obcm::poi_label_of(poi.subtype).unwrap_or("Place")
+    } else {
+        poi.name.as_str()
     }
 }
 

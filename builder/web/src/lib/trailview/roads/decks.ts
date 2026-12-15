@@ -1,10 +1,12 @@
 // The decks of road bridges: the sidewalks that a deck takes from the road that runs on from it, and what gives way to
 // a road that leaves its end, a pure function of the tile's lines. The bridges (structures/bridges.ts) and the point
 // placement (cores.ts) read it.
-import { BRIDGE, isPath, junctionWays, metresPerUnit, PATH, ROAD, walkOf, type Line } from '../terrain/bins';
+import { BRIDGE, isPath, junctionWays, metresPerUnit, PATH, PAVED_CODES, ringsBox, ROAD, walkOf, type Line } from '../terrain/bins';
+import { deckMaterial } from '../structures/parts';
 import { PARAPET_M } from '../structures/clearance';
 import { LEFT, RIGHT } from '../terrain/town';
 import { stationsOf, type Station } from '../structures/stations';
+import { TileMap } from '../stream/features';
 
 export { PARAPET_M };
 /** A deck that leaves a road or a deck at a T starts at its edge, if its two ends together lose at most this share of its length. */
@@ -23,28 +25,33 @@ const GIVE_SHARE = 0.45, GIVE_CLEAR_M = 0.3;
 /** The half-width of a deck to the outer face of a road's parapets; a step past a path's railing still stands on it. */
 export const deckHalf = (line: Line) => line.h + PARAPET_M;
 
-/** A paved road or path, by its surface, as `paved` of roads.wgsl: its deck is painted, not planked. */
-export const isPaved = (line: Line) => line.code <= 2 || line.code === 7;
-
 /** A paved road bridge at least NARROW_M wide, whose deck takes sidewalks and gives way (decksOf). */
-export const isDeck = (line: Line) => line.kind === BRIDGE && !isPath(line) && isPaved(line) && line.h >= NARROW_M;
+export const isDeck = (line: Line) => line.kind === BRIDGE && !isPath(line) && PAVED_CODES.includes(line.code) && line.h >= NARROW_M;
 
 /** A deck's plan. `walks`: its sidewalks' widths, left and right of its line. `yields`: at its start and at its end, the metres that its left and its right give to a road that leaves there. */
-export interface DeckPlan { walks: [number, number]; yields: [[number, number], [number, number]] }
+export interface DeckPlan {
+    material: ReturnType<typeof deckMaterial>;
+    planned: boolean;
+    walks: [number, number];
+    yields: [[number, number], [number, number]];
+}
 
-const plans = new WeakMap<Line[], Map<Line, DeckPlan>>();
+const plans = new TileMap<Line[], Map<Line, DeckPlan>>();
 
 /** The plans of a tile's decks, made once. */
 export function decksOf(lines: Line[]): Map<Line, DeckPlan> {
     const known = plans.get(lines);
     if (known) return known;
-    const ways = new Map(junctionWays(lines).map(list => [`${list[0].line.xy[2 * list[0].v]},${list[0].line.xy[2 * list[0].v + 1]}`, list] as const)), tees = teesOf(lines);
     const plan = new Map<Line, DeckPlan>(), stationsFor = new Map<Line, Station[]>();
+    const bridges = lines.filter(line => line.kind === BRIDGE);
+    if (!bridges.length) return plan;
+    const ways = junctionWays(lines), tees = teesOf(lines);
     const stations = (line: Line) => stationsFor.get(line) ?? stationsFor.set(line, stationsOf(line, () => line.h)).get(line)!;
-    for (const line of lines.filter(isDeck)) {
+    for (const line of bridges) {
+        const material = deckMaterial(line), planned = isDeck(line);
         // Only a beam bridge has the parapets that a walk lies behind and that give way.
-        if (line.style !== 'beam') {
-            plan.set(line, { walks: [0, 0], yields: [[0, 0], [0, 0]] });
+        if (!planned || !material.parapets) {
+            plan.set(line, { material, planned, walks: [0, 0], yields: [[0, 0], [0, 0]] });
             continue;
         }
         const list = stations(line), total = list[list.length - 1].along, cut = tees(line, total), walks: DeckPlan['walks'] = [0, 0], here = [0, line.z.length - 1].map(v => ways.get(`${line.xy[2 * v]},${line.xy[2 * v + 1]}`) ?? []);
@@ -76,7 +83,7 @@ export function decksOf(lines: Line[]): Map<Line, DeckPlan> {
             }
             return out.map(d => (d > 0 ? Math.min(GIVE_SHARE * total, d + GIVE_CLEAR_M) : 0)) as [number, number];
         }) as DeckPlan['yields'];
-        plan.set(line, { walks, yields });
+        plan.set(line, { material, planned, walks, yields });
     }
     plans.set(lines, plan);
     return plan;
@@ -95,7 +102,7 @@ const frameOf = (list: Station[]) => (x: number, y: number): [number, number] =>
 
 const pointKey = (line: Line, v: number) => `${line.xy[2 * v]},${line.xy[2 * v + 1]}`;
 
-const tees = new WeakMap<Line[], (line: Line, total: number) => [number, number]>();
+const tees = new TileMap<Line[], (line: Line, total: number) => [number, number]>();
 
 /**
  * Given a bridge line of `total` metres, the metres from its start where its deck starts and ends: short of an end that
@@ -125,25 +132,13 @@ export function teesOf(all: Line[]): (line: Line, total: number) => [number, num
 
 /** The decks wider than `line` that it may run on: not those that it runs on into at a joint, and only those whose road comes within its box. */
 export function wider(line: Line, lines: Line[]): Line[] {
-    const joints = new Set([pointKey(line, 0), pointKey(line, line.z.length - 1)]), [x0, y0, x1, y1] = box(line.xy);
+    const joints = new Set([pointKey(line, 0), pointKey(line, line.z.length - 1)]), [x0, y0, x1, y1] = ringsBox([line.xy]);
     const unit = Math.min(metresPerUnit(y0), metresPerUnit(y1));
     return lines.filter(other => {
         if (other.kind !== BRIDGE || other.h <= line.h || joints.has(pointKey(other, 0)) || joints.has(pointKey(other, other.z.length - 1))) return false;
-        const [a0, b0, a1, b1] = box(other.xy), grow = other.h / unit;
+        const [a0, b0, a1, b1] = ringsBox([other.xy]), grow = other.h / unit;
         return a0 - grow <= x1 && a1 + grow >= x0 && b0 - grow <= y1 && b1 + grow >= y0;
     });
-}
-
-/** The box of a line's points: west, north, east, south in world units. */
-function box(xy: ArrayLike<number>): [number, number, number, number] {
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (let i = 0; i < xy.length; i += 2) {
-        x0 = Math.min(x0, xy[i]);
-        x1 = Math.max(x1, xy[i]);
-        y0 = Math.min(y0, xy[i + 1]);
-        y1 = Math.max(y1, xy[i + 1]);
-    }
-    return [x0, y0, x1, y1];
 }
 
 /** Whether a point of a deck lies on the road of one of the wider `decks` within MEET_M of its height. */

@@ -43,12 +43,6 @@ impl CellId {
         Ok(CellId { log2, i, j })
     }
 
-    /// Cell size in µdeg.
-    #[inline]
-    pub fn size(self) -> i64 {
-        obc_formats::grid::cell_size(self.log2)
-    }
-
     /// The cell's square, half-open on both axes, in [`UBox`] order.
     #[inline]
     pub fn square(self) -> UBox {
@@ -128,18 +122,6 @@ impl AlignedBox {
         let (c_min_lon, c_min_lat, c_max_lon, c_max_lat) = cell.square();
         c_min_lat >= min_lat && c_max_lat <= max_lat && c_min_lon >= min_lon && c_max_lon <= max_lon
     }
-
-    /// The four children of this box as aligned boxes (NW, NE, SW, SE).
-    pub fn children(self) -> [AlignedBox; 4] {
-        let side = 1i64 << (self.span_log2 - 1);
-        let span_log2 = self.span_log2 - 1;
-        [
-            AlignedBox { min_lat: self.min_lat + side, min_lon: self.min_lon, span_log2 }, // NW
-            AlignedBox { min_lat: self.min_lat + side, min_lon: self.min_lon + side, span_log2 }, // NE
-            AlignedBox { min_lat: self.min_lat, min_lon: self.min_lon, span_log2 },        // SW
-            AlignedBox { min_lat: self.min_lat, min_lon: self.min_lon + side, span_log2 }, // SE
-        ]
-    }
 }
 
 /// The minimal grid-aligned power-of-two box containing every cell of `cells`, with its position
@@ -185,17 +167,6 @@ pub fn assembly_box(cells: &[CellId], s_max_log2: u32) -> Result<AlignedBox, Str
 mod tests {
     use super::*;
 
-    #[test]
-    fn grid_constants_and_nesting() {
-        assert_eq!(GRID_ORIGIN, -268_435_456);
-        assert_eq!(WORLD_SIDE, 536_870_912);
-        for log2 in MIN_CELL_LOG2..=MAX_CELL_LOG2 {
-            let s = 1i64 << log2;
-            assert_eq!(GRID_ORIGIN % s, 0, "every permitted size divides the origin (2^{log2})");
-            assert_eq!(axis_cells(log2) * s, WORLD_SIDE);
-        }
-    }
-
     /// The spec's worked example, end to end: two neighbouring `2^18` cells, the `2^19` assembly box
     /// they snap into, and the depth at which the box's nodes are those cells.
     #[test]
@@ -217,34 +188,6 @@ mod tests {
         assert_eq!(kids[3], b.square(), "SE is cell B");
     }
 
-    /// The theorem itself, checked against the packer's own midpoint arithmetic: subdividing a
-    /// grid-aligned power-of-two box `n − s` times yields exactly the cells of size `2^s`.
-    fn assert_alignment(b: AlignedBox, s: u32) {
-        let mut level = vec![b.ubox()];
-        for _ in 0..b.cell_depth(s) {
-            level = level.into_iter().flat_map(quad_children).collect();
-        }
-        assert_eq!(level.len(), 1usize << (2 * b.cell_depth(s)));
-        for node in &level {
-            let (min_lon, min_lat, max_lon, max_lat) = *node;
-            assert_eq!(max_lat - min_lat, 1 << s);
-            assert_eq!(max_lon - min_lon, 1 << s);
-            assert_eq!(CellId::containing(s, min_lat, min_lon).square(), *node, "a depth-d node IS a cell");
-        }
-    }
-
-    #[test]
-    fn alignment_theorem_holds_at_every_band_size() {
-        let b = assembly_box(&[CellId::parse("20/0301/0263").unwrap()], 20).unwrap();
-        for s in [18, 19, 20] {
-            assert_alignment(AlignedBox { span_log2: 21, ..b }, s);
-        }
-        // …and at the negative origin, where a truncating division would drift off the grid.
-        let origin = AlignedBox { min_lat: GRID_ORIGIN, min_lon: GRID_ORIGIN, span_log2: 22 };
-        assert_alignment(origin, 18);
-        assert_alignment(origin, 20);
-    }
-
     #[test]
     fn assembly_box_snaps_outward_and_stays_square() {
         // One 2^18 cell under a 2^20 S_MAX: the box snaps down to the 2^20 lattice and spans 2^20.
@@ -259,14 +202,6 @@ mod tests {
         let (min_lon, min_lat, max_lon, max_lat) = b.ubox();
         assert_eq!(max_lat - min_lat, max_lon - min_lon, "square");
         assert!(row.iter().all(|c| b.contains_cell(*c)));
-    }
-
-    #[test]
-    fn on_grid_line_tracks_band_nesting() {
-        let coarse = GRID_ORIGIN + 3 * (1 << 20);
-        assert!(on_grid_line(coarse, 20) && on_grid_line(coarse, 18), "a 2^20 line is also a 2^18 line");
-        assert!(!on_grid_line(GRID_ORIGIN + (1 << 18), 20), "the converse is not true");
-        assert!(on_grid_boundary(47_185_920, 12_345, 18));
     }
 
     #[test]

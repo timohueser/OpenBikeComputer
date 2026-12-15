@@ -8,7 +8,7 @@ use obc_host_core::TripCatalog;
 use obc_ports::{Cue, Sounder, Volume};
 
 use super::housing::Colorway;
-use super::units::{format_clock, format_distance, mpp_to_zoom, zoom_to_mpp, MAX_ZOOM, MIN_ZOOM, MPP_MAX, MPP_MIN};
+use super::units::{format_clock, format_distance, MAX_ZOOM, MIN_ZOOM, MPP_MAX, MPP_MIN};
 use super::SimGui;
 use crate::calib;
 
@@ -126,7 +126,7 @@ impl SimGui {
                         // Meters per pixel on a log scale. Written back only when dragged, so it
                         // never fights the mouse scroll, which can range past the slider's bounds.
                         ui.label("Zoom");
-                        let mut mpp = zoom_to_mpp(self.app.state.zoom);
+                        let mut mpp = obc_render::mpp_for_zoom(self.app.state.zoom);
                         let resp =
                             ui.add(egui::Slider::new(&mut mpp, MPP_MIN..=MPP_MAX).logarithmic(true).custom_formatter(
                                 |n, _| {
@@ -141,9 +141,9 @@ impl SimGui {
                                 },
                             ));
                         if resp.changed() {
-                            self.app.state.zoom = mpp_to_zoom(mpp).clamp(MIN_ZOOM, MAX_ZOOM);
+                            self.app.state.zoom = obc_render::zoom_for_mpp(mpp).clamp(MIN_ZOOM, MAX_ZOOM);
                         }
-                        let span = zoom_to_mpp(self.app.state.zoom) * self.dev_w as f32;
+                        let span = obc_render::mpp_for_zoom(self.app.state.zoom) * self.dev_w as f32;
                         ui.label(format!("{} across screen", format_distance(span)));
 
                         separator_above(ui);
@@ -629,11 +629,11 @@ impl SimGui {
             // pan pushes nearly all. An exact full-frame diff oracle backs each number.
             let p = self.present.stats;
             ui.label("Present");
-            if p.total_rows == 0 {
+            if p.total_units == 0 {
                 ui.label("—");
             } else {
-                let pct = 100.0 * p.pushed_rows as f32 / p.total_rows as f32;
-                ui.label(format!("{} / {} rows · {} spans ({:.0}%)", p.pushed_rows, p.total_rows, p.spans, pct));
+                let pct = 100.0 * p.pushed_units as f32 / p.total_units as f32;
+                ui.label(format!("{} / {} rows · {} spans ({:.0}%)", p.pushed_units, p.total_units, p.regions, pct));
             }
             ui.end_row();
         });
@@ -651,5 +651,3 @@ impl SimGui {
         kind_bar(ui, "Rings", s.line_rings, s.poly_rings, obc_render::MAX_FRAME_RINGS);
     }
 }
-
-impl SimGui {}

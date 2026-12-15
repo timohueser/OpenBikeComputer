@@ -1,31 +1,27 @@
 <script lang="ts">
-    import { areaRows, boundsOf, extent, nameOf, parseBox, union, type Areas, type Bbox } from "../../lib/data/areas";
-    import type { BakeRoute } from "../../lib/data/screens";
+    import { areaRows, boundsOf, extent, nameOf, parseBox, union, type Area, type Areas, type Bbox } from "../../lib/data/areas";
+    import { capital } from "../../lib/data/shapes";
     import Icon from "../../lib/ui/Icon.svelte";
     import DataMap from "./DataMap.svelte";
 
     // The area of a bake: a saved area, a Geofabrik area, a box typed as `W,S,E,N`, or a box drawn
     // on the map. A pick shows on the map and below the list, where its button chooses it. The map
     // moves to a pick from the list, not to a box that the person draws or resizes.
-    type Area = NonNullable<BakeRoute["area"]>;
     let {
         areas,
         chosen,
-        current = null,
+        current,
         served,
         serving,
-        keep = false,
         choose,
     }: {
         areas: Areas | null;
-        chosen: BakeRoute["area"];
+        chosen: Area | null;
         /** The area that this computer serves, first in the list with what it holds. */
-        current?: { area: Area; detail: string } | null;
+        current: { area: Area; detail: string } | null;
         /** The boxes that the destination serves now, and their name, such as `Freiburg on this computer`. */
         served: Bbox[];
         serving: string | null;
-        /** The chosen area has a button that keeps it, as when the Bake screen opens the area again. */
-        keep?: boolean;
         choose: (area: Area) => void;
     } = $props();
 
@@ -142,7 +138,7 @@
         </div>
         <ul class="legend" aria-label="Map key">
             <li><span class="swatch picked"></span>The area of this bake</li>
-            {#if served.length}<li><span class="swatch served"></span>{serving ? `${serving[0].toUpperCase()}${serving.slice(1)}, served now` : "Covered now"}</li>{/if}
+            {#if served.length}<li><span class="swatch served"></span>{serving ? `${capital(serving)}, served now` : "Covered now"}</li>{/if}
             <li><span class="swatch pointed"></span>Under the pointer in the list</li>
         </ul>
     </div>
@@ -154,12 +150,10 @@
                 <b>{name}{box ? ` · ${extent(box)}` : ""}</b>
                 <span class="soft">
                     {#if picked.flag === "--box" && box}West {box.west}, south {box.south}, east {box.east}, north {box.north}. Drag its corners to resize it, its middle to move it.{:else if box}Drag a corner on the map to make a box from it.{/if}
-                    {#if serving && !same(picked, chosen)}Replaces {serving}.{/if}
+                    {#if serving && !same(picked, current?.area ?? null)}Only the selected area will be served. Check the change from {serving} in review.{/if}
                 </span>
             </div>
-            {#if keep || !same(picked, chosen)}
-                <button type="button" class="primary" onclick={() => choose(picked!)}>{same(picked, chosen) ? "Keep this area" : "Use this area"}<Icon name="arrow" size={16} /></button>
-            {/if}
+            <button type="button" class="primary" onclick={() => choose(picked!)}>{same(picked, chosen) ? "Keep this area" : "Use this area"}<Icon name="arrow" size={16} /></button>
         {:else}
             <p class="soft">Pick an area in the list, type a box as <code>W,S,E,N</code>, or draw a box on the map.</p>
         {/if}

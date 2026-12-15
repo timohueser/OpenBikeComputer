@@ -88,7 +88,8 @@ pub(super) fn steps(
     observe: bool,
     mut fetch: impl FnMut(&Wanted) -> Result<String, Error>,
 ) -> Result<Listed, Error> {
-    let offered = |layer: &&String| products.iter().any(|product| product.optional().contains(&layer.as_str()));
+    let offered =
+        |layer: &&String| products.iter().any(|product| crate::product::parts(*product).any(|p| p == layer.as_str()));
     if let Some(layer) = inputs.settings.layers.iter().find(|layer| !offered(layer)) {
         return Err(Code::Usage.error(format!("no product has the optional layer `{layer}`")));
     }
@@ -99,7 +100,11 @@ pub(super) fn steps(
         let blocked =
             |reason: String| BlockedLayer { step: product.name().into(), layer: product.name().into(), reason };
         let before = inputs.fetch_failures.len();
-        match product_steps(root, *product, inputs, regions, store, &mut fetch, observe) {
+        let declarations = |inputs: &Inputs| match observe {
+            true => product.status_steps(root, inputs, regions, store),
+            false => product.steps(root, inputs, regions, store),
+        };
+        match product_steps(product.name(), inputs, declarations, &mut fetch, observe) {
             Ok(Ok(steps)) => {
                 listed.blocked.extend(steps.blocked);
                 listed.notes.extend(steps.notes);
@@ -122,20 +127,13 @@ pub(super) fn steps(
 /// The steps of one product, after the fetches that its step list needs: it is asked again while
 /// each round names only new fetches, at most [`ROUNDS`] times. `Ok(Err(reason))` when the
 /// product does not suit the settings (`Unplanned::Invalid`).
-fn product_steps(
-    root: &Path,
-    product: &dyn Product,
+pub(super) fn product_steps(
+    name: &str,
     inputs: &mut Inputs,
-    regions: &Regions,
-    store: &Store,
+    declarations: impl Fn(&Inputs) -> Result<crate::product::Steps, Unplanned>,
     fetch: &mut impl FnMut(&Wanted) -> Result<String, Error>,
     observe: bool,
 ) -> Result<Result<crate::product::Steps, String>, Error> {
-    let declarations = |inputs: &Inputs| match observe {
-        true => product.status_steps(root, inputs, regions, store),
-        false => product.steps(root, inputs, regions, store),
-    };
-    let name = product.name();
     if !observe {
         eprintln!("obc data: planning {name}");
     }
@@ -254,8 +252,9 @@ pub(crate) mod tests {
             "test"
         }
 
-        fn optional(&self) -> &'static [&'static str] {
-            &["extra"]
+        fn additions(&self) -> &'static [crate::product::Addition] {
+            const EXTRA: &[crate::product::Addition] = &[crate::product::Addition::single("extra")];
+            EXTRA
         }
 
         fn steps(&self, root: &Path, _: &Inputs, _: &Regions, store: &Store) -> Result<Steps, Unplanned> {

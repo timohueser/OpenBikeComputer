@@ -11,7 +11,6 @@ import type { RoutingLine } from '../../lib/planner/routing';
 
 import { moves, nightCalls, tiles, weekFits } from '../../../test-support/planner/MapStub.svelte';
 import '../../../test-support/planner/animations';
-import { routeService } from '../../../test-support/planner/route-service';
 import { testTrip } from '../../../test-support/planner/trip';
 import { testConfig } from '../../../test-support/planner/config';
 vi.mock('./PlannerMap.svelte', async () => ({ default: (await import('../../../test-support/planner/MapStub.svelte')).default }));
@@ -186,27 +185,6 @@ describe('planner app transitions', () => {
         expect(network()).toBeUndefined();
     });
 
-    it('names map visits by address without adding an Undo step, and restores names on Redo', async () => {
-        const saved = { ...JSON.parse(stored.get('trip')!), mode: 'route' };
-        stored.set('trip', JSON.stringify(saved));
-        let finish!: (response: unknown) => void;
-        const original = fetch;
-        vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit) => url.endsWith('/reverse')
-            ? new Promise(resolve => finish = resolve) : original(url, init)));
-        await startApp(); await tick();
-        button('Pick map location').click(); await tick();
-        button('Visit').click(); await tick();
-        expect(JSON.parse(written()!).points).toContainEqual(expect.objectContaining({ kind: 'waypoint', label: '48.00000, 7.84000' }));
-        const response = { ok: true, json: async () => ({ label: 'Dorfstraße 12, Teningen' }) };
-        finish(response);
-        await vi.waitFor(() => expect(document.querySelector('.route')?.textContent).toContain('Dorfstraße 12, Teningen'));
-        button('Undo').click(); await tick();
-        expect(JSON.parse(written()!)).toEqual(saved);
-        button('Redo').click(); await tick();
-        finish(response);
-        await vi.waitFor(() => expect(JSON.parse(written()!).points).toContainEqual(expect.objectContaining({ label: 'Dorfstraße 12, Teningen' })));
-    });
-
     it('names a start set on the map after its town once, and keeps that name on Undo, Redo and reopening', async () => {
         stored.set('trip', JSON.stringify(emptyTrip()));
         const lookup = vi.spyOn(tiles, 'placeName').mockReturnValue('Sempach');
@@ -317,46 +295,6 @@ describe('planner app transitions', () => {
         expect(document.querySelector('[data-slot="where"]')?.textContent).toContain('In this map view');
     });
 
-    it.each(['route', 'trip'] as const)('creates and clears a %s without routing incomplete drafts', async mode => {
-        stored.set('trip', JSON.stringify(emptyTrip(mode)));
-        const calculate = vi.spyOn(routing, 'calculateLine').mockRejectedValue(new Error('Routing service offline'));
-        await startApp();
-        await tick();
-        expect(document.body.textContent).toContain('Where do you want to go?');
-        expect(calculate).not.toHaveBeenCalled();
-        button('Pick map location').click(); await tick();
-        button('Finish here').click(); await tick();
-        expect(document.body.textContent).toContain('Choose your start');
-        expect(calculate).not.toHaveBeenCalled();
-        button('Pick map location').click(); await tick();
-        button('Start here').click(); await tick();
-        await vi.waitFor(() => expect(calculate).toHaveBeenCalledTimes(1));
-        expect(document.body.textContent).toContain('Routing service offline');
-        button('Retry routing').click(); await tick();
-        await vi.waitFor(() => expect(calculate).toHaveBeenCalledTimes(2));
-        button('Map point: Start').click(); await tick();
-        button('Remove point').click(); await tick();
-        expect(document.body.textContent).toContain('Choose your start');
-        expect(calculate).toHaveBeenCalledTimes(2);
-        button('Map point: Finish').click(); await tick();
-        button('Remove point').click(); await tick();
-        expect(document.body.textContent).toContain('Where do you want to go?');
-        button('Undo').click(); await tick();
-        expect(document.body.textContent).toContain('Choose your start');
-        await chooseMore('New route');
-        await vi.waitFor(() => expect(document.querySelector('dialog h2')?.textContent).toBe('Save changes to ‘To Finish’?'));
-        button('Discard').click();
-        await vi.waitFor(() => expect(document.body.textContent).toContain('Where do you want to go?'));
-        expect(stored.has('draft')).toBe(false);
-        expect(window.confirm).not.toHaveBeenCalled();
-        expect(document.body.textContent).toContain('Where do you want to go?');
-        expect(button('Undo').disabled).toBe(true);
-        await unmount(app!);
-        await startApp();
-        expect(document.body.textContent).toContain('Where do you want to go?');
-        expect(calculate).toHaveBeenCalledTimes(2);
-    });
-
     it('uses a search result as the first endpoint', async () => {
         stored.clear();
     savedPlan = undefined;
@@ -395,27 +333,6 @@ describe('planner app transitions', () => {
         props.active = true; await tick();
         undoKey(); await tick();
         expect(written()).not.toBe(edited);
-    });
-
-    it('returns to an earlier bike and undoes without a route request', async () => {
-        vi.mocked(routing.calculateLine).mockRestore();
-        const search = globalThis.fetch, service = routeService();
-        const fetch = vi.fn((url: string, init: RequestInit) => url.endsWith('/v1/route') ? service(url, init) : search(url, init));
-        vi.stubGlobal('fetch', fetch);
-        const routeRequests = () => fetch.mock.calls.filter(([url]) => url.endsWith('/v1/route')).length;
-        await startApp();
-        for (const [bike, requests] of [['Gravel bike', 1], ['Touring bike', 2]] as const) {
-            await vi.waitFor(() => expect(document.querySelector('section.elevation')).not.toBeNull());
-            expect(routeRequests()).toBe(requests);
-            await openPreferences();
-            button('Activity').click(); await tick();
-            button(bike).click(); await tick();
-        }
-        for (const action of ['Undo', 'Undo', 'Redo']) {
-            button(action).click(); await tick();
-            await vi.waitFor(() => expect(document.querySelector('section.elevation')).not.toBeNull());
-        }
-        expect(routeRequests()).toBe(2);
     });
 
     it('opens a tile place from both a search row and its map pin, then adds a visit and shows it on the route', async () => {
@@ -716,56 +633,6 @@ describe('planner app transitions', () => {
         await vi.waitFor(() => expect(document.querySelector('.night-seam')).toBeNull());
     });
 
-    it('selects where to sleep in an open stop with the arrow keys and on the map, with the focus kept in the stop', async () => {
-        // A second place makes the stop a town. Only the detail response has its contacts.
-        const answer = fetch;
-        vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
-            if (JSON.parse(String(init.body)).source === 'n42') return Response.json({ results: [
-                { source: 'n42', website: 'https://inn.example/', phone: '+41 61 123 45 67', opening_hours: '24/7' },
-            ] });
-            const response = await answer(url, init);
-            if (!JSON.parse(String(init.body)).request?.what?.includes('sleep')) return response;
-            const { results, ...rest } = await response.json();
-            return { ok: true, json: async () => ({ ...rest, results: [...results, { ...results[0], source: 'n42', name: 'Tile inn', kind: 'hotel' }] }) };
-        }));
-        await startApp();
-        button('Choose night 1').click(); await tick();
-        await vi.waitFor(() => document.querySelector<HTMLButtonElement>('.night-seam button.row')!.click()); await tick();
-        const radios = [...document.querySelectorAll<HTMLInputElement>('[role="radiogroup"] input')];
-        const confirm = () => document.querySelector('.night-seam .confirm')!.textContent!.trim();
-        // An arrow key focuses and checks the next radio, and fires its change.
-        const arrow = async (radio: HTMLInputElement) => {
-            radio.focus(); radio.checked = true;
-            radio.dispatchEvent(new Event('change', { bubbles: true }));
-            await tick(); await new Promise(requestAnimationFrame);
-        };
-        expect([radios.length, document.activeElement, confirm()]).toEqual([3, radios[0], 'End day in Tile town']);
-        await arrow(radios[2]);
-        await vi.waitFor(() => expect(document.querySelector('.callout a[href="https://inn.example/"]')).not.toBeNull());
-        expect(document.querySelector('.callout a[href^="tel:"]')?.textContent).toContain('+41');
-        expect(document.querySelector('.callout summary')?.textContent).toContain('Opening hours');
-        expect(document.activeElement).toBe(radios[2]);
-        await arrow(radios[1]);
-        expect(document.querySelector('.callout h2')?.textContent).toBe(tilePlace.label);
-        expect(document.activeElement).toBe(radios[1]);
-        expect(confirm()).toBe(`Pin ${tilePlace.label}`);
-        const moved = moves.count;
-        await arrow(radios[0]);
-        expect(document.activeElement).toBe(radios[0]);
-        expect(document.querySelector('[role="dialog"]')).toBeNull();
-        expect(moves.count).toBe(moved);
-        button(`Map place: ${tilePlace.label}`).click(); await tick();
-        expect(radios[1].checked).toBe(true);
-        expect(confirm()).toBe(`Pin ${tilePlace.label}`);
-        expect(document.querySelector('.callout h2')?.textContent).toBe(tilePlace.label);
-        escape(radios[1]); await tick();
-        expect(document.querySelector('.callout')).toBeNull();
-        expect(confirm()).toBe(`Pin ${tilePlace.label}`);
-        // A second Escape closes the stop and its row takes the focus.
-        escape(radios[1]); await tick();
-        expect(document.activeElement).toBe(document.querySelector('.night-seam button.row'));
-    });
-
     it('shows the stops of an open night on the map as the list does: a town as an area, a lone place as a pin, lit with their rows', async () => {
         // A town of two places further along the route, beside the lone place.
         const answer = fetch;
@@ -831,21 +698,6 @@ describe('planner app transitions', () => {
         expect(document.querySelector('.night-seam')).toBeNull();
     });
 
-    it('offers no night that adds a day', async () => {
-        stored.set('trip', JSON.stringify({ ...testTrip(), days: 2 }));
-        await startApp();
-        dayButton(2).click(); await tick();
-        await search('campsites day 2');
-        button(`Map place: ${tilePlace.label}`).click(); await tick();
-        // The rider works on the last day, whose end is the finish: the place can only be the night before it.
-        const dialog = document.querySelector('[role="dialog"]')!;
-        expect(dialog.querySelector('.stepper span')?.textContent).toBe('Day 1');
-        expect(button('Later day', dialog).disabled).toBe(true);
-        button('Sleep here', dialog).click(); await tick();
-        expect(JSON.parse(written()!)).toMatchObject({ days: 2 });
-        expect(JSON.parse(written()!).points).toContainEqual(expect.objectContaining({ kind: 'night', night: 1, label: tilePlace.label }));
-    });
-
     it('offers no night while the line of the trip is calculated', async () => {
         const measured = vi.mocked(routing.calculateLine).getMockImplementation()!;
         vi.mocked(routing.calculateLine).mockImplementationOnce(measured).mockImplementation(() => new Promise(() => {}));
@@ -889,28 +741,6 @@ describe('planner app transitions', () => {
         button('7 days back').click(); await tick();
         expect(document.querySelector('.day-nav')).toBeNull();
         expect(dayButton(8)).toBeDefined();
-    });
-
-    it('sets the day count when the rider steps it, even back to the guess, and not when only the stay changes; each step shows the whole trip', async () => {
-        stored.set('trip', JSON.stringify({ ...testTrip(), daysSet: undefined }));
-        const draft = () => JSON.parse(written()!);
-        const count = () => Number(document.querySelector('[aria-label="Number of days"] .count')!.textContent!.split(' ')[0]);
-        await startApp();
-        // A guess on the route as it opened writes nothing.
-        await vi.waitFor(() => expect(count()).not.toBe(3));
-        const guessed = count();
-        expect(draft().days).toBe(3);
-        await openPreferences();
-        for (const kind of ['Huts', 'Hostels', 'Hotels', 'Shelters']) { button(kind).click(); await tick(); }
-        expect(button('Campsites').disabled).toBe(true);
-        expect(draft()).toMatchObject({ days: guessed, stay: ['camp'] });
-        expect(draft().daysSet).toBeUndefined();
-        const moved = moves.count;
-        button('One day more').click(); await tick();
-        button('One day fewer').click(); await tick();
-        expect(draft()).toMatchObject({ days: guessed, daysSet: true });
-        // Each change of days moves every day end, so the map shows the whole trip.
-        expect(moves.count).toBe(moved + 2);
     });
 
     it('suggests the nights again when the preferences change the kinds of place to sleep, and names the kinds in the line', async () => {

@@ -133,7 +133,7 @@ pub(crate) fn home<'a>(roots: &'a [PathBuf], id: &str) -> Option<&'a PathBuf> {
     roots.iter().find(|root| path(root, id).is_dir())
 }
 
-/// The root that a prepare or a copy of `id` writes: its home, else the first root with
+/// The root that a prepare of `id` writes: its home, else the first root with
 /// [`crate::store::RESERVE`] free. Refused without a root, and while a root does not exist.
 pub(crate) fn place(roots: &[PathBuf], id: &str) -> Result<PathBuf, String> {
     if roots.is_empty() {
@@ -150,18 +150,12 @@ pub(crate) fn place(roots: &[PathBuf], id: &str) -> Result<PathBuf, String> {
     roomy.cloned().ok_or_else(|| "no root of OBC_DATA_ARCHIVE has 4 GiB free".into())
 }
 
-/// The home of `id` and a later root whose folder `prepared/<id>/` holds files too: the later one
-/// does not serve. A test root named first does this on purpose.
-pub(crate) fn shadowed<'a>(roots: &'a [PathBuf], id: &str) -> Option<(&'a PathBuf, &'a PathBuf)> {
+/// The warning when a later root than the home of `id` holds files in its folder `prepared/<id>/`
+/// too: the later one does not serve. A test root named first does this on purpose.
+pub(crate) fn shadow_warning(roots: &[PathBuf], id: &str) -> Option<String> {
     let home = home(roots, id)?;
     let holds = |root: &&PathBuf| fs::read_dir(path(root, id)).is_ok_and(|mut entries| entries.next().is_some());
     let later = roots.iter().skip_while(|root| *root != home).skip(1).filter(|root| *root != home).find(holds)?;
-    Some((home, later))
-}
-
-/// The warning when [`shadowed`] finds a second folder of `id`.
-pub(crate) fn shadow_warning(roots: &[PathBuf], id: &str) -> Option<String> {
-    let (home, later) = shadowed(roots, id)?;
     let (home, later) = (path(home, id), path(later, id));
     Some(format!("warning: {} and {} both hold `{id}`; only the first serves", home.display(), later.display()))
 }
@@ -466,11 +460,7 @@ pub(crate) fn job_dir(store: &Store, id: &str, version: &str) -> PathBuf {
 /// when there are more.
 pub(crate) fn started(store: &Store, id: &str) -> Result<Option<String>, String> {
     let dir = store.root().join(PREPARED).join(id);
-    let entries = match fs::read_dir(&dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("{}: {e}", dir.display())),
-    };
+    let Some(entries) = crate::store::entries_of(&dir)? else { return Ok(None) };
     let names = entries.filter_map(|entry| entry.ok()?.file_name().into_string().ok());
     Ok(names.filter(|name| order(name).is_some()).max_by_key(|name| order(name)))
 }
@@ -654,24 +644,14 @@ impl<'a> Job<'a> {
         let receipt = crate::engine::Receipt {
             layer: self.id.clone(),
             step: step.into(),
-            format: 0,
-            revision: 0,
-            cache: false,
-            key: String::new(),
-            inputs: Vec::new(),
-            options: serde_json::Value::Null,
-            digest: String::new(),
-            files: Vec::new(),
             built: crate::date::timestamp(crate::date::now()),
-            used: None,
             wall_ms: usage.wall_ms,
             cpu_ms: usage.cpu_ms,
             peak_rss_bytes: usage.peak_rss_bytes,
             work_bytes: usage.work_bytes,
             own_process: true,
-            bytes_in: 0,
             bytes_out,
-            metrics: BTreeMap::new(),
+            ..Default::default()
         };
         let event = crate::engine::runs::Event::StepFinished {
             step: step.into(),
@@ -705,10 +685,7 @@ impl<'a> Job<'a> {
     /// The newest complete version of the source in the home before this one, in `format`: the
     /// version that this one extends, so its manifest names the scopes of that version.
     pub fn extend(&mut self, format: u32) -> Result<Option<Manifest>, String> {
-        let listed: Vec<Version> = match self.folder.get(VERSIONS)? {
-            Some(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("{}/{VERSIONS}: {e}", self.id))?,
-            None => Vec::new(),
-        };
+        let listed = versions(&self.folder, &self.id)?;
         let before =
             listed.iter().filter(|entry| entry.format == format && order(&entry.version) < order(&self.version));
         let Some(entry) = before.max_by_key(|entry| order(&entry.version)) else { return Ok(None) };

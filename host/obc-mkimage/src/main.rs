@@ -31,7 +31,7 @@ fn main() -> ExitCode {
         Some("sign") => sign(&args[1..]),
         Some("inspect") => inspect(&args[1..]),
         Some("--help") | Some("-h") | None => {
-            print_usage();
+            println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
         Some(other) => Err(format!("unknown subcommand `{other}`\n\n{USAGE}")),
@@ -57,10 +57,6 @@ usage:
 Keys are 64 lowercase hex characters (32 raw bytes) on one line. `keygen` writes
 <base>.seed (SECRET) and <base>.pub. `inspect` verifies against the release key
 compiled into this build unless --pubkey overrides it.";
-
-fn print_usage() {
-    println!("{USAGE}");
-}
 
 /// `keygen`: a fresh Ed25519 keypair as two hex files — `<base>.seed` (secret, mode 0600) and
 /// `<base>.pub`. Entropy comes from the OS; nothing about the key is derived from the machine.
@@ -233,7 +229,6 @@ fn inspect(args: &[String]) -> Result<(), String> {
 
     let container = split_container(&path)?;
     let header = container.header;
-    let header_bytes = container.header_bytes();
     let image = container.image();
     let trailer = container.trailer();
 
@@ -248,7 +243,9 @@ fn inspect(args: &[String]) -> Result<(), String> {
 
     println!("{}", path.display());
     println!("  version      : {}", header.fw_version_str());
-    println!("  header CRC-32: OK (0x{:08X})", header_crc(header_bytes));
+    // `decode` verified the stored header CRC; the report reads it back.
+    let header_crc = u32::from_le_bytes(container.bytes[60..HEADER_LEN].try_into().expect("four bytes"));
+    println!("  header CRC-32: OK (0x{header_crc:08X})");
     println!(
         "  image_len    : {} (file carries {} image bytes){}",
         header.image_len,
@@ -334,10 +331,6 @@ struct Container {
 }
 
 impl Container {
-    fn header_bytes(&self) -> &[u8; HEADER_LEN] {
-        self.bytes[..HEADER_LEN].try_into().expect("split_container checked the header length")
-    }
-
     fn image(&self) -> &[u8] {
         &self.bytes[HEADER_LEN..self.image_end]
     }
@@ -371,11 +364,6 @@ fn split_container(path: &Path) -> Result<Container, String> {
     }
     let trailer_end = image_end.checked_add(header.sig_len as usize).filter(|&end| end <= blob.len());
     Ok(Container { header, bytes: blob, image_end, trailer_end })
-}
-
-/// The header CRC as stored (decode already verified it matches; read it back for the report).
-fn header_crc(bytes: &[u8; HEADER_LEN]) -> u32 {
-    u32::from_le_bytes([bytes[60], bytes[61], bytes[62], bytes[63]])
 }
 
 fn read_pubkey(path: &Path) -> Result<PublicKey, String> {

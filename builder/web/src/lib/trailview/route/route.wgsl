@@ -41,8 +41,8 @@ struct Pin {
     at: vec2i,
     // sRGB bytes, red lowest.
     colour: u32,
-    // The layer of the badge plus one, or 0 for a sphere.
-    badge: u32,
+    // The layer of the badge plus one, 0 for a sphere, −1 for the profile marker.
+    badge: i32,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -71,6 +71,7 @@ const PULL_PIXELS: f32 = 4.0;
 const PIN_PULL_M: f32 = 2.0;
 // A pin in output pixels: the radius of its sphere, of its badge (half BADGE_SIZE of route.ts) and of its ring,
 // the height of its stem and the stem's half-width.
+const MARKER_PIXELS: f32 = 20.0;
 const SPHERE_PIXELS: f32 = 11.0;
 const BADGE_PIXELS: f32 = 16.0;
 const RING_PIXELS: f32 = 16.0;
@@ -254,26 +255,34 @@ fn pin_vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) k: u32) ->
     let s = lod_space(vec2f(pins[k].at - surface.anchor));
     let h = ground(s);
     let foot = eye_space(s, h);
+    var out: PinOut;
+    out.uv = uv;
+    out.part = part;
+    out.pin = k;
+    out.kept = select(0.0, 1.0, known(h) && frame.debug != 3u && frame.debug != 4u);
+    if (pins[k].badge < 0) {
+        // A screen-facing disc centred on the ribbon. Collapse the stem and head quads in a batch with night pins.
+        let m = transpose(frame.view_proj);
+        let scale = vec2f(length(m[0].xyz), length(m[1].xyz)) * frame.pixel;
+        let centre = frame.view_proj * vec4f(pulled(foot, PIN_PULL_M, MARKER_PIXELS), 1.0);
+        out.clip = centre + vec4f(uv * scale * centre.w * select(0.0, MARKER_PIXELS, part == 0u), 0.0, 0.0);
+        return out;
+    }
     let distance = max(length(foot), 1e-6);
     let metre = frame.pixel * distance;
     let right = vec3f(direction(vec2f(foot.y, -foot.x), vec2f(1.0, 0.0)), 0.0);
     let up = normalize(cross(right, foot));
-    let head = select(SPHERE_PIXELS, BADGE_PIXELS, pins[k].badge > 0u);
+    let head = select(SPHERE_PIXELS, BADGE_PIXELS, pins[k].badge > 0);
     var p = foot + vec3f(uv, 0.0) * RING_PIXELS * metre;
     if (part == 1u) {
         p = foot + right * uv.x * STEM_WIDTH_PIXELS * metre + vec3f(0.0, 0.0, (uv.y * 0.5 + 0.5) * STEM_PIXELS * metre);
     } else if (part == 2u) {
         p = foot + vec3f(0.0, 0.0, (STEM_PIXELS + head) * metre) + (right * uv.x + up * uv.y) * head * metre;
     }
-    var out: PinOut;
     out.clip = frame.view_proj * vec4f(pulled(p, PIN_PULL_M, PULL_PIXELS), 1.0);
-    out.uv = uv;
-    out.part = part;
-    out.pin = k;
     out.right = right;
     out.up = up;
     out.toward = -foot / distance;
-    out.kept = select(0.0, 1.0, known(h) && frame.debug != 3u && frame.debug != 4u);
     return out;
 }
 
@@ -286,9 +295,19 @@ fn pin_fragment(in: PinOut) -> @location(0) vec4f {
     // From the middle to the edge: of the head and the ring by the radius, of the stem across it.
     let x = select(abs(in.uv.x), r, in.part != 1u);
     let aa = max(fwidth(x), 1e-4);
-    let texel = textureSample(badges, badge_sampler, in.uv * vec2f(0.5, -0.5) + 0.5, max(pin.badge, 1u) - 1u);
+    let texel = textureSample(badges, badge_sampler, in.uv * vec2f(0.5, -0.5) + 0.5, max(pin.badge, 1) - 1);
     if (in.kept < 0.999) {
         discard;
+    }
+    if (pin.badge < 0) {
+        // A route-coloured centre, a white rim and a fine dark edge on snow.
+        let d = r * MARKER_PIXELS;
+        let feather = aa * MARKER_PIXELS;
+        let edge = clamp((vec3f(7.5, 11.0, 13.0) - d) / feather + 0.5, vec3f(0.0), vec3f(1.0));
+        let ink = mix(vec3f(0.015), vec3f(1.0), edge.y);
+        let halo = 0.3 * (1.0 - smoothstep(13.0, MARKER_PIXELS, d));
+        let alpha = mix(halo, 1.0, edge.z);
+        return vec4f(mix(colour, mix(ink, colour, edge.x), edge.z) * alpha, alpha) * SHOWN;
     }
     if (in.part == 0u) {
         // A shadow that darkens the ground under a ring in the pin's colour.
@@ -296,7 +315,7 @@ fn pin_fragment(in: PinOut) -> @location(0) vec4f {
         let ring = clamp((0.12 - abs(r - 0.82)) / aa + 0.5, 0.0, 1.0);
         return vec4f(colour * ring, max(shadow, ring)) * SHOWN;
     }
-    if (in.part == 2u && pin.badge > 0u) {
+    if (in.part == 2u && pin.badge > 0) {
         return vec4f(linear(texel.rgb / max(texel.a, 1e-6)) * texel.a, texel.a) * SHOWN;
     }
     // The stem and the sphere take the sun on their round sides; the sphere's edge turns from the eye and darkens.

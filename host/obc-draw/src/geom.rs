@@ -78,6 +78,24 @@ impl Geom {
     }
 }
 
+/// An integer-µdeg box `(min_lon, min_lat, max_lon, max_lat)` in degrees.
+pub(crate) fn deg_box(b: (i64, i64, i64, i64)) -> Bounds {
+    (b.0 as f64 / 1e6, b.1 as f64 / 1e6, b.2 as f64 / 1e6, b.3 as f64 / 1e6)
+}
+
+/// Degree bounds in µdeg, widened outward to whole microdegrees.
+pub(crate) fn enclosing_udeg(b: Bounds) -> (i64, i64, i64, i64) {
+    ((b.0 * 1e6).floor() as i64, (b.1 * 1e6).floor() as i64, (b.2 * 1e6).ceil() as i64, (b.3 * 1e6).ceil() as i64)
+}
+
+/// A vertex as a hash key: two vertices are one junction iff their coordinates are equal.
+pub(crate) type PointKey = (u64, u64);
+
+pub(crate) fn point_key((x, y): (f64, f64)) -> PointKey {
+    // Signed zero is the only equal finite float with distinct bit patterns.
+    (if x == 0.0 { 0 } else { x.to_bits() }, if y == 0.0 { 0 } else { y.to_bits() })
+}
+
 #[inline]
 fn widen(b: &mut Bounds, x: f64, y: f64) {
     if x < b.0 {
@@ -370,7 +388,7 @@ fn to_geos(g: &Geom) -> Geometry {
     }
 }
 
-pub(crate) fn from_geos<G: Geom_>(g: &G) -> Geom {
+pub(crate) fn from_geos<G: geos::Geom>(g: &G) -> Geom {
     if g.is_empty().unwrap_or(true) {
         return Geom::Empty;
     }
@@ -392,17 +410,6 @@ pub(crate) fn from_geos<G: Geom_>(g: &G) -> Geom {
         // Points carry no renderable line or area, so they are dropped.
         _ => Geom::Empty,
     }
-}
-
-/// Lets `from_geos` accept both owned `Geometry` and the borrowed `ConstGeometry` that ring and
-/// sub-geometry accessors return.
-pub(crate) trait Geom_: geos::Geom {}
-impl Geom_ for Geometry {}
-impl Geom_ for geos::ConstGeometry<'_> {}
-
-/// Public entry to the generic `from_geos`, for reading an owned GEOS result back into a [`Geom`].
-pub(crate) fn geom_from_geos(g: &Geometry) -> Geom {
-    from_geos(g)
 }
 
 /// GEOS `TopologyPreservingSimplifier`, not plain Douglas-Peucker, so a simplified ring cannot
@@ -504,12 +511,7 @@ pub fn union_polygons(polys: &[&Geom]) -> Option<Vec<Geom>> {
 /// Union a set of polygons with a single global GEOS `unary_union`. Returns the flattened
 /// [`Geom::Polygon`] parts, or `None` on any GEOS failure or empty result. Builds, unions and reads
 /// back wholly on the calling thread (`geos::Geometry` is `!Send`).
-///
-/// Public because a caller that needs a true union must not go through [`union_polygons`]: that one
-/// clusters by shared vertices first, which is right for dissolving abutting map fills and wrong for
-/// polygons that genuinely overlap without touching a vertex — those come back unmerged, and an
-/// even-odd reading of the result would count their overlap as a hole.
-pub fn union_all(polys: &[&Geom]) -> Option<Vec<Geom>> {
+fn union_all(polys: &[&Geom]) -> Option<Vec<Geom>> {
     let mut geoms = Vec::with_capacity(polys.len());
     for g in polys {
         geoms.push(try_polygon_to_geos(g)?);
@@ -981,8 +983,7 @@ pub use coverage_api::{coverage_is_valid, coverage_simplify_vw};
 /// so a geometry that clips cleanly takes exactly the code it always took and no baked cell moves a
 /// byte.
 pub fn clip_to_box(geom: &Geom, bbox: (i64, i64, i64, i64)) -> Geom {
-    let (minx, miny, maxx, maxy) = (bbox.0 as f64 / 1e6, bbox.1 as f64 / 1e6, bbox.2 as f64 / 1e6, bbox.3 as f64 / 1e6);
-    let box_geom = box_polygon((minx, miny, maxx, maxy)).expect("box polygon");
+    let box_geom = box_polygon(deg_box(bbox)).expect("box polygon");
     let g = to_geos(geom);
     let clipped = match g.intersection(&box_geom) {
         Ok(c) => c,

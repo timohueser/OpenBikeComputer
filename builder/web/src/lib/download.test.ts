@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { patientFetch } from './download';
+import { createHash } from 'node:crypto';
+import { BytesVerificationError, fetchVerified, patientFetch } from './download';
 
 /** A fetch that gives the answers in turn, the last for every later call; an Error answer is thrown. */
 function answers(...list: (Response | Error)[]) {
@@ -66,5 +67,20 @@ describe('patientFetch', () => {
         const aborted = answers(new DOMException('The operation was aborted.', 'AbortError'));
         await expect(patientFetch('u', {}, { fetchImpl: aborted, sleep: async () => {} })).rejects.toThrow('aborted');
         expect(aborted).toHaveBeenCalledOnce();
+    });
+});
+
+describe('fetchVerified', () => {
+    const right = Uint8Array.of(1, 2, 3, 4);
+    const pin = { bytes: 4, sha256: createHash('sha256').update(right).digest('hex') };
+    const serving = (body: Uint8Array) => answers(new Response(body.slice()));
+
+    it('gives the bytes of the pin and refuses any other size or digest, without trying an impostor again', async () => {
+        expect(await fetchVerified('u', pin, { fetchImpl: serving(right), sleep: async () => {} })).toEqual(right);
+        for (const [body, fault] of [[Uint8Array.of(1, 2, 3, 5), 'checksum'], [Uint8Array.of(1, 2, 3, 4, 5), 'long'], [Uint8Array.of(1, 2, 3), 'short']] as const) {
+            const fetchImpl = serving(body);
+            await expect(fetchVerified('u', pin, { fetchImpl, sleep: async () => {} })).rejects.toMatchObject({ name: BytesVerificationError.name, fault });
+            expect(fetchImpl).toHaveBeenCalledTimes(fault === 'short' ? 5 : 1);
+        }
     });
 });

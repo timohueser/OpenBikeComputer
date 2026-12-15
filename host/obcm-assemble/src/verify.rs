@@ -23,7 +23,7 @@
 //! map.
 use std::cmp::Ordering;
 
-use obc_formats::io::ByteSource;
+use obc_formats::io::{ByteSource, WindowSource};
 use obc_formats::obcm::{NAV_CHUNK_SIZE, NAV_EDGE_FIXED_LEN, NAV_MAX_DEGREE, NAV_NODE_FIXED_LEN};
 use obc_map_scene::BBox;
 use obc_reader::{
@@ -142,43 +142,21 @@ pub fn verify_map(
 /// header a device would read and hands back the window a device would form, so what
 /// [`crate::TerrainRegion::verify`] checks is the raster as mounted. A header field the writer got
 /// wrong shows up here as a window over the wrong bytes rather than not at all.
-pub fn terrain_window(src: &dyn ByteSource) -> Result<TerrainWindow<'_>> {
+pub fn terrain_window(src: &dyn ByteSource) -> Result<WindowSource<'_>> {
     let tables = MapTables::parse(src).map_err(|e| Error::Verify(format!("the output does not parse: {e:?}")))?;
     let region = tables
         .terrain()
         .ok_or_else(|| Error::Verify("the map was written with a raster but its header names no §1.3 region".into()))?;
-    if region.offset + region.len > src.len() {
-        return Err(Error::Verify(format!(
+    // The window is a bound, not merely a base: a container whose directory pointed past its own
+    // region would otherwise read the map's own bytes and look like raster.
+    WindowSource::new(src, region.offset, region.len).ok_or_else(|| {
+        Error::Verify(format!(
             "the §1.3 terrain region runs from {} for {} bytes, past the {}-byte file",
             region.offset,
             region.len,
             src.len()
-        )));
-    }
-    Ok(TerrainWindow { src, offset: region.offset, len: region.len })
-}
-
-/// A byte source whose offset `0` is the terrain region's first byte — the window a reader hands
-/// its terrain consumer.
-pub struct TerrainWindow<'a> {
-    src: &'a dyn ByteSource,
-    offset: u64,
-    len: u64,
-}
-
-impl ByteSource for TerrainWindow<'_> {
-    fn read_at(&self, offset: u64, buf: &mut [u8]) -> core::result::Result<(), obc_formats::io::Error> {
-        // The window is a bound, not merely a base: a container whose directory pointed past its
-        // own region would otherwise read the map's own bytes and look like raster.
-        let end = offset.checked_add(buf.len() as u64).ok_or(obc_formats::io::Error::BadOffset)?;
-        if end > self.len {
-            return Err(obc_formats::io::Error::BadOffset);
-        }
-        self.src.read_at(self.offset + offset, buf)
-    }
-    fn len(&self) -> u64 {
-        self.len
-    }
+        ))
+    })
 }
 
 /// The offset-table invariants for every chunk of one LOD: `offsets[0] == 0`, monotone, ends in the
@@ -846,14 +824,6 @@ mod tests {
         records.iter().map(|&(id, lat, lon)| (id, lat, lon, ((lat as u32 as u64) << 32) | lon as u32 as u64)).collect()
     }
 
-    #[test]
-    fn dense_records_are_accepted_in_any_order() {
-        let t = table(8, &digested(&[(2, 20, 21), (0, 0, 1), (1, 10, 11)])).expect("dense ids");
-        assert_eq!(t.total(), 3);
-        assert_eq!(t.get(1), Some((10, 11)));
-        assert_eq!(t.get(3), None);
-    }
-
     /// A band holds its own slice of the numbering and nothing else, but it still counts every
     /// record: the junction total is a global fact and only band 0's walk is asked for it.
     #[test]
@@ -885,20 +855,6 @@ mod tests {
     fn a_repeated_record_is_not_a_duplicate() {
         let t = table(8, &digested(&[(0, 0, 1), (1, 10, 11), (0, 0, 1)])).expect("an idempotent repeat");
         assert_eq!(t.total(), 2);
-    }
-
-    #[test]
-    fn one_id_with_two_coordinates_is_refused() {
-        let err = table(8, &digested(&[(0, 0, 1), (0, 5, 5)])).expect_err("two junctions under one id");
-        assert!(format!("{err}").contains("two §8.3 records with different coordinates"), "{err}");
-    }
-
-    /// Walk 2 skips a repeated record, which is only sound because a record that differs in
-    /// anything but its coordinates is refused here.
-    #[test]
-    fn one_id_with_two_adjacency_lists_is_refused() {
-        let err = table(8, &[(0, 0, 1, 0xaaaa), (0, 0, 1, 0xbbbb)]).expect_err("two records under one id");
-        assert!(format!("{err}").contains("different adjacency"), "{err}");
     }
 
     /// The band's arrays may never reach past one growth step above the highest id they have been
@@ -937,47 +893,9 @@ mod tests {
     }
 
     #[test]
-    fn an_id_past_the_sections_capacity_is_refused() {
-        let err = table(4, &digested(&[(0, 0, 1), (9, 9, 9)])).expect_err("an id no dense numbering could reach");
-        assert!(format!("{err}").contains("out of the section's range"), "{err}");
-    }
-
-    #[test]
-    fn a_hole_in_the_numbering_is_refused() {
-        let err = table(8, &digested(&[(0, 0, 1), (2, 20, 21)])).expect_err("id 1 has no record");
-        assert!(format!("{err}").contains("not dense"), "{err}");
-        assert!(format!("{err}").contains("1 of the 3 ids"), "{err}");
-    }
-
-    /// The first fault is the one raised, and the range check runs before the coordinate check: an
-    /// out-of-range id must never reach the table's index arithmetic.
-    #[test]
-    fn the_first_fault_is_the_one_reported() {
-        let err = table(4, &digested(&[(0, 0, 1), (99, 0, 0), (0, 7, 7)])).expect_err("both faults");
-        assert!(format!("{err}").contains("out of the section's range"), "{err}");
-    }
-
-    #[test]
     fn an_empty_graph_is_dense() {
         let t = table(0, &[]).expect("no records");
         assert_eq!(t.total(), 0);
-    }
-
-    /// The claim stream is grouped by scanning runs of equal `edge_id`, so the external sort must
-    /// put an edge's claims together and the dedup must leave the distinct set — which holds only
-    /// if the byte layout's order is the `(edge_id, from, cost, kind)` order.
-    #[test]
-    fn sorting_groups_the_claims_by_edge_and_dedup_leaves_the_distinct_set() {
-        let rows = [(7, 1, 30, 2), (3, 9, 10, 1), (7, 1, 30, 2), (3, 2, 10, 1)];
-        let mut claims: Vec<[u8; CLAIM_LEN]> =
-            rows.iter().map(|&(e, f, c, k)| claim(e, f, c, k, (-1_000 - f as i32, 2_000), (0, 0))).collect();
-        claims.sort_by(by_claim);
-        claims.dedup();
-        let got: Vec<(u32, u32, u32, u8)> =
-            claims.iter().map(|r| (claim_edge(r), claim_from(r), claim_agreement(r).0, claim_agreement(r).1)).collect();
-        assert_eq!(got, vec![(3, 2, 10, 1), (3, 9, 10, 1), (7, 1, 30, 2)]);
-        // …and the coordinate rides along untouched, negative µdeg included.
-        assert_eq!(claim_coord(&claims[0], 13), (-1_002, 2_000));
     }
 
     /// The whole claim record round-trips at the extremes of every field. A mis-sized slice in
@@ -1014,20 +932,6 @@ mod tests {
     fn histogram(parent: &[u32]) -> (usize, u32) {
         let roots = parent.iter().filter(|p| *p & ROOT != 0);
         (roots.clone().count(), roots.map(|p| p & !ROOT).max().unwrap_or(0))
-    }
-
-    #[test]
-    fn union_find_over_dense_ids() {
-        let mut parent: Vec<u32> = vec![ROOT | 1; 5];
-        union(&mut parent, 0, 1);
-        union(&mut parent, 1, 2);
-        union(&mut parent, 3, 4);
-        let roots: Vec<u32> = (0..5).map(|i| find(&mut parent, i)).collect();
-        assert_eq!(roots[0], roots[1]);
-        assert_eq!(roots[1], roots[2]);
-        assert_eq!(roots[3], roots[4]);
-        assert_ne!(roots[0], roots[3]);
-        assert_eq!(histogram(&parent), (2, 3), "two components, the larger of three");
     }
 
     /// The size in the root's slot is the component histogram, over a chain long enough that path

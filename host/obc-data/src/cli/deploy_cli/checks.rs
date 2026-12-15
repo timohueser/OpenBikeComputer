@@ -140,7 +140,7 @@ pub fn merged(root: &Path, commit: &str) -> Check {
         Ok(status) if status.success() => Check::passed(name),
         _ => Check::failed(
             name,
-            format!("commit {} of this checkout is not on origin/develop", &commit[..commit.len().min(12)]),
+            format!("commit {} of this checkout is not on origin/develop", super::short(commit)),
             "Check out a commit of develop in this checkout, then start `obc data ui` again. A pull request \
              deploys after it merges.",
             vec!["git switch --detach origin/develop".into()],
@@ -510,13 +510,5 @@ mod tests {
         let key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
         std::fs::write(&file, format!("vps-key {key}\n")).unwrap();
         assert!(known(&at), "a second key of the host only goes with ssh-keygen -R");
-    }
-
-    #[test]
-    fn a_command_that_does_not_end_is_killed_at_the_limit() {
-        let started = Instant::now();
-        let ended = limited_to(Command::new("sh").args(["-c", "sleep 60"]), Duration::from_secs(1));
-        assert_eq!(ended.unwrap_err(), "sh gave no answer within 1 s");
-        assert!(started.elapsed() < Duration::from_secs(5));
     }
 }

@@ -12,6 +12,10 @@ export interface Status {
 
 /** A target as `obc data --json` gives it. */
 export interface Target {
+    road_day: string;
+    actions: { name: string; args: string[] }[];
+    publish: string | null;
+    publish_blocked: string[];
     target: string;
     kind: "dir" | "r2";
     /** The folder of a dir target, or the public URL of an R2 bucket. */
@@ -53,6 +57,7 @@ export interface Listening {
 /** What a release that a target keeps holds, and who made it when. `area` is the name of
  *  `region`. */
 export interface ReleaseSummary {
+    contents: string[];
     region: string;
     area: string;
     /** The parts that it has on, as `--add` names them. */
@@ -70,7 +75,7 @@ export interface Note {
 }
 
 /** A release and the time that the target took it. */
-export interface Role {
+interface Role {
     id: string;
     since: string;
 }
@@ -80,6 +85,7 @@ export interface Role {
 export interface Layer {
     layer: string;
     state: "ok" | "stale" | "off";
+    refresh?: string;
     /** Why a stale layer is stale: a `version` of its steps (`from` is `null` for a layer that the
      *  release lacks), another version of `source`, or an `input` that changed. */
     cause: { kind: "version" | "source" | "input"; field?: "format" | "revision"; from?: number | string | null; to?: number | string; source?: string; name?: string } | null;
@@ -99,13 +105,6 @@ export interface Layer {
     stale_leaves: string[];
 }
 
-export const LAYER_MARK: Record<Layer["state"], string> = { ok: "✓", stale: "●", off: "○" };
-
-/** Why a layer is in its state, in a few words. */
-export function layerText(layer: Layer): string {
-    return layer.text ?? (layer.state === "off" ? "off" : "up to date");
-}
-
 /** The causes of the stale layers of a target, each once. */
 export function causes(layers: Layer[]): string {
     return [...new Set(layers.flatMap((layer) => (layer.state === "stale" && layer.text ? [layer.text] : [])))].join(" · ");
@@ -122,7 +121,7 @@ export function failure(target: Target): CliError | null {
 }
 
 /** `text` with a capital first letter, to start a sentence. */
-export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+export { capital } from "../format";
 
 /** `a, b, and c`, or `nothing`. */
 export function list(items: string[]): string {
@@ -151,10 +150,11 @@ export interface Review {
     }[];
     notes: Note[];
     sources: { source: string; from: string | null; to: string }[];
-    /** Each layer of `--keep` that a bake would change, with the first change that it does not take. */
+    /** Layers that retain an earlier input until an explicit refresh. */
     keep: { layer: string; text: string }[];
     /** The outputs that the release keeps by reference. */
     kept: number;
+    retained: string[];
     fetches: { source: string; version: string; params: [string, string][]; bytes: number | null }[];
     /** The steps that build, and those whose output the store has from an earlier build, `built`. */
     bakes: Build[];
@@ -171,8 +171,9 @@ export interface Review {
     after: { rollback: string | null; collects: { release: string; keys: number; bytes: number } | null };
     /** The arguments that start the update of this review. */
     args: string[];
-    /** The names that `--add` and `--remove` take; `settings.layers` holds those that are on. */
-    optional: string[];
+    contents: string[];
+    added: string[];
+    coverage: { from: string | null; to: string; changed: boolean; expansion: boolean };
 }
 
 /** A step of a review; `built` is `YYYY-MM-DDTHH:MM:SSZ`. */
@@ -217,7 +218,7 @@ export interface Started {
 export const PLACES: Partial<Record<string, string>> = { local: "This computer", prod: "Production" };
 
 /** The run that holds the lock of a target, from its `lock.json`. */
-export interface Holder {
+interface Holder {
     machine: string;
     run: string;
     /** Whether it is a run of this machine that does not run: it ended without freeing the lock, and
@@ -265,6 +266,7 @@ export interface RunList {
 
 /** What `obc data runs RUN --json` writes, and `runs RUN --stop`. */
 export interface RunView extends Omit<RunSummary, "target"> {
+    intent: { review_args: string[]; planning: boolean; refresh: string | null; only: string[]; sources: [string, string][] } | null;
     /** Each phase that it entered, in order. `waiting` says why it waits, as `Holder` does. */
     phases: { phase: Phase; state: RunState; started: string; waiting?: string }[];
     /** Each layer that it bakes. A tiled layer names its leaves `<i>-<j>`. */
@@ -311,7 +313,7 @@ export interface RunStep {
 }
 
 /** `os` is `linux` or `macos`. A size is `null` where the system does not tell. */
-export interface Machine {
+interface Machine {
     name: string;
     os: string;
     cores: number;

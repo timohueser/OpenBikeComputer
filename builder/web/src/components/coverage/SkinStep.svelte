@@ -11,8 +11,7 @@
     import Segmented from "../../lib/ui/Segmented.svelte";
     import Window from "../../lib/ui/Window.svelte";
 
-    /** `plain`: each skin with its name and no note, for a window of the shell. */
-    let { store, plain = false }: { store: CoverageStore; plain?: boolean } = $props();
+    let { store }: { store: CoverageStore } = $props();
     let previewUrls = $state<Record<string, string>>({});
     let customPreviewFrames = $state<Record<string, SkinPreviewFrame>>({});
     let editing = $state<SkinEntry | null>(null);
@@ -76,8 +75,7 @@
 </script>
 
 <div class="theme"><Segmented label="Map style theme" options={modes} value={mode} onChange={(value) => (mode = value)} compact /></div>
-{#if !plain}<p class="small faint theme-note">Light and dark styles are included.</p>{/if}
-<div class="cards" class:plain>
+<div class="cards">
     {#each visibleSkins as skin (skin.id)}
         <button
             type="button"
@@ -107,12 +105,10 @@
                 <span class="shot placeholder" aria-hidden="true"></span>
             {/if}
             {#if selected.id === skin.id}<span class="tick" aria-hidden="true"><Icon name="check" size={12} /></span>{/if}
-            {#if plain || isCustomSkinId(skin.id)}
-                <span class="label-line">
-                    <span>{skin.name}</span>
-                    {#if isCustomSkinId(skin.id)}<span class="custom-tag">custom</span>{/if}
-                </span>
-            {/if}
+            <span class="label-line">
+                <span>{skin.name}</span>
+                {#if isCustomSkinId(skin.id)}<span class="custom-tag">custom</span>{/if}
+            </span>
         </button>
     {/each}
 </div>
@@ -150,14 +146,7 @@
         display: flex;
         flex-wrap: wrap;
         gap: 10px;
-    }
-
-    .cards.plain {
         margin-top: 12px;
-    }
-
-    .theme-note {
-        margin: 7px 0 10px;
     }
 
     /* A picture tile: the chosen one has an ink frame and an amber disc with a tick at its corner. */

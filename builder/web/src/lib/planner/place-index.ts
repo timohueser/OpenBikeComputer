@@ -2,7 +2,7 @@ import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import type { Place } from './editor';
 import { kmPerDegree, routeDistance, type Coordinate } from './geo';
-import { openSource, requestSignal, type Source } from './layers/archive';
+import { openArchive } from './layers/archive';
 import type { TilePlace } from './place-groups';
 import { placeCategories, poiKinds, type PlaceCategory } from './poi-kinds';
 
@@ -57,23 +57,21 @@ export function corridorTiles(coordinates: Coordinate[], bufferKm: number, zoom:
     return [...keys];
 }
 
-let source: Promise<Source> | undefined;
-const tiles = new Map<string, Promise<TilePlace[]>>();
-
-async function placeArchive(url: string): Promise<Source> {
-    source ??= openSource(url).catch(error => { source = undefined; throw error; });
-    const archive = await source;
+async function placeArchive(url: string) {
+    // A wide TrailView can cover many dense tiles. Bound the shared cache by estimated decoded size.
+    const archive = await openArchive(url, {
+        meta: () => null, decode: decodePlaces, budgetBytes: 16 * 2 ** 20, bytes: places => 128 + 192 * places.length,
+    });
     // The maximum zoom sets how many tiles a corridor loads; place archives go to zoom 14 at most.
     if (!Number.isInteger(archive.maxZoom) || archive.maxZoom < 0 || archive.maxZoom > 14) throw new Error('Invalid place tile source.');
     return archive;
 }
 
-/** The rider places of the place tile `z/x/y`. Each tile loads once per session. */
+/** The rider places of the place tile `z/x/y`. The map and TrailView share decoded tiles. */
 export async function placeTile(url: string, key: string): Promise<TilePlace[]> {
     const archive = await placeArchive(url);
-    // A tile that fails loads again on the next call.
-    if (!tiles.has(key)) tiles.set(key, loadTile(archive, key).catch(error => { tiles.delete(key); throw error; }));
-    return tiles.get(key)!;
+    const [z, x, y] = key.split('/').map(Number);
+    return await archive.tile(z, x, y) ?? [];
 }
 
 /** Keys `z/x/y` of the tiles of the place archive that the bounds `[west, south, east, north]` touch. */
@@ -105,10 +103,8 @@ export async function corridorPlaces(url: string, coordinates: Coordinate[], cat
     return [...found.values()];
 }
 
-async function loadTile(source: Source, key: string): Promise<TilePlace[]> {
-    const [z, x, y] = key.split('/').map(Number);
-    const tile = await source.get(z, x, y, requestSignal());
-    const layer = tile && new VectorTile(new PbfReader(new Uint8Array(tile))).layers.pois;
+function decodePlaces(tile: Uint8Array<ArrayBuffer>, _: unknown, z: number, x: number, y: number): TilePlace[] {
+    const layer = new VectorTile(new PbfReader(tile)).layers.pois;
     if (!layer) return [];
     const found: TilePlace[] = [];
     for (let i = 0; i < layer.length; i++) {

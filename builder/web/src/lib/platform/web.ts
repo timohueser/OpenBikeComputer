@@ -6,9 +6,7 @@
 // planner catalogue names at page load, so a data release needs no site build.
 // `VITE_CATALOG_URL` overrides it with another manifest, such as a local bake.
 
-import { LINKS } from "../constants";
 import { activeRelease } from "../planner/release";
-import type { Platform } from "./types";
 
 // `||`, not `??`: an unset variable can arrive as an empty string.
 const CATALOG_URL: string | undefined = import.meta.env.VITE_CATALOG_URL || undefined;
@@ -59,10 +57,7 @@ async function releaseCatalog(): Promise<{ url: string; body: string }> {
     return { url, body: await res.text() };
 }
 
-export const platform: Platform = {
+export const platform = {
     catalog: fetchCatalog,
     catalogFetch: globalThis.fetch,
-
-    // This host *is* the site, so its header links back out to the rest of it.
-    siteNav: LINKS,
 };

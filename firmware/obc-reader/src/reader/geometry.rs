@@ -396,10 +396,7 @@ impl<'a> Reader<'a> {
         should_decode: impl Fn(u8) -> bool,
         visit: impl FnMut(FeatureRef),
     ) -> Result<DecodeStatus, MapReadError> {
-        let l = match self.lods().get(lod) {
-            Some(l) => l,
-            None => return Err(MapReadError::Malformed),
-        };
+        let l = self.lods().get(lod).ok_or(MapReadError::Malformed)?;
         // Resolve the chunk's extent from the offset table first: that read borrows the cache, so
         // it must finish before the `load_chunk` borrow. `chunk_range` validates the pair.
         let (start, len) = self.chunk_range(l, chunk_id)?;
@@ -409,10 +406,7 @@ impl<'a> Reader<'a> {
             return Err(MapReadError::Cache(CacheError::Busy));
         }
         let mut cache = self.cache.try_borrow_mut().map_err(MapReadError::Cache)?;
-        let loc = match cache.load_chunk(self.src, lod as u8, chunk_id, start, len, node) {
-            Ok(loc) => loc,
-            Err(error) => return Err(MapReadError::Source(error)),
-        };
+        let loc = cache.load_chunk(self.src, lod as u8, chunk_id, start, len, node).map_err(MapReadError::Source)?;
         let chunk = match loc {
             ChunkLoc::Slot(i) => &cache.chunks[i].buf[..len],
             ChunkLoc::Scratch => &cache.scratch[..len],
@@ -510,41 +504,6 @@ impl<'a> Reader<'a> {
             DecodeOne::Complete(fref, _) => Ok(Some(fref)),
             DecodeOne::Dropped(error, _) => Err(FeatureReadError::Decode(error)),
         }
-    }
-}
-
-/// Running vertex bounds, accumulated as a feature decodes. Seeded inverted, widened per vertex.
-#[derive(Clone, Copy)]
-struct Bounds {
-    min_lon: i32,
-    min_lat: i32,
-    max_lon: i32,
-    max_lat: i32,
-}
-
-impl Bounds {
-    #[inline]
-    fn new() -> Self {
-        Bounds { min_lon: i32::MAX, min_lat: i32::MAX, max_lon: i32::MIN, max_lat: i32::MIN }
-    }
-    #[inline]
-    fn add(&mut self, x: i32, y: i32) {
-        if x < self.min_lon {
-            self.min_lon = x;
-        }
-        if x > self.max_lon {
-            self.max_lon = x;
-        }
-        if y < self.min_lat {
-            self.min_lat = y;
-        }
-        if y > self.max_lat {
-            self.max_lat = y;
-        }
-    }
-    #[inline]
-    fn to_bbox(self) -> BBox {
-        BBox { min_lon: self.min_lon, min_lat: self.min_lat, max_lon: self.max_lon, max_lat: self.max_lat }
     }
 }
 
@@ -698,7 +657,7 @@ fn decode_one_feature<'b, const P: usize, const R: usize>(
 
     let anchor = (node.min_lon.wrapping_add(ax), node.min_lat.wrapping_add(ay));
 
-    let mut bounds = Bounds::new();
+    let mut bounds = BBox { min_lon: i32::MAX, min_lat: i32::MAX, max_lon: i32::MIN, max_lat: i32::MIN };
 
     let mut failure = None;
     let ext_end = match ring_end(chunk, off, ext_pt_count, false, dsize) {
@@ -757,7 +716,7 @@ fn decode_one_feature<'b, const P: usize, const R: usize>(
         kind: if is_poly { Kind::Polygon } else { Kind::Line },
         points,
         ring_lens,
-        bbox: bounds.to_bbox(),
+        bbox: bounds,
         offset: feat_off,
     };
     DecodeOne::Complete(fref, off)
@@ -816,7 +775,7 @@ fn read_ring<const P: usize>(
     is_16: bool,
     is_hole: bool,
     out: &mut Vec<(i32, i32), P>,
-    bounds: &mut Bounds,
+    bounds: &mut BBox,
 ) {
     let (mut px, mut py) = anchor;
     let num_deltas = if is_hole {
@@ -824,7 +783,7 @@ fn read_ring<const P: usize>(
         pt_count
     } else {
         out.push(anchor).unwrap();
-        bounds.add(anchor.0, anchor.1);
+        super::grow(bounds, anchor);
         pt_count - 1
     };
     for _ in 0..num_deltas {
@@ -837,14 +796,14 @@ fn read_ring<const P: usize>(
         px = px.wrapping_add(dx);
         py = py.wrapping_add(dy);
         out.push((px, py)).unwrap();
-        bounds.add(px, py);
+        super::grow(bounds, (px, py));
     }
 }
 
 /// Parse the `lod_count` LOD-table entries. It validates that each layer's index, table and chunk
 /// region lie within the file, so `for_each_chunk` and `decode_chunk` can skip bounds math, and
 /// that its `chunk_size` fits the decode scratch ([`MAX_CHUNK_BYTES`]). The table's last entry is
-/// the layer's total chunk bytes ([`Lod::chunk_bytes_total`]), which bounds the region here and
+/// the layer's total chunk bytes ([`Lod::chunk_units_total`]), which bounds the region here and
 /// every later per-chunk offset pair with no further reads.
 pub(crate) fn parse_lod_table(
     src: &dyn ByteSource,

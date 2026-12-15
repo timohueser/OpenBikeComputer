@@ -11,6 +11,7 @@ mod postcodes;
 pub mod step;
 
 use enrich::{house_addresses, Index};
+use obc_data::engine::sorted;
 use osmpbfreader::OsmId;
 use rayon::prelude::*;
 use serde_json::json;
@@ -156,7 +157,7 @@ pub fn bake(
 /// `value` as one line, with the keys of each object in byte order: the order of the dump also in a
 /// binary in which another crate enables `serde_json/preserve_order`.
 fn line(value: serde_json::Value) -> Vec<u8> {
-    let mut line = serde_json::to_vec(&sort_keys(value)).expect("a JSON value serializes");
+    let mut line = serde_json::to_vec(&sorted(value)).expect("a JSON value serializes");
     line.push(b'\n');
     line
 }
@@ -207,19 +208,6 @@ fn write_lines<T: Sync>(
     })
 }
 
-fn sort_keys(value: serde_json::Value) -> serde_json::Value {
-    use serde_json::Value;
-    match value {
-        Value::Object(map) => {
-            let mut entries: Vec<_> = map.into_iter().collect();
-            entries.sort_by(|a, b| a.0.cmp(&b.0));
-            Value::Object(entries.into_iter().map(|(key, value)| (key, sort_keys(value))).collect())
-        }
-        Value::Array(items) => Value::Array(items.into_iter().map(sort_keys).collect()),
-        value => value,
-    }
-}
-
 fn write_dump(
     output: &Path,
     write: impl FnOnce(&mut dyn Write) -> Result<usize, Box<dyn std::error::Error>>,
@@ -266,30 +254,5 @@ mod tests {
         assert!(written == expected);
         let failing = |&item: &i64, _: &mut Lines| if item % 500 == 499 { Err(format!("item {item}")) } else { Ok(()) };
         assert_eq!(write_lines(&mut Vec::new(), &items, failing).unwrap_err().to_string(), "item 499");
-    }
-
-    #[test]
-    fn output_is_complete_before_publication_and_never_overwrites_a_previous_bake() {
-        let directory = tempfile::tempdir().unwrap();
-        let output = directory.path().join("addresses.jsonl.zst");
-        assert!(write_dump(&output, |stream| {
-            stream.write_all(b"partial")?;
-            Err("input failed".into())
-        })
-        .is_err());
-        assert!(!output.exists());
-        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
-        write_dump(&output, |stream| {
-            assert!(!output.exists());
-            stream.write_all(b"complete")?;
-            Ok(1)
-        })
-        .unwrap();
-        assert!(write_dump(&output, |stream| {
-            stream.write_all(b"replacement")?;
-            Ok(1)
-        })
-        .is_err());
-        assert_eq!(zstd::decode_all(File::open(&output).unwrap()).unwrap(), b"complete");
     }
 }

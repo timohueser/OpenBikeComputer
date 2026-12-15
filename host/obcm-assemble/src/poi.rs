@@ -209,30 +209,12 @@ pub struct PoiSection {
     blocks: Vec<Block>,
     pool: Vec<[u8; POI_HOURS_BLOB_LEN]>,
     len: usize,
-    /// Records the chunk-capacity guard refused. Only co-located POIs past the quadtree's recursion
-    /// floor can produce one, and dedup makes that effectively impossible — but a drop is data loss,
-    /// so it is counted and surfaced rather than truncated into the chunk.
-    dropped: usize,
 }
 
 impl PoiSection {
     /// Bytes this section occupies.
     pub fn section_len(&self) -> u64 {
         self.len as u64
-    }
-
-    /// Bytes added by the optional summit directory entry, index and chunks, including filler.
-    pub fn summit_bytes(&self) -> u64 {
-        let Some(block) = self.blocks.iter().find(|b| b.cat_id == SUMMIT_CATEGORY_ID) else { return 0 };
-        let aligned = crate::emit::align_up;
-        aligned(directory_len(self.blocks.len()) as u64) - aligned(directory_len(self.blocks.len() - 1) as u64)
-            + aligned(block.index.len() as u64)
-            + block.chunks.len() as u64
-    }
-
-    /// POI records the chunk-capacity guard dropped.
-    pub fn dropped(&self) -> usize {
-        self.dropped
     }
 }
 
@@ -275,7 +257,7 @@ pub fn layout(merged: &MergedPois, global_bbox: UBox) -> Result<PoiSection> {
     if dropped != 0 {
         return Err(Error::Capacity(format!("{dropped} POIs exceed the spatial leaf capacity")));
     }
-    let mut section = PoiSection { blocks, pool: merged.pool.clone(), len: 0, dropped };
+    let mut section = PoiSection { blocks, pool: merged.pool.clone(), len: 0 };
     // The section's own length, measured by laying it out over a cursor that discards its bytes —
     // the same walk the write runs, so the size a shard is planned against and the size it turns
     // out to be cannot be two numbers.
@@ -383,21 +365,6 @@ pub fn empty_layout(global_bbox: UBox) -> Result<PoiSection> {
 mod tests {
     use super::*;
 
-    /// The section as one `Vec` — the shape these pins want, which the writer itself does not have,
-    /// because it streams into whatever cursor the map's write hands it.
-    fn serialize(section: &PoiSection, at: usize) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        {
-            let mut sink = |b: &[u8]| -> Result<()> {
-                bytes.extend_from_slice(b);
-                Ok(())
-            };
-            emit(section, &mut MapWriter::new(crate::emit::SCALE, at as u64, &mut sink))
-                .expect("the section serialises");
-        }
-        bytes
-    }
-
     #[test]
     fn landmark_schedules_remap_services_without_changing_summit_heights() {
         let mut open = [0; POI_HOURS_BLOB_LEN];
@@ -421,40 +388,6 @@ mod tests {
         assert_eq!(merged.pool[merged.pois[0].payload as usize], open);
     }
 
-    #[test]
-    fn summit_overhead_equals_the_emitted_section_difference() {
-        let mut pois: Vec<_> = (0..70)
-            .map(|i| MergedPoi {
-                metadata: Default::default(),
-                lat: 10_000 + i * 10_000,
-                lon: 20_000 + i * 11_000,
-                subtype: SUMMIT_SUBTYPE_ID,
-                name: [0; 25],
-                payload: i as u16,
-            })
-            .collect();
-        pois.push(MergedPoi {
-            metadata: Default::default(),
-            lat: 100,
-            lon: 100,
-            subtype: 1,
-            name: [0; 25],
-            payload: 0,
-        });
-        let mut merged = MergedPois { pois, pool: vec![[0; POI_HOURS_BLOB_LEN]], duplicates: 0 };
-        let with_summits = layout(&merged, (0, 0, 1_000_000, 1_000_000)).unwrap();
-        merged.pois.retain(|p| p.subtype != SUMMIT_SUBTYPE_ID);
-        let services = layout(&merged, (0, 0, 1_000_000, 1_000_000)).unwrap();
-        for at in [0, 96, 512] {
-            assert_eq!(
-                with_summits.summit_bytes(),
-                (serialize(&with_summits, at).len() - serialize(&services, at).len()) as u64
-            );
-        }
-        assert!(with_summits.summit_bytes() > POI_CHUNK_SIZE as u64, "the index must actually split");
-        assert_eq!(services.summit_bytes(), 0);
-    }
-
     /// The section a shard with no POIs writes, at a unit-aligned offset: the empty service entries
     /// and the filler.
     ///
@@ -465,7 +398,8 @@ mod tests {
     #[test]
     fn an_empty_section_is_a_full_directory_with_its_filler() {
         const AT: usize = 96; // a unit boundary, which is all a section offset may be
-        let bytes = serialize(&empty_layout((0, 0, 1_000_000, 1_000_000)).expect("an empty section lays out"), AT);
+        let section = empty_layout((0, 0, 1_000_000, 1_000_000)).expect("an empty section lays out");
+        let bytes = crate::emit::written(AT as u64, |w| emit(&section, w));
         assert_eq!(bytes[0], POI_CATEGORY_COUNT);
         assert_eq!(u16::from_le_bytes([bytes[1], bytes[2]]) as usize, POI_CHUNK_SIZE);
         let unit = crate::emit::SCALE.unit() as usize;

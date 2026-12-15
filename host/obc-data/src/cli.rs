@@ -3,7 +3,8 @@
 
 mod api;
 mod archive_cli;
-mod copy_cli;
+mod bake_cli;
+mod choices;
 mod deploy_cli;
 mod get_cli;
 mod holding;
@@ -40,6 +41,7 @@ use crate::sources::{Registry, Source};
 use crate::store::{gc, hash_file, FileRecord, Snapshot, Store};
 use api::{confirm, print_json};
 pub use api::{Code, Error};
+pub use bake_cli::Bake;
 
 /// `obc data ui`: serve the page of this machine. It takes the repository root. The binary that
 /// links the page gives it; `obc_data` keeps no page, because the page is GPL.
@@ -58,14 +60,16 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Bake what is stale for a target, publish the new release and switch the target to it. The
-    /// flags change the settings of the target, which its release keeps.
+    /// Build a local experiment in a new directory without changing a release.
+    Bake(bake_cli::Args),
+    /// Bake a folder release with map, routing and search. Add device for production.
+    /// Review first with --dry-run. Publishing to riders is a separate command.
     Update(update_cli::UpdateArgs),
     /// Switch a target back to its rollback release. The release that served becomes the rollback,
     /// so a second rollback undoes the first.
     Rollback(rollback_cli::RollbackArgs),
-    /// Give a target the release that `local`, this computer, serves, as it is: the same id and
-    /// files. Nothing bakes. Its review says what changes for riders.
+    /// Publish the local release without baking. Run `publish prod` to review it,
+    /// then `publish prod --expect ID` after owner approval. A directory target copies immediately.
     Publish(publish_cli::PublishArgs),
     /// Whether the follower of an R2 target serves the planner releases of its serving release and
     /// of its rollback. Changes nothing.
@@ -85,6 +89,12 @@ enum Command {
     /// The sources that a bake of an area reads: what a bake still downloads or prepares of each,
     /// and whether it is on disk, missing or running.
     Sources {
+        /// Preview additions to the local release, as for update.
+        #[arg(long)]
+        add: Vec<String>,
+        /// Preview removals from the local release.
+        #[arg(long)]
+        remove: Vec<String>,
         /// A region of `data/regions/`, or Geofabrik paths joined by `,`.
         #[arg(long, value_name = "ID|PATH", conflicts_with = "bbox", required_unless_present = "bbox")]
         region: Option<String>,
@@ -155,7 +165,7 @@ enum Command {
 
 /// Run `obc data` with the products and the producers of prepared sources that this binary links,
 /// and its page.
-pub fn main(products: &[&dyn Product], prepared: &[&dyn Prepared], ui: Option<Ui>) -> ExitCode {
+pub fn main(products: &[&dyn Product], prepared: &[&dyn Prepared], bakes: &[Bake], ui: Option<Ui>) -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         // The arguments did not parse, so `--json` is only known as a word among them.
@@ -180,7 +190,7 @@ pub fn main(products: &[&dyn Product], prepared: &[&dyn Prepared], ui: Option<Ui
     ) {
         crate::credentials::load_home();
     }
-    match run(cli, products, prepared, ui) {
+    match run(cli, products, prepared, bakes, ui) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => error.report(json),
     }
@@ -191,12 +201,19 @@ pub fn failed(message: String) -> ExitCode {
     Code::Failed.error(message).report(std::env::args_os().any(|arg| arg == "--json"))
 }
 
-fn run(cli: Cli, products: &[&dyn Product], prepared: &[&dyn Prepared], ui: Option<Ui>) -> Result<(), Error> {
+fn run(
+    cli: Cli,
+    products: &[&dyn Product],
+    prepared: &[&dyn Prepared],
+    bakes: &[Bake],
+    ui: Option<Ui>,
+) -> Result<(), Error> {
     let json = cli.json;
     let Some(command) = cli.command else {
         return overview::overview(&root()?, (products, prepared), json);
     };
     match command {
+        Command::Bake(args) => bake_cli::command(&root()?, bakes, prepared, args, json),
         Command::Update(args) => update_cli::command(&root()?, (products, prepared), args, json),
         Command::Rollback(args) => rollback_cli::command(&root()?, args, json, products),
         Command::Publish(args) => publish_cli::command(&root()?, products, args, json),
@@ -204,10 +221,11 @@ fn run(cli: Cli, products: &[&dyn Product], prepared: &[&dyn Prepared], ui: Opti
         Command::Unlock { target, source, yes } => {
             unlock_cli::command(&root()?, (target.as_deref(), source.as_deref()), yes, json)
         }
-        Command::Sources { region, bbox, source } => {
+        Command::Sources { region, bbox, source, add, remove } => {
             let (root, store, http) = (root()?, Store::open()?, Http::new());
             let area = (region.as_deref(), bbox.as_deref());
-            let region = holding::of_area((&root, &store, &http), (products, prepared), area, &source)?;
+            let region =
+                holding::of_area((&root, &store, &http), (products, prepared), area, &source, (&add, &remove))?;
             if json {
                 return print_json(&region);
             }
@@ -261,7 +279,6 @@ impl CleanPlan {
     fn question(&self) -> String {
         let gc = &self.store;
         match (gc.objects.len() + gc.unpacked.len(), gc.snapshots.len(), gc.partial_bytes) {
-            (0, 0, 0) => "Nothing to clean.".into(),
             (0, 1, 0) => "Remove 1 record from the local store?".into(),
             (0, records, 0) => format!("Remove {records} records from the local store?"),
             _ => format!("Remove {} from the local store?", bytes(gc.remove_bytes + gc.partial_bytes)),
@@ -319,13 +336,7 @@ fn clean_command(root: &Path, apply: bool, yes: bool, json: bool) -> Result<(), 
     if json && !apply {
         return print_json(&plan);
     }
-    let text = clean_text(&store, &plan);
-    // With `--json`, the output is what the clean did.
-    if json {
-        eprint!("{text}");
-    } else {
-        print!("{text}");
-    }
+    print_plan(&clean_text(&store, &plan), json);
     if !apply {
         if !plan.is_empty() {
             println!("`--apply` asks once, then cleans.");
@@ -347,6 +358,16 @@ fn clean_command(root: &Path, apply: bool, yes: bool, json: bool) -> Result<(), 
     }
     println!("Removed {} from the store.", bytes(done.store.remove_bytes + done.store.partial_bytes));
     Ok(())
+}
+
+/// Write the plan of a command that then changes something. With `--json` it goes to standard
+/// error: standard output holds only the JSON of what the command did.
+fn print_plan(text: &str, json: bool) {
+    if json {
+        eprint!("{text}");
+    } else {
+        print!("{text}");
+    }
 }
 
 fn clean_text(store: &Store, plan: &CleanPlan) -> String {

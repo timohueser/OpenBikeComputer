@@ -20,7 +20,7 @@ mod visit;
 use review::ReviewState;
 pub use review::{
     CheckpointChange, ReviewContext, ReviewOrigin, ReviewPurpose, ReviewStatus, ReviewedRoute, RouteCheckpointSource,
-    REVIEW_ALONG_TOLERANCE_M, REVIEW_FACTS_POLICY, REVIEW_LATERAL_TOLERANCE_M,
+    REVIEW_FACTS_POLICY,
 };
 pub use visit::VisitUnavailable;
 
@@ -123,10 +123,7 @@ pub enum PlannerProgress {
 
 /// Why a navigation operation failed, in Navigator's own vocabulary.
 ///
-/// [`Plan`](NavigatorError::Plan) reuses the shared planner's [`NavError`] rather than restating
-/// it. An unsupported detour is not in this enum at all: that is a missing
-/// [`NavigatorCapabilities::plan_detour`](crate::device_core::NavigatorCapabilities), and a device
-/// without the planner must never report it as `NoPath`.
+/// [`Plan`](NavigatorError::Plan) reuses the shared planner's [`NavError`] rather than restating it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NavigatorError {
     /// The search itself failed: no path, or the fixed scratch exhausted.
@@ -221,12 +218,9 @@ const _: () = assert!(core::mem::size_of::<PlannerProgress>() <= 1, "a two-state
 /// Where one planning family is in the lifecycle Navigator owns.
 ///
 /// Two families run this independently: a route search and a detour search take the same nav arm but
-/// have their own commands, answers and failure tiers. The route family never reaches
-/// [`PreviewReady`](PlanPhase::PreviewReady) or [`Committing`](PlanPhase::Committing), because a
-/// planned route is adopted straight from its answer while a detour is previewed and then spliced.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// have their own commands, answers and failure tiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PlanPhase {
-    #[default]
     Idle,
     /// The rider asked; no executor has taken the work yet. A cancel here annihilates the request:
     /// the net intent is "no plan", so nothing is ever started.
@@ -337,11 +331,10 @@ pub struct NavigatorMachine {
     /// as a ride on that route.
     lead_in: Option<LeadIn>,
     following: RouteState,
-    /// Resident per-route caches, each with its own build key.
+    /// Resident per-route caches. The profile and the climbs build together, under one key.
     profile: Profile,
     profile_route: Option<CatalogObjectId>,
     climbs: Climbs,
-    climbs_route: Option<CatalogObjectId>,
     waypoints: Waypoints,
     waypoints_route: Option<CatalogObjectId>,
     waypoints_from_m: u32,
@@ -383,7 +376,6 @@ impl NavigatorMachine {
             profile: Profile::EMPTY => Profile::init_in_place,
             profile_route: None,
             climbs: Climbs::new(),
-            climbs_route: None,
             waypoints: Waypoints::new(),
             waypoints_route: None,
             waypoints_from_m: 0,
@@ -700,10 +692,9 @@ impl NavigatorMachine {
     }
 
     /// Whether an ordinary route search is out with the planner: the phases the planning spinner
-    /// is up for, and the only ones the spinner's Back can cancel. A route preview or failure is
-    /// the Assistant's review, which has its own screens and its own release.
+    /// is up for. Assistant reviews share the planner but own their own cancellation.
     pub(crate) fn route_search_running(&self) -> bool {
-        matches!(self.route, PlanPhase::Requested | PlanPhase::Planning)
+        self.review.status != ReviewStatus::Planning && matches!(self.route, PlanPhase::Requested | PlanPhase::Planning)
     }
 
     /// A detour commit answered. Success adopts the spliced route; a failure returns the rider to
@@ -775,7 +766,6 @@ impl NavigatorMachine {
             profile,
             profile_route,
             climbs,
-            climbs_route,
             waypoints,
             waypoints_route,
             waypoints_from_m,
@@ -797,7 +787,7 @@ impl NavigatorMachine {
         following.assert_boot_state();
         assert!(profile_route.is_none(), "no elevation profile cached");
         assert!(profile.cols().iter().all(|&(lo, hi)| lo > hi), "empty profile bands");
-        assert!(climbs.is_empty() && climbs_route.is_none(), "no climbs before a route loads");
+        assert!(climbs.is_empty(), "no climbs before a route loads");
         assert!(waypoints.is_empty() && waypoints_route.is_none(), "no waypoints before a route loads");
         assert_eq!(*waypoints_from_m, 0);
         assert!(bike_type_owed.is_none(), "no route has been loaded");
@@ -805,12 +795,6 @@ impl NavigatorMachine {
         assert_eq!(*climb_fill_count, 0, "the climb detail has not been filled");
         assert!(!route_match.started() && matched_route.is_none(), "the matcher is unlocked");
         assert!(ride_end.is_none(), "no ride has ended");
-    }
-}
-
-impl Default for NavigatorMachine {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -828,10 +812,6 @@ mod machine_tests {
     impl Nav {
         fn new() -> Nav {
             Nav { machine: NavigatorMachine::new(), mode: CoreMode::new() }
-        }
-
-        fn admit_intent(&mut self, intent: NavigatorIntent) {
-            self.machine.admit_intent(intent);
         }
 
         fn next_effect(&mut self) -> Option<NavigatorEffect> {
@@ -981,20 +961,122 @@ mod machine_tests {
         assert_eq!(nav.detour, PlanPhase::Active);
     }
 
+    /// A cancel that lands while the release of a kept preview is out, in either family. The
+    /// preview's publication is still held, so a second release must take it back.
     #[test]
     fn cancellation_during_preview_release_requires_final_lease_cleanup() {
-        let mut nav = Nav::new();
-        nav.admit_intent(NavigatorIntent::PlanDetour(detour_request()));
-        nav.next_effect().unwrap();
-        nav.note_answer(PlanFamily::Detour, PlanPhase::PreviewReady);
-        let first = nav.next_effect().unwrap();
-        assert!(matches!(first, NavigatorEffect::Release { retain_result: true, .. }));
-        nav.reset_detour();
-        assert!(nav.accepts(&NavigatorOutcome::Released { token: first.token() }));
-        nav.machine.released(&mut nav.mode);
-        assert!(nav.frozen());
-        assert!(matches!(release(&mut nav), NavigatorEffect::Release { retain_result: false, .. }));
-        assert!(!nav.frozen());
-        assert_eq!(nav.detour, PlanPhase::Idle);
+        for family in [PlanFamily::Detour, PlanFamily::Route] {
+            let mut nav = Nav::new();
+            match family {
+                PlanFamily::Detour => nav.admit_intent(NavigatorIntent::PlanDetour(detour_request())),
+                PlanFamily::Route => nav.admit_intent(NavigatorIntent::PlanRoute(route_request("col"))),
+            }
+            nav.next_effect().unwrap();
+            nav.note_answer(family, PlanPhase::PreviewReady);
+            let first = nav.next_effect().unwrap();
+            assert_eq!(first, NavigatorEffect::Release { token: first.token(), family, retain_result: true });
+            match family {
+                PlanFamily::Detour => nav.reset_detour(),
+                PlanFamily::Route => nav.admit_intent(NavigatorIntent::CancelPlan),
+            }
+            assert!(nav.accepts(&NavigatorOutcome::Released { token: first.token() }));
+            nav.machine.released(&mut nav.mode);
+            assert!(nav.frozen());
+            assert!(matches!(release(&mut nav), NavigatorEffect::Release { retain_result: false, .. }), "{family:?}");
+            assert!(!nav.frozen());
+            let phase = match family {
+                PlanFamily::Detour => nav.detour,
+                PlanFamily::Route => nav.route,
+            };
+            assert_eq!(phase, PlanPhase::Idle);
+        }
+    }
+
+    /// A route publication whose save is uncertain is kept through the release: only recovery
+    /// may decide what the card holds. A plain failure gives its publication back.
+    #[test]
+    fn a_failed_route_plan_keeps_its_publication_only_while_the_save_is_uncertain() {
+        for (status, retain) in [(ReviewStatus::Idle, false), (ReviewStatus::Unresolved, true)] {
+            let mut nav = Nav::new();
+            nav.admit_intent(NavigatorIntent::PlanRoute(route_request("col")));
+            nav.next_effect().unwrap();
+            nav.review.status = status;
+            nav.note_answer(PlanFamily::Route, PlanPhase::Failed);
+            let effect = release(&mut nav);
+            assert_eq!(
+                effect,
+                NavigatorEffect::Release { token: effect.token(), family: PlanFamily::Route, retain_result: retain }
+            );
+        }
+    }
+
+    /// The whole table of which answer the executor may give to which operation. Any other
+    /// answer is late or belongs to the other family, and must not move the plan.
+    #[test]
+    fn each_operation_accepts_only_its_own_answers() {
+        let plan = |family| {
+            let mut nav = Nav::new();
+            match family {
+                PlanFamily::Route => nav.admit_intent(NavigatorIntent::PlanRoute(route_request("col"))),
+                PlanFamily::Detour => nav.admit_intent(NavigatorIntent::PlanDetour(detour_request())),
+            }
+            nav
+        };
+        let acquired = |family| {
+            let mut nav = plan(family);
+            nav.next_effect().unwrap();
+            nav
+        };
+        let stepping = |family| {
+            let mut nav = acquired(family);
+            nav.progressed(PlannerProgress::Searching);
+            nav
+        };
+        let route_commit = || {
+            let mut nav = acquired(PlanFamily::Route);
+            nav.progressed(PlannerProgress::Reached);
+            nav
+        };
+        let detour_commit = || {
+            let mut nav = acquired(PlanFamily::Detour);
+            nav.note_answer(PlanFamily::Detour, PlanPhase::PreviewReady);
+            release(&mut nav);
+            nav.admit_intent(NavigatorIntent::CommitDetour);
+            nav
+        };
+        let releasing = || {
+            let mut nav = acquired(PlanFamily::Route);
+            nav.note_answer(PlanFamily::Route, PlanPhase::Active);
+            nav
+        };
+        let cases: [(&str, Nav, &[&str]); 7] = [
+            ("route acquire", plan(PlanFamily::Route), &["Acquired", "Failed", "Cancelled"]),
+            ("detour acquire", plan(PlanFamily::Detour), &["Acquired", "Failed", "Cancelled"]),
+            ("route step", stepping(PlanFamily::Route), &["Searching", "Reached", "Failed", "Cancelled"]),
+            ("detour step", stepping(PlanFamily::Detour), &["Searching", "DetourFinished", "Failed", "Cancelled"]),
+            ("route commit", route_commit(), &["PlanFinished", "Failed", "Cancelled"]),
+            ("detour commit", detour_commit(), &["DetourCommitted", "Failed", "Cancelled"]),
+            ("release", releasing(), &["Released", "ReleaseUnresolved"]),
+        ];
+        for (operation, mut nav, expected) in cases {
+            let token = nav.next_effect().unwrap_or_else(|| panic!("{operation}: an operation is out")).token();
+            let preview = DetourPreview { cost_delta_m: 0, total_distance_m: 0, rejoin_m: 0, ascent_m: None };
+            let answers = [
+                ("Acquired", NavigatorOutcome::Acquired { token }),
+                ("Searching", NavigatorOutcome::Stepped { token, progress: PlannerProgress::Searching }),
+                ("Reached", NavigatorOutcome::Stepped { token, progress: PlannerProgress::Reached }),
+                ("ReviewReady", NavigatorOutcome::ReviewReady { token }),
+                ("PlanFinished", NavigatorOutcome::PlanFinished { token, route: 9 }),
+                ("DetourFinished", NavigatorOutcome::DetourFinished { token, preview }),
+                ("DetourCommitted", NavigatorOutcome::DetourCommitted { token, route: 9 }),
+                ("Released", NavigatorOutcome::Released { token }),
+                ("ReleaseUnresolved", NavigatorOutcome::ReleaseUnresolved { token }),
+                ("Failed", NavigatorOutcome::Failed { token, error: NavigatorError::Store }),
+                ("Cancelled", NavigatorOutcome::Cancelled { token }),
+            ];
+            let accepted: Vec<_> =
+                answers.iter().filter(|(_, answer)| nav.accepts(answer)).map(|(name, _)| *name).collect();
+            assert_eq!(accepted, expected, "{operation}");
+        }
     }
 }

@@ -14,10 +14,6 @@
  * neither is reliably the longer one. `downloading` covers both directions a byte can arrive from —
  * a CDN, or the device itself when a ride is pulled.
  *
- * `converting` is the ride export's second half: the wasm exporter turning the pulled object into
- * GPX, which moves no bytes over the cable and so deserves its own word rather than a progress bar
- * that looks stalled at 100%.
- *
  * `committing` is the same argument at the other end of a write: the last byte is on the wire and
  * the device is closing the file, validating it and making it durable. Nothing moves, the bar is at
  * 100 % and the rate is zero — a state that reads as "stuck" unless it is named. `finalizing` begins
@@ -25,17 +21,13 @@
  * durable success as an aborted transfer.
  */
 export type JobPhase =
-    | "idle"
     | "reading"
     | "downloading"
     | "verifying"
-    | "converting"
     | "assembling"
     | "sending"
     | "committing"
-    | "finalizing"
-    | "done"
-    | "error";
+    | "finalizing";
 
 /** What a running flow is handed to report itself. */
 export interface JobContext {

@@ -110,11 +110,10 @@ has its top next to the summit. Each correction uses only the mapped feature and
 near it, so a summit node on a slope or a wrong tag changes little or nothing. A cliff keeps its
 GLO-30 heights. The rules are in [`shape.rs`](src:host/obc-dem/src/shape.rs).
 
-Coastlines and summits seldom change, and a terrain bake is slow. The terrain reads the same OSM
-extracts as the maps, but the monthly update of production keeps the terrain as it is: a new
-extract bakes the maps and the routes again, not the terrain. The terrain takes newer extracts in
-the run that bakes the 3D view again. The section Update of [the targets spec](src:specs/obc-data-targets.md)
-has the rule.
+Coastlines and summits seldom change. A new road extract updates the maps, routes and search
+while terrain and TrailView can keep their previous OSM inputs. Each can catch up separately.
+A terrain bake always reads the current extract, including when a new height model calls for
+a bake. See [the release rules](src:specs/obc-data-layers.md).
 
 ## Peak View
 

@@ -40,20 +40,15 @@ pub(crate) fn row_rect(y: i32, w: i32, h: i32) -> Rectangle {
     rect(ROW_X, y, w - 2 * ROW_X, h)
 }
 
-/// Paint the amber focus cursor of a row that has no face.
-pub(crate) fn row_cursor(cv: &mut impl Surface, area: Rectangle, selected: bool) {
-    if selected {
-        cv.round(area, FACE_R, palette::AMBER);
-    }
-}
-
 /// Draw a row's background and return the ink of its label. A row that can act sits on the
 /// raised face. A row that cannot act now is not a control: it has no face, only the cursor.
 fn row_face(cv: &mut impl Surface, area: Rectangle, selected: bool, live: bool) -> u16 {
     if live {
         raised(cv, area, selected, Guard::Press, 0.0)
     } else {
-        row_cursor(cv, area, selected);
+        if selected {
+            cv.round(area, FACE_R, palette::AMBER);
+        }
         palette::CONTOUR
     }
 }
@@ -178,17 +173,16 @@ pub(crate) fn icon_nav_row(
     let (x, y, w, h) = (area.top_left.x, area.top_left.y, area.size.width as i32, area.size.height as i32);
     super::art::icon(cv, icon, Point::new(x + 17, area.center().y), icon_ink, bg);
     let (tx, room) = (x + ICON_TEXT_DX, ICON_LABEL_ROOM.min(w - ICON_TEXT_DX - 20));
+    let label = super::marquee::fit(label, room, Font::Label);
     match line2 {
         Some(line) => {
             // The Label cell and the Caption cell, 44 px together, centred in the row.
             let top = y + (h - 44) / 2;
-            let label = super::marquee::fit(label, room, Font::Label);
             cv.text(&label, Point::new(tx, top), Font::Label, TextAlign::Left, ink);
             let line = super::marquee::fit(line, room, Font::Caption);
             cv.text(&line, Point::new(tx, top + 21), Font::Caption, TextAlign::Left, sub_ink(ink));
         }
         None => {
-            let label = super::marquee::fit(label, room, Font::Label);
             cv.text_vcentered(&label, tx, (y, h), Font::Label, TextAlign::Left, ink);
         }
     }
@@ -206,27 +200,7 @@ pub(crate) fn nav_row(
     live: bool,
     with_chevron: bool,
 ) {
-    row_face(cv, area, selected, live);
-    nav_text(cv, area, label, line2, selected, live, with_chevron);
-}
-
-/// The label, the line under it and the chevron of a [`nav_row`], over a face the caller drew.
-pub(crate) fn nav_text(
-    cv: &mut impl Surface,
-    area: Rectangle,
-    label: &str,
-    line2: Option<Line2>,
-    selected: bool,
-    live: bool,
-    with_chevron: bool,
-) {
-    let ink = if !live {
-        palette::CONTOUR
-    } else if selected {
-        palette::ON_ACCENT
-    } else {
-        palette::INK
-    };
+    let ink = row_face(cv, area, selected, live);
     row_text(cv, area, label, line2, if with_chevron { CHEVRON_W } else { 0 }, ink);
     if with_chevron && live {
         chevron(cv, area, ink);
@@ -316,32 +290,44 @@ pub(crate) fn info_row(cv: &mut impl Surface, area: Rectangle, label: &str, line
     row_text(cv, area, label, Some(line2), 0, palette::INK);
 }
 
-/// The window of rows to draw when rows have their own heights: the first and one-past-last index
-/// so `selected` is on the panel and as many rows as fit follow. `avail` is the panel height the
-/// rows may use, gaps included.
-pub(crate) fn window_by_height(heights: &[i32], selected: usize, avail: i32) -> (usize, usize) {
-    let end_from = |first: usize| {
-        let mut used = 0;
-        let mut end = first;
-        while end < heights.len() && used + heights[end] <= avail {
-            used += heights[end] + ROW_GAP;
-            end += 1;
-        }
-        end
-    };
-    let mut first = 0;
-    loop {
-        let end = end_from(first);
-        if selected < end || first >= selected {
-            return (first, end);
-        }
-        first += 1;
+/// Fit as many rows above the cursor as possible, then fill the space below it.
+/// Only the visible rows and their immediate neighbours need measuring.
+pub(crate) fn window_by_height(
+    len: usize,
+    selected: usize,
+    mut avail: i32,
+    gap: i32,
+    height: impl Fn(usize) -> i32,
+) -> (usize, usize) {
+    if selected >= len {
+        return (len, len);
     }
+    avail -= height(selected);
+    if avail < 0 {
+        return (selected, selected);
+    }
+    let mut fits = |i| {
+        let pitch = height(i) + gap;
+        if pitch > avail {
+            return false;
+        }
+        avail -= pitch;
+        true
+    };
+    let mut first = selected;
+    while first > 0 && fits(first - 1) {
+        first -= 1;
+    }
+    let mut end = selected + 1;
+    while end < len && fits(end) {
+        end += 1;
+    }
+    (first, end)
 }
 
 /// Draw a slider toggle at the right of `area`: a white knob sliding left (off) or right (on), on
 /// a track that is dark for off and green for on.
-pub(crate) fn toggle_slider(cv: &mut impl Surface, area: Rectangle, on: bool) {
+fn toggle_slider(cv: &mut impl Surface, area: Rectangle, on: bool) {
     let (tw, th) = (50, 28);
     let tx = area.top_left.x + area.size.width as i32 - tw - 4;
     let ty = area.top_left.y + (area.size.height as i32 - th) / 2;
@@ -370,15 +356,10 @@ pub(crate) fn ledger_row(
     cv.text(unit, Point::new(w - 16, y + 14), Font::Label, TextAlign::Right, SUBTEXT);
     cv.text(value, Point::new(value_right(w, unit), y + 6), Font::Display, TextAlign::Right, INK);
     if let Some(up) = arrow {
-        let ax = ledger_value_left(w, value, unit) - 18;
+        let ax = value_right(w, unit) - value.chars().count() as i32 * Font::Display.char_width() as i32 - 18;
         let (flat, tip) = if up { (y + 30, y + 12) } else { (y + 12, y + 30) };
         cv.triangle(Point::new(ax, flat), Point::new(ax + 13, flat), Point::new(ax + 6, tip), INK);
     }
-}
-
-/// The left edge of a [`ledger_row`] value, which a mark drawn beside the value must clear.
-pub(crate) fn ledger_value_left(w: i32, value: &str, unit: &str) -> i32 {
-    value_right(w, unit) - value.chars().count() as i32 * Font::Display.char_width() as i32
 }
 
 fn value_right(w: i32, unit: &str) -> i32 {
@@ -616,4 +597,18 @@ pub(crate) fn option_row(
         hold_dial(cv, c, if selected { hold } else { 0.0 }, ink);
     }
     ink
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_keeps_the_earliest_start_and_fills_the_remaining_space() {
+        let heights = [52, 40, 40, 40];
+        let window = |selected, avail| window_by_height(heights.len(), selected, avail, ROW_GAP, |i| heights[i]);
+        assert_eq!(window(1, 96), (0, 2));
+        assert_eq!(window(1, 95), (1, 3));
+        assert_eq!(window(3, 128), (1, 4));
+    }
 }

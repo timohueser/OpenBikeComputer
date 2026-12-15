@@ -1,11 +1,11 @@
-// The tunnel parts of a node, from the part records of its feature tile (`tunnel-end`, `tunnel-tube`): their meshes,
+// Bridge construction and the tunnel parts of a node, from the part records of its feature tile (`tunnel-end`, `tunnel-tube`): their meshes,
 // the boxes in which the ground does not draw, the floor segments and the rings that the parts take from the ground.
 // host/obc-trailview-parts builds them, as WASM that this module inlines as a data: URL, so it loads the same way in a
 // stamp worker and in the Node bake.
 import wasm from './pkg/obc_trailview_parts_bridge_bg.wasm?url&inline';
-import { built as builtKinds, footprints as footprintsOf, initSync, meshes, near_volumes as nearVolumes, volumes } from './pkg/obc_trailview_parts_bridge';
-import type { Feature } from '../stream/features';
-import { classPaint, headWays, metresPerUnit, TUNNEL, worldPoint, type Line, type PartStamps } from '../terrain/bins';
+import { built, deck, footprints as footprintsOf, initSync, meshes, near_volumes as nearVolumes, volumes } from './pkg/obc_trailview_parts_bridge';
+import { TileMap, type Feature } from '../stream/features';
+import { classPaint, headWays, isPath, metresPerUnit, RAIL_CODE, surfaceName, TUNNEL, worldPoint, type Line, type PartStamps } from '../terrain/bins';
 import type { Node } from '../terrain/lod';
 import type { StructureMesh } from './mesh';
 
@@ -18,8 +18,18 @@ function bridge(): void {
     ready = true;
 }
 
+/** The storey line's build and planks from the same tags, before its cell exists. */
+export function deckMaterial(line: Line) {
+    bridge();
+    const tags = line.bridge!, covered = tags.bridge === 'covered', path = isPath(line), rail = line.code >= RAIL_CODE;
+    const sidewalk = tags.footway === 'sidewalk' && tags.material !== 'wood' && tags['bridge:material'] !== 'wood';
+    const bits = deck(tags['bridge:structure'] ?? '', covered, path, rail, surfaceName(line), sidewalk);
+    const build = (['concrete', 'timber', 'steel'] as const)[bits & 3];
+    return { build, planks: !!(bits & 4), covered, rail, parapets: !!(bits & 8) };
+}
+
 /** The part records of each tile as the bridge's JSON holds them, made once; null for a tile without part records. */
-const records = new WeakMap<Feature[], string | null>();
+const records = new TileMap<Feature[], string | null>();
 
 function recordsOf(list: Feature[], tile: Node): string | null {
     let known = records.get(list);
@@ -66,7 +76,7 @@ export function partMeshes(input: string): StructureMesh | null {
 }
 
 /** The volumes of each tile's built parts, as `volumes` of the bridge gives them, made once; null for a tile without part records. */
-const tileVolumes = new WeakMap<Feature[], Float64Array | null>();
+const tileVolumes = new TileMap<Feature[], Float64Array | null>();
 
 /**
  * The boxes (`BOX` of obc-trailview-parts, `BOX` words each) and the floor segments (`FLOOR` words) of the parts near the square
@@ -84,12 +94,6 @@ export function partVolumes(list: Feature[], tile: Node, node: Node): { boxes: F
     return { boxes: out.slice(1, 1 + n), floors: out.slice(1 + n) };
 }
 
-/** Whether the kinds of a tag `parts` or `ends`, separated by a space, are all built. */
-export function built(parts: string): boolean {
-    bridge();
-    return builtKinds(parts);
-}
-
 /** The ring that each built part of the input takes from the ground, its points x, y in world units. */
 export function footprints(input: string): number[][] {
     bridge();
@@ -101,7 +105,7 @@ export function footprints(input: string): number[][] {
 /** The cover over a part starts this far past its collar (`need` of obc-trailview-parts). */
 const COVER_START_M = 1;
 
-const stamped = new WeakMap<Feature[], PartStamps>();
+const stamped = new TileMap<Feature[], PartStamps>();
 
 /** The metres along a line. */
 const lengthOf = (line: Line) => line.z.slice(1).reduce((sum, _, v) => sum + Math.hypot(line.xy[2 * v + 2] - line.xy[2 * v], line.xy[2 * v + 3] - line.xy[2 * v + 1]) * metresPerUnit(line.xy[2 * v + 3]), 0);

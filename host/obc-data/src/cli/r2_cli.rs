@@ -211,7 +211,7 @@ fn refuse_uncopied(bucket: &Bucket, keys: &[String], roots: &[PathBuf]) -> Resul
         let refused = |text: String| {
             Code::Usage
                 .error(format!("{text}; nothing was deleted"))
-                .fix(format!("Copy the versions first: `obc data source copy {id} --from TARGET`."))
+                .fix(format!("Check the mounted archive roots and restore any missing versions of `{id}` from backup."))
         };
         let Some(bytes) = bucket.read(&format!("sources/{id}/versions.json")).map_err(|e| Code::R2Failed.error(e))?
         else {
@@ -262,12 +262,7 @@ fn delete(
     let bytes: u64 = objects.iter().map(|object| object.bytes).sum();
     let each = summary.unwrap_or_else(|| listing(bucket, &objects));
     let plan = format!("{} object(s), {bytes} bytes to delete\n{each}", objects.len());
-    // With `--json`, standard output holds only the JSON.
-    if json {
-        eprint!("{plan}");
-    } else {
-        print!("{plan}");
-    }
+    super::print_plan(&plan, json);
     confirm(&format!("Delete {} object(s) from {}?", objects.len(), bucket.describe()), yes)?;
     bucket.delete(&objects, reason).map_err(failed)?;
     if json {
@@ -280,7 +275,7 @@ fn delete(
 /// List the legacy keys of `target`; with `--delete`, ask, then delete them in a detached run, so
 /// a long delete goes on without its terminal or page.
 fn legacy(store: &Store, target: &Target, args: LegacyArgs, json: bool) -> Result<(), Error> {
-    if let Some(done) = super::api::detached(store, |_| remove(store, target, &args), |()| Ok(())) {
+    if let Some(done) = super::api::detached(store, |_| remove(store, target, &args), |()| {}) {
         return done;
     }
     let listed = listed(target, &args)?;
@@ -291,13 +286,7 @@ fn legacy(store: &Store, target: &Target, args: LegacyArgs, json: bool) -> Resul
         print!("{}", summary(&listed));
         return Ok(());
     }
-    // With `--json`, standard output holds only the JSON.
-    let text = summary(&listed);
-    if json {
-        eprint!("{text}");
-    } else {
-        print!("{text}");
-    }
+    super::print_plan(&summary(&listed), json);
     let keys = listed.folders.values().flatten().count();
     confirm(&format!("Delete {keys} legacy key(s) from `{}`?", args.target), args.yes)?;
     if store.is_locked(&deleting(&args.target))? {
@@ -307,12 +296,7 @@ fn legacy(store: &Store, target: &Target, args: LegacyArgs, json: bool) -> Resul
     run.extend(args.prefix.iter().flat_map(|prefix| ["--prefix".into(), prefix.clone()]));
     run.extend(["--delete", "--expect", &listed.digest, "--reason"].map(String::from));
     run.extend([args.reason.clone().unwrap_or_default(), "--yes".into()]);
-    let run = crate::engine::runs::detach(store, &run)?;
-    if json {
-        return print_json(&super::api::Detached { run });
-    }
-    eprintln!("obc data: run {run}");
-    super::runs_cli::follow(store, &run, false)
+    super::api::follow_detached(store, &run, json)
 }
 
 /// The legacy keys of `target`, and with `--delete` the refusal of another list than `--expect`.
@@ -476,6 +460,9 @@ mod tests {
         for device in ["device a", "device b"] {
             let (id, _) = crate::serve::tests::release_at(&target, device, device.as_bytes(), 1, "https://api.test");
             assert!(release::switch(&target, release::serving(&target).unwrap().as_ref(), &id).unwrap());
+        }
+        for key in release::POINTERS {
+            target.put(key, b"{}", &crate::target::Condition::Any).unwrap();
         }
         (scratch, target)
     }

@@ -20,7 +20,6 @@ use crate::prepared::{self, Job, Manifest, Opening, Prepared, Scope};
 use crate::settings::Settings;
 use crate::sources::{FetchKind, Registry, Source};
 use crate::store::{sha256_hex, Lock, Store};
-use crate::target::Target;
 
 #[derive(Args)]
 pub struct PrepareArgs {
@@ -100,9 +99,6 @@ pub struct PrepareReview {
     pub done: Downloads,
     pub cost: PreparedCost,
     pub machine: MachineCheck,
-    /// Each target whose serving release reads an older version, with those layers: they are stale
-    /// once the version is complete.
-    pub stale: Vec<StaleReaders>,
     /// The arguments after `obc data` that start the prepare of this review.
     pub args: Vec<String>,
 }
@@ -139,14 +135,6 @@ pub struct PreparedCost {
     pub unknown: Vec<String>,
 }
 
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct StaleReaders {
-    pub target: String,
-    pub layers: Vec<String>,
-    /// Why the target cannot be read; `null` when it can.
-    pub error: Option<String>,
-}
-
 /// What a prepare did.
 #[derive(Debug)]
 pub struct Done {
@@ -172,12 +160,8 @@ pub fn command(root: &Path, prepared: &[&dyn Prepared], args: PrepareArgs, json:
         languages: &args.languages,
         wait: false,
     };
-    let print = |done: &Done| {
-        print_done(done);
-        Ok(())
-    };
     let work = |run: &mut Run| prepare(&context, &asked, &today, run);
-    if let Some(done) = super::api::detached(&store, work, print) {
+    if let Some(done) = super::api::detached(&store, work, print_done) {
         return done;
     }
     prepared::warn_shadowed(http.roots(), &args.id);
@@ -217,7 +201,7 @@ pub(super) fn review(context: &Context, asked: &Asked, today: &str) -> Result<Pr
 }
 
 /// The archive root of the home of `id` in the archive of `http`, as [`prepared::place`] chooses it.
-pub(super) fn home(http: &Http, id: &str) -> Result<PathBuf, Error> {
+fn home(http: &Http, id: &str) -> Result<PathBuf, Error> {
     prepared::place(http.roots(), id).map_err(|e| {
         Code::Blocked
             .error(format!("`{id}`: {e}; nothing changed"))
@@ -262,7 +246,6 @@ fn plan<'a>(context: &Context<'a>, home: &Path, asked: &Asked, today: &str) -> R
     let languages = producer.languages(asked.languages).map_err(|e| Code::Usage.error(e))?;
     let folder = prepared::folder(home, id);
     let listed = prepared::versions(&folder, id)?;
-    uncopied(root, store, &folder, id)?;
     let newest = listed.iter().filter_map(|listed| prepared::order(&listed.version)).max();
     // A run never writes a file of a complete version. When the manifest of a stopped version is
     // the one of its journal, that run crashed before it listed the version: this run lists it.
@@ -322,18 +305,13 @@ fn plan<'a>(context: &Context<'a>, home: &Path, asked: &Asked, today: &str) -> R
             _ if known.is_some() => known,
             Some(version) => {
                 let (source, params) = (wanted.source.clone(), wanted.params.clone());
-                let fetch = crate::engine::plan::Fetch {
-                    source,
-                    version: version.clone(),
-                    params,
-                    files: Vec::new(),
-                    bytes: None,
-                };
-                let bytes = crate::engine::plan::fetch_bytes(store, &fetch, false)?;
+                let fetch =
+                    crate::engine::plan::Fetch { source, version: version.clone(), params, ..Default::default() };
+                let size = crate::engine::plan::fetch_size(store, &fetch)?;
                 if crate::engine::snapshot_files(store, &wanted.source, version, &wanted.params, &[])?.is_none() {
-                    store_bytes += crate::engine::plan::fetch_bytes(store, &fetch, true)?.unwrap_or(0);
+                    store_bytes += size.map_or(0, |(_, growth)| growth);
                 }
-                bytes
+                size.map(|(bytes, _)| bytes)
             }
             None => None,
         };
@@ -385,13 +363,8 @@ fn plan<'a>(context: &Context<'a>, home: &Path, asked: &Asked, today: &str) -> R
             machine.refusals.push(reason);
         }
     }
-    for read in std::iter::once(id).chain(inputs.iter().map(|input| input.source.as_str())) {
-        let credential = sources.iter().find(|source| source.id == read).and_then(|s| s.credential.as_ref());
-        if let Some(credential) = credential.filter(|credential| !credential.present()) {
-            machine.refusals.push(format!("`{read}` needs {}, which this machine lacks", credential.describe()));
-        }
-    }
-    let stale = stale(root, store, id, &version)?;
+    let reads = std::iter::once(id).chain(inputs.iter().map(|input| input.source.as_str()));
+    machine.refusals.extend(reads.filter_map(|read| lacks_credential(&sources, read)));
     let decisions = serde_json::json!({
         "source": id,
         "root": home,
@@ -421,72 +394,22 @@ fn plan<'a>(context: &Context<'a>, home: &Path, asked: &Asked, today: &str) -> R
         done,
         cost,
         machine,
-        stale,
         args: Vec::new(),
     };
     Ok(Planned { review, producer, source, sources, scope, fresh, made })
 }
 
-/// The layers of each target of `data/targets.toml` that read a version of `id` older than
-/// `version`: each target reads the versions of the archive.
-fn stale(root: &Path, store: &Store, id: &str, version: &str) -> Result<Vec<StaleReaders>, Error> {
-    let targets = crate::target::load(root, store).map_err(|e| Code::InvalidData.error(e))?;
-    let mut stale = Vec::new();
-    for (name, target) in targets {
-        let read = || -> Result<Vec<String>, Error> {
-            let Some((serving, _)) = crate::release::serving(&target)? else { return Ok(Vec::new()) };
-            let release = update_cli::read(&name, &target, &serving.serving.id)?;
-            let old = |output: &&crate::release::OutputEntry| {
-                let read = output.snapshots.get(id).and_then(|read| prepared::unpin(&read.version));
-                read.is_some_and(|(read, _)| prepared::order(read) < prepared::order(version))
-            };
-            let layers: BTreeSet<String> =
-                release.outputs.iter().filter(old).map(|output| output.layer.clone()).collect();
-            Ok(layers.into_iter().collect())
-        };
-        stale.push(match read() {
-            Ok(layers) => StaleReaders { target: name, layers, error: None },
-            Err(error) => StaleReaders { target: name, layers: Vec::new(), error: Some(error.message) },
-        });
-    }
-    Ok(stale)
+/// Why this machine cannot read the source `id` of `sources`: it lacks its credential.
+pub(super) fn lacks_credential(sources: &[Source], id: &str) -> Option<String> {
+    let credential = sources.iter().find(|source| source.id == id)?.credential.as_ref()?;
+    (!credential.present()).then(|| format!("`{id}` needs {}, which this machine lacks", credential.describe()))
 }
 
 /// Refuse a prepare whose review is not `expect`, or that this machine cannot do.
 fn check(review: &PrepareReview, expect: Option<&str>) -> Result<(), Error> {
     update_cli::expect(&review.source, &review.id, expect)?;
-    if !review.machine.refusals.is_empty() {
-        return Err(Code::Blocked
-            .error(format!(
-                "this machine cannot do the prepare: {}; nothing changed",
-                review.machine.refusals.join("; ")
-            ))
-            .fix("Run it on a machine with the memory, the disk and the credentials that it needs, or release space with `obc data clean`."));
-    }
-    Ok(())
-}
-
-/// Refuse a prepare of `id` while a target of `data/targets.toml` lists a version in its legacy
-/// folder `sources/<id>/` that the home `folder` lacks: each goes into the archive first, so a new
-/// version extends the newest one and takes no name twice. It goes with `obc data source copy`.
-fn uncopied(root: &Path, store: &Store, folder: &Target, id: &str) -> Result<(), Error> {
-    for (name, target) in crate::target::load(root, store).map_err(|e| Code::InvalidData.error(e))? {
-        let unread = |e: String| {
-            Code::Blocked
-                .error(format!("`{name}` cannot be read ({e}); nothing changed"))
-                .fix(format!("Run again when `{name}` answers: it can hold versions of `{id}` to copy first."))
-        };
-        let theirs = prepared::versions(&target.within(&format!("sources/{id}")), id).map_err(unread)?;
-        if let Some(entry) = prepared::uncopied(folder, id, &theirs)? {
-            return Err(Code::Blocked
-                .error(format!(
-                    "`{name}` lists {id}@{} in sources/{id}/, which the archive lacks; nothing changed",
-                    entry.version
-                ))
-                .fix(format!("Copy it first: `obc data source copy {id} --from {name}`.")));
-        }
-    }
-    Ok(())
+    let fix = "Run it on a machine with the memory, the disk and the credentials that it needs, or release space with `obc data clean`.";
+    review.machine.refuse("prepare", fix)
 }
 
 /// The label of the lock of the source `id`, and the command that frees it.
@@ -497,7 +420,7 @@ pub(super) fn lock_names(id: &str) -> (String, String) {
 /// Do `work` while `run` holds the lock of the source `id` in the archive root `home`. When the run
 /// made the home and fails, the home goes again while it holds only the lock: a refusal never fixes
 /// the home on a root.
-pub(super) fn locked<T>(
+fn locked<T>(
     store: &Store,
     (home, id): (&Path, &str),
     run: &mut Run,
@@ -714,22 +637,11 @@ fn print_review(review: &PrepareReview, json: bool) -> Result<(), Error> {
         text += &format!(", peak {} memory", runs::bytes(peak));
     }
     rows.push(vec!["  cost".into(), text]);
-    let mut machine = match review.machine.refusals.as_slice() {
-        [] => "this machine can do it".to_string(),
-        refusals => format!("this machine cannot do it: {}", refusals.join("; ")),
-    };
+    let mut machine = review.machine.text();
     if !cost.unknown.is_empty() {
         machine += &format!("; input sizes unknown: {}", cost.unknown.join(", "));
     }
     rows.push(vec!["  machine".into(), machine]);
-    for readers in &review.stale {
-        let text = match (&readers.error, readers.layers.as_slice()) {
-            (Some(error), _) => format!("cannot be read: {error}"),
-            (None, []) => "no layer reads an older version".into(),
-            (None, layers) => format!("stale once complete: {}", layers.join(", ")),
-        };
-        rows.push(vec![format!("  {}", readers.target), text]);
-    }
     rows.push(vec!["  start".into(), format!("obc data {}", review.args.join(" "))]);
     print_table(&rows);
     Ok(())
@@ -922,7 +834,7 @@ pub(super) mod tests {
     }
 
     /// A client whose archive is the root of [`setup`].
-    pub(in crate::cli) fn http(fixture: &Fixture) -> Http {
+    fn http(fixture: &Fixture) -> Http {
         Http::new().with_archive(&fixture.scratch.0.join("archive"))
     }
 
@@ -931,7 +843,7 @@ pub(super) mod tests {
     }
 
     /// Prepare `sample` of format 1 on the day `today`.
-    pub(in crate::cli) fn prepare(fixture: &Fixture, today: &str, asked: Asked) -> Result<Done, Error> {
+    fn prepare(fixture: &Fixture, today: &str, asked: Asked) -> Result<Done, Error> {
         prepare_with(fixture, (&Sample(1), &http(fixture)), today, asked)
     }
 
@@ -1116,17 +1028,35 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_scoped_prepare_needs_its_home_but_no_release_targets() {
+        let (fixture, archive, prod) = setup("prepare-archive");
+        prepare(&fixture, "2026-10-01", Asked::default()).unwrap();
+        let (root, http) = (fixture.root(), http(&fixture));
+        write(&prod, "not a directory");
+        write(&root.join("reuse-a.txt"), "");
+        let context = Context { root: &root, store: &fixture.store, http: &http, prepared: &[&Sample(1)] };
+        let asked = Asked { id: "sample", scope: (None, Some("7,47,8,48")), ..Default::default() };
+        let day = "2026-10-02";
+        let plan = review(&context, &asked, day).unwrap();
+        let done = prepare(&fixture, day, Asked { expect: Some(&plan.id), ..asked }).unwrap();
+        assert_eq!(done.version, plan.version);
+        let folder = prepared::folder(&archive, "sample");
+        let manifest = prepared::manifest(&folder, "sample", day).unwrap().unwrap();
+        assert_eq!(manifest.scope.unwrap().region, "box");
+        assert_eq!(manifest.reused["a.txt"], "2026-10-01");
+
+        fs::remove_file(root.join("data/targets.toml")).unwrap();
+        review(&context, &asked, day).unwrap();
+        write(&prepared::path(&archive, "sample").join("versions.json"), "[");
+        let error = review(&context, &asked, day).unwrap_err();
+        assert!(error.message.contains("sample/versions.json"), "{}", error.message);
+    }
+
+    #[test]
     fn a_new_version_makes_its_readers_stale_in_each_target_that_reads_an_older_one() {
         let (fixture, archive, _) = setup("prepare-stale");
         prepare(&fixture, "2026-10-01", Asked::default()).unwrap();
         update(&fixture, "prod", &Default::default()).unwrap();
-        let (root, http) = (fixture.root(), http(&fixture));
-        let context = Context { root: &root, store: &fixture.store, http: &http, prepared: &[&Sample(1)] };
-        let review =
-            plan(&context, &archive, &Asked { id: "sample", ..Asked::default() }, "2026-10-02").unwrap().review;
-        let stale: Vec<(&str, &[String])> =
-            review.stale.iter().map(|readers| (readers.target.as_str(), &readers.layers[..])).collect();
-        assert_eq!(stale, [("local", &[][..]), ("prod", &["reads".to_string()][..])]);
         prepare(&fixture, "2026-10-02", Asked::default()).unwrap();
         update(&fixture, "local", &Default::default()).unwrap();
 

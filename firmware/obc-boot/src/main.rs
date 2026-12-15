@@ -7,7 +7,7 @@
 //! the park ends when the unfed watchdog resets. It must never be able to panic on any page
 //! content; a fault or a panic resets.
 //!
-//! LED0 is the entire UI (blink codes, table in the README): the bootloader never draws. Past
+//! LED1 is the entire UI (blink codes, table in the README): the bootloader never draws. Past
 //! the fast path it does keep the panel alive. The app pre-paints an "Installing update" frame
 //! that the Memory-in-Pixel glass holds, and `com.rs` parks the scan pins and keeps the
 //! anti-DC-bias COM wave alternating under it. There is no executor, no interrupt, and no FAT,

@@ -16,9 +16,9 @@ use obc_ports::{Sensors, SettingsSaveError};
 
 use crate::nav::{commit_detour, commit_nav_plan, plan_detour_preview, DetourPlan, DetourReady};
 use crate::trace::{DataKey, FeederCall, FeederKind, NoTrace, TraceSink};
-use crate::{ActiveRouteSession, NavPlan, RideRepository, RouteRepository, TrackRepository, TripCatalog};
+use crate::{ActiveRouteSession, FlatRouteStore, NavPlan, RideRepository, TrackRepository, TripCatalog};
 
-pub(crate) fn feed_routes(app: &mut App, routes: &dyn RouteRepository, trace: &mut dyn TraceSink) {
+pub(crate) fn feed_routes(app: &mut App, routes: &FlatRouteStore, trace: &mut dyn TraceSink) {
     app.set_routes_with_ids(routes.catalog(), routes.ids());
     app.set_internal_routes(routes.internal_routes());
     app.set_temporary_routes(routes.temporary_routes());
@@ -38,7 +38,7 @@ fn remove_object(
     token: OperationToken<CatalogTag>,
     object: u64,
     kind: obc_app::catalog_state::CatalogObjectKind,
-    routes: &mut dyn RouteRepository,
+    routes: &mut FlatRouteStore,
     rides: &mut dyn RideRepository,
     trips: &mut dyn TripCatalog,
 ) -> CatalogOutcome {
@@ -73,27 +73,25 @@ pub enum InflightPlan {
 struct PlanSources {
     map: crate::flat_store::ObjectSource,
     map_fingerprint: obc_formats::navigator::PayloadFingerprint,
-    original: Option<(crate::RouteLease, Box<obc_route::RouteIndex>)>,
+    original: Option<(crate::flat_store::ObjectSource, Box<obc_route::RouteIndex>)>,
 }
 impl PlanSources {
-    fn current(&self, map: &crate::flat_map::FlatMap, routes: &dyn RouteRepository) -> bool {
+    fn current(&self, map: &crate::flat_map::FlatMap, routes: &FlatRouteStore) -> bool {
         self.map.same_revision(&map.source())
             && self.map.is_current()
-            && self.original.as_ref().is_none_or(|(held, _)| routes.pin_active().is_some_and(|now| held.matches(&now)))
+            && self.original.as_ref().is_none_or(|(held, _)| {
+                routes.pin_active().is_some_and(|now| held.same_revision(&now) && held.is_current())
+            })
     }
     fn rebind(
         &mut self,
         context: obc_app::navigator::ReviewContext,
         map: &crate::flat_map::FlatMap,
-        routes: &dyn RouteRepository,
+        routes: &FlatRouteStore,
     ) -> bool {
         let current_map = map.source();
         if !current_map.is_current()
-            || (obc_formats::obcr::RouteSourceKey {
-                store: current_map.store_id().0,
-                object: current_map.id().0,
-                revision: current_map.revision().0,
-            }) != context.map
+            || current_map.route_key() != context.map
             || current_map.fingerprint() != Some(self.map_fingerprint)
         {
             return false;
@@ -101,14 +99,14 @@ impl PlanSources {
         let original = match (context.original, self.original.as_ref()) {
             (None, None) => None,
             (Some(expected), Some(_)) => {
-                let Some(crate::RouteLease::Flat(source)) = routes.pin_active() else { return false };
+                let Some(source) = routes.pin_active() else { return false };
                 if source.store_id().0 != context.store.bytes()
                     || !source.is_current()
                     || source.fingerprint() != Some(expected)
                 {
                     return false;
                 }
-                Some(crate::RouteLease::Flat(source))
+                Some(source)
             }
             _ => return false,
         };
@@ -240,8 +238,8 @@ impl Default for HostLoop {
     /// A host loop starts by reporting the store it is built over.
     ///
     /// A `HostLoop` is constructed around the caller's repositories, so a store exists from the
-    /// first pass — and `store_writable` is what admits a catalog mutation, a route plan and a ride
-    /// recording. Without this the level never rises on a host that imports nothing. The board has
+    /// first pass — and a mounted store is what admits a ride recording. Without this the store
+    /// never mounts on a host that imports nothing. The board has
     /// no such gap: it reports its flat store's live sequence on every pass.
     fn default() -> Self {
         let mut host = HostLoop {
@@ -367,7 +365,7 @@ impl HostLoop {
         app: &mut App,
         plan: &mut PassPlan,
         session: &mut ActiveRouteSession,
-        routes: &mut dyn RouteRepository,
+        routes: &mut FlatRouteStore,
         rides: &mut dyn RideRepository,
         tracks: &mut dyn TrackRepository,
         trips: &mut dyn TripCatalog,
@@ -378,11 +376,7 @@ impl HostLoop {
         // The keyed answers and their polylines were consumed by the pass that produced `plan`;
         // a later answer brings its own.
         let source = map.source();
-        app.bind_place_map(Some(obc_formats::obcr::RouteSourceKey {
-            store: source.store_id().0,
-            object: source.id().0,
-            revision: source.revision().0,
-        }));
+        app.bind_place_map(Some(source.route_key()));
         if app.map_icons_pending() {
             let reader = map.reader();
             while app.map_icons_pending() {
@@ -421,10 +415,7 @@ impl HostLoop {
             let exact = routes.fingerprint(expected.object) == Some(expected);
             let changed = routes.sync_active(index.filter(|_| exact));
             session.reparse(changed, routes);
-            let reader = session
-                .index()
-                .zip(routes.active_source())
-                .map(|(index, source)| obc_route::RouteReader::new(index, source));
+            let reader = crate::frame::active_route(session, &*routes);
             app.prepare_assistant_resume(reader.as_ref());
             session.sync(app, routes);
         }
@@ -456,22 +447,11 @@ impl HostLoop {
             let current = scope.is_some_and(|scope| app.assistant_store_matches(scope.store))
                 && (clearing
                     || (!resume
-                        || routes.resume_map_matches(current_map.is_current().then(|| {
-                            obc_formats::obcr::RouteSourceKey {
-                                store: current_map.store_id().0,
-                                object: current_map.id().0,
-                                revision: current_map.revision().0,
-                            }
-                        })))
+                        || routes.resume_map_matches(current_map.is_current().then(|| current_map.route_key())))
                         && app.assistant_review_context().is_none_or(|context| {
                             self.sources.as_ref().is_some_and(|sources| sources.current(map, routes))
                                 && context.profile == app.settings().bike_type
-                                && context.map
-                                    == (obc_formats::obcr::RouteSourceKey {
-                                        store: current_map.store_id().0,
-                                        object: current_map.id().0,
-                                        revision: current_map.revision().0,
-                                    })
+                                && context.map == current_map.route_key()
                         }));
             if !current || !app.assistant_checkpoint_submission(token) {
                 plan.effects.metadata.take();
@@ -508,7 +488,7 @@ impl HostLoop {
         &mut self,
         app: &mut App,
         plan: &mut PassPlan,
-        routes: &mut dyn RouteRepository,
+        routes: &mut FlatRouteStore,
         rides: &mut dyn RideRepository,
         trips: &mut dyn TripCatalog,
         tracks: &mut dyn TrackRepository,
@@ -616,7 +596,7 @@ impl HostLoop {
         &mut self,
         app: &mut App,
         effect: CatalogEffect,
-        routes: &mut dyn RouteRepository,
+        routes: &mut FlatRouteStore,
         rides: &mut dyn RideRepository,
         trips: &mut dyn TripCatalog,
     ) -> CatalogOutcome {
@@ -644,16 +624,7 @@ impl HostLoop {
                 app.begin_catalog_refresh();
                 let scope = match routes.refresh_metadata() {
                     Ok(scope) => scope,
-                    Err(error) => {
-                        return CatalogOutcome::Failed {
-                            token,
-                            error: if error == obc_app::metadata::MetadataError::RemountRequired {
-                                CatalogError::RemountRequired
-                            } else {
-                                CatalogError::Unreadable
-                            },
-                        }
-                    }
+                    Err(error) => return CatalogOutcome::Failed { token, error: catalog_metadata_error(error) },
                 };
                 let ride_scope = match rides.refresh_metadata() {
                     Ok(scope) => scope,
@@ -689,7 +660,7 @@ impl HostLoop {
         &mut self,
         app: &mut App,
         effect: NavigatorEffect,
-        routes: &mut dyn RouteRepository,
+        routes: &mut FlatRouteStore,
         map: &crate::flat_map::FlatMap,
         elev: &mut dyn obc_route::ElevationSource,
     ) -> Option<NavigatorOutcome> {
@@ -764,7 +735,7 @@ impl HostLoop {
                     match commit_nav_plan(
                         app,
                         routes,
-                        Ok(*stats),
+                        *stats,
                         bytes,
                         tile_stats,
                         self.trace.as_deref_mut().unwrap_or(&mut NoTrace),
@@ -843,7 +814,7 @@ impl HostLoop {
         app: &mut App,
         token: OperationToken<NavigatorTag>,
         work: PlannerWork,
-        routes: &dyn RouteRepository,
+        routes: &FlatRouteStore,
         map: &crate::flat_map::FlatMap,
         elev: &mut dyn obc_route::ElevationSource,
     ) -> Option<NavigatorOutcome> {
@@ -873,11 +844,7 @@ impl HostLoop {
                 let Some(context) = app.assistant_review_context() else {
                     return failed(NavigatorError::Unavailable);
                 };
-                if context.map.store != source.store_id().0
-                    || context.map.object != source.id().0
-                    || context.map.revision != source.revision().0
-                    || context.profile != app.settings().bike_type
-                {
+                if context.map != source.route_key() || context.profile != app.settings().bike_type {
                     return failed(NavigatorError::SourceChanged);
                 }
                 self.plan =
@@ -892,7 +859,7 @@ impl HostLoop {
                 {
                     let Some(scope) = routes.store_scope() else { return failed(NavigatorError::SourceChanged) };
                     let held = routes.pin_active();
-                    let fingerprint = held.as_ref().and_then(|route| routes.fingerprint(route.id()));
+                    let fingerprint = held.as_ref().and_then(|route| routes.fingerprint(route.id().0));
                     let avoidance = held.as_ref().is_some_and(|route| {
                         obc_route::RouteObjectInfo::read(route).map_or(true, |info| info.unresolved_avoidance)
                     });
@@ -903,9 +870,7 @@ impl HostLoop {
                 let Some(context) = app.assistant_review_context() else {
                     return failed(NavigatorError::Unavailable);
                 };
-                if context.map.store != source.store_id().0
-                    || context.map.object != source.id().0
-                    || context.map.revision != source.revision().0
+                if context.map != source.route_key()
                     || routes.store_scope().map(|scope| scope.store) != Some(context.store)
                     || context.profile != app.settings().bike_type
                 {
@@ -918,7 +883,7 @@ impl HostLoop {
                     let Some(held) = routes.pin_active() else {
                         return failed(NavigatorError::SourceChanged);
                     };
-                    if held.id() != expected.object {
+                    if held.id().0 != expected.object {
                         return failed(NavigatorError::SourceChanged);
                     }
                     let Ok(index) = obc_route::RouteIndex::read(&held) else {
@@ -973,7 +938,8 @@ impl HostLoop {
             }
             PlannerWork::Detour(request) => {
                 let Some(source) = routes.pin_active() else { return failed(NavigatorError::Workspace) };
-                if request.route != source.id() || !routes.pin_active().is_some_and(|current| source.matches(&current))
+                if request.route != source.id().0
+                    || !routes.pin_active().is_some_and(|current| source.same_revision(&current) && source.is_current())
                 {
                     return failed(NavigatorError::SourceChanged);
                 }
@@ -1076,18 +1042,15 @@ impl HostLoop {
             }
             InflightPlan::Detour(plan) => {
                 let sources = self.sources.take().expect("admitted sources");
-                let (ready, result) = plan_detour_preview(
+                let (ready, preview) = plan_detour_preview(
                     app,
-                    Ok(stats),
+                    stats,
                     plan,
                     sources.original().as_ref(),
                     self.trace.as_deref_mut().unwrap_or(&mut NoTrace),
                 );
-                self.detour_ready = ready.map(|ready| Preview { ready, sources });
-                match result {
-                    Ok(preview) => NavigatorOutcome::DetourFinished { token, preview },
-                    Err(error) => NavigatorOutcome::Failed { token, error: NavigatorError::Plan(error) },
-                }
+                self.detour_ready = Some(Preview { ready, sources });
+                NavigatorOutcome::DetourFinished { token, preview }
             }
             InflightPlan::Ready(..)
             | InflightPlan::Visit(..)
@@ -1126,7 +1089,7 @@ impl HostLoop {
         app: &mut App,
         plan: &PassPlan,
         session: &mut ActiveRouteSession,
-        routes: &mut dyn RouteRepository,
+        routes: &mut FlatRouteStore,
         rides: &mut dyn RideRepository,
     ) {
         if let Some(key) = plan.derived_needs.ride_track {
@@ -1161,9 +1124,7 @@ impl HostLoop {
             // route that is perfectly readable a line later — and a failure is an answer, so the
             // overview would settle with no shape at all.
             session.sync(app, routes);
-            let src = routes.active_source();
-            let pts = session.index().zip(src).and_then(|(index, s)| {
-                let reader = obc_route::RouteReader::new(index, s);
+            let pts = crate::frame::active_route(session, &*routes).and_then(|reader| {
                 if key.assistant {
                     reader.assistant_preview_polyline::<{ obc_app::NAV_PREVIEW_MAX }>().ok()
                 } else {
@@ -1252,7 +1213,6 @@ fn serve_recorder(
     }
 }
 
-/// The active route's catalog name (the ride-log save filename), or `None` when nothing is active.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1261,30 +1221,26 @@ mod tests {
     use obc_ports::{Fix, InputClock, LocationSource, RideClock, Sensors, TrackPoint};
     use obc_route::RideStats;
 
-    /// An ordinary imported route is offered for Resume after a restart, from the same durable
-    /// checkpoint the Assistant uses. The checkpoint pins the exact bytes it names, and a restored
-    /// route opens no ride of its own.
-    #[test]
-    fn an_imported_route_is_offered_for_resume_after_a_restart() {
-        use obc_app::navigator::ReviewStatus;
+    pub(super) fn nav_map(
+        bbox: (i64, i64, i64, i64),
+        coords: &[(i32, i32)],
+        edges: impl IntoIterator<Item = (usize, usize, u32)>,
+        pois: &[obc_places::metadata::Poi],
+        elevation: &mut dyn obc_elevation::ElevationSource,
+    ) -> Vec<u8> {
         use obc_network::nav::{Edge, NavGraph, Node};
-        let bbox = (0, 0, 1_000_000, 1_000_000);
-        let points = [(500_000, 500_000), (500_000, 520_000), (520_000, 520_000)];
-        let graph = NavGraph {
-            nodes: points.iter().enumerate().map(|(id, &coord)| Node { id: id as u32, coord }).collect(),
-            edges: points
-                .windows(2)
-                .enumerate()
-                .map(|(id, p)| Edge {
-                    a: id as u32,
-                    b: id as u32 + 1,
-                    polyline: p.to_vec(),
-                    length_m: 2222,
-                    kind: 0,
-                    no_ride: 0,
-                })
-                .collect(),
-        };
+        let nodes = coords.iter().enumerate().map(|(id, &coord)| Node { id: id as u32, coord }).collect();
+        let edges = edges
+            .into_iter()
+            .map(|(a, b, length_m)| Edge {
+                a: a as u32,
+                b: b as u32,
+                polyline: vec![coords[a], coords[b]],
+                length_m,
+                kind: 0,
+                no_ride: 0,
+            })
+            .collect();
         let lods = [obc_draw::serialize::LodLayer {
             max_mpp: None,
             chunk_size: 2048,
@@ -1296,17 +1252,24 @@ mod tests {
             surface: [16; 8],
             climb_weight: 0,
         }];
-        let map_bytes = obc_bake::serialize::serialize_lods(
-            &lods,
+        obc_bake::serialize::serialize_lods(&lods, &[], 0, bbox, pois, &NavGraph { nodes, edges }, &profiles, elevation)
+            .0
+    }
+
+    /// An ordinary imported route is offered for Resume after a restart, from the same durable
+    /// checkpoint the Assistant uses. The checkpoint pins the exact bytes it names, and a restored
+    /// route opens no ride of its own.
+    #[test]
+    fn an_imported_route_is_offered_for_resume_after_a_restart() {
+        use obc_app::navigator::ReviewStatus;
+        let points = [(500_000, 500_000), (500_000, 520_000), (520_000, 520_000)];
+        let map_bytes = nav_map(
+            (0, 0, 1_000_000, 1_000_000),
+            &points,
+            [(0, 1, 2222), (1, 2, 2222)],
             &[],
-            0,
-            bbox,
-            &[],
-            &graph,
-            &profiles,
             &mut obc_elevation::NullElevation,
-        )
-        .0;
+        );
         let owner = crate::flat_store::HostStore::memory().unwrap();
         let map = crate::flat_map::FlatMap::from_bytes_in(&owner, &map_bytes).unwrap();
         let mut sink = crate::VecSink::default();
@@ -1391,46 +1354,14 @@ mod tests {
     }
     fn immutable_assistant_replay(visit: bool) {
         use obc_app::navigator::{ReviewContext, ReviewOrigin, ReviewPurpose, ReviewStatus, REVIEW_FACTS_POLICY};
-        use obc_network::nav::{Edge, NavGraph, Node};
-        let bbox = (0, 0, 1_000_000, 1_000_000);
         let points = [(500_000, 500_000), (502_000, 500_000), (504_000, 500_000)];
-        let graph = NavGraph {
-            nodes: points.iter().enumerate().map(|(id, &coord)| Node { id: id as u32, coord }).collect(),
-            edges: points
-                .windows(2)
-                .enumerate()
-                .map(|(id, p)| Edge {
-                    a: id as u32,
-                    b: id as u32 + 1,
-                    polyline: p.to_vec(),
-                    length_m: 222,
-                    kind: 0,
-                    no_ride: 0,
-                })
-                .collect(),
-        };
-        let lods = [obc_draw::serialize::LodLayer {
-            max_mpp: None,
-            chunk_size: 2048,
-            root: obc_draw::serialize::Node::Leaf { bbox, features: vec![] },
-        }];
-        let profiles = [obc_map_core::serialize::NavProfile {
-            name: "Neutral".into(),
-            highway: [16; 32],
-            surface: [16; 8],
-            climb_weight: 0,
-        }];
-        let map_bytes = obc_bake::serialize::serialize_lods(
-            &lods,
+        let map_bytes = nav_map(
+            (0, 0, 1_000_000, 1_000_000),
+            &points,
+            [(0, 1, 222), (1, 2, 222)],
             &[],
-            0,
-            bbox,
-            &[],
-            &graph,
-            &profiles,
             &mut obc_elevation::NullElevation,
-        )
-        .0;
+        );
         let owner = crate::flat_store::HostStore::memory().unwrap();
         let map = crate::flat_map::FlatMap::from_bytes_in(&owner, &map_bytes).unwrap();
         let mut sink = crate::VecSink::default();
@@ -1703,6 +1634,7 @@ mod tests {
         use obc_app::navigator::{ReviewContext, ReviewOrigin, ReviewPurpose, ReviewStatus, REVIEW_FACTS_POLICY};
         use obc_storage::flat::{DisplayName, ObjectKind};
         use std::sync::Arc;
+        let map_bytes = super::planner_tests::map_bytes();
         for (with_original, changed_map, changed_original) in [
             (true, false, false),
             (false, false, false),
@@ -1711,7 +1643,6 @@ mod tests {
             (true, false, true),
         ] {
             let card = HostStore::memory().unwrap();
-            let map_bytes = super::planner_tests::map_bytes();
             let map = crate::flat_map::FlatMap::from_bytes_in(&card, &map_bytes).unwrap();
             let mut routes = crate::FlatRouteStore::new(card.clone(), &[]).unwrap();
             if with_original {
@@ -2010,14 +1941,7 @@ mod tests {
     }
 
     /// A host that can do everything — none of it reached by the recording path under test.
-    pub(super) const SUPPORT: PlatformSupport = PlatformSupport {
-        detour: true,
-        settings_persistence: true,
-        dfu: true,
-
-        bonding: true,
-        storage_space_report: true,
-    };
+    pub(super) const SUPPORT: PlatformSupport = PlatformSupport { bonding: true };
 
     /// One scripted fix, taken once — the pass's location port.
     struct OneFix(Option<Fix>);

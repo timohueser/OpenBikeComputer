@@ -1,6 +1,6 @@
 // The debug mesh of a built cell: its faces as fills and edges and its graph as lines, in world units,
 // each vertex with the colour of the debug tool. The plan worker makes it; draw.ts draws it over the view.
-import { metresPerUnit } from '../terrain/bins';
+import { metresPerUnit } from '../frame/frame';
 
 /** Frame units per world unit: the crate's frame is 2^34 of the square, the viewer's units 2^30. */
 const FRAME_PER_UNIT = 16;

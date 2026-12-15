@@ -99,7 +99,7 @@ impl DfuConfirmScreen {
                 cx.dfu.admit_intent(crate::dfu::DfuIntent::InstallRequested);
                 Transition::Replace(Screen::DfuProgress(DfuProgressScreen::new()))
             }
-            CardEvent::Activate(_) | CardEvent::Dismiss => Transition::Pop, // Cancel
+            CardEvent::Activate(_) | CardEvent::Dismiss => Transition::Pop,
             CardEvent::None => Transition::None,
         }
     }
@@ -214,7 +214,7 @@ impl DfuProgressScreen {
     }
 
     pub fn handle(&mut self, _g: Gesture, _cx: &mut Ctx) -> Transition {
-        Transition::None // the arm is irreversible; nothing to do but wait for the reboot
+        Transition::None
     }
 
     pub fn tick_timers(&mut self, now_ms: u32, w: i32, h: i32) -> ScreenTick {
@@ -240,7 +240,7 @@ impl DfuInstallingScreen {
     }
 
     pub fn handle(&mut self, _g: Gesture, _cx: &mut Ctx) -> Transition {
-        Transition::None // terminal: the reset is already on its way
+        Transition::None
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
@@ -303,11 +303,6 @@ fn lines_h(w: i32, text: &str) -> i32 {
 /// From the top of the Updated line to the top of the version.
 const UPDATED_HEAD: i32 = 39;
 
-/// The font of the Updated line: Body, or Label when Body is too wide.
-fn updated_font(w: i32, text: &str) -> Font {
-    fit_font(text, w - 2 * INSET, &[Font::Body, Font::Label])
-}
-
 /// The failed card's body: the sentence, then the package caption and its version.
 const PACKAGE_GAP: i32 = 9;
 const PACKAGE_CAPTION: i32 = 20;
@@ -359,16 +354,14 @@ impl DfuErrorScreen {
     }
 
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
-        let scan_msg = |e: DfuScanError| match e {
-            DfuScanError::NotFound => Msg::DfuNotFound,
-            DfuScanError::Unreadable => Msg::DfuUnreadable,
-            DfuScanError::Damaged => Msg::DfuDamaged,
-            DfuScanError::TooLarge => Msg::DfuTooLarge,
-            DfuScanError::Untrusted => Msg::DfuUntrusted,
-        };
         let key = match self.reason {
-            DfuErrorReason::Scan(e) => scan_msg(e),
-            DfuErrorReason::Install(DfuInstallError::Scan(e)) => scan_msg(e),
+            DfuErrorReason::Scan(e) | DfuErrorReason::Install(DfuInstallError::Scan(e)) => match e {
+                DfuScanError::NotFound => Msg::DfuNotFound,
+                DfuScanError::Unreadable => Msg::DfuUnreadable,
+                DfuScanError::Damaged => Msg::DfuDamaged,
+                DfuScanError::TooLarge => Msg::DfuTooLarge,
+                DfuScanError::Untrusted => Msg::DfuUntrusted,
+            },
             DfuErrorReason::Install(DfuInstallError::Recording) => Msg::DfuInstallRecording,
             DfuErrorReason::Install(DfuInstallError::NoCard) => Msg::DfuInstallNoCard,
             DfuErrorReason::Install(DfuInstallError::SnapshotFailed) => Msg::DfuInstallSnapshotFailed,
@@ -404,7 +397,8 @@ impl DfuUpdatedScreen {
     pub fn draw(&self, cv: &mut impl Surface, rx: &mut Render) {
         let (w, head) = (rx.w, rx.t(Msg::DfuUpdated));
         let top = notice(cv, rx, Msg::DfuUpdatedTitle, true, UPDATED_HEAD + lines_h(w, &self.version));
-        cv.text(head, Point::new(w / 2, top), updated_font(w, head), TextAlign::Center, palette::INK);
+        let font = fit_font(head, w - 2 * INSET, &[Font::Body, Font::Label]);
+        cv.text(head, Point::new(w / 2, top), font, TextAlign::Center, palette::INK);
         lines(cv, w, &self.version, top + UPDATED_HEAD);
     }
 }

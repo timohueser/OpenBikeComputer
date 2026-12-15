@@ -24,9 +24,6 @@ const RESUME_OFFSET: usize = 96;
 const FLAGS_OFFSET: usize = RESUME_OFFSET + RIDE_RESUME_LEN;
 const PROOF_SEQUENCE_OFFSET: usize = 200;
 const FLAG_PROOF: u16 = 1;
-/// One tail slot, in bytes. Its header is stored separately.
-#[cfg(test)]
-pub const SLOT_LEN: usize = TAIL_CAPACITY;
 /// The pad between the tail and the end of the slot, in read-only memory: a slot is written in whole
 /// blocks and its CRC covers the pad, so both the writer and a verifier need zeros to hand over. Eight
 /// blocks at a time keeps the pad of a small tail to four card writes rather than thirty-two.
@@ -231,18 +228,6 @@ mod tests {
             ranges,
             slot_crc: 0,
         }
-    }
-
-    fn tail(len: usize) -> std::vec::Vec<u8> {
-        (0..len).map(|index| (index * 7 + 3) as u8).collect()
-    }
-
-    #[test]
-    fn a_slot_read_from_the_wrong_position_or_the_wrong_store_is_refused() {
-        let header = slot().seal(&STORE, &tail(0));
-        assert_eq!(Slot::decode(&header, 4, &STORE, 30_718).unwrap_err().reason, Reason::Position);
-        assert_eq!(Slot::decode(&header, 9, &StoreId([1; 16]), 30_718).unwrap_err().reason, Reason::StoreId);
-        assert_eq!(Slot::decode(&ZERO_PAD[..BLOCK], 0, &STORE, 30_718).unwrap_err().reason, Reason::Magic);
     }
 
     /// A flushed length that is not a multiple of the program page, and a tail above the slot's

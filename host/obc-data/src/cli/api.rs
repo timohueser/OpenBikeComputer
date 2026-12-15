@@ -96,13 +96,18 @@ impl Code {
     }
 }
 
+/// The JSON word of an enum.
+pub(super) fn word(value: impl Serialize) -> String {
+    serde_json::to_value(value).ok().and_then(|value| value.as_str().map(str::to_string)).unwrap_or_default()
+}
+
 /// Finish the run once, with the error of the command, and keep that error.
 pub(super) fn finish_run<T>(run: crate::engine::runs::Run, mut result: Result<T, Error>) -> Result<T, Error> {
     let (id, detached) = (run.id().to_string(), run.detached());
-    let error = result.as_ref().err().map(|error| {
-        let code = serde_json::to_value(error.code).expect("a code serializes");
-        crate::engine::runs::RunError::new(code.as_str().unwrap_or_default(), &error.message, &error.fix)
-    });
+    let error = result
+        .as_ref()
+        .err()
+        .map(|error| crate::engine::runs::RunError::new(word(error.code), &error.message, &error.fix));
     if let Err(message) = run.finish(error) {
         // The status cannot say it. A detached run writes no error report, so its log gets it.
         if detached {
@@ -159,13 +164,23 @@ pub struct Detached {
     pub run: String,
 }
 
+/// Start the detached run of `args`, and write the run or follow it.
+pub(super) fn follow_detached(store: &crate::store::Store, args: &[String], json: bool) -> Result<(), Error> {
+    let run = runs::detach(store, args)?;
+    if json {
+        return print_json(&Detached { run });
+    }
+    eprintln!("obc data: run {run}");
+    super::runs_cli::follow(store, &run, false)
+}
+
 /// In the process that [`runs::detach`] started: do `work` in its run, write what it did with
 /// `print`, or exit with the status of its error, which the status and the log of the run have.
 /// `None` in another process.
 pub(super) fn detached<T>(
     store: &crate::store::Store,
     work: impl FnOnce(&mut runs::Run) -> Result<T, Error>,
-    print: impl FnOnce(&T) -> Result<(), Error>,
+    print: impl FnOnce(&T),
 ) -> Option<Result<(), Error>> {
     let id = std::env::var(runs::RUN).ok()?;
     // A program that a step starts is not this run.
@@ -175,15 +190,19 @@ pub(super) fn detached<T>(
         Ok(run) => run,
         Err(e) => return Some(Err(e.into())),
     };
-    Some(match work_in(run, work) {
+    match work_in(run, work) {
         Ok(done) => print(&done),
         Err(error) => std::process::exit(error.code.exit().into()),
-    })
+    }
+    Some(Ok(()))
 }
 
 /// Do `work` in `run`, and finish the run. A stop that came while the run started wrote only its
 /// file: the run then ends `stopped` before its work.
-fn work_in<T>(mut run: runs::Run, work: impl FnOnce(&mut runs::Run) -> Result<T, Error>) -> Result<T, Error> {
+pub(super) fn work_in<T>(
+    mut run: runs::Run,
+    work: impl FnOnce(&mut runs::Run) -> Result<T, Error>,
+) -> Result<T, Error> {
     let result = match run.stopping() {
         true => Err(stopped()),
         false => work(&mut run),
@@ -232,13 +251,6 @@ pub(super) fn start(
         None => eprintln!("obc data: run {run}"),
     }
     super::runs_cli::follow(store, &run, false)
-}
-
-pub(super) fn start_run(store: &crate::store::Store, args: &[&str]) -> Result<crate::engine::runs::Run, Error> {
-    let run = crate::engine::runs::Run::create(store, args.iter().copied())?;
-    let id = run.id();
-    eprintln!("obc data: run {id}; `obc data runs {id}` shows it");
-    Ok(run)
 }
 
 /// Refuse a command that writes the R2 target `name` without the credentials of its bucket in
@@ -298,10 +310,10 @@ mod tests {
 
     use super::*;
     use crate::cli::{
-        copy_cli, deploy_cli, overview, prepare_cli, publish_cli, r2_cli, rollback_cli, router_cli, runs_cli,
-        serve_cli, setup_cli, unlock_cli, update_cli,
+        deploy_cli, overview, prepare_cli, publish_cli, r2_cli, rollback_cli, router_cli, runs_cli, serve_cli,
+        setup_cli, unlock_cli, update_cli,
     };
-    use crate::engine::runs::{Status, View};
+    use crate::engine::runs::Status;
 
     const UPDATE: &str = "OBC_UPDATE_DATA_SPEC";
 
@@ -309,6 +321,7 @@ mod tests {
     fn outputs(generator: &mut SchemaGenerator) -> Vec<(&'static str, Value)> {
         let schema = |commands, schema: schemars::Schema| (commands, schema.to_value());
         vec![
+            schema("`bake`", generator.subschema_for::<crate::cli::bake_cli::Baked>()),
             schema("`obc data`", generator.subschema_for::<overview::Overview>()),
             schema("`update`, `update --dry-run`", generator.subschema_for::<update_cli::Started>()),
             schema("The `review` of `runs RUN` of `update --dry-run`", generator.subschema_for::<update_cli::Review>()),
@@ -322,14 +335,13 @@ mod tests {
                 generator.subschema_for::<crate::cli::holding::RegionSources>(),
             ),
             schema(
-                "`source refresh`, `source copy`, `serve --detach`, `deploy WHAT --expect`, `r2 legacy --delete`",
+                "`source refresh`, `serve --detach`, `deploy WHAT --expect`, `r2 legacy --delete`",
                 generator.subschema_for::<Detached>(),
             ),
             schema("`get`", generator.subschema_for::<update_cli::Started>()),
             schema("`get --dry-run`", generator.subschema_for::<crate::cli::get_cli::GetReview>()),
             schema("`source prepare`", generator.subschema_for::<update_cli::Started>()),
             schema("`source prepare --dry-run`", generator.subschema_for::<prepare_cli::PrepareReview>()),
-            schema("`source copy --dry-run`", generator.subschema_for::<copy_cli::CopyPlan>()),
             schema("`fetch`", generator.subschema_for::<crate::cli::Fetched>()),
             schema("`archive status`", generator.subschema_for::<crate::datasets::ArchiveStatus>()),
             schema("`archive get`, `archive verify`", generator.subschema_for::<crate::datasets::ArchiveDataset>()),
@@ -342,7 +354,7 @@ mod tests {
             schema("`deploy WHAT --dry-run`", generator.subschema_for::<deploy_cli::DeployPlan>()),
             schema("`deploy trust`", generator.subschema_for::<deploy_cli::Trusted>()),
             schema("`runs`", generator.subschema_for::<runs_cli::RunList>()),
-            schema("`runs RUN`, `runs RUN --stop`", generator.subschema_for::<View>()),
+            schema("`runs RUN`, `runs RUN --stop`", generator.subschema_for::<runs_cli::View>()),
             schema("`runs RUN --follow`, one per line", generator.subschema_for::<Status>()),
             schema("`r2 list`, `stat`, `delete`", generator.subschema_for::<r2_cli::Objects>()),
             schema("`r2 get`", generator.subschema_for::<r2_cli::Downloaded>()),
@@ -412,6 +424,27 @@ mod tests {
             .unwrap_or(text.len());
         let gap = if end == text.len() { "" } else { "\n" };
         format!("{}\n{body}{gap}{}", &text[..start], &text[end..])
+    }
+
+    #[test]
+    fn a_run_that_changes_an_r2_target_starts_only_with_the_id_of_its_review() {
+        use crate::target::Target;
+        let texts = ("a publish to `prod`", "obc data publish prod --dry-run`", "Publish");
+        let remote = |prefix: &str| {
+            Target::R2(crate::r2::Remote {
+                public: "https://example.org".into(),
+                bucket: "bucket".into(),
+                prefix: prefix.into(),
+            })
+        };
+        for target in [remote(""), remote("test/x")] {
+            let error = approved(&target, (false, true), texts).unwrap_err();
+            assert_eq!(error.code, Code::Usage, "`--yes` does not stand for the review");
+            assert!(error.message.contains("starts only with `--expect ID`"), "{}", error.message);
+            assert!(error.fix.contains("obc data publish prod --dry-run"), "{}", error.fix);
+            approved(&target, (true, true), texts).unwrap();
+        }
+        approved(&Target::Dir("target".into()), (false, false), texts).unwrap();
     }
 
     #[test]

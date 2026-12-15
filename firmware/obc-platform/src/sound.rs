@@ -60,40 +60,18 @@ pub fn pattern(cue: Cue) -> &'static [Note] {
 mod tests {
     use super::*;
 
+    /// Every family sounds, each step has a length, and no two families play the same pattern.
+    #[test]
+    fn each_family_has_its_own_audible_pattern() {
+        for (k, (cue, name)) in AUDITION_CUES.into_iter().enumerate() {
+            let notes = pattern(cue);
+            assert!(notes.iter().any(|n| n.hz > 0) && notes.iter().all(|n| n.ms > 0), "{name}");
+            assert!(AUDITION_CUES[..k].iter().all(|&(other, _)| pattern(other) != notes), "{name} repeats a family");
+        }
+    }
+
     #[test]
     fn distress_beep_is_a_one_second_four_kilohertz_tone() {
         assert_eq!(pattern(Cue::Distress), &[Note { hz: 4_000, ms: 1_000 }]);
-    }
-
-    const ALL: [Cue; 16] = [
-        Cue::KeyClick,
-        Cue::HoldDone,
-        Cue::ClimbStarts,
-        Cue::BackOnRoute,
-        Cue::SoundPreview,
-        Cue::GpsBack,
-        Cue::Arrived,
-        Cue::OffRoute,
-        Cue::GpsLost,
-        Cue::SensorDropped,
-        Cue::BatteryLow,
-        Cue::PanelLost,
-        Cue::Restarted,
-        Cue::RecordingError,
-        Cue::StorageLost,
-        Cue::BatteryCritical,
-    ];
-
-    /// Automatic cues sound, with positive note lengths and one pattern per family.
-    #[test]
-    fn every_cue_plays_its_familys_one_pattern() {
-        for a in ALL {
-            let notes = pattern(a);
-            assert!(!notes.is_empty(), "{a:?} is silent");
-            assert!(notes.iter().all(|n| n.ms > 0), "{a:?} has a zero-length step");
-            for b in ALL.into_iter().filter(|b| b.family() == a.family()) {
-                assert!(core::ptr::eq(notes, pattern(b)), "{a:?} and {b:?} share a family but not a pattern");
-            }
-        }
     }
 }

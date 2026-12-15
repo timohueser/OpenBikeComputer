@@ -86,22 +86,9 @@ mod web {
     }
 
     impl JsSink {
-        /// Read the four methods off the object a caller passed. A missing or non-callable one is
-        /// refused before a byte is written.
         fn from_object(obj: &js_sys::Object) -> Result<JsSink, AssembleFailure> {
-            let method = |name: &str| -> Result<js_sys::Function, AssembleFailure> {
-                let v = js_sys::Reflect::get(obj, &JsValue::from_str(name)).map_err(|_| AssembleFailure {
-                    code: ErrorCode::Internal,
-                    message: format!("the map sink has no {name:?}"),
-                })?;
-                v.dyn_into::<js_sys::Function>().map_err(|_| AssembleFailure {
-                    code: ErrorCode::Internal,
-                    message: format!(
-                        "the map sink's {name:?} is not a function — a sink must provide create, write, readAt, seal \
-                         and sealed."
-                    ),
-                })
-            };
+            let method =
+                |name| method(obj, "map sink", name, "a sink must provide create, write, readAt, seal and sealed");
             Ok(JsSink {
                 create: method("create")?,
                 write: method("write")?,
@@ -109,20 +96,39 @@ mod web {
                 seal: method("seal")?,
             })
         }
+    }
 
-        /// Every call answers the same way: truthy is success, anything else is the host refusing.
-        fn taken(call: Result<JsValue, JsValue>, what: &str) -> Result<(), String> {
-            match call {
-                Ok(v) if v.is_truthy() => Ok(()),
-                Ok(_) => Err(format!("the sink's {what} returned a falsy value")),
-                Err(e) => Err(format!("the sink's {what} threw ({e:?})")),
-            }
+    /// One method of an object a caller passed. A missing or non-callable one is refused before a
+    /// byte moves; `contract` says what the object must provide.
+    fn method(
+        obj: &js_sys::Object,
+        owner: &str,
+        name: &str,
+        contract: &str,
+    ) -> Result<js_sys::Function, AssembleFailure> {
+        let v = js_sys::Reflect::get(obj, &JsValue::from_str(name)).map_err(|_| AssembleFailure {
+            code: ErrorCode::Internal,
+            message: format!("the {owner} has no {name:?}"),
+        })?;
+        v.dyn_into::<js_sys::Function>().map_err(|_| AssembleFailure {
+            code: ErrorCode::Internal,
+            message: format!("the {owner}'s {name:?} is not a function — {contract}."),
+        })
+    }
+
+    /// Every byte-moving call answers the same way: truthy is success, anything else is the host
+    /// refusing. `what` names the call, such as "the sink's write".
+    fn taken(call: Result<JsValue, JsValue>, what: &str) -> Result<(), String> {
+        match call {
+            Ok(v) if v.is_truthy() => Ok(()),
+            Ok(_) => Err(format!("{what} returned a falsy value")),
+            Err(e) => Err(format!("{what} threw ({e:?})")),
         }
     }
 
     impl MapWrites for JsSink {
         fn create(&self) -> Result<(), String> {
-            JsSink::taken(self.create.call0(&JsValue::NULL), "create")
+            taken(self.create.call0(&JsValue::NULL), "the sink's create")
         }
 
         fn write(&self, bytes: &[u8]) -> Result<(), String> {
@@ -131,18 +137,18 @@ mod web {
             // Rust allocation can run in between, and the callback must not re-enter the assembler
             // or keep the view.
             let src = unsafe { js_sys::Uint8Array::view(bytes) };
-            JsSink::taken(self.write.call1(&JsValue::NULL, &src), "write")
+            taken(self.write.call1(&JsValue::NULL, &src), "the sink's write")
         }
 
         fn read_at(&self, offset: u64, into: &mut [u8]) -> Result<(), String> {
             // SAFETY: as in `JsReads::read`, a per-call view, filled and dropped inside the call.
             // A sunk map's offset can pass 4 GiB, and `f64` carries it exactly to 2^53.
             let dest = unsafe { js_sys::Uint8Array::view_mut_raw(into.as_mut_ptr(), into.len()) };
-            JsSink::taken(self.read_at.call2(&JsValue::NULL, &JsValue::from_f64(offset as f64), &dest), "readAt")
+            taken(self.read_at.call2(&JsValue::NULL, &JsValue::from_f64(offset as f64), &dest), "the sink's readAt")
         }
 
         fn seal(&self) -> Result<(), String> {
-            JsSink::taken(self.seal.call0(&JsValue::NULL), "seal")
+            taken(self.seal.call0(&JsValue::NULL), "the sink's seal")
         }
     }
 
@@ -159,18 +165,9 @@ mod web {
 
     impl JsScratch {
         fn from_object(obj: &js_sys::Object) -> Result<JsScratch, AssembleFailure> {
-            let method = |name: &str| -> Result<js_sys::Function, AssembleFailure> {
-                let v = js_sys::Reflect::get(obj, &JsValue::from_str(name)).map_err(|_| AssembleFailure {
-                    code: ErrorCode::Internal,
-                    message: format!("the scratch store has no {name:?}"),
-                })?;
-                v.dyn_into::<js_sys::Function>().map_err(|_| AssembleFailure {
-                    code: ErrorCode::Internal,
-                    message: format!(
-                        "the scratch store's {name:?} is not a function — a scratch store must provide create, \
-                         append, readAt, len and remove."
-                    ),
-                })
+            let method = |name| {
+                let contract = "a scratch store must provide create, append, readAt, len and remove";
+                method(obj, "scratch store", name, contract)
             };
             Ok(JsScratch {
                 create: method("create")?,
@@ -179,15 +176,6 @@ mod web {
                 len: method("len")?,
                 remove: method("remove")?,
             })
-        }
-
-        /// A truthy-or-failed call, like the sink's.
-        fn taken(call: Result<JsValue, JsValue>, what: &str) -> Result<(), String> {
-            match call {
-                Ok(v) if v.is_truthy() => Ok(()),
-                Ok(_) => Err(format!("the scratch store's {what} returned a falsy value")),
-                Err(e) => Err(format!("the scratch store's {what} threw ({e:?})")),
-            }
         }
 
         /// A call that answers a non-negative number, where `-1` (or anything else) is the refusal.
@@ -211,21 +199,21 @@ mod web {
             // SAFETY: the same contract as `JsSink::write`: a per-call view over linear memory,
             // made, read and dropped inside one synchronous JS call.
             let src = unsafe { js_sys::Uint8Array::view(bytes) };
-            JsScratch::taken(self.append.call2(&JsValue::NULL, &JsValue::from_f64(id as f64), &src), "append")
+            taken(self.append.call2(&JsValue::NULL, &JsValue::from_f64(id as f64), &src), "the scratch store's append")
         }
 
         fn read_at(&self, id: u32, offset: u64, into: &mut [u8]) -> Result<(), String> {
             // SAFETY: as in `JsSink::read_at`, a per-call view, filled and dropped inside the call.
             let dest = unsafe { js_sys::Uint8Array::view_mut_raw(into.as_mut_ptr(), into.len()) };
             // A spill offset can pass 4 GiB, and `f64` carries it exactly to 2^53.
-            JsScratch::taken(
+            taken(
                 self.read_at.call3(
                     &JsValue::NULL,
                     &JsValue::from_f64(id as f64),
                     &JsValue::from_f64(offset as f64),
                     &dest,
                 ),
-                "readAt",
+                "the scratch store's readAt",
             )
         }
 
@@ -234,7 +222,7 @@ mod web {
         }
 
         fn remove(&self, id: u32) -> Result<(), String> {
-            JsScratch::taken(self.remove.call1(&JsValue::NULL, &JsValue::from_f64(id as f64)), "remove")
+            taken(self.remove.call1(&JsValue::NULL, &JsValue::from_f64(id as f64)), "the scratch store's remove")
         }
     }
 
@@ -256,17 +244,13 @@ mod web {
             // call: a stored view would be detached by the next heap growth, and the reads it
             // served would silently return nothing.
             let dest = unsafe { js_sys::Uint8Array::view_mut_raw(buf.as_mut_ptr(), buf.len()) };
-            let taken = self.on_read.call3(
+            let call = self.on_read.call3(
                 &JsValue::NULL,
                 &JsValue::from_f64(slot as f64),
                 &JsValue::from_f64(offset as f64),
                 &dest,
             );
-            match taken {
-                Ok(v) if v.is_truthy() => Ok(()),
-                Ok(_) => Err("the read callback returned a falsy value".into()),
-                Err(e) => Err(format!("the read callback threw ({e:?})")),
-            }
+            taken(call, "the read callback")
         }
     }
 
@@ -403,12 +387,6 @@ mod web {
         #[wasm_bindgen(js_name = addPeaks)]
         pub fn add_peaks(&mut self, bytes: Vec<u8>) {
             self.peaks.push(bytes);
-        }
-
-        /// How many selected cells are waiting, in either form, including zero-byte coverage.
-        #[wasm_bindgen(getter, js_name = cellCount)]
-        pub fn cell_count(&self) -> usize {
-            self.cells.len() + self.source_cells.len() + self.known_empty.len()
         }
 
         /// Assemble, and return the summary as JSON: the same document `obcm-assemble --json`
@@ -615,17 +593,7 @@ mod web {
         let _ = js_sys::Reflect::set(obj, &JsValue::from_str(key), value);
     }
 
-    /// Build the JS exception as a real `Error` instance, so it carries a stack and survives
-    /// `instanceof Error`, with the stable code hung off it as a plain property.
-    ///
-    /// A `#[wasm_bindgen]` struct would cross the boundary too, but it would not be an `Error`, so
-    /// `catch (e) { e.message }` and every logger that formats errors would come up empty.
     fn to_js(f: AssembleFailure) -> JsValue {
-        let err = js_sys::Error::new(&f.message);
-        err.set_name("ObcAssembleError");
-        // `Reflect::set` only fails on a frozen target, and `err` is fresh. Ignored rather than
-        // unwrapped, so a surprise here still throws a usable Error instead of trapping the module.
-        let _ = js_sys::Reflect::set(&err, &JsValue::from_str("code"), &JsValue::from_str(f.code.as_str()));
-        err.into()
+        crate::browser::coded_error("ObcAssembleError", &f.message, f.code.as_str())
     }
 }

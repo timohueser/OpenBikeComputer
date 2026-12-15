@@ -148,14 +148,6 @@ pub struct FetchedFile {
     pub retrieved: String,
 }
 
-impl FetchedFile {
-    /// Whether `other` has the same name and bytes. Where and when a machine retrieved it do not
-    /// count.
-    pub fn same(&self, other: &FetchedFile) -> bool {
-        (&self.name, self.size, &self.sha256) == (&other.name, other.size, &other.sha256)
-    }
-}
-
 /// The files of one step: its receipt, what it read of each source, and what a client reads.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -528,6 +520,23 @@ impl Release {
         Release::parse(id, &bytes)
     }
 
+    /// Resolve both catalogues from a single manifest before switching or serving it.
+    pub(crate) fn catalogues(
+        &self,
+        get: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
+    ) -> Result<BTreeMap<String, Vec<u8>>, String> {
+        self.pointers
+            .iter()
+            .map(|pointer| {
+                let key = format!("objects/{}", pointer.sha256);
+                let bytes = get(&key)?
+                    .filter(|bytes| bytes.len() as u64 == pointer.size && sha256_hex(bytes) == pointer.sha256)
+                    .ok_or_else(|| format!("{key} is missing or holds other bytes"))?;
+                Ok((pointer.key.clone(), bytes))
+            })
+            .collect()
+    }
+
     /// The release `id` from the bytes of its manifest, of this format, of format 2, whose settings
     /// name a refresh policy of each source that nothing reads now, or of format 1. It checks the
     /// manifest; [`Release::load`] checks the lists.
@@ -620,56 +629,59 @@ pub fn serving(target: &Target) -> Result<Option<(Serving, Tag)>, String> {
     Ok(Some((serving, tag)))
 }
 
-/// Make the published release `id` the one that `target` serves, and the one that `base` says it
-/// serves its rollback. `false` when `release.json` is no longer `base`: nothing changed. The
-/// pointers change after `release.json`, and before it a switch to another release needs each
-/// pointer to hold the bytes of the serving release or of `id`: so each pointer holds the bytes of
-/// the serving release or of the rollback. A switch to the serving release writes its pointers
-/// again.
+/// A stale base leaves the target unchanged. Only direct R2 clients need mutable copies.
 pub fn switch(target: &Target, base: Option<&(Serving, Tag)>, id: &str) -> Result<bool, String> {
+    switch_release(target, base, id, matches!(target, Target::R2(_)))
+}
+
+fn switch_release(target: &Target, base: Option<&(Serving, Tag)>, id: &str, public: bool) -> Result<bool, String> {
     let release = Release::read(target, id)?;
+    let catalogues = release.catalogues(|key| target.get(key))?;
     let since = crate::date::timestamp(target.now()?);
-    let next = match base {
-        // A pointer that drifted served other bytes until now: the grace of the collection starts now.
-        Some((now, _)) if now.serving.id == id => {
-            Serving { serving: Role { id: id.into(), since: since.clone() }, rollback: now.rollback.clone() }
-        }
+    let rollback = match base {
+        None => None,
+        // Repairing public copies restarts the collection grace without losing the previous release.
+        Some((now, _)) if now.serving.id == id => now.rollback.clone(),
         Some((now, _)) => {
-            let serving = Release::read(target, &now.serving.id)?;
-            for now in &serving.pointers {
-                let next = release.pointers.iter().find(|next| next.key == now.key).map(|next| &next.sha256);
-                let held = target.get(&now.key)?.map(|bytes| sha256_hex(&bytes));
-                if held.as_ref().is_some_and(|held| *held != now.sha256 && Some(held) != next) {
-                    return Err(format!(
-                        "{} is of neither the serving release nor {id}; switch to the serving release again first",
-                        now.key
-                    ));
+            if public {
+                let serving = Release::read(target, &now.serving.id)?;
+                for now in &serving.pointers {
+                    let next = release.pointers.iter().find(|next| next.key == now.key).map(|next| &next.sha256);
+                    let held = target.get(&now.key)?.map(|bytes| sha256_hex(&bytes));
+                    if held.as_ref().is_some_and(|held| *held != now.sha256 && Some(held) != next) {
+                        return Err(format!(
+                            "{} is of neither the serving release nor {id}; switch to the serving release again first",
+                            now.key
+                        ));
+                    }
                 }
             }
-            Serving {
-                serving: Role { id: id.into(), since: since.clone() },
-                rollback: Some(Role { id: now.serving.id.clone(), since }),
-            }
+            Some(Role { id: now.serving.id.clone(), since: since.clone() })
         }
-        None => Serving { serving: Role { id: id.into(), since }, rollback: None },
     };
+    let next = Serving { serving: Role { id: id.into(), since }, rollback };
     let condition = base.map_or(Condition::Absent, |(_, tag)| Condition::Match(tag.clone()));
     let bytes = serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?;
     if target.put(SERVING, &bytes, &condition)?.is_none() {
         return Ok(false);
     }
-    for pointer in &release.pointers {
-        let key = format!("objects/{}", pointer.sha256);
-        let bytes = target.get(&key)?.filter(|bytes| sha256_hex(bytes) == pointer.sha256);
-        let bytes =
-            bytes.ok_or_else(|| format!("{key} is missing or holds other bytes; {} is unchanged", pointer.key))?;
-        target.put(&pointer.key, &bytes, &Condition::Any)?;
+    if public {
+        for (key, bytes) in catalogues {
+            target.put(&key, &bytes, &Condition::Any)?;
+        }
     }
     Ok(true)
 }
 
-/// The pointer keys whose bytes on `target` are not those that `release` names.
+/// Only the public bucket serves catalogue copies independently of the manifest.
 pub fn drift(target: &Target, release: &Release) -> Result<Vec<String>, String> {
+    if matches!(target, Target::Dir(_)) {
+        return Ok(Vec::new());
+    }
+    public_drift(target, release)
+}
+
+fn public_drift(target: &Target, release: &Release) -> Result<Vec<String>, String> {
     let mut drift = Vec::new();
     for pointer in &release.pointers {
         if target.get(&pointer.key)?.is_none_or(|bytes| sha256_hex(&bytes) != pointer.sha256) {
@@ -815,9 +827,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_switch_writes_release_json_then_the_pointers_and_keeps_one_rollback() {
+    fn a_public_switch_checks_both_catalogues_then_switches_and_keeps_one_rollback() {
         let fixture = fixture("release-switch");
         let target = Target::Dir(fixture.scratch.0.join("target"));
+        // Exercise the R2 switch against a local folder.
+        fn switch(target: &Target, base: Option<&(Serving, Tag)>, id: &str) -> Result<bool, String> {
+            switch_release(target, base, id, true)
+        }
         let first = release(&fixture);
         let id = publish(&target, &fixture.store, &first, &[]).unwrap();
         let read = Release::read(&target, &id).unwrap();
@@ -829,11 +845,11 @@ pub(crate) mod tests {
             let bytes = target.get(&file.key).unwrap().unwrap();
             assert_eq!((sha256_hex(&bytes), bytes.len() as u64), (file.sha256.clone(), file.size), "{}", file.key);
         }
-        assert_eq!(drift(&target, &first).unwrap(), POINTERS);
+        assert_eq!(public_drift(&target, &first).unwrap(), POINTERS);
         assert!(switch(&target, None, &id).unwrap());
         let base = serving(&target).unwrap().unwrap();
         assert_eq!((base.0.serving.id.as_str(), &base.0.rollback), (id.as_str(), &None));
-        assert!(drift(&target, &first).unwrap().is_empty());
+        assert!(public_drift(&target, &first).unwrap().is_empty());
         assert!(switch(&target, Some(&base), &"b".repeat(64)).unwrap_err().contains("has no releases/"));
 
         // The target has every file: a second release that reads none of the store publishes.
@@ -851,36 +867,48 @@ pub(crate) mod tests {
         assert!(!switch(&target, Some(&old), &next).unwrap(), "release.json has another tag");
         assert_eq!(serving(&target).unwrap().unwrap(), base, "a refused switch changes nothing");
 
-        // `release.json` changes first: without the object of a pointer, the pointer stays.
-        let object = fixture.scratch.0.join("target").join(format!("objects/{}", count.sha256));
-        std::fs::remove_file(&object).unwrap();
-        assert!(switch(&target, Some(&base), &next).unwrap_err().contains("is unchanged"));
+        let object = format!("objects/{}", count.sha256);
+        let copies = || POINTERS.map(|key| target.get(key).unwrap().unwrap());
+        let before = copies();
+        target.remove(&object).unwrap();
+        for public in [false, true] {
+            if public {
+                target.put(&object, &vec![0; saved.len()], &Condition::Absent).unwrap();
+            }
+            let error = switch_release(&target, Some(&base), &next, public).unwrap_err();
+            assert!(error.contains(&object), "{error}");
+            assert_eq!(serving(&target).unwrap().unwrap(), base);
+            assert_eq!(copies(), before);
+        }
+        target.put(&object, &saved, &Condition::Any).unwrap();
+        assert!(switch(&target, Some(&base), &next).unwrap());
         let now = serving(&target).unwrap().unwrap();
         assert_eq!((&now.0.serving.id, now.0.rollback.as_ref().map(|role| &role.id)), (&next, Some(&id)));
-        assert_eq!(drift(&target, &second).unwrap(), [POINTERS[1]]);
+        assert!(public_drift(&target, &second).unwrap().is_empty());
 
-        // A rollback after the interrupted switch needs no object of the release that it leaves.
+        // A rollback needs no object of the release that it leaves.
+        target.remove(&object).unwrap();
         assert!(switch(&target, Some(&now), &id).unwrap(), "a rollback");
         let back = serving(&target).unwrap().unwrap();
         assert_eq!((&back.0.serving.id, back.0.rollback.as_ref().map(|role| &role.id)), (&id, Some(&next)));
-        assert!(drift(&target, &first).unwrap().is_empty());
+        assert!(public_drift(&target, &first).unwrap().is_empty());
 
+        target.put(&object, &saved, &Condition::Absent).unwrap();
         target.put(POINTERS[0], b"another publisher", &Condition::Any).unwrap();
+        assert_eq!(public_drift(&target, &first).unwrap(), [POINTERS[0]]);
         let refused = switch(&target, Some(&back), &next).unwrap_err();
         assert!(refused.contains("of neither the serving release nor"), "{refused}");
         let mut before = back.0.clone();
         before.serving.since = "2026-01-01T00:00:00Z".into();
         target.put(SERVING, &serde_json::to_vec_pretty(&before).unwrap(), &Condition::Any).unwrap();
         assert!(switch(&target, serving(&target).unwrap().as_ref(), &id).unwrap(), "a switch to the serving release");
-        assert!(drift(&target, &first).unwrap().is_empty(), "repairs the pointer");
+        assert!(public_drift(&target, &first).unwrap().is_empty(), "repairs the pointer");
         let repaired = serving(&target).unwrap().unwrap().0;
         assert_eq!((&repaired.serving.id, &repaired.rollback), (&before.serving.id, &before.rollback));
         assert_ne!(repaired.serving.since, before.serving.since, "the old pointer served until now");
 
-        std::fs::write(fixture.scratch.0.join("count"), saved).unwrap();
-        target.upload(&[(fixture.scratch.0.join("count"), format!("objects/{}", count.sha256))]).unwrap();
         assert!(switch(&target, Some(&serving(&target).unwrap().unwrap()), &next).unwrap());
-        assert!(drift(&target, &second).unwrap().is_empty());
+        assert!(public_drift(&target, &second).unwrap().is_empty());
 
         let forged = "a".repeat(64);
         target.put(&manifest_key(&forged), &second.canonical(), &Condition::Absent).unwrap();

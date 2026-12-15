@@ -1,5 +1,5 @@
 """Common SQLite record and locality context writer."""
-from records import category, names, values
+from records import category, names, usable, values
 from storage import create, finish
 
 # opening_hours selects cantonal holidays by the German canton name. Photon's default name can be
@@ -38,8 +38,7 @@ class Writer:
         return context_id
 
     def add(self, p):
-        # Photon derives postcode centroids from addresses without an OSM identity.
-        if p['osm_key'] == 'place' and p['osm_value'] == 'postcode' and not p.get('object_type'):
+        if not usable(p):
             return
         a = p.get('address', {})
         ns = names(p.get('name', {}))

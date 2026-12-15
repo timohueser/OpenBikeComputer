@@ -668,9 +668,7 @@ fn make_roundabout(segs: &mut [Seg], at: usize) {
     let forward = Way { nodes: arc(true), direction: 1 };
     let mut backward = Way { nodes: arc(false), direction: 1 };
     backward.reverse();
-    let (first, last) = (forward.first(), forward.last());
-    segs[at] =
-        Seg::Split { forward: vec![Seg::Ways(vec![forward])], backward: vec![Seg::Ways(vec![backward])], first, last };
+    segs[at] = split(Seg::Ways(vec![forward]), Seg::Ways(vec![backward]));
 }
 
 /// Sorts the segments into one line when that is possible; otherwise keeps the member order.

@@ -5,6 +5,8 @@ from contextlib import closing, contextmanager
 from itertools import islice
 import argparse
 import json
+import os
+import shutil
 from pathlib import Path
 import sqlite3
 import struct
@@ -144,7 +146,51 @@ def map_tiles(tiles, header, metadata, target, terrain):
     return zooms
 
 
+def join_terrain(request):
+    """Join only this plan's packs. No previous release or tile decoder participates."""
+    output = Path(request["output"])
+    objects = output / "objects"
+    objects.mkdir()
+    files, sources, credits = {}, {}, {}
+    zooms, metadata = [], None
+    for name, layer in sorted(request["layers"].items()):
+        index = json.loads(Path(layer["index.json"]).read_bytes())
+        sources[name] = index["source"]
+        info = index["metadata"]
+        if name == "planner/terrain/packs/overview":
+            metadata = info
+        credits.update(dict.fromkeys(json.loads(info["terrain_credits"])))
+        for path, entry in index["files"].items():
+            if path == "maps/terrain.json": continue
+            if path in files: raise ValueError(f"Two terrain parts own {path}")
+            files[path] = entry
+            sha = entry["transport"]["sha256"]
+            target = objects / sha
+            if target.exists(): continue
+            source = Path(layer[f"objects/{sha}"]).resolve(strict=True)
+            try: os.link(source, target)
+            except OSError: shutil.copyfile(source, target)
+        if len(index["files"]) > 1:
+            zooms.extend((info["minzoom"], info["maxzoom"]))
+    # The overview read the complete set of height inputs, including routing's reach.
+    if metadata is None: raise ValueError("Missing terrain overview")
+    metadata.pop("terrain_credits")
+    metadata = {**metadata, "bounds": request["options"]["bounds"], "attribution": "; ".join(credits),
+                "minzoom": min(zooms, default=0), "maxzoom": max(zooms, default=12)}
+    if any(path.startswith("maps/tiles/terrain/13/") for path in files):
+        metadata.update(maxzoom=FINE_ZOOM - 1, trailview_maxzoom=FINE_ZOOM)
+    with tempfile.TemporaryDirectory() as work:
+        tilejson = Path(work) / "terrain.json"
+        tilejson.write_bytes(runtime.encoded(metadata))
+        files["maps/terrain.json"] = offline.pack_file(tilejson, objects)
+    index = {"format": 1, "kind": "terrain", "files": files, "source": sources, "metadata": metadata}
+    (output / "index.json").write_bytes(runtime.encoded(index))
+    step_request.metrics(request, {"archives": len(files) - 1})
+
+
 def step(request):
+    if request["options"].get("join"):
+        return join_terrain(request)
     kind = request["options"]["kind"]
     output = Path(request["output"])
     # A step that writes more than one archive names itself; its grid selects one archive.

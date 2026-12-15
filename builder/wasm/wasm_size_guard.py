@@ -79,7 +79,7 @@ def gzipped_len(data: bytes) -> int:
 def measure(pkg: Path) -> tuple[list[tuple[str, int, int]], int, int]:
     """Return per-file (name, raw, gzipped) rows plus the two totals the budgets gate."""
     wasm = sorted(pkg.glob("*_bg.wasm"))
-    glue = sorted(p for p in pkg.glob("*.js") if not p.name.endswith(".d.ts"))
+    glue = sorted(pkg.glob("*.js"))
     if len(wasm) != 1:
         raise SystemExit(f"expected exactly one *_bg.wasm in {pkg}, found {[p.name for p in wasm]}")
     if not glue:

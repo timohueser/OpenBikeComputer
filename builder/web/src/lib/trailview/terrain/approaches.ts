@@ -2,9 +2,8 @@
 // middle, so at the road's outer edge a path or a track can stand metres off that edge. Every reader takes a line's
 // heights from the line, so setting them here keeps the ground under the road's faces and the way on its ground.
 import { pointOn, spanOf } from '../stream/curve';
-import { SIDE_BACK, SIDE_ON } from '../stream/features';
-import { DRIVEWAYS, KERB_RISE_M, metresPerUnit, PATH, PROFILES, ROAD, SHOULDER_M, SURFACES, walkOf, type Line } from './bins';
-import { LEFT, RIGHT } from './town';
+import { DRIVEWAYS, KERB_RISE_M, metresPerUnit, PATH, repeatedVertices, ROAD, roadClass, vertexKey, waysOut, type Line, type Visit } from './bins';
+import { shoulderOf, walkWidth } from '../roads/section';
 
 /** The metres along a way that the search reads from its junction, in steps. */
 const WINDOW_M = 16, STEP_M = 0.25;
@@ -19,7 +18,7 @@ const smooth = (t: number) => t * t * (3 - 2 * t);
 interface Way { line: Line; v: number; step: 1 | -1 }
 
 /** Metres along a line at each vertex. */
-function alongOf({ xy, z }: Line): number[] {
+export function alongOf({ xy, z }: Line): number[] {
     const out = [0];
     for (let v = 1; v < z.length; v++) out.push(out[v - 1] + Math.hypot(xy[2 * v] - xy[2 * v - 2], xy[2 * v + 1] - xy[2 * v - 1]) * metresPerUnit(xy[2 * v + 1]));
     return out;
@@ -45,8 +44,8 @@ function footOn(ways: Way[], x: number, y: number, unit: number): { z: number; p
             if (away >= near) continue;
             near = away;
             // Left of the line's own direction, which `step` turns: y runs south.
-            const left = (step * (ex * dy - ey * dx)) / l, walks = line.sidewalks?.[Math.min(k, n)] ?? 0, walk = walks & (left > 0 ? LEFT : RIGHT) ? walkOf(line) : 0;
-            const edge = line.h + (walk || (SHOULDER_M[(Object.keys(SURFACES) as (keyof typeof SURFACES)[])[(line.code & 15) - 1]] ?? 0));
+            const left = (step * (ex * dy - ey * dx)) / l, walk = walkWidth(line, left > 0 ? 1 : -1, Math.min(k, n));
+            const edge = line.h + (walk || shoulderOf(line));
             const bank = line.plan ? line.plan.bank[k] + u * (line.plan.bank[n] - line.plan.bank[k]) : 0;
             // Past the first or the last point of a stretch the road holds nothing.
             best = { z: line.z[k] + u * (line.z[n] - line.z[k]) + bank * Math.max(-line.h, Math.min(line.h, left)), past: raw < 0 || raw > 1 ? Infinity : Math.abs(left) - edge, walk: walk > 0 };
@@ -59,7 +58,7 @@ function footOn(ways: Way[], x: number, y: number, unit: number): { z: number; p
 interface Edit { at: number; from: number; to: number; z: number }
 
 /** Where a lesser way leaves its roads, and the height it takes there. */
-function editOf(way: Way, roads: Way[], along: number[], stops: Set<string>): Edit | undefined {
+function editOf(way: Way, roads: Way[], along: number[], stops: Map<string, Visit[]>): Edit | undefined {
     const { line, v, step } = way, start = along[v], total = along[along.length - 1], room = step > 0 ? total - start : start;
     const out = (metres: number) => start + step * metres, unit = metresPerUnit(line.xy[2 * v + 1]);
     /** Whether the way's middle or an edge lies on a road `metres` from the junction. */
@@ -73,7 +72,7 @@ function editOf(way: Way, roads: Way[], along: number[], stops: Set<string>): Ed
     // Past a next junction the heights are that junction's.
     let free = room;
     for (let k = v + step; k >= 0 && k < line.z.length; k += step) {
-        if (stops.has(`${line.xy[2 * k]},${line.xy[2 * k + 1]}`) || k === 0 || k === line.z.length - 1) {
+        if (stops.has(vertexKey(line, k)) || k === 0 || k === line.z.length - 1) {
             free = Math.abs(along[k] - start);
             break;
         }
@@ -126,19 +125,14 @@ function cutLine(line: Line, cuts: number[], along: number[]): void {
  * mouth that meets the through road.
  */
 export function approaches(lines: Line[]): void {
-    const counted = new Set(lines.filter(({ kind, gallery }) => (kind === ROAD || kind === PATH) && !gallery)), at = new Map<string, { line: Line; v: number }[]>(), stops = new Set<string>();
-    for (const line of lines) line.z.forEach((_, v) => {
-        const name = `${line.xy[2 * v]},${line.xy[2 * v + 1]}`;
-        if (at.has(name)) stops.add(name);
-        (at.get(name) ?? at.set(name, []).get(name)!).push({ line, v });
-    });
+    const stops = repeatedVertices(lines);
     const edits = new Map<Line, Edit[]>(), alongs = new Map<Line, number[]>(), alongOfLine = (line: Line) => alongs.get(line) ?? alongs.set(line, alongOf(line)).get(line)!;
-    for (const name of stops) {
-        const ways = at.get(name)!.filter(({ line }) => counted.has(line)).flatMap(({ line, v }) => ([[-1, SIDE_BACK], [1, SIDE_ON]] as const).filter(([step]) => v + step >= 0 && v + step < line.z.length).map(([step, bit]) => ({ line, v, step, side: line.kind === PATH || !!((line.sideWays?.[v] ?? 0) & bit) })));
+    for (const here of stops.values()) {
+        const ways = waysOut(here.filter(({ line }) => (line.kind === ROAD || line.kind === PATH) && !line.gallery));
         const roads = ways.filter(({ side }) => !side);
         if (!roads.length) continue;
         for (const way of ways) {
-            const type = Object.keys(PROFILES)[way.line.profile];
+            const type = roadClass(way.line);
             if (!way.side || type === 'steps' || (way.line.kind === ROAD && !DRIVEWAYS.includes(type))) continue;
             const edit = editOf(way, roads, alongOfLine(way.line), stops);
             if (edit) (edits.get(way.line) ?? edits.set(way.line, []).get(way.line)!).push(edit);

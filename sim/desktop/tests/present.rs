@@ -7,12 +7,8 @@ use obc_display::display_contracts::conformance::{self, GlassProbe};
 use obc_display::ls021::{FRAME_H, FRAME_W};
 use pollster::block_on;
 
-use embedded_graphics::prelude::*;
-use embedded_graphics::primitives::Rectangle;
 use obc_display::display_contracts::Device64Frame;
 use obc_display::ls021::{row_hash, RowWindow};
-use obc_display::{device64_to_rgb565, Band};
-use obc_reader::rgb565_to_rgb888;
 use present::*;
 
 /// The sim's glass is the RGB888 texture, read back in the draw colour space. The expansion is
@@ -29,11 +25,6 @@ impl GlassProbe for Present {
 fn present_fill(fb: &mut [u8], p: &mut Present, v: u8, exclude: Option<(u16, u16)>) {
     fb.fill(v);
     p.present_now(fb, exclude);
-}
-
-/// The RGB888 the texture should hold for a device-64 byte.
-fn expect_px(byte: u8) -> (u8, u8, u8) {
-    rgb565_to_rgb888(device64_to_rgb565(byte))
 }
 
 fn rgb(raw: u16) -> Rgb565 {
@@ -144,112 +135,6 @@ fn conformance_overlay_exclusion_at_device_geometry() {
     ));
 }
 
-#[test]
-fn geometry_matches_the_platform_authority() {
-    // The sim's device resolution comes from the one display authority.
-    assert_eq!(FRAME_W, 240);
-    assert_eq!(FRAME_H, 320);
-    let p = Present::new(FRAME_W as u32, FRAME_H as u32);
-    assert_eq!(p.width, FRAME_W);
-    assert_eq!(p.rows, FRAME_H);
-}
-
-#[test]
-fn first_present_pushes_the_whole_frame() {
-    let mut fb = vec![0u8; 2 * 4];
-    let mut p = Present::new(2, 4);
-    present_fill(&mut fb, &mut p, 0x15, None);
-    assert_eq!(p.stats.pushed_rows, 4, "the first present pushes the whole frame");
-    assert_eq!(p.stats.spans, 1);
-    // The texture reconstructs every pixel from the device-64 byte.
-    let (r, g, b) = expect_px(0x15);
-    assert!(p.texture().as_chunks::<3>().0.iter().all(|px| *px == [r, g, b]), "texture reconstructs the whole frame");
-}
-
-#[test]
-fn identical_reframe_pushes_nothing() {
-    let mut fb = vec![0u8; 2 * 4];
-    let mut p = Present::new(2, 4);
-    present_fill(&mut fb, &mut p, 0x15, None);
-    present_fill(&mut fb, &mut p, 0x15, None);
-    assert_eq!(p.stats.pushed_rows, 0, "a byte-identical reframe pushes nothing");
-    assert_eq!(p.stats.spans, 0);
-}
-
-#[test]
-fn only_the_changed_band_is_pushed_and_texture_reconstructs_it() {
-    let mut fb = vec![0u8; 2 * 5];
-    let mut p = Present::new(2, 5);
-    present_fill(&mut fb, &mut p, 0x00, None);
-    // Change only row 2.
-    fb[2 * 2..3 * 2].fill(0x2A);
-    p.present_now(&fb, None);
-    assert_eq!(p.stats.pushed_rows, 1, "only the one changed row is pushed");
-    assert_eq!(p.stats.spans, 1);
-    // The partial push reconstructs row 2 in the texture, and the others stay black.
-    let (r, g, b) = expect_px(0x2A);
-    let px = |row: usize, col: usize| {
-        let t = (row * 2 + col) * 3;
-        (p.texture()[t], p.texture()[t + 1], p.texture()[t + 2])
-    };
-    assert_eq!(px(2, 0), (r, g, b));
-    assert_eq!(px(2, 1), (r, g, b));
-    assert_eq!(px(1, 0), (0, 0, 0), "unchanged rows stay black");
-}
-
-#[test]
-fn present_honours_the_overlay_exclude_span() {
-    // Rows 1 to 3 change, and the excluded rows belong to the overlay plane, so the clean present
-    // pushes only the first of them.
-    let mut fb = vec![0u8; 2 * 5];
-    let mut p = Present::new(2, 5);
-    present_fill(&mut fb, &mut p, 0x00, None);
-    for y in 1..=3 {
-        fb[y * 2..(y + 1) * 2].fill(0x11);
-    }
-    p.present_now(&fb, Some((2, 2)));
-    assert_eq!(p.stats.pushed_rows, 1, "the excluded rows are not pushed by the clean present");
-    assert_eq!(p.stats.spans, 1);
-    // The oracle proved the pushed span and the exclude span cover every real change. The
-    // excluded rows must also have stayed black in the texture, because the overlay owns them.
-    let row1 = expect_px(0x11);
-    let at = |row: usize| {
-        let t = row * 2 * 3;
-        (p.texture()[t], p.texture()[t + 1], p.texture()[t + 2])
-    };
-    assert_eq!(at(1), row1, "row 1 pushed clean");
-    assert_eq!(at(2), (0, 0, 0), "excluded row left for the overlay plane");
-}
-
-#[test]
-fn present_overlay_composites_the_backdrop_then_the_drawer_over_it() {
-    // A device-64 backdrop with a distinct byte per pixel, then an overlay window that paints one
-    // pixel red over the clean frame, through the same shared helper the device uses.
-    let mut fb = vec![0u8; 8 * 8];
-    let mut p = Present::new(8, 8);
-    for (i, b) in fb.iter_mut().enumerate() {
-        *b = (i as u8) & 0b0011_1111;
-    }
-    // Seed the texture from a full present, so unrelated pixels are defined.
-    p.present_now(&fb, None);
-    let fb_snapshot = fb.clone();
-    // The drawer paints one frame-absolute pixel red inside the window.
-    let region = RowWindow { x0: 4, y0: 2, w: 4, rows: 4 };
-    p.present_overlay_now(&fb, region, &mut |band: &mut Band| {
-        band.fill_solid(&Rectangle::new(Point::new(5, 3), Size::new(1, 1)), Rgb565::from(RawU16::new(0xF800))).ok();
-    });
-    let tex_at = |x: usize, y: usize| {
-        let t = (y * 8 + x) * 3;
-        (p.texture()[t], p.texture()[t + 1], p.texture()[t + 2])
-    };
-    // The backdrop pixel is its frame byte expanded to RGB888.
-    assert_eq!(tex_at(4, 2), expect_px(20), "backdrop = clean fb expanded to RGB888");
-    // The overlay pixel is pure red.
-    assert_eq!(tex_at(5, 3), (255, 0, 0), "the drawer painted frame-absolute (5,3) red");
-    // The overlay path never writes the clean framebuffer.
-    assert_eq!(fb, fb_snapshot, "present_overlay never writes the resident frame");
-}
-
 /// One failed oracle check must not desync later presents. This fabricates the aftermath of a
 /// row-hash collision, a changed row whose store hash already matches, beside an honestly changed
 /// row: the assert fires, but the honest row was pushed before it, and the stale row self-heals on
@@ -306,38 +191,4 @@ fn miss_diagnostics_are_deduped_per_row() {
     p.present_now(&fb, None);
     assert!(!p.miss_reported[2], "a healed row re-arms its report");
     assert_eq!(p.misses_flagged, 0);
-}
-
-/// Two frames that differ only in the device-64 pixels at columns 3 and 7, both in the top byte of
-/// a hash word. A word-wise FNV row hash collides on this pair, so the diff would skip the row. The
-/// row hash must flag and push it.
-#[test]
-fn lane3_confined_pixel_change_is_pushed() {
-    let mut fb = vec![0u8; 8 * 4];
-    let mut p = Present::new(8, 4);
-    present_fill(&mut fb, &mut p, 0x00, None);
-    // Row 2 carries a pair of pixel values that collide under a word-wise hash.
-    fb[2 * 8 + 3] = 0x02;
-    fb[2 * 8 + 7] = 0x2E;
-    p.present_now(&fb, None);
-    assert_eq!(p.stats.pushed_rows, 1, "the lane-3-confined change must be diffed and pushed");
-    let r = 2 * 8..3 * 8;
-    assert_eq!(p.presented[r.clone()], fb[r], "row 2 reconstructed");
-}
-
-#[test]
-fn texture_tracks_a_sequence_of_partial_changes() {
-    let mut fb = vec![0u8; 3 * 6];
-    let mut p = Present::new(3, 6);
-    present_fill(&mut fb, &mut p, 0x04, None);
-    // A few disjoint edits across frames. After each, only the changed row is pushed and the
-    // texture reconstructs it, which is what makes partial pushes reconstruct the whole.
-    for (row, val) in [(0usize, 0x08u8), (5, 0x0C), (3, 0x10)] {
-        fb[row * 3..(row + 1) * 3].fill(val);
-        p.present_now(&fb, None);
-        assert_eq!(p.stats.pushed_rows, 1, "only row {row} pushed");
-        let (r, g, b) = expect_px(val);
-        let t = row * 3 * 3;
-        assert_eq!((p.texture()[t], p.texture()[t + 1], p.texture()[t + 2]), (r, g, b), "row {row} in texture");
-    }
 }

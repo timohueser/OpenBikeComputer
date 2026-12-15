@@ -8,7 +8,19 @@ export type Need = "held" | "download" | "prepare" | "unknown";
 
 export type SourceState = "on_disk" | "missing" | "running";
 
+export interface Choice {
+    name: string;
+    partial: boolean;
+    selected: string[];
+    add_blocked: string | null;
+    remove_blocked: string | null;
+    missing: string | null;
+}
+
 export interface RegionSources {
+    can_get: string[];
+    prerequisite: string | null;
+    choices: { included: string[]; additions: Choice[]; preview: boolean };
     region: string;
     name: string;
     boxes: Bbox[];
@@ -70,7 +82,7 @@ export interface Work {
 
 /** The prepared sources whose versions a bake reads, as the page names them. A reference of
  *  national models, the downloads `<prefix><country>`, adds its area to the version before. */
-export const REFERENCES: { id: string; title: string; models?: { prefix: string; noun: string } }[] = [
+const REFERENCES: { id: string; title: string; models?: { prefix: string; noun: string } }[] = [
     { id: "wiki", title: "Wiki" },
     { id: "terrain", title: "Terrain", models: { prefix: "dtm-", noun: "national terrain model" } },
     { id: "forest", title: "Forest", models: { prefix: "canopy-", noun: "canopy model" } },
@@ -104,7 +116,7 @@ export const keysOf = (region: RegionSources): { source: string; row: string }[]
 
 /** Whether `row` can start now: missing, with a known need and every access key. */
 export const startable = (region: RegionSources, row: RegionSource): boolean =>
-    row.state === "missing" && row.for_region.need !== "unknown" && !keysOf(region).some((key) => key.row === row.source);
+    region.can_get.includes(row.source);
 
 /** The road data day of a bake, which `--source` names to `sources` and `get` as Bake names it. */
 const day_ = (road: string | null): string[] => (road ? ["--source", `geofabrik-extracts@${road}`] : []);

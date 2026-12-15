@@ -49,7 +49,8 @@ pub fn command(root: &Path, args: RollbackArgs, json: bool, products: &[&dyn Pro
         let question = format!("Serve the rollback release of `{}` ({}) to riders again?", args.target, remote.url(""));
         super::confirm(&question, args.yes)?;
     }
-    let mut run = super::api::start_run(&store, &["rollback", &args.target])?;
+    let mut run = crate::engine::runs::Run::create(&store, ["rollback", args.target.as_str()])?;
+    eprintln!("obc data: run {}; `obc data runs {0}` shows it", run.id());
     let follower = matches!(target, Target::R2(_));
     let result = rollback(&store, (&args.target, &target), args.expect.as_deref(), &mut run, follower, products);
     let rolled = super::api::finish_run(run, result)?;
@@ -170,6 +171,8 @@ mod tests {
         fixture.fetched_version("head", "2", "head.txt", b"newer\n");
         let b = reading(&fixture, &target, "2").unwrap().serving;
         let keys = || target.list().unwrap().into_iter().map(|listed| listed.key).collect::<Vec<_>>();
+        let stale = release::POINTERS[0];
+        target.put(stale, b"stale", &crate::target::Condition::Any).unwrap();
         let before = keys();
 
         // A rollback that expects another release than the rollback changes nothing.
@@ -184,7 +187,7 @@ mod tests {
             assert_eq!((&rolled.serving, &rolled.rollback), (serving, rollback_id));
             let now = release::serving(&target).unwrap().unwrap().0;
             assert_eq!((&now.serving.id, now.rollback.map(|role| role.id).as_ref()), (serving, Some(rollback_id)));
-            assert!(release::drift(&target, &Release::read(&target, serving).unwrap()).unwrap().is_empty());
+            assert_eq!(target.get(stale).unwrap().unwrap(), b"stale");
             assert_eq!(keys(), before, "a rollback deletes nothing");
         }
 

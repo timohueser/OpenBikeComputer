@@ -46,7 +46,6 @@ impl SetupQrScreen {
         let (w, h) = (rx.w, rx.h);
         title_bar(cv, w, h, SetupStep::Qr, rx.t(Msg::SetupQr));
         let (name, line) = pairing_words(rx);
-        let line = rx.t(line);
         cv.text(line, cap_at(w / 2, TITLE_BAR_H + 6, Font::Caption), Font::Caption, TextAlign::Center, INK);
         draw_code(cv, w - ROW_X - CODE_PX, CODE_TOP);
         let icon = (ROW_X - 2, CODE_TOP + CODE_PX - 11);

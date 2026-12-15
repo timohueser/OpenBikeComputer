@@ -23,7 +23,6 @@
 //! Two scanners gather a store: [`engine`] from the receipts of `obc data`, [`generate`] from a bake
 //! tree. One writer, `write`, builds every document from what they gather.
 
-use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -56,10 +55,10 @@ mod write;
 pub use landmarks::{artifact_dirs as landmark_artifact_dirs, LANDMARKS_DIR};
 pub use model::*;
 pub use schema::{
-    catalog_schema, catalog_schema_json, CATALOG_EXAMPLE_JSON, CATALOG_SCHEMA_JSON, CELL_INDEX_EXAMPLE_JSON,
-    REGION_CELLS_EXAMPLE_JSON, TERRAIN_INDEX_EXAMPLE_JSON,
+    catalog_schema, catalog_schema_json, check_skin, check_skin_document, feature_type_ids, CATALOG_EXAMPLE_JSON,
+    CATALOG_SCHEMA_JSON, CELL_INDEX_EXAMPLE_JSON, REGION_CELLS_EXAMPLE_JSON, TERRAIN_INDEX_EXAMPLE_JSON,
 };
-pub use validate::{format_timestamp, now_timestamp, parse_strict_id, validate_date, validate_timestamp};
+pub use validate::{format_timestamp, now_timestamp, parse_strict_id};
 pub use write::Pick;
 
 use cells::read_cells;
@@ -144,9 +143,7 @@ pub fn generate(tree: &Path) -> Result<GeneratedCatalog, String> {
 
     let (skins, mut pinned_artifacts) = read_skins(&tree.join(SKINS_DIR), &tree.join(PREVIEWS_DIR), &schema)?;
     pinned_artifacts.extend(cells.pinned_artifacts.iter().cloned());
-    if let Some(store) = &terrain {
-        pinned_artifacts.extend(store.pinned_artifacts.iter().cloned());
-    }
+    pinned_artifacts.extend(terrain.iter().flat_map(|store| store.pinned_artifacts.iter().cloned()));
     for band in &schema.bands {
         let empty = |map: Option<&Vec<_>>| map.is_none_or(Vec::is_empty);
         if cells.by_band.get(&band.id).is_none_or(Vec::is_empty) && empty(cells.known_empty_by_band.get(&band.id)) {
@@ -192,19 +189,7 @@ pub fn generate(tree: &Path) -> Result<GeneratedCatalog, String> {
 
     let mut known_empty = cells.known_empty_by_band;
     let gathered = Gathered {
-        schema: SchemaEntry {
-            id: schema.id,
-            sha256: schema.sha256,
-            name: schema.name,
-            description: schema.description,
-            obcm_version: cells.obcm_version,
-            grid: GridEntry { origin_udeg: GRID_ORIGIN_UDEG, world_side_udeg: WORLD_SIDE_UDEG },
-            lods: schema.lods,
-            bands: schema.bands,
-            styles: schema.styles,
-            routing: schema.routing,
-            chunk_size: schema.chunk_size,
-        },
+        schema: schema.entry(cells.obcm_version),
         source: osm_source(),
         extracts: cells.extracts.into_iter().collect(),
         bands: cells
@@ -227,8 +212,7 @@ pub fn generate(tree: &Path) -> Result<GeneratedCatalog, String> {
         }),
         picks,
         skins,
-        landmarks: landmarks
-            .map(|store| LandmarkEntry { attribution: crate::landmarks::attribution(), artifacts: store.artifacts }),
+        landmarks: landmarks.map(|artifacts| LandmarkEntry { attribution: crate::landmarks::attribution(), artifacts }),
         articles: None,
     };
     let (root, satellites) = write(gathered)?;
@@ -302,7 +286,6 @@ fn document_json<T: Serialize>(doc: &T) -> String {
 }
 
 fn hash_str(body: &str) -> (u64, String) {
-    use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     hasher.update(body.as_bytes());
     (body.len() as u64, hex(&hasher.finalize()))
@@ -317,33 +300,11 @@ fn hash_str(body: &str) -> (u64, String) {
 pub fn write_all_atomic(tree: &Path, generated: &GeneratedCatalog) -> Result<(), String> {
     for satellite in &generated.satellites {
         let path = tree.join(satellite.rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        }
         write_atomic_bytes(&path, &satellite.body)?;
     }
     // The human-readable licence twin, at its stable key beside the root.
     write_atomic_bytes(&tree.join(LICENSE_NAME), &license_txt(&generated.root, &crate::landmarks::attribution()))?;
     write_atomic_bytes(&tree.join(DEFAULT_MANIFEST_NAME), &root_json(&generated.root))
-}
-
-/// A config's canonical `feature_type -> style id` assignment.
-///
-/// Public because producers must use the same 1-based document order the cell feature headers carry.
-pub fn feature_type_ids(config: &Config) -> BTreeMap<String, u8> {
-    schema::feature_type_ids(config)
-}
-
-/// Prove that `skin` is a presentation-only skin over `schema`: it has exactly
-/// the same feature types and style ids.
-pub fn check_skin(schema: &Config, skin: &Config) -> Result<(), String> {
-    schema::check_skin(schema, skin)
-}
-
-/// Refuse schema-producing keys in a skin document before parsing erases the
-/// difference between an absent key and a restated default.
-pub fn check_skin_document(json: &str, at: &str) -> Result<(), String> {
-    schema::check_skin_document(json, at)
 }
 
 struct ObcmHeader {
@@ -424,19 +385,6 @@ fn file_name(path: &Path) -> Result<String, String> {
         .and_then(|name| name.to_str())
         .map(str::to_string)
         .ok_or_else(|| format!("{}: non-UTF-8 filename", path.display()))
-}
-
-fn rel_url_path(rel: &Path) -> Result<String, String> {
-    let mut parts = Vec::new();
-    for component in rel.components() {
-        match component {
-            std::path::Component::Normal(segment) => {
-                parts.push(segment.to_str().ok_or_else(|| format!("{}: non-UTF-8 path", rel.display()))?)
-            }
-            _ => return Err(format!("{}: unexpected path component", rel.display())),
-        }
-    }
-    Ok(parts.join("/"))
 }
 
 fn write_atomic_bytes(path: &Path, body: &str) -> Result<(), String> {

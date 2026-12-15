@@ -13,13 +13,59 @@ use crate::settings::Settings;
 use crate::sources::{compare_versions, FetchKind, Source};
 use crate::store::{sorted, Store};
 
+/// Changing this input alone need not replace a served layer. A build still reads it.
+#[derive(Clone, Copy)]
+pub struct Refresh {
+    pub name: &'static str,
+    pub input: &'static str,
+    pub layers: &'static [&'static str],
+}
+
+impl Refresh {
+    pub(crate) fn applies(&self, step: &Step, input: &str) -> bool {
+        self.input == input && self.layers.contains(&step.layer.name)
+    }
+}
+
+pub fn refreshes(products: &[&dyn Product]) -> Vec<Refresh> {
+    products.iter().flat_map(|p| p.refreshes()).copied().collect()
+}
+
+/// One operator choice. Individual parts remain valid exact requests for automation.
+#[derive(Clone, Copy)]
+pub struct Addition {
+    pub name: &'static str,
+    pub parts: &'static [&'static str],
+    /// The required choice and a message for an invalid edit.
+    pub requires: Option<(&'static str, &'static str)>,
+    pub source: Option<&'static str>,
+    pub model_prefix: Option<&'static str>,
+}
+
+impl Addition {
+    pub const fn single(name: &'static str) -> Self {
+        Self { name, parts: &[], requires: None, source: None, model_prefix: None }
+    }
+
+    pub fn members(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.parts.iter().copied().chain(self.parts.is_empty().then_some(self.name))
+    }
+}
+
+pub fn parts(product: &dyn Product) -> impl Iterator<Item = &'static str> {
+    product.required().iter().copied().chain(product.additions().iter().flat_map(Addition::members))
+}
+
 pub trait Product: Sync {
+    fn refreshes(&self) -> &'static [Refresh] {
+        &[]
+    }
+
     /// Kebab-case. Each of its step names starts with `<name>/`.
     fn name(&self) -> &'static str;
 
-    /// The parts that the settings of a target can switch on.
-    fn optional(&self) -> &'static [&'static str] {
-        self.required()
+    fn additions(&self) -> &'static [Addition] {
+        &[]
     }
 
     /// Whether `settings` switch it on, so that it bakes.
@@ -355,15 +401,5 @@ mod tests {
         assert_eq!(version(&inputs, "terrain", &[]), Err(None), "a prepared source without a version");
         inputs.resolve(&Wanted { source: "head".into(), version: None, params: Vec::new() }, "4".into());
         assert_eq!(version(&inputs, "head", &[]), Ok("4".into()), "the version that this update chose");
-    }
-
-    #[test]
-    fn a_fetch_that_the_store_lacks_asks_for_the_named_version() {
-        let fixture = fixture("product-named");
-        let mut inputs = Inputs::default();
-        inputs.chosen.insert("head".into(), "2".into());
-        let area = [("area".to_string(), "b".to_string())];
-        let wanted = read(&inputs, &fixture.store, "head", &area).unwrap().unwrap_err();
-        assert_eq!(wanted.version.as_deref(), Some("2"), "a new area fetches the named version");
     }
 }

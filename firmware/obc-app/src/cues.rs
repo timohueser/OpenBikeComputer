@@ -460,4 +460,27 @@ mod tests {
         assert_eq!(played(&mut cues), Some(Cue::StorageLost));
         assert_eq!(Cue::StorageLost.family(), obc_ports::Family::Urgent);
     }
+
+    /// The arrival cue plays on the pass that first sees the rider at the route's end, once, and
+    /// again only after a new arrival.
+    #[test]
+    fn arriving_at_the_route_end_plays_one_cue() {
+        use crate::navigator::Arrival;
+        let mut app = App::new(crate::AppState::new(0, 0, 1.0));
+        app.set_sound_available(true);
+        let cue = |app: &mut App| match app.plan_sound() {
+            Some(Sound::Play { cue, .. }) => Some(cue),
+            _ => None,
+        };
+        assert_eq!(cue(&mut app), None, "riding toward the end is silent");
+
+        app.navigator.route_state_mut().arrival = Arrival::Arrived { end: (0, 0) };
+        assert_eq!(cue(&mut app), Some(Cue::Arrived));
+        assert_eq!(cue(&mut app), None, "still arrived: no second cue");
+
+        app.navigator.route_state_mut().arrival = Arrival::Riding;
+        assert_eq!(cue(&mut app), None);
+        app.navigator.route_state_mut().arrival = Arrival::Arrived { end: (0, 0) };
+        assert_eq!(cue(&mut app), Some(Cue::Arrived), "a new arrival plays again");
+    }
 }

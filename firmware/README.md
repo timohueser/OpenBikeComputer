@@ -1,10 +1,9 @@
 # Firmware
 
-Every crate that the device image can reach, and three standalone Cargo roots: the board image
-for the nRF54LM20 development kit, the 32 KB bootloader and the BLE sensor simulator. The fuzz
-targets are a fourth standalone root (below).
-`tools/` holds the guards of these crates. The device core (`obc-app`) runs the same code on the
-board, in the simulators and in tests.
+Every crate that the device image can reach, and four standalone Cargo roots: the board image
+for the nRF54LM20 development kit, the 32 KB bootloader, the BLE sensor simulator and the fuzz
+targets. `tools/` holds the guards of these crates. The device core (`obc-app`) runs the same
+code on the board, in the simulators and in tests.
 
 Not here: host tools, bakers and test oracles (`host/`), the simulators and the render bench
 (`sim/`), the web app and its WebAssembly bridges (`builder/`). The site explains how the system
@@ -25,13 +24,19 @@ works: <https://openbikecomputer.com/>.
 
 | Subsystem | Files of `obc-app/src` |
 | --- | --- |
-| Runtime | `app`, `device_core`, `arena_gate`, `placement`, `host`, `wall_clock`, `settings*`, `crc16`, `sort`, `harness` |
+| Runtime | `app`, `device_core`, `arena_gate`, `placement`, `host`, `wall_clock`, `settings*`, `crc16`, `sort` |
 | Rider interface | `screen`, `ui_runtime`, `input*`, `dirty`, `render_key`, `hold_hint`, `map_icons`, `stat_fields`, `i18n`, `cues`, `distress`, `alert`, `fault`, `device_status` |
 | Navigation | `navigator`, `route`, `corridor`, `next_ahead`, `whats_next`, `easier`, `breadcrumb` |
 | Card and library | `catalog_state`, `trip`, `ride`, `card_scheduler`, `map_catalog` |
 | Ride recording | `recorder`, `metadata`, `upload_facts`, `effort`, `altitude`, `activity` |
 | Discovery | `landmarks`, `photo`, `settlements`, `peak_view`, `find_place` |
 | Edges | `sensors`, `ble`, `dfu` |
+
+The tests of `obc-app` are one integration binary (`obc-app/tests/main.rs` and its `cases/`) and
+`obc-app/src/harness/`, which reaches crate-private state. Both share one helper file,
+`obc-app/src/harness/support.rs`, which `obc-app/tests/common/mod.rs` includes by path; take a
+helper from it before writing one. It compiles twice and so has `#[allow(dead_code)]`: only a
+search of `firmware/` and `sim/` finds a dead helper.
 
 In `obc-fw-nrf54l`, the drivers are `vendor/` and, in `src/`, `ble/`, `usb/`, `flpr/`,
 `semmc.rs`, `ls021_flpr.rs`, `com.rs`, `sensors.rs`, `sensor_bus.rs`, `buzzer.rs`, `panel_power.rs`,
@@ -57,7 +62,17 @@ Tests of the workspace crates need GEOS: a dev-dependency may reach a host crate
 never enters the `no_std` build. The board image needs the `thumbv8m.main-none-eabihf` target
 and a RISC-V gcc for the display coprocessor; `obc doctor` checks both. The board image and the
 bootloader have no host tests; their READMEs have the procedures on the board.
-`obc board`, `obc rtt`, `obc uart` and `obc debug` talk to a board.
+`obc board`, `obc rtt`, `obc uart` and `obc debug` talk to a board. `obc test -p obc-route`
+leaves out the tests behind its `alloc` feature; CI runs with `--all-features`, and so can you.
+
+A test stays only if it holds a behaviour that no other test, UI frame or type holds. One
+`cargo mutants` run with `-- --no-fail-fast` lists the failing tests of each mutant, and its logs
+then answer any set of removals; never run it again on the reduced suite. That answer is only a
+list of candidates: cargo-mutants never deletes a statement, and never mutates test code or a
+file pulled in with `include!` (`obc-app/src/stat_fields/selection.rs`). So before a test goes,
+delete by hand the statement it is about and run the suite; for a draw helper, compare the PNG of
+`obc shot NAME` with its row in `ui-snapshots.sha256`. A behaviour that only the board reads, or
+that no UI frame draws (imperial units), has its unit test as its only check.
 
 A UI frame is a row of `ui-frames.toml`, and `ui-snapshots.sha256` holds one PNG digest for each.
 After an intended change of a screen: `obc shot --all`, look at the changed frames, then
@@ -66,7 +81,11 @@ After an intended change of a screen: `obc shot --all`, look at the changed fram
 `tools/resource_guard.py` holds a release image to `tools/resource_baseline.json`: RAM, frames,
 the boot chain and the flash size. It runs in CI. Resource figures come from one build of the
 head, compared with the baseline; never build the base again for a comparison. A build with
-`--features resource-report` is for diagnosis: never flash or package it.
+`--features resource-report` is for diagnosis: never flash or package it. Its
+`compile_time_allocations` pin `size_of::<App>()` and the arena arms exactly, so removing a field
+that nothing read needs a re-pin too. A probe gives a size without a board build:
+`const _: [(); 1] = [(); core::mem::size_of::<T>()];` makes `cargo check --target
+thumbv8m.main-none-eabihf` fail with the size. Remove it before the commit.
 
 The frame time of a board image moves with its code layout, also for a change that costs nothing
 on that view. For the cost of a change to the renderer, the route planner or Peak View, count
@@ -79,31 +98,20 @@ is [`obcu-update.md`](../specs/obcu-update.md); the codec, the armer and the boo
 `obc-dfu`, and the producer is `obc-mkimage`. The pipeline is objcopy, then wrap and sign:
 
 ```sh
-# From the board crate, whose .cargo/config.toml selects the nRF54L target.
-# cargo-binutils provides `cargo objcopy`; -O binary emits the raw image in LMA order.
-cd obc-fw-nrf54l
-cargo objcopy --release -- -O binary app.bin
-
-# Wrap and sign. On a dev machine the committed test seed is the right key; CI passes
-# --sign-seed-env instead.
-cargo run -p obc-mkimage -- wrap \
-    --bin app.bin \
-    --version "$(git describe --always --dirty)" \
-    --out UPDATE.BIN \
-    --sign-seed ../obc-dfu/keys/test/obcu-test.seed
-
-# Decode and verify both CRCs and the signature. Non-zero exit if invalid.
-cargo run -p obc-mkimage -- inspect UPDATE.BIN
+cd obc-fw-nrf54l                                # its .cargo/config.toml selects the target
+cargo objcopy --release -- -O binary app.bin    # cargo-binutils; the raw image in LMA order
+cargo run -p obc-mkimage -- wrap --bin app.bin --version "$(git describe --always --dirty)" \
+    --out UPDATE.BIN --sign-seed ../obc-dfu/keys/test/obcu-test.seed    # CI: --sign-seed-env
+cargo run -p obc-mkimage -- inspect UPDATE.BIN  # both CRCs and the signature; non-zero if bad
 ```
 
-`wrap` refuses an image over `MAX_IMAGE_LEN`. It warns if the binary's first word is not a
-plausible initial stack pointer, which usually means an ELF or a wrong section order.
+`wrap` refuses an image over `MAX_IMAGE_LEN`, and warns if the first word is not a plausible
+stack pointer (an ELF, or a wrong section order).
 
 **Signing is not optional.** `wrap` needs a seed, and the armer rejects an unsigned container.
-`obc-mkimage sign` replaces the trailer of an already-wrapped container, so you can wrap with the
-test seed on one machine and re-sign on the one that holds the release key; `keygen` makes a
-keypair. Keys, the seed and the **rotation still owed before the first real release** are in
-[`obc-dfu/keys/README.md`](obc-dfu/keys/README.md).
+`obc-mkimage sign` replaces the trailer of a wrapped container, so the machine with the release
+key can re-sign; `keygen` makes a keypair. `obc-dfu/keys/obcu-release.pub` is still the test key:
+[`obc-dfu/keys/README.md`](obc-dfu/keys/README.md) has the rotation owed before the first release.
 
 To install, upload the container and confirm on the device, or trigger the armer over the debug
 VCOM link ([board README](obc-fw-nrf54l/README.md#host-input-and-firmware-update)). The armer
@@ -129,10 +137,10 @@ held at start. Spec §4 holds the table and every writer of the word.
   unaligned load faults. A job-wide `RUSTFLAGS` shadows the flag.
 - A large part of `App` uses the placement constructors (`init_in_place`). An `App` by value is
   larger than the device stack.
-- The shared RAM block (`arena.rs`) is one union: the board pays for its largest arm. Growth
-  below the largest arm is free, and `const` asserts hold that each arm fits. A guard is never
-  held across an `.await`. Map and route caches
-  are never arms. Peak View gives the block back on Back.
+- The shared RAM block (`arena.rs`) is one union of users that are never active together (render,
+  navigation, USB, Peak View, photos): the board pays for the largest arm, and growth below it is
+  free. `const` asserts hold that each arm fits. A guard is never held across an `.await`. Map and
+  route caches are never arms. Peak View gives the block back on Back.
 - The display coprocessor (FLPR) is shared in time between the panel scan and the card host.
   Never stop it in the middle of a scan or switch it in the middle of a transfer.
 - Never call `SCB::sys_reset()` directly: a soft reset needs constant-latency mode first
@@ -142,13 +150,11 @@ held at start. Spec §4 holds the table and every writer of the word.
 - A panic or a CPU fault writes a record (`obc-fw-nrf54l/src/fault.rs`) and resets at once. A test
   of it needs the probe detached: an attached debugger catches the fault before the handler runs.
 - The bootloader is flashed once and never updated. So the OBCU header stays at version 1, and
-  the boot-state page, the failed-boot word and the staged sEMMC image are contracts with a
-  bootloader that cannot change. The armer in the app checks the signature.
-- The app stages the sEMMC image it runs itself, and the bootloader validates exactly those bytes
-  (`obc_dfu::blobstage`). An app with another sEMMC image cannot install through it.
+  the boot-state page, the failed-boot word and the staged sEMMC image (`obc_dfu::blobstage`) are
+  contracts with a bootloader that cannot change. The armer in the app checks the signature. An
+  app with another sEMMC image than the one it stages cannot install through the bootloader.
 - In `obc-dfu`, the engine decodes the boot-state page again on every call, and a rewind of the
-  attempt lines keeps the first one set. Either shortcut lets a retry jump into a half-written
-  slot.
+  attempt lines keeps the first one set. Either shortcut lets a retry enter a half-written slot.
 - Safe mode takes its cause from the bootloader's report in the failed-boot word. The page's
   `last_outcome` outlives the boot it describes.
 - An arm is refused until the keep point confirms the running update. Waiting with the device off
@@ -165,8 +171,23 @@ held at start. Spec §4 holds the table and every writer of the word.
   cache also holds data reads from RRAM; a write invalidates its line.
 - A card timing fault comes and goes with the code layout of a build. A clean board run of one
   build proves nothing about it.
-- `obc-dfu/keys/obcu-release.pub` is still the test key. [`obc-dfu/keys/README.md`](obc-dfu/keys/README.md)
-  has the rotation that is owed before the first real release.
+- A card stop (CMD12) that the card misses can still come back as an answer, with a CRC error.
+  Only the card state of CMD13 shows that the card left `data`, so a read stops until it does
+  (`stop_read` in `obc-fw-nrf54l/src/semmc.rs`).
+- The card's DMA needs word-aligned buffers. A plain `[u8; N]` static lies where the linker puts
+  it, and an odd one sends every read through `card_io::with_bounce`, in small pieces. Wrap a
+  buffer the card reads into in `#[repr(C, align(4))]`. `ble::v4::OUT` is still a plain array.
+- Every send on a link has a deadline (`SEND_TIMEOUT` in `obc-fw-nrf54l/src/ble/v4.rs` and
+  `obc-fw-nrf54l/src/usb/records.rs`): a peer that stops reading keeps the link up for ever. A
+  pulled cable drops the USB endpoint futures (`usb::while_cabled`), so the stage is released.
+- A fact computed at the end of a pass and read early in the next one lags by a pass. Read it
+  live, as the recorder reads `store_mounted`.
+- A public item with no user in its crate may still have one in the board image, `sim/`,
+  `builder/`, the vector tests of `host/obc-vectors` or `firmware/fuzz`, which no pull request
+  check builds. Search them all before removing it.
+- A GPX route keeps a reversal point and every point whose drop would move the line by more than
+  1 m (`Wedge` in `obc-route/src/convert.rs`). The stored distance follows that line, so a gate on
+  a distance difference, such as Easier's "Shorter", can flip on a few metres of shape.
 - The settings blob in RRAM (`obc-app/src/settings.rs`) is the one format with users in the
   field. Its versioned codec stays; it may become simpler, never go. Its layout is the row
   order of `settings_table.rs`. The record ring that holds it (`obc-app/src/settings_ring.rs`)
@@ -184,36 +205,30 @@ held at start. Spec §4 holds the table and every writer of the word.
 - The device draws a map with the style tables inside the map file, not with
   `builder/presets/skins`. A skin edit moves no UI digest until the fixture map is restamped.
 - A new workspace crate goes in one group of `tools/dependency_rules.json`, or
-  `tools/check_dependencies.py` fails. Production dependencies point downward; a foundation
-  crate takes only `heapless`, `libm` and other foundation crates. Dev-dependencies are not
-  checked.
+  `tools/check_dependencies.py` fails. Production dependencies point downward; a foundation crate
+  takes only `heapless`, `libm` and other foundation crates. Dev-dependencies are not checked.
 - Latitude and longitude are integers of microdegrees in every crate.
 - A "source" in these crates gives bytes (`ByteSource`) or map features (`MapScene`). It is not
   a source data set such as OpenStreetMap.
 - A map `Style` stays at 12 bytes or less, because a map source keeps 256 of them in RAM.
-- The companion app has a Swift copy of the CRC-32 of `obc-crc`. The two must give the same
-  result.
+- The companion app has a Swift copy of the CRC-32 of `obc-crc`; the two must agree.
 
 ## Decisions
 
 - One device core for the board, the simulators and the tests. The `obc-ports` traits are
   synchronous and own no driver: a sensor poll takes the newest value from a mailbox. So the
   app needs no executor and cannot tell a simulator from hardware.
-- The specs are the contract, and `obc-formats` is only their code copy. Bakers and readers
-  share one set of constants. The crate has no reader, because a reader carries policy: what to
-  cache, what to skip. One reader crate for each format would make a host producer take a
-  device reader with it.
-- `ByteSource` reads a byte range on request. A reader keeps small tables in RAM and streams
-  the rest, so a map can be larger than the RAM. The device cannot load a whole file or map it
-  into memory.
+- The specs are the contract, and `obc-formats` is only their code copy, so bakers and readers
+  share one set of constants. It has no reader, because a reader carries policy (what to cache,
+  what to skip), and a host producer would then take a device reader with it.
+- `ByteSource` reads a byte range on request. A reader keeps small tables in RAM and streams the
+  rest, so a map can be larger than the RAM; the device cannot load or map a whole file.
 - One renderer for every host, generic over the draw target, so a preview cannot differ from
   the panel. The walk methods of `MapScene` are generic, not trait objects: the renderer calls
   them for each feature of a frame, and the hot loop pays no dynamic dispatch.
 - The CRC is its own crate with no dependency, because the bootloader links it. The
   `slice-by-8` feature costs 7 KiB of flash for speed; the app turns it on, the bootloader
   does not. `obc-dfu` uses only `core` for the same reason.
-- One RAM block for users that are never active together (render, navigation, USB, Peak View,
-  photos), so the board pays for the largest and not for the sum.
 - `obc-fw-nrf54l/build.rs` is the one definition of the contract between the two cores. It
   writes the Rust, C and linker files, so a change of one side only is not possible.
 - Render and present are separate calls, so an object operation never waits behind a panel scan.

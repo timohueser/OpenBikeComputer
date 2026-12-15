@@ -1,15 +1,14 @@
 //! `obc data source refresh ID`: fetch upstream's newest version of a `digest` source, so that the
 //! next update of each target that serves the version of now reads it. A source whose versions
 //! have no order moves no other way. The fetch can take long, so it is a detached run.
-//! `obc data source prepare ID`: see [`super::prepare_cli`]. `obc data source copy ID`: see
-//! [`super::copy_cli`]. `obc data source credential ID`: see [`super::setup_cli`].
+//! `obc data source prepare ID`: see [`super::prepare_cli`]. `obc data source credential ID`: see [`super::setup_cli`].
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
 use clap::Subcommand;
 
-use super::{fetched, find, print_json, registry, releases, Code, Error};
+use super::{fetched, find, registry, releases, Code, Error};
 use crate::engine::runs;
 use crate::fetch::{self, http::Http, Request};
 use crate::prepared::Prepared;
@@ -23,9 +22,6 @@ pub enum SourceCommand {
     Refresh { id: String },
     /// Make a version of a prepared source in the archive; the same command resumes it.
     Prepare(super::prepare_cli::PrepareArgs),
-    /// Copy the versions of a prepared source from the legacy folder `sources/ID/` of a target into
-    /// the archive; the same command resumes it.
-    Copy(super::copy_cli::CopyArgs),
     /// Set the credential of a source from standard input, one value per line in the order of
     /// `fields` in `obc data setup`. Never from an argument, which every process can read.
     Credential { id: String },
@@ -47,7 +43,6 @@ pub fn run(root: &Path, prepared: &[&dyn Prepared], command: SourceCommand, json
     let id = match command {
         SourceCommand::Refresh { id } => id,
         SourceCommand::Prepare(args) => return super::prepare_cli::command(root, prepared, args, json),
-        SourceCommand::Copy(args) => return super::copy_cli::command(root, args, json),
         SourceCommand::Credential { id } => return super::setup_cli::credential(root, &id, json),
     };
     let store = Store::open()?;
@@ -58,34 +53,23 @@ pub fn run(root: &Path, prepared: &[&dyn Prepared], command: SourceCommand, json
             "{source} {}: the next update of a target that serves it moves to {version} ({size})",
             from.join(", ")
         );
-        Ok(())
     };
     if let Some(done) = super::api::detached(&store, work, print) {
         return done;
     }
     refreshable(&registry(root)?, &id)?;
-    let run = runs::detach(&store, &["source".into(), "refresh".into(), id])?;
-    if json {
-        return print_json(&super::api::Detached { run });
-    }
-    eprintln!("obc data: run {run}");
-    super::runs_cli::follow(&store, &run, false)
+    super::api::follow_detached(&store, &["source".into(), "refresh".into(), id], json)
 }
 
 /// Source `id` of `registry` when `source refresh` can move it.
 fn refreshable<'a>(registry: &'a crate::sources::Registry, id: &str) -> Result<&'a crate::sources::Source, Error> {
     let source = find(registry, id)?;
-    if !moves(source) {
+    if !(source.version == VersionScheme::Digest && source.start.is_none() && fetch::params(source).is_empty()) {
         return Err(Code::Usage
             .error(format!("`source refresh` moves a `digest` source without a `start` or params, and `{id}` is not one"))
             .fix("An update moves another source with `--source SOURCE@VERSION`; a source with a `start` moves with its `start` in data/sources.toml too."));
     }
     Ok(source)
-}
-
-/// Whether `source refresh` moves `source`: a `digest` source without a `start` or params.
-pub(super) fn moves(source: &crate::sources::Source) -> bool {
-    source.version == VersionScheme::Digest && source.start.is_none() && fetch::params(source).is_empty()
 }
 
 /// Fetch the newest version of the `digest` source `id`, and record it with the versions that the

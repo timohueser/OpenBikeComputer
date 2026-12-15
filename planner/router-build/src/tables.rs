@@ -45,10 +45,6 @@ struct Level {
 }
 
 impl Tables {
-    pub fn levels(&self) -> usize {
-        self.levels.len()
-    }
-
     /// Tables of `profiles` whose slots are all empty: the package treats each cell as open.
     pub fn none(cells: &Cells, profiles: usize) -> Self {
         let counts = cells.counts.values();

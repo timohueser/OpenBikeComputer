@@ -34,7 +34,7 @@ pub fn cells(fix: &mut Fixture, keys: &[CellKey], rules: &Rules) -> Result<BTree
     let mut cache = TileCache::new(16);
     let mut built = BTreeMap::new();
     for &key in keys {
-        let b = build_storeys(fix.request(key), &mut cache, rules, &mut || 0.0)?;
+        let b = build_storeys(fix.request(key), true, &mut cache, rules, &mut || 0.0)?;
         built.insert(key, b);
     }
     let rims: BTreeMap<CellKey, Rim> = built.iter().map(|(&k, b)| (k, Rim::of(&b.faces))).collect();

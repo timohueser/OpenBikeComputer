@@ -9,7 +9,7 @@ use embedded_graphics::pixelcolor::raw::RawU16;
 use embedded_graphics::pixelcolor::Rgb565;
 use obc_display::ls021::{FRAME_H, FRAME_W};
 use obc_display::FbDevice64;
-use obc_host_core::{flat_store::HostStore, FlatRouteStore, RouteRepository};
+use obc_host_core::{flat_store::HostStore, FlatRouteStore};
 use present::*;
 
 /// Driven through the real [`App`] and renderer over the demo map: an idle Home re-render pushes
@@ -54,12 +54,12 @@ fn app_scenarios_idle_is_free_tick_is_small_pan_is_most() {
     present.present_now(&fb, None); // first present: the whole frame
     render(&mut app, &mut fb);
     present.present_now(&fb, None);
-    let idle = present.stats.pushed_rows;
+    let idle = present.stats.pushed_units as usize;
 
     app.advance_animations(InputClock(60_000)); // +1 min: 12:00 → 12:01
     render(&mut app, &mut fb);
     present.present_now(&fb, None);
-    let tick = present.stats.pushed_rows;
+    let tick = present.stats.pushed_units as usize;
 
     // A fresh map, then a pan.
     let mut app = App::new(AppState::new(cx, cy, zoom));
@@ -71,63 +71,13 @@ fn app_scenarios_idle_is_free_tick_is_small_pan_is_most() {
     app.state.cam_lon += 3_000; // pan a quarter of the fixed view
     render(&mut app, &mut fb);
     present.present_now(&fb, None);
-    let pan = present.stats.pushed_rows;
+    let pan = present.stats.pushed_units as usize;
 
     assert_eq!(idle, 0, "an idle Home re-render pushes nothing");
     assert!(tick > 0 && tick < H as usize / 3, "a minute tick pushes only the clock rows, got {tick}");
     // A pan invalidates far more rows than a clock tick, and the exact count depends on the
     // content, so the assertion is the three-tier contrast and not an absolute fraction.
     assert!(pan > 3 * tick && pan > H as usize / 3, "a map pan pushes far more than a tick, got pan {pan} tick {tick}");
-}
-
-/// Real-data pack and parse of the POI section: the committed `monaco.obcm`, a POI-dense coastal
-/// fixture, must parse at the current format version and expose a POI directory with several
-/// non-empty categories, each carrying a real quadtree, plus a populated nav graph. It complements
-/// the reader's hand-built byte pins by exercising the whole write and read path on real
-/// geometry.
-#[test]
-fn monaco_fixture_parses_populated_poi_and_nav_sections() {
-    use obc_reader::{MapCache, MapTables, Reader, SliceSource};
-
-    let bytes = obc_fixtures::read("sim-monaco", "monaco.obcm");
-    let src = SliceSource(&bytes);
-    let tables = MapTables::parse(&src).expect("monaco.obcm parses as a valid current map");
-    let cache = MapCache::new();
-    let r = Reader::new(&src, &tables, &cache);
-
-    assert_eq!(r.version, obc_formats::obcm::VERSION, "the fixture is the OBCM version this build reads");
-    let dir = r.poi_directory();
-    let expected = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-    assert_eq!(dir.entries.iter().map(|e| e.category_id).collect::<Vec<_>>(), expected);
-    assert_eq!(dir.chunk_size, 512, "the packer's fixed 512-byte POI chunks");
-    // A dense coastal city populates several categories, and each must carry a real quadtree:
-    // non-zero node and chunk counts, and known category ids.
-    let populated: Vec<u8> = dir
-        .entries
-        .iter()
-        .filter(|e| !e.is_empty())
-        .inspect(|e| {
-            assert!(expected.contains(&e.category_id), "known category {}", e.category_id);
-            assert!(e.node_count > 0 && e.chunk_count > 0, "a non-empty category has a real tree");
-        })
-        .map(|e| e.category_id)
-        .collect();
-    assert!(populated.len() >= 3, "Monaco packs ≥3 POI categories, got {populated:?}");
-
-    // The nav graph: a dense city extract must bake a routable graph, with a populated node
-    // quadtree and a non-empty edge pool.
-    let nav = r.nav_directory();
-    assert!(!nav.is_empty(), "Monaco has routable streets");
-    assert!(nav.chunk_count > 0 && nav.edge_chunk_count > 0, "node chunks + edge pool present");
-    assert_eq!(nav.chunk_size, 512, "the packer's fixed 512-byte nav chunks");
-    let mut scratch = [0u8; 512];
-    let mut nodes = 0usize;
-    r.for_each_nav_node(&r.bbox, &mut scratch, |n| {
-        nodes += 1;
-        assert!(n.degree() >= 1, "a junction always carries at least one arc");
-    })
-    .expect("nav walk over the whole bbox");
-    assert!(nodes > 100, "a city extract yields a real junction set, got {nodes}");
 }
 
 /// One full sim frame, on the `gui.rs` skeleton: drain nav requests, step an in-flight route plan,

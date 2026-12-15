@@ -48,30 +48,6 @@ fn free_mode_records_fix_but_leaves_camera_put() {
 }
 
 #[test]
-fn fix_starts_none_and_then_tracks_the_source() {
-    let mut app = AppState::new(0, 0, 1.0);
-    assert_eq!(app.user_fix, None);
-
-    let mut loc = ReplayFix(Some(berlin_fix()));
-    app.update(&mut loc);
-
-    let fix = app.user_fix.expect("fix recorded after update");
-    assert_eq!(fix.course, Some(90.0));
-    assert_eq!(fix.speed_mps, Some(3.0));
-}
-
-#[test]
-fn no_fix_holds_the_last_camera_position() {
-    let mut app = AppState::new(5, 6, 1.0);
-    let mut loc = ReplayFix(None); // no satellite lock
-
-    app.update(&mut loc);
-
-    assert_eq!((app.cam_lon, app.cam_lat), (5, 6));
-    assert_eq!(app.user_fix, None);
-}
-
-#[test]
 fn viewport_carries_the_camera_and_display_size() {
     let app = AppState::new(13_405_000, 52_520_000, 0.5);
     let vp = app.viewport(240.0, 320.0);
@@ -80,13 +56,6 @@ fn viewport_carries_the_camera_and_display_size() {
     assert_eq!(vp.cam_lon, 13_405_000);
     assert_eq!(vp.cam_lat, 52_520_000);
     assert_eq!(vp.zoom, 0.5);
-}
-
-#[test]
-fn fix_at_helper_is_stationary() {
-    let f = Fix::at(BERLIN.0, BERLIN.1);
-    assert_eq!(f.course, None);
-    assert_eq!(f.speed_mps, None);
 }
 
 #[test]

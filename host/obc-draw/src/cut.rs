@@ -6,13 +6,15 @@ use std::sync::{Arc, OnceLock};
 
 use obc_formats::geo::M_PER_DEG;
 
-use crate::geom::{clip_to_box, footprint_below, strip_small_holes, topology_preserve_simplify, Bounds, Geom};
+use crate::geom::{
+    clip_to_box, deg_box, enclosing_udeg, footprint_below, strip_small_holes, topology_preserve_simplify, Bounds, Geom,
+};
 use crate::ingest::{IngestFeature, Ingested};
 use crate::merge::{merge_classes, merge_fills_with, merge_line_classes, merge_line_trails_with, merge_lines_with};
 use crate::quadtree::build_lod_with;
 use crate::serialize::Node;
 use obc_map_core::config::Config;
-use obc_map_core::grid::{cells_intersecting, CellId, UBox};
+use obc_map_core::grid::{cells_intersecting, CellId};
 use obc_map_core::progress::Progress;
 use obc_map_core::semantic::{SemanticClass, SemanticScheme};
 
@@ -52,18 +54,7 @@ fn lod_includes(feature: &IngestFeature, lod: usize, semantic: bool, scheme: &Se
         && !feature.geom.is_empty()
         && !(semantic
             && matches!(feature.geom, Geom::Polygon { .. } | Geom::Multi(_))
-            && matches!(
-                scheme.class_of(feature.style_id),
-                Some(
-                    SemanticClass::Farmland
-                        | SemanticClass::Grass
-                        | SemanticClass::Forest
-                        | SemanticClass::Urban
-                        | SemanticClass::Rock
-                        | SemanticClass::Ice
-                        | SemanticClass::Water
-                )
-            ))
+            && scheme.class_of(feature.style_id).is_some_and(|class| class != SemanticClass::Base))
 }
 
 pub fn merge_key(ing: &Ingested, config: &Config, lod: usize, scheme: &SemanticScheme) -> MergeKey {
@@ -153,7 +144,7 @@ pub fn prepare_lod<'a>(
     let mut buckets: HashMap<(i64, i64), Vec<u32>> = HashMap::new();
     let mut simplified = Vec::with_capacity(feats.len());
     for (k, b) in bounds.iter().enumerate() {
-        let cells = cells_intersecting(cell_log2, bounds_to_udeg(*b));
+        let cells = cells_intersecting(cell_log2, enclosing_udeg(*b));
         let tolerance = if feats[k].1.is_lineal() { line_tol } else { tol };
         let cache = (cells.len() > 1 && tolerance > 0.0 && !presimplified[k]).then(|| Box::new(OnceLock::new()));
         simplified.push(cache);
@@ -167,18 +158,13 @@ pub fn prepare_lod<'a>(
     LodSet { feats, simplified, presimplified, buckets, tol, line_tol, cull_mpp, min_area_px: l.min_area_px, cell_log2 }
 }
 
-/// Degree bounds → µdeg, widened outward so a candidate is never missed to a rounding step.
-fn bounds_to_udeg(b: Bounds) -> UBox {
-    ((b.0 * 1e6).floor() as i64, (b.1 * 1e6).floor() as i64, (b.2 * 1e6).ceil() as i64, (b.3 * 1e6).ceil() as i64)
-}
-
 impl LodSet<'_> {
     /// This level's quadtree for one cell: simplify, clip at the exact cell edge, cull the clipped
     /// geometry, then build the tree over the cell square.
     pub fn cell_tree(&self, cell: CellId, chunk_size: usize, progress: &Progress) -> Node {
         debug_assert_eq!(cell.log2, self.cell_log2);
         let square = cell.square();
-        let dbox = (square.0 as f64 / 1e6, square.1 as f64 / 1e6, square.2 as f64 / 1e6, square.3 as f64 / 1e6);
+        let dbox = deg_box(square);
         let candidates = self.buckets.get(&(cell.i, cell.j)).map(Vec::as_slice).unwrap_or(&[]);
         let mut out: Vec<(u8, Geom)> = Vec::new();
         for &k in candidates {

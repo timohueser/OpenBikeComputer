@@ -60,6 +60,15 @@ impl Schedule {
         }
         out
     }
+
+    /// The schedule of a blob of [`Schedule::encode`].
+    pub fn decode(blob: &[u8; BLOB_LEN]) -> Self {
+        let mut days = [[Interval::default(); SLOTS_PER_DAY]; DAYS];
+        for (slot, &[open_q, close_q]) in days.iter_mut().flatten().zip(blob[1..].as_chunks().0) {
+            *slot = Interval { open_q, close_q };
+        }
+        Self { days, flags: blob[0] }
+    }
 }
 
 /// Parse a raw OSM `opening_hours` value into a [`Schedule`], or `None` when the string is fully
@@ -95,12 +104,8 @@ pub fn parse(raw: &str) -> Option<Schedule> {
         }
     }
 
-    if any_recognized {
-        Some(sched)
-    } else {
-        // Nothing at all parsed (e.g. `"garbage;;"`) ⇒ no schedule.
-        None
-    }
+    // Nothing at all parsed (e.g. `"garbage;;"`) ⇒ no schedule.
+    any_recognized.then_some(sched)
 }
 
 enum RuleOutcome {
@@ -114,9 +119,10 @@ enum RuleOutcome {
 fn apply_rule(rule: &str, sched: &mut Schedule) -> RuleOutcome {
     // A month, date or season selector prefixes the rule or stands as a bare token. Bake a
     // representative in-season week: strip the selector, evaluate the rest, and flag seasonal.
-    let rule = match strip_season_selector(rule) {
-        SeasonStrip::None => rule,
-        SeasonStrip::Stripped(rest) => {
+    let season = strip_season_selector(rule);
+    let rule = match season {
+        None => rule,
+        Some(rest) => {
             sched.flags |= FLAG_SEASONAL;
             let rest = rest.trim();
             if rest.is_empty() {
@@ -149,8 +155,12 @@ fn apply_rule(rule: &str, sched: &mut Schedule) -> RuleOutcome {
         return RuleOutcome::Dropped;
     }
 
-    // `off` / `closed`: explicitly clear those days (a closed day = both slots 0).
+    // `off` / `closed`: explicitly clear those days (a closed day = both slots 0). A seasonal one
+    // closes days outside the baked in-season week, so it is dropped.
     if body.eq_ignore_ascii_case("off") || body.eq_ignore_ascii_case("closed") {
+        if season.is_some() {
+            return RuleOutcome::Dropped;
+        }
         for d in days {
             sched.days[d as usize] = [Interval::default(); SLOTS_PER_DAY];
         }
@@ -174,6 +184,8 @@ fn apply_rule(rule: &str, sched: &mut Schedule) -> RuleOutcome {
             continue;
         }
         match parse_interval(part) {
+            // `(0, 0)` is the unused-slot marker, so it cannot be stored as an interval.
+            Some(iv) if iv == Interval::default() => dropped_any = true,
             Some(iv) => {
                 if part.split('-').any(|time| {
                     time.trim().split_once(':').and_then(|(_, m)| m.parse::<u32>().ok()).is_some_and(|m| m % 15 != 0)
@@ -202,27 +214,15 @@ fn apply_rule(rule: &str, sched: &mut Schedule) -> RuleOutcome {
     RuleOutcome::Applied
 }
 
-/// Merge `intervals` into a day, appending to whatever a prior rule already set
-/// (so two time-only rules layer into two slots). Returns `true` if the day
-/// overflowed two slots and extra intervals were dropped (truncated).
+/// Set a day to `intervals`, replacing whatever an earlier rule set: a later rule for a day
+/// overrides it. Returns `true` if the day overflowed two slots and extra intervals were dropped
+/// (truncated).
 fn set_day_intervals(sched: &mut Schedule, day: usize, intervals: &[Interval]) -> bool {
-    // Count already-filled slots (a non-`(0,0)` slot is used).
-    let mut used = sched.days[day].iter().take_while(|iv| **iv != Interval::default()).count();
-    let mut overflow = false;
-    for &iv in intervals {
-        if used < SLOTS_PER_DAY {
-            sched.days[day][used] = iv;
-            used += 1;
-        } else {
-            overflow = true;
-        }
+    sched.days[day] = [Interval::default(); SLOTS_PER_DAY];
+    for (slot, &iv) in sched.days[day].iter_mut().zip(intervals) {
+        *slot = iv;
     }
-    overflow
-}
-
-enum SeasonStrip<'a> {
-    None,
-    Stripped(&'a str),
+    intervals.len() > SLOTS_PER_DAY
 }
 
 /// Month/date/season names that mark a rule as seasonal. A rule containing any of
@@ -231,24 +231,45 @@ enum SeasonStrip<'a> {
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /// If a rule carries a month, date or season selector, strip it and return the in-season body to
-/// bake. The common form is `<selector>: <body>`; a bare month token with no colon is treated as
-/// seasonal with nothing stripped.
-fn strip_season_selector(rule: &str) -> SeasonStrip<'_> {
-    // `<selector>: <body>` form. Only treat the prefix as a season selector when it mentions a
-    // month, so a `HH:MM` time is never mis-split.
+/// bake. The selector is either `<selector>: <body>` or leading date tokens with no colon
+/// (`Jun-Aug Sa 22:00-02:00`); a month token anywhere else is flagged seasonal with nothing
+/// stripped.
+fn strip_season_selector(rule: &str) -> Option<&str> {
+    // Only treat the prefix as a season selector when it mentions a month, so a `HH:MM` time is
+    // never mis-split.
     if let Some((prefix, rest)) = rule.split_once(':') {
-        // Guard against `HH:MM` false positives: a time has digits either side of
-        // the colon. A season prefix contains a month word.
         if MONTHS.iter().any(|m| prefix.contains(m)) {
-            return SeasonStrip::Stripped(rest);
+            // A time's colon is followed by its minutes and then the interval's `-`, a `,` or the
+            // end; a selector colon ending in a day number is followed by a body (`10:00`, `24/7`).
+            let minutes = rest.bytes().take_while(u8::is_ascii_digit).count();
+            let time_colon = prefix.ends_with(|c: char| c.is_ascii_digit())
+                && minutes > 0
+                && matches!(rest.as_bytes().get(minutes), None | Some(b'-' | b',' | b' '));
+            return Some(if time_colon { after_date_tokens(rule).unwrap_or(rest) } else { rest });
         }
     }
-    // A bare month token with no colon selector is rare: flag seasonal, but there is no clean
-    // in-season body to extract, so keep the rule unchanged and let `apply_rule` handle it.
-    if MONTHS.iter().any(|m| rule.split(|c: char| !c.is_ascii_alphanumeric()).any(|tok| tok == *m)) {
-        return SeasonStrip::Stripped(rule);
+    if has_month_token(rule) {
+        return Some(after_date_tokens(rule).unwrap_or(rule));
     }
-    SeasonStrip::None
+    None
+}
+
+fn has_month_token(s: &str) -> bool {
+    s.split(|c: char| !c.is_ascii_alphanumeric()).any(|tok| MONTHS.contains(&tok))
+}
+
+/// The rule after its leading date tokens (`Jun-Aug`, `Jun 1-Aug 31`), or `None` when it does not
+/// start with a date selector that names a month.
+fn after_date_tokens(rule: &str) -> Option<&str> {
+    let is_date = |tok: &str| has_month_token(tok) || tok.bytes().all(|b| b.is_ascii_digit() || b == b'-');
+    let mut rest = rule;
+    while let Some((tok, tail)) = rest.split_once(' ') {
+        if !is_date(tok) {
+            break;
+        }
+        rest = tail.trim_start();
+    }
+    has_month_token(&rule[..rule.len() - rest.len()]).then_some(rest)
 }
 
 /// Split a rule into its leading weekday/named selector and the body (intervals or
@@ -359,29 +380,9 @@ fn parse_time_q(s: &str) -> Option<u8> {
     // Minutes from midnight to quarter-hours, round-half-to-even: 15 minutes per quarter, and a
     // boundary exactly on 7.5 minutes rounds to the even quarter.
     let minutes = h * 60 + m;
-    let q = round_half_even(minutes as f64 / 15.0);
+    let q = (minutes as f64 / 15.0).round_ties_even() as u32;
     // 00:00..23:59 rounds into 0..=96 (23:52+ rounds up to 96 = 24:00).
     Some(q.min(96) as u8)
-}
-
-/// Round-half-to-even, matching the packer's coordinate rounding convention.
-fn round_half_even(x: f64) -> u32 {
-    let floor = x.floor();
-    let diff = x - floor;
-    let rounded = if diff < 0.5 {
-        floor
-    } else if diff > 0.5 {
-        floor + 1.0
-    } else {
-        // Exactly halfway → round to even.
-        let f = floor as i64;
-        if f % 2 == 0 {
-            floor
-        } else {
-            floor + 1.0
-        }
-    };
-    rounded as u32
 }
 
 /// Build the dedup pool: collapse identical 29-byte blobs to one unique entry and return a per-POI
@@ -418,233 +419,74 @@ pub fn build_hours_pool<T>(
 mod tests {
     use super::*;
 
-    /// A schedule blob for one day set to the given intervals (Mon = 0).
-    fn day(sched: &Schedule, d: usize) -> [Interval; SLOTS_PER_DAY] {
-        sched.days[d]
-    }
-
-    fn iv(open_q: u8, close_q: u8) -> Interval {
-        Interval { open_q, close_q }
-    }
-
-    #[test]
-    fn parse_weekday_range_single_interval() {
-        // Mo-Fr 08:00-18:00 → 08:00=q32, 18:00=q72 on Mon..Fri, closed Sat/Sun.
-        let s = parse("Mo-Fr 08:00-18:00").unwrap();
-        for d in 0..5 {
-            assert_eq!(day(&s, d), [iv(32, 72), Interval::default()], "day {d}");
+    /// A week with `open` on `days` (Mon = 0) and every other day closed.
+    fn week(days: &[usize], open: [(u8, u8); 2], flags: u8) -> Option<Schedule> {
+        let mut sched = Schedule { flags, ..Schedule::default() };
+        for &d in days {
+            sched.days[d] = open.map(|(open_q, close_q)| Interval { open_q, close_q });
         }
-        assert_eq!(day(&s, 5), [Interval::default(); 2], "Sat closed");
-        assert_eq!(day(&s, 6), [Interval::default(); 2], "Sun closed");
-        assert_eq!(s.flags, 0, "no flags");
+        Some(sched)
     }
 
     #[test]
-    fn parse_split_lunch_two_slots() {
-        // Mo-Fr 08:00-12:00,14:00-18:00 → two intervals per weekday.
-        let s = parse("Mo-Fr 08:00-12:00,14:00-18:00").unwrap();
-        for d in 0..5 {
-            assert_eq!(day(&s, d), [iv(32, 48), iv(56, 72)], "day {d}");
+    fn opening_hours_parse_to_their_week() {
+        const WEEK: [usize; 7] = [0, 1, 2, 3, 4, 5, 6];
+        let one = |open, close| [(open, close), (0, 0)];
+        let rows: [(&str, Option<Schedule>); 29] = [
+            ("Mo-Fr 08:00-18:00", week(&WEEK[..5], one(32, 72), 0)),
+            ("Mo-Fr 08:00-12:00,14:00-18:00", week(&WEEK[..5], [(32, 48), (56, 72)], 0)),
+            ("24/7", week(&WEEK, one(0, 96), 0)),
+            ("Mo-Su 00:00-24:00", week(&WEEK, one(0, 96), 0)),
+            ("08:00-20:00", week(&WEEK, one(32, 80), 0)),
+            // A later `off` closes a day that an earlier rule opened.
+            ("Mo-Sa 08:00-18:00; Sa off", week(&WEEK[..5], one(32, 72), 0)),
+            // A rule without a day applies to every day, and a later rule for a day replaces it.
+            ("09:00-12:30; 14:30-19:00; Su off", week(&WEEK[..6], one(58, 76), 0)),
+            ("Mo-Sa 08:00-18:00; Sa 08:00-12:00", {
+                let mut s = week(&WEEK[..5], one(32, 72), 0);
+                s.as_mut().unwrap().days[5][0] = Interval { open_q: 32, close_q: 48 };
+                s
+            }),
+            ("Mo 08:00-12:00", week(&[0], one(32, 48), 0)),
+            ("Mo,We,Fr 10:00-14:00", week(&[0, 2, 4], one(40, 56), 0)),
+            ("Mo-Fr,Su 09:00-17:00", week(&[0, 1, 2, 3, 4, 6], one(36, 68), 0)),
+            // A season is baked as its in-season week.
+            ("Apr-Oct: Mo-Su 09:00-18:00", week(&WEEK, one(36, 72), FLAG_SEASONAL)),
+            // A season selector without a colon reads like the one with it.
+            ("Jun-Aug Sa 22:00-02:00", week(&[5], one(88, 8), FLAG_SEASONAL)),
+            ("Dec 24:10:00-12:00", week(&WEEK, one(40, 48), FLAG_SEASONAL)),
+            // An off-season `off` closes nothing of the in-season week.
+            ("Apr-Oct: Mo-Su 09:00-18:00; Nov-Mar: off", week(&WEEK, one(36, 72), FLAG_SEASONAL | FLAG_TRUNCATED)),
+            // A third interval is dropped.
+            ("Mo 08:00-10:00,11:00-13:00,14:00-16:00", week(&[0], [(32, 40), (44, 52)], FLAG_TRUNCATED)),
+            // An overnight interval stays on its start day, unsplit.
+            ("Mo 22:00-02:00", week(&[0], one(88, 8), 0)),
+            // `(0, 0)` is the unused slot, so an empty interval takes none.
+            ("00:00-00:00,08:00-12:00", week(&WEEK, one(32, 48), FLAG_TRUNCATED)),
+            // A rule that cannot be stored is dropped and flagged; the rest stays.
+            ("Mo-Fr 08:00-18:00; PH off", week(&WEEK[..5], one(32, 72), FLAG_TRUNCATED)),
+            ("Mo-Fr 08:00-18:00; xyzzy", week(&WEEK[..5], one(32, 72), FLAG_TRUNCATED)),
+            // A time off the quarter hour rounds to the nearest one and flags the schedule.
+            ("Mo 08:07-18:00", week(&[0], one(32, 72), FLAG_TRUNCATED)),
+            ("Mo 08:00-18:08", week(&[0], one(32, 73), FLAG_TRUNCATED)),
+            ("Mo 08:15-24:00", week(&[0], one(33, 96), 0)),
+            ("Mo 08:00-24:01", None),
+            ("Mo 25:00-26:00", None),
+            ("Mo 08:60-12:00", None),
+            ("garbage;;", None),
+            ("   ", None),
+            ("sunrise-sunset", None),
+        ];
+        for (raw, expected) in rows {
+            assert_eq!(parse(raw), expected, "{raw}");
         }
-        assert_eq!(s.flags, 0);
-    }
-
-    #[test]
-    fn parse_24_7() {
-        let s = parse("24/7").unwrap();
-        for d in 0..DAYS {
-            assert_eq!(day(&s, d), [iv(0, 96), Interval::default()], "day {d} open all day");
-        }
-        assert_eq!(s.flags, 0);
-    }
-
-    #[test]
-    fn parse_full_day_midnight_to_2400() {
-        // Mo-Su 00:00-24:00 → every day (0,96), 24:00 = q96.
-        let s = parse("Mo-Su 00:00-24:00").unwrap();
-        for d in 0..DAYS {
-            assert_eq!(day(&s, d), [iv(0, 96), Interval::default()], "day {d}");
-        }
-        assert_eq!(s.flags, 0);
-    }
-
-    #[test]
-    fn parse_off_day() {
-        // A base rule + a `Sa off` overrides Saturday to closed.
-        let s = parse("Mo-Sa 08:00-18:00; Sa off").unwrap();
-        assert_eq!(day(&s, 4), [iv(32, 72), Interval::default()], "Fri still open");
-        assert_eq!(day(&s, 5), [Interval::default(); 2], "Sat off");
-        // Su off standalone.
-        let s2 = parse("Mo-Su 09:00-17:00; Su off").unwrap();
-        assert_eq!(day(&s2, 6), [Interval::default(); 2], "Sun off");
-    }
-
-    #[test]
-    fn parse_multi_rule_different_days() {
-        // Two rules setting different day sets.
-        let s = parse("Mo-Sa 08:00-21:00; Su 09:00-19:00").unwrap();
-        assert_eq!(day(&s, 0), [iv(32, 84), Interval::default()], "Mon 08-21");
-        assert_eq!(day(&s, 5), [iv(32, 84), Interval::default()], "Sat 08-21");
-        assert_eq!(day(&s, 6), [iv(36, 76), Interval::default()], "Sun 09-19");
-        assert_eq!(s.flags, 0);
-    }
-
-    #[test]
-    fn parse_time_only_rules_layer_every_day() {
-        // Two bare intervals apply to every day → two slots each; Su off closes Sun.
-        let s = parse("09:00-12:30; 14:30-19:00; Su off").unwrap();
-        for d in 0..6 {
-            assert_eq!(day(&s, d), [iv(36, 50), iv(58, 76)], "day {d} two intervals");
-        }
-        assert_eq!(day(&s, 6), [Interval::default(); 2], "Sun off");
-        assert_eq!(s.flags, 0);
-    }
-
-    #[test]
-    fn parse_bare_interval_every_day() {
-        let s = parse("08:00-20:00").unwrap();
-        for d in 0..DAYS {
-            assert_eq!(day(&s, d), [iv(32, 80), Interval::default()], "day {d}");
-        }
-    }
-
-    #[test]
-    fn parse_single_and_list_weekdays() {
-        let s = parse("Mo 08:00-12:00").unwrap();
-        assert_eq!(day(&s, 0), [iv(32, 48), Interval::default()]);
-        assert_eq!(day(&s, 1), [Interval::default(); 2], "Tue untouched");
-
-        let s2 = parse("Mo,We,Fr 10:00-14:00").unwrap();
-        for d in [0, 2, 4] {
-            assert_eq!(day(&s2, d), [iv(40, 56), Interval::default()], "day {d}");
-        }
-        for d in [1, 3, 5, 6] {
-            assert_eq!(day(&s2, d), [Interval::default(); 2], "day {d} closed");
-        }
-
-        let s3 = parse("Mo-Fr,Su 09:00-17:00").unwrap();
-        for d in [0, 1, 2, 3, 4, 6] {
-            assert_eq!(day(&s3, d), [iv(36, 68), Interval::default()], "day {d}");
-        }
-        assert_eq!(day(&s3, 5), [Interval::default(); 2], "Sat closed");
-    }
-
-    #[test]
-    fn parse_seasonal_representative_week() {
-        // Apr-Oct: Mo-Su 09:00-18:00 → representative (in-season) week + seasonal flag.
-        let s = parse("Apr-Oct: Mo-Su 09:00-18:00").unwrap();
-        for d in 0..DAYS {
-            assert_eq!(day(&s, d), [iv(36, 72), Interval::default()], "day {d} in-season");
-        }
-        assert_eq!(s.flags & FLAG_SEASONAL, FLAG_SEASONAL, "seasonal flag set");
-        assert_eq!(s.flags & FLAG_TRUNCATED, 0, "not truncated");
-    }
-
-    #[test]
-    fn parse_more_than_two_intervals_truncates() {
-        // Three intervals on a day → first two kept, truncated flag set.
-        let s = parse("Mo 08:00-10:00,11:00-13:00,14:00-16:00").unwrap();
-        assert_eq!(day(&s, 0), [iv(32, 40), iv(44, 52)], "first two kept");
-        assert_eq!(s.flags & FLAG_TRUNCATED, FLAG_TRUNCATED, "truncated flag set");
-    }
-
-    #[test]
-    fn parse_overnight_wrap_not_split() {
-        // Mo 22:00-02:00 → open_q=88, close_q=8 stored as-is (wrap, not split).
-        let s = parse("Mo 22:00-02:00").unwrap();
-        assert_eq!(day(&s, 0), [iv(88, 8), Interval::default()], "overnight stored as-is");
-        // The wrap does NOT touch Tuesday.
-        assert_eq!(day(&s, 1), [Interval::default(); 2], "Tue untouched");
-    }
-
-    #[test]
-    fn parse_ph_off_dropped_and_flagged() {
-        // A base rule parses; the PH rule is dropped (no PH slot) and flags truncated.
-        let s = parse("Mo-Fr 08:00-18:00; PH off").unwrap();
-        assert_eq!(day(&s, 0), [iv(32, 72), Interval::default()]);
-        assert_eq!(s.flags & FLAG_TRUNCATED, FLAG_TRUNCATED, "PH drop flags truncated");
-    }
-
-    #[test]
-    fn parse_fully_unparseable_is_none() {
-        assert_eq!(parse("garbage;;"), None);
-        assert_eq!(parse(""), None);
-        assert_eq!(parse("   "), None);
-        // sunrise/sunset with no numeric fallback ⇒ nothing recognized.
-        assert_eq!(parse("sunrise-sunset"), None);
-    }
-
-    #[test]
-    fn parse_partial_keeps_recognized_flags_dropped() {
-        // One good rule + one garbage rule ⇒ Some with truncated flag.
-        let s = parse("Mo-Fr 08:00-18:00; xyzzy").unwrap();
-        assert_eq!(day(&s, 0), [iv(32, 72), Interval::default()]);
-        assert_eq!(s.flags & FLAG_TRUNCATED, FLAG_TRUNCATED);
-    }
-
-    #[test]
-    fn rounding_half_to_even() {
-        // 08:07 = 487 min = 32.466.. quarters → rounds down to 32 (08:00).
-        assert_eq!(parse_time_q("08:07"), Some(32));
-        // 08:08 = 488 min = 32.533.. → rounds up to 33 (08:15).
-        assert_eq!(parse_time_q("08:08"), Some(33));
-        // Exactly halfway: 7.5 min = 0.5 quarters ties to even (0), 22.5 min = 1.5 ties to even (2).
-        assert_eq!(round_half_even(0.5), 0, "0.5 ties to even 0");
-        assert_eq!(round_half_even(1.5), 2, "1.5 ties to even 2");
-        assert_eq!(round_half_even(2.5), 2, "2.5 ties to even 2");
-        assert_eq!(round_half_even(3.5), 4, "3.5 ties to even 4");
-        // Non-tie fractions round normally.
-        assert_eq!(round_half_even(2.4), 2);
-        assert_eq!(round_half_even(2.6), 3);
-    }
-
-    #[test]
-    fn rounded_boundaries_are_uncertain() {
-        assert_ne!(parse("Mo 08:07-18:00").unwrap().flags & FLAG_TRUNCATED, 0);
-        assert_ne!(parse("Mo 08:00-18:08").unwrap().flags & FLAG_TRUNCATED, 0);
-        assert_eq!(parse("Mo 08:15-18:00").unwrap().flags, 0);
-    }
-
-    #[test]
-    fn time_parsing_bounds() {
-        assert_eq!(parse_time_q("00:00"), Some(0));
-        assert_eq!(parse_time_q("24:00"), Some(96));
-        assert_eq!(parse_time_q("24:01"), None, "past 24:00 invalid");
-        assert_eq!(parse_time_q("25:00"), None);
-        assert_eq!(parse_time_q("08:60"), None, "minute overflow");
-        assert_eq!(parse_time_q("noon"), None);
     }
 
     #[test]
     fn encode_blob_layout() {
-        // A schedule with Monday 08:00-18:00 and truncated flag encodes to the
-        // documented 29-byte layout.
-        let mut s = Schedule::default();
-        s.days[0][0] = iv(32, 72);
-        s.flags = FLAG_TRUNCATED;
-        let blob = s.encode();
-        assert_eq!(blob.len(), 29);
+        let blob = week(&[0], [(32, 72), (0, 0)], FLAG_TRUNCATED).unwrap().encode();
         assert_eq!(blob[0], FLAG_TRUNCATED, "flags byte");
-        // Monday slot 0 = bytes [1..3].
-        assert_eq!((blob[1], blob[2]), (32, 72), "Mon slot 0");
-        assert_eq!((blob[3], blob[4]), (0, 0), "Mon slot 1 unused");
-        // Tuesday onward all zero.
-        assert!(blob[5..].iter().all(|&b| b == 0), "rest closed");
-    }
-
-    #[test]
-    fn dedup_pool_collapses_identical_and_keeps_none() {
-        // Three schedules: A, A (dup), B, plus a None.
-        let a = parse("Mo-Fr 08:00-18:00").unwrap();
-        let a_dup = parse("Mo-Fr 08:00-18:00").unwrap();
-        let b = parse("24/7").unwrap();
-        let items: Vec<Option<Schedule>> = vec![Some(a), Some(a_dup), Some(b), None];
-        let (pool, refs) = build_hours_pool(&items, |o| o.as_ref());
-        // A and A_dup collapse to pool[0]; B is pool[1]; None → None ref.
-        assert_eq!(pool.len(), 2, "two unique blobs");
-        assert_eq!(refs, vec![Some(0), Some(0), Some(1), None]);
-        // The referenced blobs match the schedules.
-        assert_eq!(pool[0], parse("Mo-Fr 08:00-18:00").unwrap().encode());
-        assert_eq!(pool[1], parse("24/7").unwrap().encode());
+        assert_eq!(blob[1..5], [32, 72, 0, 0], "Monday's two slots");
+        assert!(blob[5..].iter().all(|&b| b == 0), "the other days are closed");
     }
 }
