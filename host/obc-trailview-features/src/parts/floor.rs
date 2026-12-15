@@ -869,3 +869,17 @@ fn two_fixed_stations_can_lose_a_bend_beside_them() {
     check(&mut s);
     assert_eq!(s, [0.0, 10.0, 11.0, 16.0, 21.0]);
 }
+
+#[test]
+fn a_departure_steeper_than_pair_max_needs_more_room_behind_the_seam() {
+    use super::tests::at;
+    let seam = frame(at([0.0, 0.0]), [1.0, 0.0], 0.0);
+    for (angle, kept) in [(0f64, vec![0.0, 2.0, 8.0, 20.0]), (40.0, vec![0.0, 8.0, 20.0])] {
+        let (sin, cos) = angle.to_radians().sin_cos();
+        let mut s = vec![0.0, 2.0, 8.0, 20.0];
+        let point = |x: f64| at([x * cos, x * sin]);
+        // The 2 m station clears 4.1 × tan(25°), but not 4.1 × tan(40°).
+        unfold(&mut s, &[], point, [Some(seam), None], (4.1, [4.1; 2]), true);
+        assert_eq!(s, kept);
+    }
+}

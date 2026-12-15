@@ -885,7 +885,8 @@ fn records(rooms: &rooms::Rooms, openings: &[Opening], decided: &ladder::Decided
         }
         faults.folded.push((r, features[f].2.points[0]));
         for e in of_feature[f].iter().filter_map(|h| h.1) {
-            if in_head.get(&(r, e)).is_some_and(|&n| n > 1) {
+            // A seam can only be retried as separate arms. It has no opening to unpair.
+            if !rooms.seam_at(r, e) && in_head.get(&(r, e)).is_some_and(|&n| n > 1) {
                 faults.ends.push((r, e));
             }
         }
