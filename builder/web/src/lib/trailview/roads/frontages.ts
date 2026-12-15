@@ -4,6 +4,7 @@ import { add, builtNear, gridOf, houseCover, near } from '../terrain/town';
 import { stationAt } from '../structures/stations';
 import { stationsIn, vergeClear, walkAt } from './cores';
 import { edgeOf } from './section';
+import { TileMap } from '../stream/features';
 
 export const LOCAL = new Set(['secondary', 'tertiary', 'residential', 'living_street', 'unclassified', 'pedestrian']);
 const SPACING = 8, RADIUS = 2.6;
@@ -12,7 +13,7 @@ export const STREET_KINDS = ['paving', 'border', 'planting', 'garden', 'centre']
 export const PAVING = 0x10000 - STREET_KINDS.length, BORDER = PAVING + 1, PLANTING = PAVING + 2, GARDEN = PAVING + 3, CENTRE = PAVING + 4;
 
 export interface Site { x: number; y: number; yaw: number; model: number; height?: number; tint?: number }
-const cache = new WeakMap<Shapes, Site[]>();
+const cache = new TileMap<Shapes, Site[]>();
 
 /** Sample both sides on the stroke's metre grid, including the tile buffer for agreement at cuts.
  * Keep gaps for entrances and reject a site when any of its three overlapping discs meets a way. */

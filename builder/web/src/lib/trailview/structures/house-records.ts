@@ -1,7 +1,7 @@
 // The houses of a feature tile as houses.wgsl reads them: a record per building that the tile owns,
 // and a mesh of walls and a roof for the footprints that no template fits. A worker uses it.
 import earcut from 'earcut';
-import { EXTENT, square, unitScale, type Feature, type FeaturePart } from '../stream/features';
+import { TileMap, EXTENT, square, unitScale, type Feature, type FeaturePart } from '../stream/features';
 import { fronts, metresPerUnit, type Node } from '../terrain/bins';
 import { localRing, twiceArea } from '../terrain/town';
 
@@ -248,7 +248,7 @@ function ringKey(xy: FeaturePart['xy']): string {
 
 interface Building { feature: Feature; part: FeaturePart; index: number; tag: string; levels: number; height: number; top: number }
 /** All quarters of a decoded tile share the selection, in the order of the first occurrence of each footprint. */
-const selected = new WeakMap<Feature[], Building[]>();
+const selected = new TileMap<Feature[], Building[]>();
 
 /** A way and a relation can describe the same outer walls. Draw the taller one once, or the two facades fight for depth. */
 function buildings(list: Feature[]) {

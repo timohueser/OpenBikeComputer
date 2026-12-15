@@ -1,6 +1,7 @@
 // Where a feature tile is built up: its buildings' outlines in a grid of world cells, made once per tile.
 // The paved footways, houses' fronts and street lamps read it.
 import type { Shapes } from './bins';
+import { TileMap } from '../stream/features';
 
 /** A place is in town where a building comes within this many metres. */
 export const BUILT_M = 20;
@@ -16,7 +17,7 @@ export interface Grid { boxes: number[][]; cells: Map<number, number[]>; marks: 
 /** The first outer ring of each building in a grid of their boxes. */
 export interface Town extends Grid { rings: number[][] }
 
-const towns = new WeakMap<Shapes['buildings'], Town>();
+const towns = new TileMap<Shapes['buildings'], Town>();
 const key = (i: number, j: number) => i * 2 ** 20 + j;
 
 export function gridOf(boxes: number[][], shift = SHIFT): Grid {
@@ -74,7 +75,7 @@ export const along = (ax: number, ay: number, bx: number, by: number, x: number,
  * cells of 2^COVER_SHIFT world units, about 26 m in the Alps, COVER_CELLS to each side of a place's cell: a square about 130 m across.
  */
 const HOUSE_M2 = 1000, COVER_SHIFT = 10, COVER_CELLS = 2;
-const covers = new WeakMap<Town, Map<number, number>>();
+const covers = new TileMap<Town, Map<number, number>>();
 
 /**
  * The share of the ground about x, y that houses cover, each house counted whole in the cell of its box's middle.

@@ -1,6 +1,7 @@
 // Keep structures clear of the rounded kerbs at paved junctions.
 import { crossSlope, junctionWays, meetingsOf, metresPerUnit, PAVED_CODES, ROAD, splitThrough, type Line } from './bins';
 import { gridOf, near, type Grid } from './town';
+import { TileMap } from '../stream/features';
 
 /**
  * The kerb's radius, at least LEAST_M; the most that an end of its arc lies from the junction along each
@@ -18,8 +19,8 @@ interface Corner { o: [number, number]; a: [number, number]; b: [number, number]
 /** A road's way out of its vertex v, step 1 or -1 along it: its direction in world units toward its point TANGENT_M on, and the metres that it runs on within STRAIGHT_M of that. */
 interface Way { line: Line; v: number; step: number; ux: number; uy: number; angle: number; room: number }
 
-const found = new WeakMap<Line[], { corners: Corner[]; grid: Grid }>();
-const paired = new WeakMap<Line[], Map<Line, [Line?, Line?]>>();
+const found = new TileMap<Line[], { corners: Corner[]; grid: Grid }>();
+const paired = new TileMap<Line[], Map<Line, [Line?, Line?]>>();
 /** Per road, the roads that its start and its end run on into: the other way of a through road that OSM splits at the junction, a bridge's or a tunnel's too. */
 export function partnersOf(lines: Line[]): Map<Line, [Line?, Line?]> {
     const known = paired.get(lines);

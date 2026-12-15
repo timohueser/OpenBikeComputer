@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { decodedTile, decodeFeatures, heldTile, tileBudget, wantTiles, type Feature } from './features';
+import { decodedTile, decodeFeatures, heldTile, onTile, TileMap, tileBudget, wantTiles, type Feature } from './features';
 
 const vector = (name: string) => readFileSync(new URL(`../../../../../../specs/vectors/${name}`, import.meta.url));
 
@@ -39,6 +39,16 @@ describe('feature tiles', () => {
         expect([heldTile('13/1/1') !== undefined, heldTile('13/1/2') !== undefined]).toEqual([true, true]);
         wantTiles([]);
         expect([heldTile('13/1/1'), heldTile('13/1/2')]).toEqual([undefined, undefined]);
+        tileBudget(32 * 2 ** 20);
+    });
+
+    it('count what a job derives from a tile toward its bytes', async () => {
+        tileBudget(2 ** 20);
+        for (const name of ['13/2/1', '13/2/2']) await decodedTile(name, bytes.slice().buffer);
+        expect([heldTile('13/2/1') !== undefined, heldTile('13/2/2') !== undefined]).toEqual([true, true]);
+        const derived = new TileMap<object, Float64Array>(), key = {};
+        onTile('13/2/2', () => derived.set(key, new Float64Array(2 ** 17)));
+        expect([heldTile('13/2/1'), heldTile('13/2/2') !== undefined]).toEqual([undefined, true]);
         tileBudget(32 * 2 ** 20);
     });
 });

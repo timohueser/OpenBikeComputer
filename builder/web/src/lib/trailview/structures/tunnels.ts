@@ -10,6 +10,7 @@ import { LIFT_M, metresPerUnit, PATH, portalDepth, RAIL_CODE, TUNNEL, tunnelMout
 import { ROAD_PORTAL } from './clearance';
 import { BORE, curveStops, INSIDE, LAMP, MeshBuilder, PAINT, paintOf, posts, rgb, station, VOID, type Corner, type Station } from './mesh';
 import type { Owns } from './node';
+import { TileMap } from '../stream/features';
 
 /** A portal of a road and of a path: the bore's margin past the road and the facade's wings past the opening. */
 const PATH_PORTAL = { margin: 0.3, wings: 1.2 };
@@ -50,7 +51,7 @@ const TWIN_M = 8;
 export type Twin = { shift: number; widen: number } | null;
 
 /** The twins of each tile's lines, made once: each node of the tile reads them. */
-const paired = new WeakMap<Line[], Map<Line, [Twin?, Twin?]>>();
+const paired = new TileMap<Line[], Map<Line, [Twin?, Twin?]>>();
 
 /**
  * Per tunnel line of a track, the twins of its two ends that meet the ground: two such ends of two tracks'
@@ -80,7 +81,7 @@ export function twins(lines: Line[]): Map<Line, [Twin?, Twin?]> {
 
 type Head = { floor: number; shift: number; half: number; depth: number; room: number[]; drop: number[] };
 type Opening = { head?: Head; open: number[]; depth: number; merge: boolean };
-const openingsByTile = new WeakMap<Line[], Map<Line, Opening[]>>();
+const openingsByTile = new TileMap<Line[], Map<Line, Opening[]>>();
 
 /** Staggered road bores may overlap so far that no pier fits between the lanes. Carry one
  * continuous arch from the foremost mouth over the others. Each floor and terrain cut stays
