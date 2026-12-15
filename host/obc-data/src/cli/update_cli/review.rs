@@ -245,7 +245,7 @@ pub struct Collects {
 
 /// What the collection after a switch deletes at most of the rollback `id`: its files that no
 /// release of `kept` names, and its manifest.
-pub fn collects(id: &str, rollback: &Files, kept: &[&Files]) -> Collects {
+fn collects(id: &str, rollback: &Files, kept: &[&Files]) -> Collects {
     let named: BTreeSet<String> = kept.iter().flat_map(|files| files.files()).map(|file| file.key).collect();
     let only_rollback = rollback.files().into_iter().filter(|file| !named.contains(&file.key));
     // The manifest is a key too; its size is not counted.

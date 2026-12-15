@@ -419,7 +419,7 @@ pub(crate) fn absent(
     let origin = |path: &str| reused.get(path).map_or(version, String::as_str);
     let sizes: Vec<(String, u64)> =
         files.iter().map(|file| (format!("{}/{}", origin(&file.path), file.path), file.size)).collect();
-    folder.missing(&sizes)
+    folder.missing(&sizes, &BTreeSet::new())
 }
 
 /// Add the complete version `id@version` of `folder` to its `versions.json`, from its manifest.

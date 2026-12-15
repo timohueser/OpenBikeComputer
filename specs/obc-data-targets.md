@@ -27,7 +27,7 @@ One table per target. The name of the table is the name of the target, in lowerc
 | `kind` | string | `r2` or `dir` |
 | `public` | string | `r2` only: the `https://` origin that serves the keys of the bucket, without a path |
 | `bucket` | string | `r2` only: the name of the bucket. `OBC_R2_BUCKET` must name it to write the target |
-| `prefix` | string | `r2` only, optional: the folder under `test/` of the bucket that holds the target, such as `test/run-1`, without `/` at the end. Without it, the root of the bucket. A collection deletes keys of the target, and a folder outside `test/` can hold live keys |
+| `prefix` | string | `r2` only, optional: the folder under `test/` of the bucket that holds the target, such as `test/run-1`, without `/` at the end. Without it, the root of the bucket. A publish writes keys of the target, and a folder outside `test/` can hold live keys |
 | `dir` | string | `dir` only, optional: an absolute path, or a path that starts with `~/` for the home directory. Without it, the folder with the name of the target beside the store |
 | `device` | boolean | `dir` only, optional, `true` without it. `false`: the target needs no device part, so a release may hold the planner catalogue alone. An `r2` target always needs both |
 
@@ -43,7 +43,7 @@ URL, with each part of a key percent-encoded, so a `#` in a key under `sources/`
 a small document through the S3 API, signed with AWS Signature Version 4, and the files of a
 release with rclone. `OBC_R2_BUCKET` must be the `bucket` of the target. A command that writes an
 R2 target without these variables refuses (`blocked`); so do a publish and a rollback without
-rclone, which lists and checks the files of a release. A tagged read and a review need the
+rclone, which uploads and checks the files of a release. A tagged read and a review need the
 credentials too: the review id holds the tag of `release.json`, the ETag of the S3 API, and the
 public origin can give another form of it.
 
@@ -133,9 +133,9 @@ beside the others, and gives it to no client.
 
 ## Publish and switch
 
-1. The store gets the lists of the release. The target gets each key of the release that it does
-   not have, the lists with the objects, and the manifest last. Before the target changes, each
-   of these files in the store must have the SHA-256 that the release gives. A key is immutable: a key with another size is refused, and nothing replaces it.
+1. The store gets the lists of the release. The target gets each key of the release that it
+   lacks, as [Upload](#upload) says, the lists with the objects, and the manifest last. Before the
+   target changes, each of these files in the store must have the SHA-256 that the release gives.
 2. The switch reads the manifest from the target and checks the length and SHA-256 of every
    catalogue object it names. A missing or corrupt object stops the switch.
 3. A conditional write replaces `release.json` only if the version used for the decision still
@@ -148,8 +148,8 @@ immutable objects of the release it has loaded. It ignores loose files at the sa
 On R2, before switching to another release, each public catalogue must be absent or hold the
 bytes of the current or incoming release. After the switch the publisher writes the checked
 catalogues to their public keys. A public copy that differs from the serving release has drifted.
-Publishing that same release again repairs the copies and resets `since` while preserving the
-rollback. No switch deletes a public catalogue key.
+Publishing that same release again uploads the keys of it that are gone, repairs the copies and
+resets `since` while preserving the rollback. No switch deletes a public catalogue key.
 
 A `dir` target must be on a local file system. A conditional write holds `<dir>/.lock` while it
 compares and writes, and writes through a rename. The tag that it compares is the SHA-256 of the
@@ -160,15 +160,27 @@ On an R2 target the tag is the ETag. A conditional write is a PUT with `If-None-
 absent key, or `If-Match: <tag>`. Only HTTP 412 says that the condition fails; another answer
 that is not 2xx is an error. `release.json`, `planner/next.json` and `lock.json` get
 `Cache-Control: no-store`, a pointer `public, max-age=60, must-revalidate`, and every other key
-`public, max-age=31536000, immutable`. A document is `application/json`. After the upload and
-before the switch, each key of the release must be on the target with its decoded size.
+`public, max-age=31536000, immutable`. A document is `application/json`.
 
-New device map and terrain cell objects on R2 carry `Content-Encoding: br` (Brotli quality 11).
-Their keys, release sizes and catalog hashes describe the decoded bytes. The publisher records
-the decoded and stored lengths in S3 user metadata `obc-decoded-size` and `obc-encoded-size`.
-Publication and rollback check both lengths and the content encoding. An existing identity
-representation stays at its immutable key. Clients fetch the whole encoded cell before using
-its decoded offsets.
+New device map and terrain cell objects on R2 carry `Content-Encoding: br` (Brotli quality 10).
+Their keys, release sizes and catalog hashes describe the decoded bytes, so the stored length of
+such an object is not the size that the release names. Clients fetch the whole encoded cell
+before using its decoded offsets.
+
+### Upload
+
+The target is asked for each key of the release, and gets those that it lacks. A key is
+immutable: a key with another size is refused, and nothing replaces it.
+
+An R2 target is asked with one HEAD for each key, and no listing. The review asks, and the upload
+of a run sends what its review found: one upload for each key, done when the bucket answers that
+it took the bytes. So the requests of a publish follow the release, not the size of the bucket.
+The stored length of a cell is not checked: the release does not name it. The cells are encoded
+in batches, and one rclone call uploads a batch. rclone deletes a key that it just wrote when the
+checksum of the bucket differs from its own, and the upload fails.
+
+An upload that does not write each key fails before the manifest and the switch, so the target
+serves as before. The next publish finds the keys that were written and uploads the others.
 
 The `prod` bucket also holds keys of older publishers, such as `cell-catalog/objects/`,
 `planner/releases/` and `reference/v1/`. An update and a rollback never write or delete them.
@@ -275,7 +287,7 @@ and of that release. Once that release has an install, the services of the rollb
 
 The run waits at most 24 hours (`GIVE_UP` in `ready.rs`). After that, or when the run stops or
 another run takes the lock, it fails with `<target> unchanged: <last reason>`. `release.json` and
-the pointers stay as they were. [Collection](#collection) removes the unserved release after the grace period.
+the pointers stay as they were. The keys of the release stay on the target, and the next publish finds them there.
 The run deletes `planner/next.json` at each end, but only while the file names its release, and never
 after it lost the lock: then the file belongs to the run that took it.
 
@@ -365,8 +377,8 @@ at the [publish](#publish), which asks for it. A new layer is no format change.
 
 `obc data publish TARGET` gives a target the release that `local`, this computer, serves, as it
 is: the same manifest, so the same id, and the same files. Nothing bakes. It refuses `local`
-itself, a target already serving that release with no drift, and a release whose manifest is
-of an older format. An R2 target serves riders: the publish starts only with `--expect ID`, the id of a review
+itself, a target already serving that release that lacks none of its keys and has no drift, and a
+release whose manifest is of an older format. An R2 target serves riders: the publish starts only with `--expect ID`, the id of a review
 that the owner approved, and asks first, or needs `--yes` without a terminal.
 
 A bare `publish` on R2 shows the review. `--yes` and `--accept-format-change` require `--expect ID`
@@ -380,8 +392,8 @@ The review compares the release with what the target serves.
 - `layers`: each layer whose outputs differ, `new`, `changed` or `gone`, with a change of its
   format.
 - `sources`: each source whose versions differ, such as the road data day.
-- `upload`: the keys of the release that the target lacks, the manifest among them, and their
-  size.
+- `upload`: the keys of the release that the target lacks, as [Upload](#upload) says, the manifest
+  among them, and their size.
 - `refusals`: what the target needs and the release lacks: the pointer of each product that it
   needs (both, unless a `dir` target has `device = false`), and the required parts of those
   products. A refusal blocks the publish.
@@ -392,8 +404,8 @@ The review compares the release with what the target serves.
   A follower that answers another manifest format, and a Worker that answers without support for
   that grid format, block the publish before the upload: deploy the services or the Worker first.
   Else the publish waits for the follower at `router-ready`.
-- `after`: the release that becomes the rollback, and the rollback of now, which the collection
-  drops, with the keys that neither the release nor the serving release name.
+- `after`: the release that becomes the rollback. `collects` is `null`: a publish collects
+  nothing.
 - `args`: the arguments after `obc data` that start the publish of this review.
 
 The id is the first 12 hex digits of the SHA-256 of the canonical JSON of the name of the target,
@@ -404,8 +416,9 @@ One run does each phase in this order, while it holds the [lock](#lock) of the t
 review again and refuses another id; each product checks the release (Verify); it uploads what the
 target lacks, from the store, which takes a file that it lacks from `local`; on an R2 target it
 waits as [Router ready](#router-ready) says; it switches as [Publish and
-switch](#publish-and-switch) says, and collects as [Collection](#collection) says. It holds no lock
-of `local`, so this computer can bake while a publish runs.
+switch](#publish-and-switch) says. It lists no target and deletes no key: the files of a release
+that the target no longer keeps stay. It holds no lock of `local`, so this computer can bake while
+a publish runs.
 
 ## Rollback
 
@@ -418,15 +431,17 @@ key of the rollback release, else nothing changes. On an R2 target, the follower
 the planner release of the rollback: the rollback asks its `ready` once, as [Router
 ready](#router-ready) says, and only HTTP 200 with `{"state": "ready"}` permits the switch. Any other answer
 refuses the rollback (`blocked`) with its reason. The follower keeps that planner release running. Then it switches as
-[Publish and switch](#publish-and-switch) says. It holds the [lock](#lock) as an update does. A rollback bakes, uploads and deletes nothing: the next update collects.
+[Publish and switch](#publish-and-switch) says. It holds the [lock](#lock) as an update does. A rollback bakes, uploads and deletes nothing.
 
 ## Collection
 
-A target keeps the files of the serving release and of the rollback. After an update switches to
-another release, it collects the target. The grace of a collection is 10 minutes (`GRACE` in
+A `dir` target keeps the files of the serving release and of the rollback. After an update
+switches to another release, it collects the target. Nothing reclaims an R2 target yet: a
+[publish](#publish) collects nothing and an update writes no R2 target, so the files of each
+release that a bucket got stay. The grace of a collection is 10 minutes (`GRACE` in
 `collection.rs`): longer than a client needs to fetch the files that a pointer it just read names.
 
-- Collection stops on a missing or corrupt local catalogue object or a drifted public copy on R2.
+- Collection stops on a missing or corrupt catalogue object.
 - It deletes the keys under `objects/` and `releases/` that no kept release names, and the
   temporary files of a write that stopped: a hidden `.part` or `.tmp` file in the root, or beside a
   pointer with the name of the pointer. The pointers, `release.json` and the keys of older
@@ -435,12 +450,9 @@ another release, it collects the target. The grace of a collection is 10 minutes
   release that served before the switch began to serve. The first collection the grace or more
   after that time deletes it. Until then it stays, and its files too.
 - It runs while the update holds the [lock](#lock): no other run writes the target. It deletes in
-  batches of up to 1,000 keys (`BATCH` in `collection.rs`), the most that one S3 `DeleteObjects`
-  request takes. On an R2 target, one such request deletes a batch. Before each batch, a read of
-  the lock checks that the run still holds it. A collection writes no removal log: its output gives
-  what it deleted.
-- On an R2 target, it lists the keys under `objects/` and `releases/` only, and the
-  grace counts by the clock of the server: the `Date` of its answers, as `since` does.
+  batches of up to 1,000 keys (`BATCH` in `collection.rs`). Before each batch, a read of the lock
+  checks that the run still holds it. A collection writes no removal log: its output gives what it
+  deleted.
 - It deletes each other file that no remaining manifest names, then the manifests of the releases
   that go, then their lists that no remaining manifest names. A collection that stops resumes at
   the next update that switches, from the manifests that remain, and their lists are there.

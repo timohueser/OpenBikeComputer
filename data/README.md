@@ -124,7 +124,7 @@ An update can download a lot: the planet is about 84 GB, the Copernicus terrain 
   Its `origin` number is unique, and a deleted number is never used again.
 - The public bucket gets client files only. No prepared source goes to a target, because an
   output that no client reads can derive from a source that may not be given to others.
-- A target `prefix` must be under `test/`, because a collection deletes keys.
+- A target `prefix` must be under `test/`, because a publish writes keys.
 - `local` has `device = false` and can serve the planner alone. It is the only folder target.
   [Tune sessions](../tune/README.md#shoot-a-scene) bake standalone scenes with `obc data bake`,
   which opens no target, so the phone and the simulator keep their local release.

@@ -1,4 +1,4 @@
-//! The collection of a target: after a switch, delete the files that only the releases that the
+//! The collection of a dir target: after a switch, delete the files that only the releases that the
 //! target no longer serves name, and the files under `objects/` and `releases/` that no release
 //! names. A key of an older publisher, a pointer and `release.json` always stay.
 
@@ -27,8 +27,8 @@ pub struct Collected {
     /// The keys that it deleted, also of files that no release names, and their size.
     pub keys: u64,
     pub bytes: u64,
-    /// Why it stopped before the end: a pointer that is not of the serving release, a manifest that
-    /// it cannot read, or an error. `null` when it finished.
+    /// Why it stopped before the end: a catalogue object that is missing or corrupt, a manifest
+    /// that it cannot read, or an error. `null` when it finished.
     pub stopped: Option<String>,
 }
 
@@ -49,10 +49,9 @@ impl Collected {
     }
 }
 
-/// How many keys a collection deletes in one request, and between two checks that the run still
-/// holds the lock: the most that one S3 `DeleteObjects` request takes. Tests take 2, so that a
-/// phase has more than one batch.
-const BATCH: usize = if cfg!(test) { 2 } else { crate::r2::s3::DELETES };
+/// How many keys a collection deletes between two checks that the run still holds the lock. Tests
+/// take 2, so that a phase has more than one batch.
+const BATCH: usize = if cfg!(test) { 2 } else { 1000 };
 
 /// Collect `target` at the time `now`, by the clock of the target, with `store` as the cache of the
 /// lists of its releases. A release that `release.json`
@@ -82,11 +81,7 @@ fn pass(
 ) -> Result<(), String> {
     let Some((serving, _)) = release::serving(target)? else { return Ok(()) };
     let current = Release::read(target, &serving.serving.id)?;
-    if matches!(target, Target::Dir(_)) {
-        current.catalogues(|key| target.get(key))?;
-    } else if let Some(key) = release::drift(target, &current)?.into_iter().next() {
-        return Err(format!("{key} is not of the serving release"));
-    }
+    current.catalogues(|key| target.get(key))?;
     let mut kept = vec![current];
     if let Some(rollback) = &serving.rollback {
         kept.push(Release::read(target, &rollback.id)?);
@@ -132,23 +127,14 @@ fn pass(
     for keys in phases {
         for batch in keys.chunks(BATCH) {
             holds()?;
-            let stays = target.remove_many(&batch.iter().map(|listed| listed.key.clone()).collect::<Vec<_>>())?;
-            deleted(collected, batch, &stays)?;
+            for listed in batch {
+                target.remove(&listed.key)?;
+                (collected.keys, collected.bytes) = (collected.keys + 1, collected.bytes + listed.size);
+                collected.releases.extend(manifest_id(&listed.key).map(String::from));
+            }
         }
     }
     Ok(())
-}
-
-/// Count the keys of `batch` but those that `stays` names with why, and stop when a key stays.
-fn deleted(collected: &mut Collected, batch: &[Listed], stays: &[(String, String)]) -> Result<(), String> {
-    for listed in batch.iter().filter(|listed| !stays.iter().any(|(key, _)| *key == listed.key)) {
-        (collected.keys, collected.bytes) = (collected.keys + 1, collected.bytes + listed.size);
-        collected.releases.extend(manifest_id(&listed.key).map(String::from));
-    }
-    match stays.first() {
-        None => Ok(()),
-        Some((key, why)) => Err(format!("{} keys stay, such as {key}: {why}", stays.len())),
-    }
 }
 
 /// The id of the manifest `releases/<id>.json`.
@@ -172,21 +158,4 @@ fn temporary(key: &str) -> bool {
         pointer_folder == folder && name.starts_with(&format!(".{file}."))
     };
     hidden && (folder.is_empty() || POINTERS.iter().any(|pointer| beside(pointer)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_batch_counts_the_keys_that_went_also_when_a_key_stays() {
-        let manifest = format!("releases/{}.json", "a".repeat(64));
-        let batch = [("objects/a", 1), ("objects/b", 2), (manifest.as_str(), 4)]
-            .map(|(key, size)| Listed { key: key.into(), size });
-        let mut collected = Collected::default();
-        let stays = [("objects/b".to_string(), "InternalError".to_string())];
-        let stopped = deleted(&mut collected, &batch, &stays).unwrap_err();
-        assert_eq!(stopped, "1 keys stay, such as objects/b: InternalError");
-        assert_eq!((collected.keys, collected.bytes, collected.releases), (2, 5, vec!["a".repeat(64)]));
-    }
 }
