@@ -549,7 +549,7 @@ pub(crate) fn decide(
         // A deck carrying the approach at floor level is not overhead. Round the available
         // face down to the record's centimetre before allowing for the frame and coping.
         for &(x, under) in &site.decks {
-            let room = under - b.coping_m - floor;
+            let room = under - b.coping_m - (floor * 100.0).round_ties_even() / 100.0;
             if x >= lo - wing && x <= hi + wing && room > 0.0 {
                 face_limits[i] = face_limits[i].min(-super::ceil_cm(-room));
             }

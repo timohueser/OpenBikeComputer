@@ -349,13 +349,18 @@ pub(crate) fn floors(
         extra.retain(|&(e, _)| e > s0 && e < s1);
         extra.sort_by(|x, y| x.0.total_cmp(&y.0));
         let mut s = spaced(&curve, fixed.clone(), b.vertex_gap_m);
+        // Rounding two points can turn a chord of length L by about one grid diagonal / L.
+        // On a wide shell that alone can move a ring edge by L. Space new reach anchors
+        // beyond that length. The floor still reads every reach, including between vertices.
+        let diagonal = std::f64::consts::SQRT_2 * metres(ps[0][1]) / GRID;
+        let gap = b.vertex_gap_m.max((diagonal * shell_half).sqrt());
         for &(x, out) in &extra {
             let at = s.partition_point(|&k| k < x);
             let mut near = [at.checked_sub(1), (at < s.len()).then_some(at)].into_iter().flatten();
-            let inside = near.find(|&i| (s[i] - x).abs() < b.vertex_gap_m && (s[i] - x) * out < -MERGE_M);
-            let x = inside.map_or(x, |i| s[i] + out * b.vertex_gap_m);
+            let inside = near.find(|&i| (s[i] - x).abs() < gap && (s[i] - x) * out < -MERGE_M);
+            let x = inside.map_or(x, |i| s[i] + out * gap);
             if x > s0 && x < s1 {
-                s = spaced(&[x], s, b.vertex_gap_m);
+                s = spaced(&[x], s, gap);
                 if s.contains(&x) {
                     fixed.push(x);
                 }
@@ -755,10 +760,11 @@ fn lanes_floor(
     Floor { s: s.to_vec(), z, f, h, lanes: lanes.iter().map(|l| l[0].clone()).zip(heights).collect() }
 }
 
+const GRID: f64 = (1u64 << crate::tiles::MAX_ZOOM) as f64 * crate::tiles::EXTENT as f64;
+
 /// A tunnel record on the zoom-13 grid in the builder's world units.
 pub(super) fn grid(p: [f64; 2]) -> [f64; 2] {
-    let scale = (1u64 << crate::tiles::MAX_ZOOM) as f64 * f64::from(crate::tiles::EXTENT);
-    p.map(|x| (x * scale).round_ties_even() * ((1u64 << 30) as f64 / scale))
+    p.map(|x| (x * GRID).round_ties_even() * ((1u64 << 30) as f64 / GRID))
 }
 
 /// A hole on its record's frame line, with the heading as written.

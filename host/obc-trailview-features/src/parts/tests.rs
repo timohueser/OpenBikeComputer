@@ -1451,7 +1451,7 @@ fn the_deck_leaves_room_for_the_box_and_coping_or_the_head_takes_a_rim() {
         tags(&[("highway", "residential")]),
         vec![part(&[[3.0, -50.0], [3.0, 50.0]], &[505.5; 2])],
     ));
-    let place = |under| {
+    let place = |case: &Case, under| {
         case.place(
             &|a| {
                 let mut s = site(&ridge(200.0, 1.0), &[], false)(a);
@@ -1465,7 +1465,7 @@ fn the_deck_leaves_room_for_the_box_and_coping_or_the_head_takes_a_rim() {
     };
     // A deck at 4.44 m would cap the wall at 4.14 m, under the 5.20 m box roof.
     for under in [4.44, 5.549] {
-        let placed = place(under);
+        let placed = place(&case, under);
         let end = records(&placed, "tunnel-end")[0];
         assert_eq!((&end["part"][..], &end["height"][..]), ("free", "4.5"));
         assert!(!end.contains_key("face"));
@@ -1474,7 +1474,7 @@ fn the_deck_leaves_room_for_the_box_and_coping_or_the_head_takes_a_rim() {
     }
     // At 5.55 m the least road section just fits. At 6.05 m the full opening fits.
     for (under, height) in [(5.55, 4.0), (5.8, 4.25), (6.05, 4.5)] {
-        let placed = place(under);
+        let placed = place(&case, under);
         let (ends, chords) = parts(&placed);
         let e = &ends[0];
         assert_eq!((e.part, e.holes[0].height, chords[0].height[0]), (Kind::Arch, height, height));
@@ -1491,6 +1491,10 @@ fn the_deck_leaves_room_for_the_box_and_coping_or_the_head_takes_a_rim() {
         }
         assert!(!faces(&placed).is_empty());
     }
+    // The encoded floor rounds up to 500.01 m, leaving 5.546 m, short of the least section.
+    case.ways[0].2[0].z.as_mut().unwrap().fill(500.006);
+    let placed = place(&case, 5.556);
+    assert_eq!(records(&placed, "tunnel-end")[0]["part"], "free");
 }
 
 #[test]

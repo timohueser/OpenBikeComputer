@@ -1114,9 +1114,11 @@ The rules:
 4. Vertices: the tube gets a vertex where it enters and leaves the reach of each way within reach
    that is not of the kind `tunnel`, at grade or not. Its vertices lie at least `vertex_gap_m` apart:
    the openings and the joins of its ways stay, and a point of the curve nearer than that to a vertex
-   is that vertex. An end of a reach nearer than that to a vertex inside the reach lies that far past
-   the vertex, out of the reach; nearer than that to another vertex, it is none. Behind a seam no
-   vertex lies nearer to the hole than `clear` (see Rooms).
+   is that vertex. For new reach anchors the gap is at least the square root of the product of
+   the outer half-width and the zoom-13 grid diagonal, to limit the turn from rounding short chords
+   on a wide shell. An end of a reach nearer than the gap to a vertex inside the reach lies that far
+   past the vertex, out of the reach; nearer than that to another vertex, it is none. Behind a seam
+   no vertex lies nearer to the hole than `clear` (see Rooms).
    On the tile grid each ring, out to the outside of the shell, lies strictly on the inside of the
    plane of the other ring of its chord. Where they cross, merge the two stations at their middle
    along the curve. Openings, seams, way joins and reach anchors stay fixed. At one fixed end remove
