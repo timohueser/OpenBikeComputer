@@ -238,18 +238,13 @@ pub fn draw_text_halo<D>(
     let strip = font.strip();
     // The halo of the whole string first, so no glyph's halo covers its neighbour's ink.
     for_each_glyph(s, anchor, font, align, |glyph, at| {
-        // Rows shifted one bit left, so the halo's left column has a bit to land in.
-        let row = |r: i32| {
-            if (0..h as i32).contains(&r) {
-                u64::from(glyph_row(strip, w, glyph, r as u32, h)) << 1
-            } else {
-                0
-            }
-        };
-        for r in -1..=h as i32 {
-            let here = row(r);
-            let around = here << 1 | here >> 1 | row(r - 1) | row(r + 1);
-            fill_runs(target, around, w + 3, at.x - 2, at.y + r, halo);
+        // Two blank rows flush the last ink row and its bottom halo.
+        let (mut above, mut here) = (0, 0);
+        for r in 0..h + 2 {
+            let below = if r < h { u64::from(glyph_row(strip, w, glyph, r, h)) << 1 } else { 0 };
+            let around = here << 1 | here >> 1 | above | below;
+            fill_runs(target, around, w + 3, at.x - 2, at.y + r as i32 - 1, halo);
+            (above, here) = (here, below);
         }
     });
     draw_text(target, s, anchor, font, align, ink);
