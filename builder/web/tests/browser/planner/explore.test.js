@@ -225,7 +225,7 @@ test('the name on the card of a hike opens the page of the route, and Back and t
   await page.goForward();
   await expect(page).toHaveURL(/#\/signed\/9-267-177\/202$/);
 
-  // After a reload, the key "Explore" opens the search of the browser on the route; the test build has no far files, so it is a day route.
+  // After a reload, the key "Explore" opens the search of the browser on the route; the far files of `stubs.js` hold no trail, so it is a day route.
   for (const [name, address] of [['Westweg 2', '9-267-177/202'], ['Schlossberg loop', '9-267-177/101']]) {
     await page.goto(`/planner.html#/signed/${address}`);
     await page.reload();
