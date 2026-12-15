@@ -2,11 +2,11 @@
 
 A planner release joins map, routing, search and model data. `release.json` is its UTF-8 JSON
 manifest. This contract also defines the grid storage, the tile API paths and the catalogue. The
-release and its files are immutable. A release of `obc data update` has the ID of the [named files
-of the planner](obc-data-products.md#planner).
+release and its files are immutable. A release of `obc data update` has the ID of the [folder of
+its manifest](obc-data-products.md#planner).
 
-- Version: manifest `format` `2`; catalogue `format: 1`; `public/grid.json` `format: 4`. A client
-  refuses a catalogue `format` that it does not know.
+- Version: manifest `format` `2`; catalogue `format: 2`. A client refuses a catalogue `format` that
+  it does not know.
 - Writers: `obc data update` (`host/obc-data`).
 - Readers: the web app (`builder/web/src/lib/planner/release.ts`), the tile
   service ([`planner/tiles`](../planner/tiles/README.md)), `obc data serve`, the companion app.
@@ -31,7 +31,7 @@ of the planner](obc-data-products.md#planner).
 | `terrain_attribution` | Elevation source credits: each reference model used, and the `copernicus-glo-30` credit when the bake reads GLO-30 tiles |
 | `terrain_bounds` | Bounds that include contour neighbour tiles |
 | `grid` | `{format: 3, zoom: 9}`, see [Canonical grid storage](#canonical-grid-storage) |
-| `indexes` | One entry for each grid step, sorted by step name: `{"<step>": {bytes, sha256, folders}}`. The file is `indexes/<step>/index.json` of the release. `folders` is the sorted list of the first path parts of the files of the index, for example `["offline", "routes", "routing"]` |
+| `indexes` | One entry for each grid step, sorted by step name: `{"<step>": {bytes, sha256, folders}}`. The file is `index.json` of the step, an object of the pool. `folders` is the sorted list of the first path parts of the files of the index, for example `["offline", "routes", "routing"]` |
 | `files` | The files that no step index lists: an empty object |
 
 The files of a release are the `files` of each step index and the `files` of the manifest. A reader
@@ -252,10 +252,13 @@ The online services serve grid releases only. A grid release has `grid: {format:
 step index maps each logical path to its entry: the decoded `bytes` and `sha256`, and
 `transport: {bytes, sha256, encoding}`. Encoding is `identity` or `gzip`. A target of `obc data`
 stores each distinct transport once at `objects/SHA256`. The online services and offline installer
-consume this same pool. Named metadata stays at `releases/ID/`: `release.json`, `public/`, and
-`indexes/GRID_STEP/index.json` for each selected grid. The release manifests of `obc data` bind each
-named path to its size and SHA-256. Producer directories and source archives are not part of these
-verification indexes.
+consume this same pool. The files that a client finds by name lie in
+[folders](obc-data-targets.md#target-layout) `releases/DIGEST/`, each named by the digest of its
+paths and bytes. The manifest `release.json` is alone in its folder, whose digest is the ID of the
+planner release. Each grid step has a folder of its own with its named files, so a step whose files
+did not change keeps its folder, and every URL into it, from one release to the next. The release
+manifests of `obc data` bind each named path to its size and SHA-256. Producer directories and
+source archives are not part of these verification indexes.
 
 Before publication, the verifier checks the packed bytes and named metadata against their receipts.
 It composes the indexes with the same source and coverage checks as the producer. It reads changed
@@ -268,19 +271,27 @@ without the producer files. Verification does not install tools, download data o
 The planner release binds service source and locked dependencies in its final index. The VPS builds
 services from a commit.
 
-`public/grid.json` contains `format: 4`. A pointer repeats the transport entry of a file and adds
-`decoded_bytes`. A file of a grid cell, at `DIR/Z-X-Y.EXT` under `maps/tiles/` or `routes/tiles/`,
-has its pointer in the block index `public/DIR/B-BX-BY.json`: a JSON object that maps `Z-X-Y.EXT` to
-the pointer. `BX` and `BY` are `X` and `Y` shifted right by `Z - B` bits. For a [map
+A grid step names two kinds of files in its folder. A file of a grid cell, at `DIR/Z-X-Y.EXT`
+under `maps/tiles/` or `routes/tiles/`, stays in the pool and has its pointer in the block index
+`DIR/B-BX-BY.json` of the folder: a JSON object that maps `Z-X-Y.EXT` to the pointer. A pointer
+repeats the transport entry of a file and adds `decoded_bytes`. `BX` and `BY` are `X` and `Y` shifted right by `Z - B` bits. For a [map
 pack](planner-offline.md#grid-publication-and-selection), `B` is the larger of `base - 2` and 0,
 where `base` is the base level of zoom `Z`. So the pointers of all packs of a base square are in one
 block index, which holds 4 × 4 base squares. For a route catalog file, `B` is the larger of `Z - 4`
-and 0, so an index holds at most 16 × 16 cells. Each other asset, TileJSON and device catalog has
-its pointer at `public/LOGICAL_PATH.json`. The tile service reads the block index of the base square
-of a tile and finds the pack of the tile in it by the rule of map packs. A tile without a pack is
-absent. A publish to prod
-refuses while the tile service does not read the grid format of the release. No regional map archive
-is required beside the pool. Grid assets use the tile service origin.
+and 0, so an index holds at most 16 × 16 cells. Every other file under `maps/` or `routes/tiles/`,
+and `trailview/rules.json`, is a plain file: it lies in the folder at its logical path with its
+decoded bytes. These are the TileJSON `maps/KIND.json` of a map layer, the glyph ranges and sprite
+files under `maps/assets/`, the ruleset of TrailView, and the trail record files
+`routes/tiles/long/ID.json`. The step index gives a plain file the transport `identity`, so the pool
+holds the same bytes. The folder of a step that names no file does not exist.
+
+A reader finds each folder in the [catalogue](#catalogue). The block index of a map pack lies at
+`tiles/KIND/B-BX-BY.json` beside the TileJSON `KIND.json` of its layer. The block index of a route
+catalog file has the URL of its template with `B-BX-BY` as `{cell}`. A reader reads the block index
+of the base square of a tile, finds the pack of the tile in it by the rule of map packs, and reads
+the pack at `objects/SHA256` of `origins.objects_origin`; it unpacks a `gzip` transport. A tile
+without a pack is absent. No regional map archive is required beside the pool. The tile service and
+the web app read a release whose catalogue has `format: 1`, not this layout.
 
 A block index holds at most 64 KiB, about 400 pointers. A reader fetches it whole before the first
 tile of its squares, and the tile service refuses a larger one. A larger block index fails the bake.
@@ -302,19 +313,29 @@ manifests.
 
 ## Catalogue
 
-`planner/catalog.json` has `format: 1`, `origins` and `active`. `origins` is the `[publication]`
+`planner/catalog.json` has `format: 2`, `origins` and `active`. `origins` is the `[publication]`
 table of `data/planner-runtime.toml`. `active` contains the release `id`, manifest URL, region,
 bounds, `areas`, attribution, land cover attribution when the release has one, terrain attribution, device
-catalogue URL, map asset URLs, tile URLs, and routing, search and downloads API prefixes. `name` is
-the name of the recipe's region in `data/regions/`. `layers` maps the name of each data layer of the
-release to its TileJSON URL. It has `ways` when the release has `ways.pmtiles`. `trailview_rules` is the URL of TrailView's ruleset when the release
-has it. `routes` is the route catalog cell URL template on the tile API origin,
-`/releases/ID/routes/tiles/{cell}.json`, where `{cell}` is a cell ID `9-X-Y`. When the release has
-trail files, `trails` is the far file URL template `/releases/ID/routes/tiles/trails/{cell}.json`, where
-`{cell}` is a cell ID `7-X-Y`, and `trail` is the trail record file URL template
-`/releases/ID/routes/tiles/long/{id}.json`, where `{id}` is the `id` of a trail. When the release
-has [facts files](route-catalog.md#facts-files), `facts` is their URL template
-`/releases/ID/routes/tiles/facts/{cell}.json`, where `{cell}` is a cell ID `9-X-Y`. An offline
+catalogue URL, and routing, search and downloads API prefixes. `name` is
+the name of the recipe's region in `data/regions/`.
+
+Each other URL of `active` points into the folder of the grid step that writes its file, at
+`<objects_origin>/releases/DIGEST/`, here `F/`. A folder differs from step to step.
+
+| Key | URL |
+| --- | --- |
+| `basemap`, `places`, `overlays`, `terrain` | The TileJSON `F/maps/KIND.json` |
+| `layers` | The name of each data layer of the release, with its TileJSON URL. It has `ways` when the release has `ways.pmtiles` |
+| `glyphs` | `F/maps/assets/fonts/{fontstack}/{range}.pbf`, plain files |
+| `sprites` | `F/maps/assets/sprites/v4`, the prefix of plain files |
+| `trailview_rules` | `F/trailview/rules.json`, when the release has TrailView's ruleset |
+| `routes` | The route catalog cell template `F/routes/tiles/{cell}.json`, where `{cell}` is a cell ID `9-X-Y` |
+| `trails`, `trail` | When the release has trail files: the far file template `F/routes/tiles/trails/{cell}.json`, where `{cell}` is a cell ID `7-X-Y`, and the trail record file template `F/routes/tiles/long/{id}.json`, where `{id}` is the `id` of a trail |
+| `facts` | When the release has [facts files](route-catalog.md#facts-files): their template `F/routes/tiles/facts/{cell}.json`, where `{cell}` is a cell ID `9-X-Y` |
+
+A TileJSON, a glyph range, a sprite file, the ruleset and a trail record file are plain files at
+their URL. A map tile, a route catalog cell, a far file and a facts file are files of a grid cell: a
+reader finds them through the [block index](#canonical-grid-storage) beside their URL. An offline
 selection holds no trail files and no facts files.
 
 The publisher uploads and verifies all release files before the manifest. The catalogue cache

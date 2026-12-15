@@ -701,8 +701,9 @@ mod tests {
         assert!(missing.starts_with("OBC_R2_ACCOUNT_ID is not set"), "{missing}");
     }
 
-    /// A request that [`s3`] got: its method and path, its `Content-Encoding` and its body.
-    type Seen = (String, Option<String>, Vec<u8>);
+    /// A request that [`s3`] got: its method and path, its `Content-Encoding` and `Content-Type`,
+    /// and its body.
+    type Seen = (String, [Option<String>; 2], Vec<u8>);
 
     /// A stand-in for the S3 API of the bucket `maps`, which holds each key of `held` with its
     /// stored length. It answers the HEAD and the PUT of a key, and no listing: each other request
@@ -717,14 +718,15 @@ mod tests {
             async move {
                 let (parts, body) = request.into_parts();
                 let body = axum::body::to_bytes(body, usize::MAX).await.unwrap().to_vec();
-                let encoding = parts.headers.get("content-encoding").map(|value| value.to_str().unwrap().to_string());
+                let header = |name: &str| parts.headers.get(name).map(|value| value.to_str().unwrap().to_string());
+                let headers = [header("content-encoding"), header("content-type")];
                 let answer = Response::builder().header("last-modified", "Thu, 01 Jan 2026 00:00:00 GMT");
                 let answer = match (&parts.method, held.get(parts.uri.path())) {
                     (&Method::HEAD, Some(bytes)) => answer.header("content-length", *bytes),
                     (&Method::PUT, _) => answer.header("etag", format!("\"{}\"", hex(&md5::Md5::digest(&body)))),
                     _ => answer.status(StatusCode::NOT_FOUND),
                 };
-                seen.lock().unwrap().push((format!("{} {}", parts.method, parts.uri.path()), encoding, body));
+                seen.lock().unwrap().push((format!("{} {}", parts.method, parts.uri.path()), headers, body));
                 answer.body(axum::body::Body::empty()).unwrap()
             }
         };
@@ -761,11 +763,16 @@ mod tests {
 
         // As a publish does: ask for each key of the release, then upload those that the bucket lacks.
         let size = raw.len() as u64;
-        let release =
-            [("objects/cell", size), ("objects/kept", 5), ("objects/kept-cell", size), ("releases/a/plain.txt", size)]
-                .map(|(key, bytes)| (key.to_string(), bytes));
+        let release = [
+            ("objects/cell", size),
+            ("objects/kept", 5),
+            ("objects/kept-cell", size),
+            ("releases/a/0-255.pbf", size),
+            ("releases/a/plain.txt", size),
+        ]
+        .map(|(key, bytes)| (key.to_string(), bytes));
         let lacks = missing_in(&bucket, &release, &cells).unwrap();
-        assert_eq!(lacks, ["objects/cell", "releases/a/plain.txt"]);
+        assert_eq!(lacks, ["objects/cell", "releases/a/0-255.pbf", "releases/a/plain.txt"]);
         let files: Vec<(PathBuf, String)> =
             lacks.iter().map(|key| (file(&key.replace('/', "-")), key.clone())).collect();
         upload_in(&bucket, &files, &cells).unwrap();
@@ -777,18 +784,22 @@ mod tests {
             "HEAD /maps/objects/cell",
             "HEAD /maps/objects/kept",
             "HEAD /maps/objects/kept-cell",
+            "HEAD /maps/releases/a/0-255.pbf",
             "HEAD /maps/releases/a/plain.txt",
             "PUT /maps/objects/cell",
+            "PUT /maps/releases/a/0-255.pbf",
             "PUT /maps/releases/a/plain.txt",
         ];
         assert_eq!(requests, each, "nothing lists, and no upload looks at its key before or after");
         let put = |key: &str| log.iter().find(|(request, _, _)| request == &format!("PUT /maps/{key}")).unwrap();
-        let (_, encoding, wire) = put("objects/cell");
+        let (_, [encoding, _], wire) = put("objects/cell");
         let mut decoded = Vec::new();
         ::brotli::Decompressor::new(wire.as_slice(), 4096).read_to_end(&mut decoded).unwrap();
         assert_eq!((encoding.as_deref(), decoded), (Some("br"), raw.clone()));
-        let (_, encoding, wire) = put("releases/a/plain.txt");
-        assert_eq!((encoding, wire), (&None, &raw));
+        let (_, [encoding, kind], wire) = put("releases/a/plain.txt");
+        assert_eq!((encoding, kind.as_deref(), wire), (&None, Some("text/plain; charset=utf-8"), &raw));
+        let (_, [_, kind], _) = put("releases/a/0-255.pbf");
+        assert_eq!(kind.as_deref(), Some("application/x-protobuf"), "a type that Cloudflare compresses");
     }
 
     #[test]

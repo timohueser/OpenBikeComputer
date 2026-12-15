@@ -201,6 +201,16 @@ def verify(source):
         if step_index['kind'] in indexes:
             raise ValueError('Duplicate grid index')
         indexes[step_index['kind']], named[step] = step_index, index.described(data, step_index)
+        # The folder of the step: its block indexes, and each plain file with its decoded bytes.
+        folder = source / 'named' / step
+        blocks = runtime.block_indexes(step_index['files'])
+        plain = {name: entry for name, entry in step_index['files'].items() if runtime.plain(name)}
+        if {path.relative_to(folder).as_posix() for path in folder.rglob('*') if path.is_file()} != blocks.keys() | plain.keys():
+            raise ValueError(f'The named files of {step} differ from its grid index')
+        if any((folder / name).read_bytes() != data for name, data in blocks.items()):
+            raise ValueError(f'A block index of {step} differs from its grid index')
+        for name, entry in plain.items():
+            offline.verify(folder / name, entry)
     found = {path.parent.relative_to(source / 'indexes').as_posix() for path in (source / 'indexes').rglob('index.json')}
     if found != named.keys():
         raise ValueError('The planner descriptor does not name each grid index')
@@ -214,12 +224,6 @@ def verify(source):
     if any(name.startswith('maps/tiles/') and name.endswith('.pmtiles') and entry['bytes'] > grid_maps.PACK_BYTES
            for name, entry in files.items()):
         raise ValueError(f'A map pack is larger than {grid_maps.PACK_BYTES} bytes')
-    public = runtime.public_metadata(files)
-    if {path.relative_to(source).as_posix() for path in (source / 'public').rglob('*') if path.is_file()} != public.keys():
-        raise ValueError('Public pointers differ from the planner descriptor')
-    for name, data in public.items():
-        if (source / name).read_bytes() != data:
-            raise ValueError('Public pointer identity differs')
     output = source / 'runtime'
     offline.materialize(source, output, {'files': selected}, ('',))
     catalog, offline_cells = grid_offline.compose({kind: item for kind, item in indexes.items() if kind != 'offline'}, options)

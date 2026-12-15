@@ -80,8 +80,7 @@ class PlannerGridIndex(unittest.TestCase):
             self.assertEqual(document["files"], {})
             directory = json.loads(Path(layers["planner/routing/cells/grid"]["index.json"]).read_bytes())
             self.assertEqual(document["routing_package"], directory["files"]["routing/directory.bin"]["sha256"])
-            self.assertTrue((root / "index/public/maps/tiles/basemap/7-66-44.json").is_file(),
-                            "the pointers name the files of the step indexes")
+            self.assertEqual([path.name for path in (root / "index").iterdir()], ["release.json"])
 
     def test_a_search_component_needs_the_whole_database_of_the_region(self):
         with tempfile.TemporaryDirectory() as temporary:

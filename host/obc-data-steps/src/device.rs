@@ -103,8 +103,8 @@ impl Product for Device {
             || (layer == DEVICE_TERRAIN.name && path.starts_with("terrain/") && path.ends_with(".obcd"))
     }
 
-    fn named(&self, outputs: &[Output]) -> Result<Vec<(String, LayerFile)>, String> {
-        catalog::named(outputs)
+    fn named(&self, outputs: &[Output]) -> Result<Vec<Vec<(String, LayerFile)>>, String> {
+        Ok(vec![catalog::named(outputs)?])
     }
 
     fn verify(

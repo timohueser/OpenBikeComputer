@@ -436,8 +436,9 @@ pub(super) fn problems(urls: &[String; 2], http: &Http, formats: &[(&str, u32)])
     [refusals, warnings]
 }
 
-/// The format of `public/grid.json` of a release: `GRID_FORMAT` of `tools/planner_runtime.py`.
-const GRID: u32 = 4;
+/// The grid format of a release, as the tiles Worker counts it: 5 has the block indexes in the
+/// folder of each grid step and no `public/`, which the Worker does not read.
+const GRID: u32 = 5;
 
 /// Why the follower that answered `follower` cannot read a release manifest of this checkout. A
 /// follower reads its own format and the one before.

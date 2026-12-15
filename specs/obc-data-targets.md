@@ -106,7 +106,9 @@ fetch of format 1, such as `copy` in the manifest of an older publisher.
 The objects of a release are the client files of its outputs, one object per SHA-256. The keys of
 a release are its manifest, its lists, its objects and its named files. A release names its files
 exactly: a file in a folder of `releases/` that the manifest does not name is not a file of the
-release.
+release. A product puts the named files that change together in one folder, so a folder whose files
+did not change keeps its key from one release to the next: the planner has a folder for each grid
+step.
 
 ## `release.json`
 
@@ -166,6 +168,10 @@ New device map and terrain cell objects on R2 carry `Content-Encoding: br` (Brot
 Their keys, release sizes and catalog hashes describe the decoded bytes, so the stored length of
 such an object is not the size that the release names. Clients fetch the whole encoded cell
 before using its decoded offsets.
+
+An uploaded file gets the media type of the extension of its key. A glyph range, `.pbf`, gets
+`application/x-protobuf`: Cloudflare compresses a named file on the way out only when it knows its
+type.
 
 ### Upload
 

@@ -106,13 +106,12 @@ pub(super) fn split(mut overview: Step, bounds: [f64; 4], areas: &[[f64; 4]], re
         steps.push(detail);
     }
     packs.push(pack(&overview, "overview"));
-    let grid = python(
+    let grid = super::grids::grid(
         &PLANNER_TERRAIN,
         "planner/terrain/grid",
         packs.iter().map(|p| Input::step(&p.name)).collect(),
         json!({"kind":"terrain","bounds":bounds,"join":true}),
         ("tools.planner_grid_maps", Some("planner-maps")),
-        &["objects", "index.json"],
     );
     steps.insert(0, overview);
     steps.extend(packs);
@@ -124,13 +123,12 @@ fn pack(render: &Step, id: &str) -> Step {
     let name = &render.name;
     Step {
         client: Client::None,
-        ..python(
+        ..super::grids::grid(
             &PLANNER_TERRAIN,
             &format!("planner/terrain/packs/{id}"),
             vec![super::layer_files(name, &["terrain.mbtiles"])],
             json!({"kind":"terrain","bounds":render.options["bounds"],"step":name,"packing":super::grids::PACKING}),
             ("tools.planner_grid_maps", Some("planner-maps")),
-            &["objects", "index.json"],
         )
     }
 }

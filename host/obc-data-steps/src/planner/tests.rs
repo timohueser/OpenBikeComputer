@@ -406,6 +406,37 @@ fn each_step_belongs_to_the_layer_of_its_producer() {
 }
 
 #[test]
+fn a_grid_step_whose_named_files_did_not_change_keeps_its_folder() {
+    let file = |path: &str, bytes: &str| LayerFile { path: path.into(), size: 1, sha256: bytes.repeat(64) };
+    let release = |roads: &str| {
+        let outputs = [
+            ("planner/index", vec![file("release.json", roads)]),
+            (
+                "planner/basemap/grid",
+                ["index.json", "objects/a", "named/maps/basemap.json"].map(|path| file(path, roads)).into(),
+            ),
+            (
+                "planner/terrain/grid",
+                ["index.json", "objects/b", "named/maps/terrain.json"].map(|path| file(path, "t")).into(),
+            ),
+            // A part of the terrain is no grid of the release, and a search grid names no file.
+            ("planner/terrain/packs/overview", vec![file("named/maps/terrain.json", roads)]),
+            ("planner/search/pois/grid", vec![file("index.json", roads)]),
+        ];
+        catalog::folders(outputs.iter().map(|(step, files)| (*step, files.as_slice()))).unwrap()
+    };
+    let (monday, tuesday) = (release("a"), release("b"));
+    let steps = ["planner/basemap/grid", "planner/index", "planner/terrain/grid"];
+    assert_eq!(monday.keys().collect::<Vec<_>>(), steps);
+    assert_eq!(
+        monday["planner/basemap/grid"],
+        [("maps/basemap.json".to_string(), file("named/maps/basemap.json", "a"))]
+    );
+    let changed = |step: &str| catalog::digest(&monday[step]) != catalog::digest(&tuesday[step]);
+    assert_eq!(steps.map(changed), [true, true, false], "new road data moves the basemap and the planner release");
+}
+
+#[test]
 fn each_step_that_packs_tiles_has_the_packing_in_its_key() {
     let temp = temp("planner-packing");
     let store = store(&temp, &["2026-10-01"]);

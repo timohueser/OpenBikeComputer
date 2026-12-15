@@ -21,10 +21,6 @@ DATA_LAYERS = {
 # The format of the offline catalog and of its cell files: the format of `planner/index`, the layer that
 # writes them.
 INDEX_FORMAT = 5
-# The format of `public/grid.json`, `GRID` of host/obc-data/src/cli/deploy_cli.rs: format 4 keeps the
-# pointers of all packs of a base square of a map layer in the block index of the square two zooms
-# above it, which holds 4 × 4 base squares (specs/planner-release.md).
-GRID_FORMAT = 4
 # The base levels of the map packs: a tile zoom belongs to the deepest level not deeper than it.
 LEVELS = (0, 7, 9)
 # A route catalog file has its pointer in the block index 2^BLOCK_ZOOMS × 2^BLOCK_ZOOMS cells wide.
@@ -67,24 +63,26 @@ def base_level(zoom):
     return max(level for level in LEVELS if level <= zoom)
 
 
-def public_metadata(files):
-    """Small immutable pointers let tile requests avoid a world-sized catalogue. The packs of a grid cell
-    share a block index, so a release does not hold a key for each cell of each layer."""
-    result = {"public/grid.json": encoded({"format": GRID_FORMAT})}
+def plain(name):
+    """Whether a client reads the file `name` whole at its name: a TileJSON, a font, a sprite, the TrailView
+    rules or a trail record file. A file of a grid cell has its pointer in a block index instead."""
+    return not CELL.fullmatch(name) and (name.startswith(("maps/", "routes/tiles/")) or name == "trailview/rules.json")
+
+
+def block_indexes(files):
+    """The block indexes of the grid cell files of `files`, by their path. The packs of a base square of a map
+    layer share the block index of the square two zooms above it, so a release does not hold a key for
+    each cell of each layer (specs/planner-release.md)."""
     blocks = {}
     for name, item in files.items():
-        pointer = {**item["transport"], "decoded_bytes": item["bytes"]}
         cell = CELL.fullmatch(name)
         if cell:
             folder, z, x, y = cell[1], *map(int, cell.group(2, 3, 4))
             zoom = max(base_level(z) - 2, 0) if folder.startswith("maps/") else max(z - BLOCK_ZOOMS, 0)
-            block = f"public/{folder}/{zoom}-{x >> (z - zoom)}-{y >> (z - zoom)}.json"
-            blocks.setdefault(block, {})[name[len(folder) + 1:]] = pointer
-        elif name.startswith(("maps/tiles/", "maps/assets/", "routes/tiles/")) or name in {"maps/basemap.json", "maps/places.json", "maps/overlays.json", "maps/terrain.json", "device/catalog.json", "trailview/rules.json",
-                                                                                                *(f"maps/{layer}.json" for layer in DATA_LAYERS)}:
-            result["public/" + name + ".json"] = encoded(pointer)
-    for block, pointers in blocks.items():
-        result[block] = encoded(pointers)
-        if len(result[block]) > INDEX_BYTES:
-            raise ValueError(f"{block} exceeds the {INDEX_BYTES} bytes that the tiles Worker reads")
+            block = f"{folder}/{zoom}-{x >> (z - zoom)}-{y >> (z - zoom)}.json"
+            blocks.setdefault(block, {})[name[len(folder) + 1:]] = {**item["transport"], "decoded_bytes": item["bytes"]}
+    result = {block: encoded(pointers) for block, pointers in blocks.items()}
+    for block, data in result.items():
+        if len(data) > INDEX_BYTES:
+            raise ValueError(f"{block} exceeds the {INDEX_BYTES} bytes of a block index")
     return result

@@ -36,7 +36,12 @@ class MapGrid(unittest.TestCase):
         index = json.loads((output / "index.json").read_bytes())
         for entry in index["files"].values():
             offline.verify(output / "objects" / entry["transport"]["sha256"], entry["transport"])
-        self.assertEqual(set(path.name for path in output.iterdir()), {"objects", "index.json"})
+        self.assertEqual(set(path.name for path in output.iterdir()), {"objects", "index.json", "named"})
+        # A client finds the block indexes of the packs and the TileJSON, as it is, by name.
+        named = {path.relative_to(output / "named").as_posix(): path.read_bytes()
+                 for path in (output / "named").rglob("*") if path.is_file()}
+        self.assertEqual(named, {**runtime.block_indexes(index["files"]),
+                                 f"maps/{index['kind']}.json": runtime.encoded(index["metadata"])})
         return output, index
 
     def source(self, root, kind, tiles, tile_type=TileType.MVT, east=180, **metadata):

@@ -852,13 +852,14 @@ fn compose(
         let file = output.and_then(|output| output.files.iter().find(|file| file.path == pointer.path));
         let file = file.ok_or_else(|| bug(format!("no step makes the file {} of {}", pointer.path, pointer.step)))?;
         pointers.push(File { key: pointer.key.into(), size: file.size, sha256: file.sha256.clone() });
-        let files = product.named(&outputs).map_err(bug)?;
-        let folder = crate::engine::digest(files.iter().map(|(path, file)| (path.as_str(), file.sha256.as_str())));
-        named.extend(files.into_iter().map(|(path, file)| File {
-            key: format!("releases/{folder}/{path}"),
-            size: file.size,
-            sha256: file.sha256,
-        }));
+        for files in product.named(&outputs).map_err(bug)? {
+            let folder = crate::engine::digest(files.iter().map(|(path, file)| (path.as_str(), file.sha256.as_str())));
+            named.extend(files.into_iter().map(|(path, file)| File {
+                key: format!("releases/{folder}/{path}"),
+                size: file.size,
+                sha256: file.sha256,
+            }));
+        }
     }
     pointers.sort();
     named.sort();

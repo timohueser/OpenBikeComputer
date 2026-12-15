@@ -39,7 +39,7 @@ from another source blocks its product with the fix `obc data update TARGET`.
 
 A product also gives what clients read of a release: its pointer, which is one of the two pointer
 keys with the client file of a step that a client reads there, and its named files, the client
-files that a client finds by path. A product checks a release before a target serves it. The
+files that a client finds by path, in one or more folders. A product checks a release before a target serves it. The
 device checks changed selections with the production assembler and reader. The planner verifies
 stored grid and runtime artifacts.
 
@@ -226,8 +226,10 @@ terrain has archives of its own ([terrain tiles](planner-release.md#terrain-tile
 archive is packed as `maps/tiles/<kind>/<z>-<x>-<y>.pmtiles`, with zoom 13 terrain packs under
 `maps/tiles/terrain/13/`, and its TileJSON
 as `maps/<kind>.json`, with the transport rules of [the offline contract](planner-offline.md).
-The step writes the packed bytes in `objects/<transport sha256>`, and selects `objects` and
-`index.json` for clients. Its `index.json` has `format: 1`, `kind`, `files`,
+The step writes the packed bytes in `objects/<transport sha256>`, and below `named/` the files of
+its [folder](planner-release.md#canonical-grid-storage): the block indexes of its packs and its
+TileJSON. It selects `objects`, `index.json` and `named` for clients, as each grid step of a Python
+tool does. Its `index.json` has `format: 1`, `kind`, `files`,
 `source` and `metadata`. `files` maps logical names to source and transport hashes, sizes and
 encoding. `source` identifies the input archive or archives. `metadata`
 is the TileJSON. The terrain index also has `source_sha256`, the list of the terrain input hashes
@@ -274,8 +276,8 @@ must agree on the version and match any planned version, including when every ti
 | `planner/assets/grid`, `planner/model/grid`, `planner/trailview-rules/grid` | `planner/assets`, `planner/model` or `rules.json` of `planner/trailview-rules` | The input files, packed as `maps/assets/`, `search/model/` or `trailview/`. The index maps logical paths to file and transport identities |
 | `planner/fonts/grid` | `planner/basemap/grid`, `planner/places/grid`, `planner/overlays/grid` and `planner/assets/grid`: client files only. The route references are the `ref` of the overlay tiles | Packed `offline/fonts/<stack>.pbf`: the joined used glyph ranges of [the offline contract](planner-offline.md). The index maps each original glyph range to its joined stack |
 | `planner/offline/grid` | Only `index.json` of the grid steps of the parts `map`, `routing` and `search`, without `planner/ways/grid`, and of `planner/fonts/grid`, so an optional layer does not change it | Packed `offline/catalog.json` and one `offline/cells/<cell>.json` for each cell of [the offline contract](planner-offline.md#grid-publication-and-selection) |
-| `planner/index` | Only `index.json` of each grid step | `release.json`, which names the index of each grid step, and the small tile pointers in `public/` |
-| `planner/catalog` | `planner/index`, and `index.json` of each grid step | `catalog.json`: the pointer that a planner client reads first. Its `active.id` is the planner release id: the digest of the named files of the planner. `origins` is the `[publication]` table of `data/planner-runtime.toml` |
+| `planner/index` | Only `index.json` of each grid step | `release.json`, which names the index of each grid step |
+| `planner/catalog` | `planner/index`, and `named/` of each grid step | `catalog.json`: the pointer that a planner client reads first. Its `active.id` is the planner release id: the digest of the folder of `release.json`. Each other URL points into the folder of the grid step that writes its file. `origins` is the `[publication]` table of `data/planner-runtime.toml` |
 
 The overlay grid reads only `index.json` of the routing cells grid too. It fails when
 `routing_package` of its archive is not the SHA-256 of `routing/directory.bin` in that index, and
@@ -283,8 +285,8 @@ keeps the value in its TileJSON. The final index
 checks the OSM source, region and coverage of `metadata` of the routing cells index, the search
 schema and time zone, the whole database of the region in each search index, and the terrain inputs. It reads no payload to compose metadata. A climate change builds
 only its producer, its grid, the final index and the pointer. The named files of the planner are
-`release.json` and `public/` of `planner/index`, and the `index.json` of each grid step at
-`indexes/<step>/index.json`. The engine release manifest holds source versions
+`release.json` of `planner/index`, alone in its folder, and the files below `named/` of each grid
+step, in a folder of that step. The engine release manifest holds source versions
 and preparation provenance; the client manifest holds the [planner release](planner-release.md)
 data. It contains no deployment probe, device catalogue snapshot or source mirror.
 
@@ -339,9 +341,9 @@ writes `route-sources.json`: UTF-8 JSON, the keys of each object in byte order, 
 `data/planner-runtime.toml` names the Linux target triple and the `major.minor` version of
 Node. Its `[publication]` table names HTTPS `site_origin`, `api_origin`, `objects_origin` and
 `tiles_origin`. The services run on the Python of `.python-version`. The shared pool is
-`<objects_origin>/objects`. Tile URLs
-are under `<tiles_origin>/releases/<id>/`: the tile Worker reads `releases/<id>/public/` and
-`objects/` of the bucket.
+`<objects_origin>/objects`, and the named files of a release are under
+`<objects_origin>/releases/`. The tile Worker at `tiles_origin` reads `releases/<id>/public/` and
+`objects/` of the bucket, which a release of catalogue format 1 has.
 
 Each service prints the formats of the layers that it reads with `--formats`, as one JSON object
 of layer and format, and reads no data: `planner-service --formats` gives `planner/routing` 10, `node planner/search/server.mjs --formats` gives `planner/search`,

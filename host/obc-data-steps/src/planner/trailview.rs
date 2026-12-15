@@ -175,17 +175,13 @@ pub(super) fn layers(
             &outputs,
         );
         steps.push(Step { client: Client::None, ..rules });
-        steps.push(Step {
-            client: Client::Paths(vec!["objects".into(), "index.json".into()]),
-            ..python(
-                &PLANNER_TRAILVIEW_RULES,
-                "planner/trailview-rules/grid",
-                vec![layer_files("planner/trailview-rules", &["rules.json"])],
-                json!({"kind": "trailview-rules"}),
-                ("tools.planner_grid_pack", None),
-                &["objects", "index.json"],
-            )
-        });
+        steps.push(super::grids::grid(
+            &PLANNER_TRAILVIEW_RULES,
+            "planner/trailview-rules/grid",
+            vec![layer_files("planner/trailview-rules", &["rules.json"])],
+            json!({"kind": "trailview-rules"}),
+            ("tools.planner_grid_pack", None),
+        ));
     }
     let bbox = ("bbox".to_string(), bounds.map(|degrees| degrees.to_string()).join(","));
     let year = config.colour_year.to_string();

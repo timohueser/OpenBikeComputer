@@ -449,26 +449,43 @@ for entries in [catalog['assets'], *(cell[key] for cell in cells for key in ('fi
     assert_eq!(plan(&store, &steps).unwrap().builds().count(), 0);
     let outputs = outputs(&store, &steps, &Kept::new()).unwrap().expect("the store has every layer");
     let named = Planner.named(&outputs).unwrap();
-    assert!(named.iter().any(|(path, _)| path == "indexes/planner/routing/grid/index.json"));
-    assert!(named
-        .iter()
-        .all(|(path, _)| path == "release.json" || path.starts_with("public/") || path.starts_with("indexes/")));
-    let metadata_bytes: u64 = named.iter().map(|(_, file)| file.size).sum();
-    eprintln!("planner named verification metadata: {} files, {metadata_bytes} bytes", named.len());
-    let id = digest(named.iter().map(|(path, file)| (path.as_str(), file.sha256.as_str())));
+    let paths = || named.iter().flatten().map(|(path, _)| path.as_str());
+    assert!(!paths().any(|path| path.starts_with("public/") || path.starts_with("indexes/")));
+    eprintln!("planner named files: {} in {} folders", paths().count(), named.len());
+    // The URL of the folder that holds a path which starts with `start`.
+    let folder = |start: &str| {
+        let folder = named.iter().find(|folder| folder.iter().any(|(path, _)| path.starts_with(start))).unwrap();
+        let key = digest(folder.iter().map(|(path, file)| (path.as_str(), file.sha256.as_str())));
+        (format!("https://maps.openbikecomputer.com/releases/{key}"), folder)
+    };
+    let (planner, document) = folder("release.json");
+    assert_eq!(document.len(), 1, "the planner release is the folder of its document alone");
+    let id = planner.rsplit('/').next().unwrap();
     let catalog = outputs.iter().find(|output| output.step == "planner/catalog").unwrap();
     let pointer: serde_json::Value =
         serde_json::from_slice(&std::fs::read(store.object(&catalog.files[0].sha256)).unwrap()).unwrap();
-    assert_eq!(pointer["active"]["id"], id, "the planner release is the folder of its named files");
+    assert_eq!(pointer["format"], 2);
+    assert_eq!(pointer["active"]["id"], id);
     assert_eq!(pointer["active"]["name"], "Test");
     // A compact region is one area: its bounds.
     assert_eq!(pointer["active"]["areas"], serde_json::json!([pointer["active"]["bounds"]]));
     assert_eq!(pointer["active"]["device_catalog"], "https://maps.openbikecomputer.com/cell-catalog/catalog.json");
-    assert_eq!(pointer["active"]["manifest"], format!("https://maps.openbikecomputer.com/releases/{id}/release.json"));
-    let tiles = format!("https://tiles.openbikecomputer.com/releases/{id}/routes/tiles");
-    assert_eq!(pointer["active"]["trails"], format!("{tiles}/trails/{{cell}}.json"));
-    assert_eq!(pointer["active"]["trail"], format!("{tiles}/long/{{id}}.json"));
-    let ways = format!("https://tiles.openbikecomputer.com/releases/{id}/ways.json");
+    assert_eq!(pointer["active"]["manifest"], format!("{planner}/release.json"));
+    // Each URL lies in the folder of the step that writes its file, beside the block indexes of the step.
+    let (basemap, files) = folder("maps/basemap.json");
+    assert_eq!(pointer["active"]["basemap"], format!("{basemap}/maps/basemap.json"));
+    assert!(files.iter().any(|(path, _)| path.starts_with("maps/tiles/basemap/")), "the block indexes of the basemap");
+    let tilejson = files.iter().find(|(path, _)| path == "maps/basemap.json").unwrap();
+    let tilejson: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(store.object(&tilejson.1.sha256)).unwrap()).unwrap();
+    assert_eq!(tilejson["tilejson"], "3.0.0", "a plain file holds its decoded bytes");
+    let assets = folder("maps/assets/").0;
+    assert_eq!(pointer["active"]["glyphs"], format!("{assets}/maps/assets/fonts/{{fontstack}}/{{range}}.pbf"));
+    let routes = folder("routes/tiles/trails/").0;
+    assert_eq!(pointer["active"]["routes"], format!("{routes}/routes/tiles/{{cell}}.json"));
+    assert_eq!(pointer["active"]["trails"], format!("{routes}/routes/tiles/trails/{{cell}}.json"));
+    assert_eq!(pointer["active"]["trail"], format!("{routes}/routes/tiles/long/{{id}}.json"));
+    let ways = format!("{}/maps/ways.json", folder("maps/ways.json").0);
     assert_eq!(pointer["active"]["layers"], serde_json::json!({"ways": ways}), "the roads draw a ways archive");
     let settings = Settings { region: AREA.into(), ..Settings::default() };
     let files = Files { outputs, ..Files::default() };

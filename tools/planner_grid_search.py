@@ -91,8 +91,7 @@ def step(request):
             files[logical] = offline.pack_file(shard, output / "objects")
             cells.append({"id": name, "bounds": bounds, "files": [logical]})
             shard.unlink()
-    (output / "index.json").write_bytes(runtime.encoded({"format": 1, "kind": component,
-        "metadata": metadata, "files": files, "cells": cells}))
+    offline.write_index(output, {"format": 1, "kind": component, "metadata": metadata, "files": files, "cells": cells})
     step_request.metrics(request, {"cells": len(cells)})
 
 

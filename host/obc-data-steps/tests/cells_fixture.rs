@@ -268,7 +268,7 @@ fn a_build_writes_the_cells_of_one_cut_of_the_leaf_and_they_open_in_the_reader()
     assert!(!cfg!(target_os = "linux") || stages.iter().all(|stage| stage["peak_bytes"].as_u64() > Some(0)));
 
     let (release, files) = composed(&store, &steps);
-    let named: BTreeMap<String, _> = Device.named(&files.outputs).unwrap().into_iter().collect();
+    let named: BTreeMap<String, _> = Device.named(&files.outputs).unwrap().into_iter().flatten().collect();
     Device.verify(&root, None, &release, &store).unwrap();
     assert!(named.contains_key("schema.json") && named.contains_key("LICENSE.txt"));
     let pointer = Device.pointer();
