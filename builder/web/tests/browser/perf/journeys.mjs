@@ -21,7 +21,7 @@ const visit = first => async ({ page, phase, emptyCache, address }) => {
   const others = Object.keys(PAGES).filter(name => name !== first);
   for (const round of [1, 2]) for (const name of [...others, first]) {
     const link = page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: name[0].toUpperCase() + name.slice(1) });
-    await phase(`${first} round ${round}: to ${name}`, () => link.click(), { cache: round === 1 && name !== first ? 'warm, first time on this page' : 'warm', reach: reach(name) });
+    await phase(`${first} round ${round}: to ${name}`, null, { press: link, cache: round === 1 && name !== first ? 'warm, first time on this page' : 'warm', reach: reach(name) });
   }
 };
 
@@ -51,14 +51,14 @@ async function plan({ page, phase, address }) {
 
   await phase('plan: cold', () => page.goto(address + PAGES.planner.hash, { waitUntil: 'commit' }), { cache: 'cold', reach: { controls: PAGES.planner.controls(page), map: canvas } });
   await phase('plan: open the map callout', async () => page.mouse.click(...await at(0.3, 0.5)), { probes: { callout: page.locator('.map-area') }, service: ['reverse'] });
-  await phase('plan: set the start', () => callout.getByRole('button', { name: /Start here/ }).click(), { probes });
+  await phase('plan: set the start', null, { press: callout.getByRole('button', { name: /Start here/ }), probes });
   await phase('plan: set the finish', () => choose(0.7, 0.45, /Finish here/), { probes, service: ['route'] });
   await phase('plan: drag the finish', async () => {
     const { x, y, width, height } = await page.getByRole('button', { name: /^Finish:/ }).boundingBox();
     // Two steps: the router is asked on the way, and each place on the way is a question the capture must hold.
     await drag([x + width / 2, y + height / 2], [x + width / 2 - 60, y + height / 2 + 40], 2);
   }, { probes, service: ['route'] });
-  await phase('plan: undo', () => page.getByRole('button', { name: 'Undo', exact: true }).click(), { probes, service: ['route'] });
+  await phase('plan: undo', null, { press: page.getByRole('button', { name: 'Undo', exact: true }), probes, service: ['route'] });
   await phase('plan: switch the activity', async () => {
     await page.getByRole('button', { name: /^Route preferences:/ }).click();
     await page.getByRole('combobox', { name: 'Activity' }).click();
@@ -89,24 +89,28 @@ async function library({ page, phase, emptyCache, address }) {
   await phase('library: cold, 300 routes', () => page.goto(address + PAGES.routes.hash, { waitUntil: 'commit' }), { cache: 'cold', reach: { controls: search, results: row, map } });
   await phase('library: filter', () => search.pressSequentially('Route 29'), { probes: { list } });
   await phase('library: clear the filter', async () => { for (let key = 0; key < 8; key++) await search.press('Backspace'); }, { probes: { list } });
-  await phase('library: select a row', () => row.click(), { probes: { map } });
+  await phase('library: select a row', null, { press: row, probes: { map } });
   await phase('library: close the card', () => page.keyboard.press('Escape'), { probes: { map } });
-  await phase('library: recorded rides', () => page.getByRole('tab', { name: /^Recorded/ }).click(), { probes: { map } });
-  await phase('library: open the ride', () => page.getByRole('button', { name: /^Recorded ride/ }).click(), { probes: { map } });
+  await phase('library: recorded rides', null, { press: page.getByRole('tab', { name: /^Recorded/ }), probes: { map } });
+  await phase('library: open the ride', null, { press: page.getByRole('button', { name: /^Recorded ride/ }), probes: { map } });
 }
 
 /** Explore: day results of a pinned view, a row with its card and its line on the map, filters, an activity, a long trail. */
 async function explore({ page, phase, line, address }) {
   const map = PAGES.explore.map(page), rows = page.locator('.cards > .list .row'), probes = { list: page.locator('.cards'), map };
   await phase('explore: cold, day results', () => page.goto(address + DAY_VIEW, { waitUntil: 'commit' }), { cache: 'cold', reach: { controls: PAGES.explore.controls(page), results: page.getByRole('radio', { name: /^All \d/ }), map } });
-  await phase('explore: all results', () => page.getByRole('radio', { name: /^All \d/ }).click(), { probes });
-  await phase('explore: open a card', () => rows.first().click(), { probes, service: ['pictures', 'facts'] });
+  await phase('explore: all results', null, { press: page.getByRole('radio', { name: /^All \d/ }), probes });
+  await phase('explore: open a card', null, { press: rows.first(), probes, service: ['pictures', 'facts'] });
   await phase('explore: close the card', () => page.keyboard.press('Escape'), { probes });
   // The optional details two seconds late: the first answer on the screen must not wait for them.
   const usual = line.delays;
   line.delays = { ...usual, pictures: 2000, facts: 2000 };
-  await phase('explore: open another card, details 2 s late', () => rows.nth(1).click(), { probes, service: ['pictures', 'facts'] });
-  line.delays = usual;
+  // The line is the run's: a journey that stops here must not leave the next sample late.
+  try {
+    await phase('explore: open another card, details 2 s late', null, { press: rows.nth(1), probes, service: ['pictures', 'facts'] });
+  } finally {
+    line.delays = usual;
+  }
   await phase('explore: close the card again', () => page.keyboard.press('Escape'), { probes });
   await phase('explore: filter by shape', async () => {
     await page.locator('.search-bar [data-slot="hike"]').click();
@@ -114,11 +118,11 @@ async function explore({ page, phase, line, address }) {
     await page.getByRole('button', { name: 'There and back', exact: true }).click();
     await page.keyboard.press('Escape');
   }, { probes });
-  await phase('explore: clear the search', () => page.getByRole('button', { name: 'Clear the search' }).click(), { probes });
-  await phase('explore: switch to cycling', () => page.getByRole('radio', { name: 'Cycling' }).click(), { probes, service: ['routes', 'facts'] });
-  await phase('explore: switch to hiking', () => page.getByRole('radio', { name: 'Hiking' }).click(), { probes });
-  await phase('explore: long trails', () => page.getByRole('tab', { name: /^Long trails/ }).click(), { probes, service: ['trails'] });
-  await phase('explore: open a long trail', () => rows.first().click(), { probes, service: ['trail', 'pictures'] });
+  await phase('explore: clear the search', null, { press: page.getByRole('button', { name: 'Clear the search' }), probes });
+  await phase('explore: switch to cycling', null, { press: page.getByRole('radio', { name: 'Cycling' }), probes, service: ['routes', 'facts'] });
+  await phase('explore: switch to hiking', null, { press: page.getByRole('radio', { name: 'Hiking' }), probes });
+  await phase('explore: long trails', null, { press: page.getByRole('tab', { name: /^Long trails/ }), probes, service: ['trails'] });
+  await phase('explore: open a long trail', null, { press: rows.first(), probes, service: ['trail', 'pictures'] });
 }
 
 export const JOURNEYS = {

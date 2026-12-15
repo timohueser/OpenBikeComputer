@@ -95,7 +95,7 @@ function delivered(log) {
 
 /**
  * Runs `journey({ page, phase, emptyCache, line, address })` for `build` at `viewport` and returns the sample.
- * `phase(name, act, options)` measures one step: `cache` names the cache state, `probes` maps a name to the locator of a
+ * `phase(name, act, options)` measures one step: `press` is the locator of one press of the pointer in place of `act`, `cache` names the cache state, `probes` maps a name to the locator of a
  * rectangle where the answer to the input shows (the whole screen is always one), `service` lists the families whose answer
  * completes it, and `reach` maps a milestone to the locator that shows it.
  * `keep` is the start of the path of the trace and of the picture of a journey that stopped.
@@ -128,7 +128,9 @@ export async function measure(origin, room, { build, viewport, keep }, journey) 
       return Date.now() < cap;
     };
 
-    async function phase(name, act, { cache = 'warm', probes = {}, service = [], reach = {} } = {}) {
+    async function phase(name, act, { cache = 'warm', probes = {}, service = [], reach = {}, press } = {}) {
+      // The pointer first rests on what it will press: the frame of the hover is not the answer to the press.
+      if (press) await press.first().hover();
       await still();
       const clips = { screen: { x: 0, y: 0, width: viewport.width, height: viewport.height } };
       for (const [probe, locator] of Object.entries(probes)) clips[probe] = await locator.first().boundingBox();
@@ -136,7 +138,7 @@ export async function measure(origin, room, { build, viewport, keep }, journey) 
       frames = frames.slice(-1);
       await page.evaluate(() => { if (window.obcPerfInputs) window.obcPerfInputs.length = 0; });
       const from = origin.log.length, start = Date.now(), reached = {};
-      await act();
+      if (press) { await page.mouse.down(); await page.mouse.up(); } else await act();
       // In their order: the first milestone is one that only the new page has.
       for (const [milestone, locator] of Object.entries(reach)) {
         await locator.first().waitFor({ timeout: capMs });
@@ -252,7 +254,7 @@ function summary(step, index, trace, build) {
         return [probe, { feedback: round(after.length ? after[0] - input : null), complete: round(after.length ? after.at(-1) - input : null) }];
       })),
       // `asked`: from the input to the first question that reaches the origin; `service`: from there to the last answer.
-      ...answer && { asked: Math.min(...waited.map(entry => entry.start)) - input, service: answer.end - Math.min(...waited.map(entry => entry.start)), ...shown > answer.end && trace.split(answer.end, shown) },
+      ...answer && { asked: round(Math.min(...waited.map(entry => entry.start)) - input), service: answer.end - Math.min(...waited.map(entry => entry.start)), ...shown > answer.end && trace.split(answer.end, shown) },
     };
   }
   return out;

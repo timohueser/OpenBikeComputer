@@ -151,7 +151,7 @@ export async function startOrigin({ dir, sites, offline = false }) {
       const unchanged = answer.headers.etag && request.headers['if-none-match'] === answer.headers.etag;
       entry.status = unchanged ? 304 : answer.status;
       if (answer.missing) entry.state = 'missing';
-      await sleep(line.latency * (fresh ? 3 : 1) + (line.delays[family(entry)] ?? 0) + body.length / line.up * 1000);
+      await sleep(line.latency * (fresh ? 3 : 1) + (entry.method === 'OPTIONS' ? 0 : line.delays[family(entry)] ?? 0) + body.length / line.up * 1000);
       response.writeHead(entry.status, unchanged ? { etag: answer.headers.etag, 'cache-control': answer.headers['cache-control'] } : { ...answer.headers, 'content-length': answer.body.length });
       // One line for all answers: a piece waits until the pieces before it have passed.
       for (let at = 0; !unchanged && at < answer.body.length && !response.destroyed; at += 16384) {
