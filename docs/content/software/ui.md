@@ -22,9 +22,7 @@ and capabilities. Shared behavior reads those capabilities rather than matching 
 | `reader` | When the screen needs the streamed map at draw: never, always, or for articles, a photo, or POI data. |
 | `render_key` | Which set of facts a repaint of this screen depends on. |
 | `recess` | A drawer draws this screen again one shade down, instead of leaving it standing. |
-| `idle_exempt` | The idle-return timeout must never take this screen away. |
-| `ride_view` | A deliberate ride view: the idle timeout leaves it while a ride is tracked. |
-| `browse_exempt` | A deliberate browse view: the idle timeout does not return it to Home when no ride is tracked. |
+| `idle` | What the idle-return timeout does with the screen: `Way`, `Place` or `Stays`. |
 | `blocks_chords` | While it is on top, the device-wide drawer chords are refused. |
 | `blocks_escape` | While it is on top, the global Back-hold escape does not leave it. |
 
@@ -369,8 +367,14 @@ at the same progress in all three.
 Home opens the main menu, a route selection opens its overview, and Start opens Map on a clean ride
 stack. During a ride, Back cycles the riding views, a press pauses, and Back-hold reaches the main
 menu. Map Inspect is entered with a Select hold, and Back leaves Inspect before it changes views.
-Idle return removes abandoned chrome: it returns to Home when there is no ride, and to Map during
-one.
+Idle return removes abandoned chrome. Time without a press cannot tell a rider who reads from one
+who left, so each screen states what it is. A way (a menu, a settings page, a drawer) leaves after
+the timeout. A place (an article, a view, a result) is useful with no input. During a ride it
+stays while the rider stands and leaves once the bike moves. With no ride it leaves after a longer
+backstop, so a forgotten one does not hold the device awake. A ride view, Home, a card or a wait
+stays. The return pops only what the timeout takes, so a drawer closes to the screen under it and
+a menu returns to the view it was opened over. While a ride is paused, the pause page stands in
+for the ride views.
 
 ## Visual vocabulary
 
