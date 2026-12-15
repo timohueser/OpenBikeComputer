@@ -919,19 +919,7 @@ fn painter(recs: &[Rec], arms: u32, water: bool) -> f64 {
     nearest(&arm).or_else(|| nearest(&|_| true)).map_or(f64::NAN, |k| recs[k].z)
 }
 
-/// A cone's rise over metres d past the outline at slope s: rounded over the first `round_m`, so the
-/// slope meets the paved field with no crease and a boundary a few centimetres off the true arc meets
-/// it with no step.
-fn cone(s: f64, d: f64, p: &HeightRules) -> f64 {
-    let a = p.round_m;
-    if d < a {
-        s * d * d / (2.0 * a)
-    } else {
-        s * (d - a / 2.0)
-    }
-}
-
-/// The metres past the outline where a cone of slope s rises by `rise` (the inverse of `cone`): where
+/// The metres past the outline where a cone of slope s rises by `rise`: where
 /// a bank's cut reaches its rise on level ground, the bank top.
 pub(crate) fn cone_reach(s: f64, rise: f64, p: &HeightRules) -> f64 {
     let a = p.round_m;
@@ -945,23 +933,20 @@ pub(crate) fn cone_reach(s: f64, rise: f64, p: &HeightRules) -> f64 {
 }
 
 /// The no-room rule of a cone of slope s from a point of the outline that stands `need` above (a fill) or
-/// below (a cut) the plain terrain where the cone should meet it (NaN unknown): a cone that at its own
-/// slope does not meet the terrain where it starts to let go steepens up to the greatest slope `max`; the
-/// rest is a wall, up to `wall` high. Past that the face steepens on, as steep as the need asks: with no
-/// cap, it meets a cliff inside the run and the release has nothing left to take. A cone that starts
-/// `crest` metres past its edge has that much less run. The slope and the wall, both continuous in the
-/// need, so a need that runs on continuously along the outline gives a slope and a wall top with no step.
+/// below (a cut) the terrain at the start of release (NaN unknown). A wall takes the rise past the
+/// class limit up to its cap. Both slope and wall height vary continuously along the outline.
 fn fit(s: f64, max: f64, need: f64, wall: f64, p: &HeightRules, reach: f64, crest: f64) -> (f64, f64) {
-    let run = (run(reach, p) - crest).max(1e-3);
+    let run = (reach * (1.0 - p.fade_share) - crest).max(1e-3);
     let (s, max) = (s.min(p.face_max), max.min(p.face_max));
     if need.is_nan() {
         return (s, 0.0);
     }
-    let mut s = if need <= s * run { s } else { (need / run).min(max.max(s)) };
-    if need - s * run > wall {
-        s = (need - wall) / run;
-    }
-    (s, (need - s * run).clamp(0.0, wall))
+    // Size a wall with room for the steepest rounded face. The envelope rounds just
+    // the nominal slope, so the rest of the rise has the full run.
+    let half = 0.5 * p.round_m;
+    let limit = max.max(s);
+    let wall = (need - limit * (run - half)).clamp(0.0, wall);
+    (s.max((need - wall + s * half) / run), wall)
 }
 
 /// A value of an outline edge's ends at share f of it: linear between them, so two edges that share an end
@@ -978,11 +963,6 @@ fn at_share(v: [f64; 2], f: f64) -> f64 {
 /// The fill's need at share f of an outline edge: the paved height less the terrain where its cones let go.
 fn need_at(e: &Edge, f: f64) -> f64 {
     at_share([e.h[0] - e.t[0], e.h[1] - e.t[1]], f)
-}
-
-/// The metres over which a cone from its round foot should meet the terrain: up to where it lets go.
-fn run(reach: f64, p: &HeightRules) -> f64 {
-    (reach * (1.0 - p.fade_share) - p.round_m / 2.0).max(1e-3)
 }
 
 /// The toe and crest round's width in height for a cone pair of slopes sf (fill) and sc (cut) over
@@ -1042,6 +1022,7 @@ struct Edge {
     t: [f64; 2],
     grade: [f64; 2],
     turn: [f64; 2],
+    blend: bool,
 }
 
 impl Block<'_> {
@@ -1060,6 +1041,7 @@ impl Block<'_> {
             h: [f32w(w[4]), f32w(w[5])],
             t: [f32w(w[6]), f32w(w[7])],
             grade: [grade(w[3] >> 16), grade(w[8])],
+            blend: w[9] >> 16 != 0,
             turn: [turn(w[9]), turn(w[8] >> 16)],
         }
     }
@@ -1120,11 +1102,14 @@ fn edge_cone(
     }
 }
 
-/// How much the round of a cone of slope s at its foot (`cone`) holds it back at d metres from its
+/// How much the round of a cone of slope s at its foot holds it back at d metres from its
 /// outline. A line's envelope takes it once, at its nearest edge: a round in each edge's cone would let
 /// a neighbour edge up or down the outline's grade pass the foot's own height there.
-fn round_back(s: f64, d: f64, p: &HeightRules) -> f64 {
-    s * d - cone(s, d, p)
+fn round_back(s: f64, d: f64, radius: f64) -> f64 {
+    if d >= radius {
+        return s * radius * 0.5;
+    }
+    s * d * (1.0 - 0.5 * d / radius)
 }
 
 /// An outline edge's cone reaches this many frame units past its line into its paved face before it
@@ -1165,10 +1150,13 @@ fn groups(b: &Block, q: [f64; 2], p: &HeightRules) -> (Vec<Group>, bool) {
     let close = |at: Option<(Line, Group)>, out: &mut Vec<Group>| {
         let Some((ln, mut g)) = at.filter(|(_, g)| g.d.is_finite()) else { return };
         g.fade = release(g.d, ln.reach, p).0;
-        g.plain += round_back(ln.fill, g.d, p);
-        g.fill += round_back(ln.fill, (g.d - ln.crest).max(0.0), p);
-        g.cut -= round_back(ln.cut, g.d, p);
-        g.steep -= round_back(ln.steepest_cut(p), g.d, p);
+        g.plain += round_back(ln.fill, g.d, p.round_m);
+        g.fill += round_back(ln.fill, (g.d - ln.crest).max(0.0), p.round_m);
+        g.cut -= round_back(ln.cut, g.d, p.round_m);
+        // Without a wall the upper bound starts at the rim. Rounding it beyond the
+        // rim tolerance clips the neighbouring fill in a narrow gap.
+        let radius = if ln.wall { p.round_m } else { SIDE_UNITS * b.mpu };
+        g.steep -= round_back(ln.steepest_cut(p), g.d, radius);
         out.push(g);
     };
     for k in outline_items(b, q) {
@@ -1245,9 +1233,10 @@ fn groups(b: &Block, q: [f64; 2], p: &HeightRules) -> (Vec<Group>, bool) {
         g.fill = g.fill.max(fill - relax - inside);
         g.plain = g.plain.max(plain - relax - inside);
         g.cut = g.cut.min(cut + relax + inside);
-        // The highest cut toward the budget: a wall class's wall up to `wall_max_m` at its edge, then for
-        // every class a face at its steepest cut from the wall's top (from the edge where it has none).
-        let (steep, rise) = (ln.steepest_cut(p), ln.wall_max(p));
+        // The upper bound must reach the terrain before release so it cannot clip another bank.
+        // On shared pavement the arms must not raise a wall across the junction round.
+        let steep = ln.steepest_cut(p);
+        let rise = if e.blend { 0.0 } else { ln.wall_max(p) };
         let (ss, _) = fit(steep, steep, -need - rise, 0.0, p, ln.reach, 0.0);
         let cut = cone(rise, ss, -1.0, 0.0);
         g.steep = g.steep.min(cut + relax + inside);
@@ -1316,7 +1305,16 @@ fn slope(b: &Block, q: [f64; 2], t: f64, p: &HeightRules) -> (f64, Cause) {
     for k in 0..groups.len() {
         let (_, cut, steep, d) = at[k];
         let counted = || (0..groups.len()).filter(|&j| counts(&groups, j, k));
-        let (budget, held) = soft_top(&at, counted(), p);
+        let (mut budget, mut held) = soft_top(&at, counted(), p);
+        // At a confluence the neighbouring stream can hold this bank up to its
+        // waterline. Its dyke must never raise the other stream.
+        if groups[k].water {
+            for (j, g) in groups.iter().enumerate() {
+                if j != k && g.water && g.plain > budget {
+                    (budget, held) = (g.plain, Some(j));
+                }
+            }
+        }
         // Another line's rail bed counts with its fill less its wall cap: up to a wall high it gives the line no
         // wall, a higher one lifts its cut by the rest, on which the line stands as on its own wall. The rail
         // bed's own step stays the step of the line's cut.
@@ -1353,16 +1351,16 @@ fn slope(b: &Block, q: [f64; 2], t: f64, p: &HeightRules) -> (f64, Cause) {
             (hi, hi_by) = side;
         }
     }
-    // The round lifts the ground by up to a quarter of its width, so it narrows to 0 at the band's
-    // outer edge, over all of `MARGIN_M` (past which `slope_edge` is a bound, not a distance): a
-    // round that narrows over less drops its lift in a crease, and one that stays wide leaves a lip
-    // for the band fade.
+    // Taper the ground and its toe together over the outer half of the band.
+    // The sum of the distances to the two rims estimates its local width.
+    // Beyond MARGIN_M the outer edge is only a bound.
     let edge = slope_edge(b, q);
-    let toe = toe * smoothstep(edge / MARGIN_M);
+    let nearest = groups.iter().map(|g| g.d).fold(MARGIN_M, f64::min);
+    let fade = (0.5 * (edge + nearest)).min(MARGIN_M).max(p.band_fade_m);
+    let weight = smoothstep(edge / fade);
+    let toe = toe * weight;
     let g = smin(hi, smax(t, lo, toe), toe);
-    // The slope band's outer edge is the terrain's: the ground meets it there whatever the band's
-    // shape (corner rings, square ends at a structure).
-    let g = t + smoothstep(edge / p.band_fade_m) * (g - t);
+    let g = t + weight * (g - t);
     // The line that holds the ground is the bound that min(hi, max(t, lo)) takes before the rounds: a
     // round moves the ground toward the terrain by a few centimetres where the bounds nearly meet, and
     // must not move the cause with it. Ground that stands above the least cut stands on that cut's bank.

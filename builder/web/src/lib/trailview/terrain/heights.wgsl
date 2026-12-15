@@ -587,28 +587,20 @@ fn h_painter(hp: ptr<function, HPoint>, arms: u32, water: bool) -> f32 {
     return select(0.0, (*hp).recs[min(near, H_SLOTS - 1u)].z, near < H_SLOTS);
 }
 
-fn h_cone(s: f32, d: f32) -> f32 {
-    if (d < H.round) {
-        return s * d * d / (2.0 * H.round);
-    }
-    return s * (d - H.round * 0.5);
-}
-
 // The no-room rule of a cone of slope s from a point of the outline that stands `need` above (a fill) or
 // below (a cut) the plain terrain where the cone should meet it (`known`: whether it is known), with a wall up
 // to `wall` before the face steepens on as steep as the need asks, and `crest` metres less run, as
 // heights::fit: (the slope, the wall).
 fn h_fit(s: f32, most: f32, need: f32, known: bool, wall: f32, reach: f32, crest: f32) -> vec2f {
-    let run = max(max(reach * (1.0 - H.fade_share) - H.round * 0.5, 1e-3) - crest, 1e-3);
+    let run = max(reach * (1.0 - H.fade_share) - crest, 1e-3);
     let s0 = min(s, H.face_max);
     if (!known) {
         return vec2f(s0, 0.0);
     }
-    var sc = select(min(need / run, max(min(most, H.face_max), s0)), s0, need <= s0 * run);
-    if (need - sc * run > wall) {
-        sc = (need - wall) / run;
-    }
-    return vec2f(sc, clamp(need - sc * run, 0.0, wall));
+    let half = H.round * 0.5;
+    let limit = max(s0, min(most, H.face_max));
+    let height = clamp(need - limit * (run - half), 0.0, wall);
+    return vec2f(max(s0, (need - height + s0 * half) / run), height);
 }
 
 // A value of an outline edge's ends at share f of it (`known`: which ends know it), linear between them; an
@@ -658,8 +650,11 @@ fn h_edge_cone(along: f32, out: f32, len: f32, top: vec2f, s: f32, sign: f32, fa
 }
 
 // How much the round of a cone of slope s at its foot holds it back at d metres, as heights::round_back.
-fn h_round_back(s: f32, d: f32) -> f32 {
-    return s * d - h_cone(s, d);
+fn h_round_back(s: f32, d: f32, radius: f32) -> f32 {
+    if (d >= radius) {
+        return s * radius * 0.5;
+    }
+    return s * d * (1.0 - 0.5 * d / radius);
 }
 
 // The toe and crest round's width in height, as heights::span_k.
@@ -736,16 +731,17 @@ fn h_group_before(a: HGroup, b: HGroup) -> bool {
 
 // A line's group ends, as heights::groups: its round at the foot taken once at its distance, then in
 // the painter's order among the first H_SLOTS.
-fn h_close(gs: ptr<function, HGroups>, g0: HGroup, ln: HLine) {
+fn h_close(gs: ptr<function, HGroups>, g0: HGroup, ln: HLine, mpu: f32) {
     if (g0.d >= H_BIG * 0.5) {
         return;
     }
     var g = g0;
     g.fade = h_release(g.d, ln.reach).x;
-    g.plain += h_round_back(ln.fill, g.d);
-    g.fill += h_round_back(ln.fill, max(g.d - ln.crest, 0.0));
-    g.cut -= h_round_back(ln.cut, g.d);
-    g.steep -= h_round_back(min(max(ln.cut_max, ln.cut), H.face_max), g.d);
+    g.plain += h_round_back(ln.fill, g.d, H.round);
+    g.fill += h_round_back(ln.fill, max(g.d - ln.crest, 0.0), H.round);
+    g.cut -= h_round_back(ln.cut, g.d, H.round);
+    let radius = select(H_SIDE_UNITS * mpu, H.round, (ln.rank & H_WALL) != 0u);
+    g.steep -= h_round_back(min(max(ln.cut_max, ln.cut), H.face_max), g.d, radius);
     if ((*gs).n == H_SLOTS) {
         if (!h_group_before(g, (*gs).g[H_SLOTS - 1u])) {
             return;
@@ -787,7 +783,7 @@ fn h_groups(block: u32, q: vec2f, mpu: f32) -> HGroups {
             line = mw(e + 3u) & 0xffffu;
         }
         if (line != g.line && g.line != M_NONE) {
-            h_close(&gs, g, ln);
+            h_close(&gs, g, ln, mpu);
         }
         if (k > n) {
             break;
@@ -849,8 +845,9 @@ fn h_groups(block: u32, q: vec2f, mpu: f32) -> HGroups {
         // The highest cut toward the budget: a wall class's wall up to wall_max at its edge, then a face
         // at the steepest cut from the wall's top.
         let steep = min(max(ln.cut_max, ln.cut), H.face_max);
-        let s = h_fit(steep, steep, -need - wall, any(known), 0.0, ln.reach, 0.0);
-        g.steep = min(g.steep, h_edge_cone(along, out, len, h + wall, s.x, -1.0, fan, H.face_max, 0.0) + fr.y + inside);
+        let rise = select(wall, 0.0, mw(e + 9u) >> 16u != 0u);
+        let s = h_fit(steep, steep, -need - rise, any(known), 0.0, ln.reach, 0.0);
+        g.steep = min(g.steep, h_edge_cone(along, out, len, h + rise, s.x, -1.0, fan, H.face_max, 0.0) + fr.y + inside);
     }
     return gs;
 }
@@ -870,12 +867,14 @@ fn h_slope(block: u32, q: vec2f, mpu: f32, t: f32) -> f32 {
     var dists: array<f32, H_SLOTS>;
     var toe = H.toe_max;
     var roads = 0u;
+    var nearest = M_MARGIN;
     for (var k = 0u; k < n; k++) {
         let g = gs.g[k];
         let kq = h_soft_min(g.toe, g.cut - g.fill);
         toe = min(toe, kq + g.fade * (H.toe_max - kq));
         fills[k] = g.fill;
         dists[k] = g.d;
+        nearest = min(nearest, g.d);
         roads |= select(1u << k, 0u, (g.rank & (H_RAIL | H_WATER)) != 0u);
     }
     // Round k = n takes the soft greatest fill of all lines, so that h_soft_top has one call (see h_region).
@@ -891,6 +890,9 @@ fn h_slope(block: u32, q: vec2f, mpu: f32, t: f32) -> f32 {
         let g = gs.g[k];
         // Another line's rail bed counts with its fill less its wall cap, as heights::slope.
         for (var j = 0u; j < n; j++) {
+            if (j != k && (g.rank & gs.g[j].rank & H_WATER) != 0u) {
+                budget = max(budget, gs.g[j].plain);
+            }
             if (j != k && (gs.g[j].rank & H_RAIL) != 0u) {
                 budget = max(budget, fills[j] - select(0.0, H.wall_max, (gs.g[j].rank & H_WALL) != 0u));
             }
@@ -906,8 +908,10 @@ fn h_slope(block: u32, q: vec2f, mpu: f32, t: f32) -> f32 {
         hi = min(hi, max(h_smax(g.cut, lift, w), min(g.plain, g.steep)));
     }
     let edge = h_slope_edge(block, q, mpu);
-    let k = toe * h_smooth(edge / M_MARGIN);
-    return t + h_smooth(edge / H.band_fade) * (h_smin(hi, h_smax(t, lo, k), k) - t);
+    let fade = max(H.band_fade, min(0.5 * (edge + nearest), M_MARGIN));
+    let weight = h_smooth(edge / fade);
+    let k = toe * weight;
+    return t + weight * (h_smin(hi, h_smax(t, lo, k), k) - t);
 }
 
 // The records that region `id` relates as its junction's arms, a bit each, as heights::arms_of.

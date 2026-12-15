@@ -475,12 +475,12 @@ fn outline_edges<'a>(
     };
     // Whole-unit middles, the same in every cell.
     let mid = |p: P, q: P| [(p[0] + q[0]).div_euclid(2), (p[1] + q[1]).div_euclid(2)];
-    // The rims' edges with a height at both ends: ends, host, paved heights, whether its face is a slab.
-    let mut edges: Vec<(P, P, u32, [f64; 2], bool)> = Vec::with_capacity(rims.len());
+    // The rims' edges with a height at both ends: ends, host, paved heights, its face's height rule.
+    let mut edges: Vec<(P, P, u32, [f64; 2], u32)> = Vec::with_capacity(rims.len());
     let cell = f64::from(CELL_UNITS as i32);
     for &(a, b, id) in rims.iter().filter(|(a, b, _)| a != b) {
         let material = label(words, id)[2];
-        let slab = label(words, id)[0] & 0xff == Surface::Sidewalk as u32;
+        let rule = label(words, id)[0] >> 24;
         let cuts = bin_cuts(a, b);
         for (&r0, &r1) in cuts.iter().zip(&cuts[1..]) {
             // The middle is the first point that the split reads.
@@ -525,7 +525,7 @@ fn outline_edges<'a>(
             for w in pieces.windows(2) {
                 if let ((p, Some(hp)), (q, Some(hq))) = (w[0], w[1]) {
                     if p != q {
-                        edges.push((p, q, host, [hp.h, hq.h], slab));
+                        edges.push((p, q, host, [hp.h, hq.h], rule));
                     }
                 }
             }
@@ -546,7 +546,8 @@ fn outline_edges<'a>(
     let lower = |k: usize, x: P, h: f64| {
         let meet = at.range((x, 0, false)..=(x, u32::MAX, true));
         let mut ends = meet.flat_map(|(key, v)| v.iter().map(move |&j| (j, usize::from(!key.2))));
-        edges[k].4 && ends.any(|(j, n)| j != k && edges[j].3[n] < h - heights::check::STEP_M)
+        edges[k].4 == HeightRule::KerbOffset as u32
+            && ends.any(|(j, n)| j != k && edges[j].3[n] < h - heights::check::STEP_M)
     };
     let dir = |k: usize| [f64::from(edges[k].1[0] - edges[k].0[0]), f64::from(edges[k].1[1] - edges[k].0[1])];
     let turn = |from: [f64; 2], to: [f64; 2]| {
@@ -555,7 +556,8 @@ fn outline_edges<'a>(
     };
     let (none, back) = (u32::from(i16::MIN as u16), u32::from(-(TURN_STEPS as i16) as u16));
     let mut out = Vec::with_capacity(EDGE * edges.len());
-    for (k, &(p, q, host, h, _)) in edges.iter().enumerate() {
+    for (k, &(p, q, host, h, rule)) in edges.iter().enumerate() {
+        let blend = rule == HeightRule::Blend as u32;
         let one = |key: (P, u32, bool), h: f64| {
             let there = |j: usize| edges[j].3[usize::from(!key.2)];
             at.get(&key).filter(|v| v.len() == 1).map(|v| v[0]).filter(|&j| f(there(j)) == f(h))
@@ -574,7 +576,7 @@ fn outline_edges<'a>(
         crate::probe::field(crate::probe::Field::Line, host as usize);
         assert!(host < 1 << 16, "a cell's record lines overflow an outline edge's half word");
         out.extend([p[0] as u32, p[1] as u32, d[0] | d[1] << 16, host | grade(gp) << 16]);
-        out.extend([f(h[0]), f(h[1]), f(tp), f(tq), grade(gq) | turn_b << 16, turn_a]);
+        out.extend([f(h[0]), f(h[1]), f(tp), f(tq), grade(gq) | turn_b << 16, turn_a | (u32::from(blend) << 16)]);
     }
     out
 }

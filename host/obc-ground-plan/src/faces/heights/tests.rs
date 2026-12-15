@@ -535,6 +535,19 @@ fn surface_at(c: &Built, m: [f64; 2]) -> Option<u32> {
 }
 
 #[test]
+fn a_deep_bank_meets_the_terrain_at_release_with_only_the_nominal_slope_rounded() {
+    let p = &Rules::embedded().plan.heights;
+    let (reach, crest, slope, limit) = (4.0, 0.6, 1.2, 2.0);
+    let d = reach * (1.0 - p.fade_share);
+    let at = |s: f64| s * (d - crest) - super::round_back(slope, d - crest, p.round_m);
+    for wanted in [limit, limit + 1.0] {
+        let (s, wall) = super::fit(slope, limit, at(wanted), 0.0, p, reach, crest);
+        assert_eq!(wall, 0.0);
+        assert!((s - wanted).abs() < 1e-9, "{s} at {wanted}");
+    }
+}
+
+#[test]
 fn a_stream_across_a_slope_lies_level_with_a_bank_to_its_rise_and_a_dyke_where_the_terrain_is_lower() {
     // Terrain rising 0.3 per metre to the south, a stream east to west at the terrain of its line: the
     // north bank's terrain lies under the rise (W + 0.4 m), the south bank's rises over it.
