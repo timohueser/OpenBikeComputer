@@ -3,7 +3,7 @@
     import RouteMap from './RouteMap.svelte';
     import Cover from '../../lib/covers/Cover.svelte';
     import CoverPicture from '../../lib/covers/CoverPicture.svelte';
-    import { HEIGHT, settled, wantCover, WIDTH } from '../../lib/covers/job';
+    import { coverKey, HEIGHT, settled, wantCover, WIDTH } from '../../lib/covers/job';
     import type { CoverPoints, CoverRecord, Summary } from '../../lib/library/records';
     import type { Library } from '../../lib/library/store';
     import { creditsWith } from '../../lib/planner/map-setup';
@@ -74,7 +74,7 @@
     $effect(() => {
         const target = id;
         if (!library || target === undefined) return;
-        let revision = 0, pending = true;
+        let revision = 0, checked: string | undefined;
         [cover, swapped] = [undefined, false];
         const load = async () => {
             const run = ++revision;
@@ -82,8 +82,10 @@
             if (run !== revision) return;
             cover = stored;
             // Also the cover of an earlier line, which shows until the new one arrives.
-            if (!pending || !item?.summary) return;
-            pending = false;
+            if (!item?.summary) return;
+            const key = coverKey(item);
+            if (key === checked) return;
+            checked = key;
             if (!settled(item, stored)) wantCover(target, 'page');
         };
         void load();

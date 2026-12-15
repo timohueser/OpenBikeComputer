@@ -53,7 +53,7 @@
         item = shown = photo = undefined;
         credits = [];
         pictureDark = undefined;
-        let revision = 0, pending = true;
+        let revision = 0, checked: string | undefined;
         const load = async () => {
             const run = ++revision;
             const dark = place !== 'page' && untrack(() => appearance.dark);
@@ -65,11 +65,13 @@
             [item, shown, photo] = [nextItem, from && bitmap && { bitmap, points: from.points, summary: from.summary }, chosen && URL.createObjectURL(chosen.image)];
             credits = shown ? from?.credits ?? [] : [];
             pictureDark = place !== 'page' && !chosen && !nextCover?.image ? dark : undefined;
-            if (!pending || !nextItem?.summary) return;
-            pending = false;
+            if (!nextItem?.summary) return;
+            const key = coverKey(nextItem);
+            if (key === checked) return;
+            checked = key;
             if (!settled(nextItem, nextCover) || (place === 'card' && wantsPicture(nextItem, nextCover, dark))) wantCover(target, place);
         };
-        reload = () => { pending = true; void load(); };
+        reload = () => { checked = undefined; void load(); };
         void load();
         const stop = library.onChange((store, key) => { if (key === target && store !== 'state') void load(); }, true);
         return () => { revision++; stop(); };

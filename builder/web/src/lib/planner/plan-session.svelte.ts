@@ -90,8 +90,9 @@ export class PlanSession {
     stored = $state(false);
     /** The library has opened, or failed to open. */
     ready = $state(false);
-    /** A library action runs. */
-    busy = $state(false);
+    /** A download can finish while another library action is still running. */
+    private actions = $state(0);
+    readonly busy = $derived(this.actions > 0);
     saveError = $state('');
     plans = $state.raw<RouteListing[]>([]);
     private listing?: Promise<void>;
@@ -99,7 +100,9 @@ export class PlanSession {
     private following = 0;
     /** Records of the library that are not valid plans; `plans` leaves them out. */
     unreadable = $state(0);
-    libraryError = $state('');
+    private actionError = $state('');
+    private listError = $state('');
+    readonly libraryError = $derived(this.actionError || this.listError);
     /** GPX files read and waiting for the rider to keep their lines or plan them on roads. */
     gpxLines = $state.raw<ImportedLine[] | null>(null);
     routeError = $state('');
@@ -310,6 +313,7 @@ export class PlanSession {
     /** The shell keeps the planner mounted even after the rider leaves it. */
     closeList(): void {
         this.listing = undefined;
+        this.listError = '';
         this.plans = [];
         this.unreadable = 0;
     }
@@ -573,16 +577,16 @@ export class PlanSession {
 
     /** Runs a library action; its error shows in `libraryError`. True when it completed and was not cancelled. */
     private async act(work: (library: Library) => Promise<boolean | void>): Promise<boolean> {
-        this.busy = true;
-        this.libraryError = '';
+        this.actions++;
+        this.actionError = '';
         try {
             if (!this.library) throw new Error('Browser storage is unavailable. Download the plan file to keep your route.');
             await this.saving;
             return await work(this.library) !== false;
         } catch (error) {
-            this.libraryError = storageError(error);
+            this.actionError = storageError(error);
             return false;
-        } finally { this.busy = false; }
+        } finally { this.actions--; }
     }
 
     /** Stores a route that the rider adds, such as an import or a copy, and opens it. */
@@ -605,7 +609,8 @@ export class PlanSession {
             if (read !== this.listing) return;
             this.plans = routes.filter(route => route.plan).sort((a, b) => b.updatedAt - a.updatedAt);
             this.unreadable = unreadable.length;
-        }).catch(error => { if (read === this.listing) this.libraryError = storageError(error); });
+            this.listError = '';
+        }).catch(error => { if (read === this.listing) this.listError = storageError(error); });
     }
 
     private async storedPlan(library: Library, id: string): Promise<Plan> {

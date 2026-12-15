@@ -231,6 +231,30 @@ describe('plan session', () => {
         session.close();
     });
 
+    it('keeps the picker busy across a download and clears only a recovered list error', async () => {
+        const session = new PlanSession(), library = new Library(new IDBFactory());
+        await session.start(library);
+        const route = await library.saveRoute(newPlan(emptyTrip(), 'Lake'));
+        const list = vi.spyOn(library, 'routeList').mockRejectedValueOnce(new Error('Read failed'));
+        expect(await session.listPlans()).toBe(false);
+        expect(session.libraryError).toBeTruthy();
+        await library.renameRoute(route.id, 'Hill');
+        await vi.waitFor(() => expect(session.libraryError).toBe(''));
+        let release!: () => void;
+        const snapshot = await library.routeList();
+        list.mockImplementationOnce(() => new Promise(resolve => release = () => resolve(snapshot)));
+        const reading = session.listPlans();
+        await vi.waitFor(() => expect(release).toBeDefined());
+        session.download({ id: 'missing' });
+        await vi.waitFor(() => expect(session.libraryError).toContain('deleted'));
+        expect(session.busy).toBe(true);
+        release();
+        await reading;
+        expect(session.busy).toBe(false);
+        expect(session.libraryError).toContain('deleted');
+        session.close();
+    });
+
     it('duplicates a plan that is not open with its summary', async () => {
         service();
         const session = new PlanSession();
