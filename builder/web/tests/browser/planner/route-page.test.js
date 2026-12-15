@@ -147,9 +147,9 @@ test('the cover shows whole with the map beside it, and with the map in its corn
   await page.goto('/planner.html?cover=none');
   await page.waitForFunction(() => window.coverTest);
   await page.evaluate(async ({ image, summary, points }) => {
-    const { library, lineKey } = window.coverTest;
+    const { library, coverKey } = window.coverTest;
     const route = await library.saveRoute({ id: 'covered', name: 'Covered', updatedAt: 0, trip: {}, summary });
-    await library.saveCover({ id: 'covered', lineKey: lineKey(route), state: 'done', tries: 0, image: new Blob([new Uint8Array(image)], { type: 'image/webp' }),
+    await library.saveCover({ id: 'covered', lineKey: coverKey(route), state: 'done', tries: 0, image: new Blob([new Uint8Array(image)], { type: 'image/webp' }),
       points: { x: Float32Array.from(points.x), y: Float32Array.from(points.y), eye: Uint8Array.from(points.eye) } });
   }, { image, summary, points });
 

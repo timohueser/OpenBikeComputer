@@ -1,8 +1,8 @@
 import { mount } from 'svelte';
 import './styles/tokens.css';
 import '../../../docs/assets/parts.css';
-import { startCoverJob } from './lib/covers/job';
-import { lineKey, sentKey } from './lib/library/summary';
+import { coverKey, startCoverJob } from './lib/covers/job';
+import { sentKey } from './lib/library/summary';
 import { Library } from './lib/library/store';
 import { setLook } from './lib/theme.svelte';
 
@@ -11,7 +11,7 @@ const search = new URLSearchParams(location.search), cover = search.get('cover')
 if (cover !== null) {
     // The page of the browser test of a cover; the test fills the library through `window.coverTest`.
     const library = new Library();
-    Object.assign(window, { coverTest: { library, lineKey, sentKey, startCoverJob: () => startCoverJob(library), setLook } });
+    Object.assign(window, { coverTest: { library, coverKey, sentKey, startCoverJob: () => startCoverJob(library), setLook } });
     void import('./lib/covers/CoverPage.svelte').then(({ default: CoverPage }) => mount(CoverPage, { target, props: { library, id: cover } }));
 } else {
     // The dev server and the build of the browser tests can put a pretend device on the cable; another build drops this branch.

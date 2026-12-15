@@ -347,8 +347,8 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
   await page.goto('/planner.html?cover=none');
   await page.waitForFunction(() => window.coverTest);
   await page.evaluate(async ({ image, points }) => {
-    const { library, lineKey } = window.coverTest;
-    await library.saveCover({ id: 'two', lineKey: lineKey(await library.item('two')), state: 'done', tries: 0, image: new Blob([new Uint8Array(image)], { type: 'image/webp' }),
+    const { library, coverKey } = window.coverTest;
+    await library.saveCover({ id: 'two', lineKey: coverKey(await library.item('two')), state: 'done', tries: 0, image: new Blob([new Uint8Array(image)], { type: 'image/webp' }),
       points: { x: Float32Array.from(points.x), y: Float32Array.from(points.y), eye: Uint8Array.from(points.eye) } });
   }, { image, points });
   await page.setViewportSize({ width: 390, height: 900 });
