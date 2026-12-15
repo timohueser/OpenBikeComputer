@@ -91,14 +91,3 @@ async function encode(colour: ImageData): Promise<Blob> {
     const webp = await canvas.convertToBlob({ type: 'image/webp', quality: QUALITY });
     return webp.type === 'image/webp' ? webp : canvas.convertToBlob({ type: 'image/jpeg', quality: QUALITY });
 }
-
-/**
- * Whether this browser renders stills on a GPU: false with no adapter, and with a software adapter,
- * whose still takes minutes. `software` lets a script render on one.
- */
-export async function canRenderStills({ software = false } = {}): Promise<boolean> {
-    const adapter = await navigator.gpu?.requestAdapter();
-    if (!adapter) return false;
-    const { isFallbackAdapter, vendor, architecture, description } = adapter.info;
-    return software || !(isFallbackAdapter || /swiftshader/i.test(`${vendor} ${architecture} ${description}`));
-}

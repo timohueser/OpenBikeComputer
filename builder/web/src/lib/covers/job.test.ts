@@ -7,6 +7,12 @@ import { lineKey } from '../library/summary';
 import { coverKey, startCoverJob, wantCover, type Renderer } from './job';
 import type { MapPictureMaker, MapPictureResult } from './map-picture';
 
+// The engine and the still code: the job's own TrailView loads them only for a hardware adapter.
+const loadTrailView = vi.hoisted(() => vi.fn(() => new Promise<never>(() => {})));
+vi.mock('../planner/trailview', () => ({ loadTrailView }));
+vi.mock('../trailview/still', () => ({}));
+vi.mock('../trailview/still-view', () => ({}));
+
 const route = (id: string, name = id, line = [8.38, 46.82, 8.42, 46.81]): RouteRecord => ({
     id, name, updatedAt: Date.UTC(2026, 7, 15), trip: {},
     summary: { line, heights: [null, null], bounds: [8.38, 46.81, 8.42, 46.82], lengthM: 3000, climbM: 0, highestM: null, seconds: 600, bike: 'road', days: 1 },
@@ -25,7 +31,6 @@ function fake() {
     const listeners = new Set<() => void>();
     let open = false;
     const renderer: Renderer = {
-        canRender: async () => true,
         view: async (_, when) => ({ lat: 46.8, lon: 8.4, heading: 0, pitch: -30, mode: 'fly', height: 3000, debug: 'off', plan: 'off', ...when }),
         still: (job, signal) => new Promise((resolve, reject) => {
             stills.push({ job, resolve, reject });
@@ -465,10 +470,9 @@ describe('the map picture', () => {
         expect((await library.cover('a'))?.map).toBeUndefined();
     });
 
-    it('comes with a software renderer, which loads one time', async () => {
+    it('asks for the renderer one time, and with none makes map pictures', async () => {
         await saved('a', 'b');
-        const { renderer, stills } = fake(), { maker, calls } = fakePicture(), load = vi.fn(async () => renderer);
-        renderer.canRender = async () => false;
+        const { maker, calls } = fakePicture(), load = vi.fn(async () => undefined);
         stops.push(startCoverJob(library, load, async () => maker));
         wantCover('a', 'card');
         await settle();
@@ -476,7 +480,21 @@ describe('the map picture', () => {
         await settle();
         wantCover('b', 'card');
         await settle();
-        expect([load.mock.calls.length, stills.length, calls.length]).toEqual([1, 0, 2]);
+        expect([load.mock.calls.length, calls.length]).toEqual([1, 2]);
+    });
+
+    it('loads the engine only after the adapter is a hardware one', async () => {
+        for (const [isFallbackAdapter, loads] of [[true, 0], [false, 1]] as const) {
+            await saved('a');
+            loadTrailView.mockClear();
+            const requestAdapter = vi.fn(async () => ({ info: { isFallbackAdapter, vendor: '', architecture: '', description: '' } }));
+            (navigator as { gpu?: object }).gpu = { requestAdapter };
+            const stop = startCoverJob(library, undefined, async () => fakePicture().maker);
+            wantCover('a', 'card');
+            await settle();
+            stop();
+            expect([requestAdapter.mock.calls.length, loadTrailView.mock.calls.length]).toEqual([1, loads]);
+        }
     });
 
     it('counts no try when its code fails to load', async () => {
