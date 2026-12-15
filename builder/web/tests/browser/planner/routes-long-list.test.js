@@ -40,6 +40,13 @@ function plan(r, lat) {
     summary: { line: [8, lat, 8.2, lat], heights: [400, 409], bounds: [8, lat, 8.2, lat], lengthM: 15_000, climbM: 50, highestM: 409, seconds: 3600, bike: 'road', days: 1 } };
 }
 
+/** A track of one day on a line at `lat`. Tracks on one line make a group. */
+function track(r, lat) {
+  const start = 1_700_000_000 + r * 86_400;
+  return { key: new Date(start * 1000).toISOString().replace(/[-:]|\.\d+/g, ''), name: `Track ${r}`, source: 'file', format: 'gpx', maxHr: null, ftp: null,
+    summary: { line: [8, lat, 8.2, lat], heights: [400, 409], bounds: [8, lat, 8.2, lat], lengthM: 15_000, climbM: 50, highestM: 409, seconds: 3600, bike: 'road', start, movingS: 3600 } };
+}
+
 async function seed(context, fill, values) {
   const page = await context.newPage();
   await stubHosts(page);
@@ -212,13 +219,84 @@ test('a long list of routes draws the rows near its view, and scrolling, the key
   expect(errors).toEqual([]);
 });
 
+test('Back from the page of a route or of a track brings the list to the place where the rider left it', async ({ context, page }) => {
+  // The twelve newest tracks share a line, so they make one group at the start of the list once the groups are found.
+  const tracks = Array.from({ length: 123 }, (_, r) => track(r, r > 110 ? 48.5 : 48 + r * 0.002));
+  await seed(context, async ({ plans, tracks }) => {
+    for (const plan of plans) await window.coverTest.library.addRoute(plan);
+    for (const track of tracks) await window.coverTest.library.addRide(track, new Blob(['track']));
+  }, { plans: Array.from({ length: COUNT }, (_, r) => plan(r, 48)), tracks });
+  await stubHosts(page);
+  await page.goto('/planner.html#/routes');
+  const list = page.locator('.list ul'), rows = list.locator('.row');
+  await expect(rows.first()).toContainText(`Plan ${COUNT - 1}`);
+  /** The first row that the view shows or cuts, and where it starts under the top of the view. */
+  const place = () => list.evaluate(node => {
+    const top = node.getBoundingClientRect().top, row = [...node.querySelectorAll(':scope > [data-id]')].find(row => row.getBoundingClientRect().bottom > top);
+    return { key: row.dataset.id, top: row.getBoundingClientRect().top - top };
+  });
+  /** Waits until the list is at the place `left`, to the pixel that the scroll position rounds to, and stays there when
+   * the rows over the view get their real heights. */
+  async function isAt(left) {
+    const there = async () => { const now = await place(); return now.key === left.key && Math.abs(now.top - left.top) <= 1; };
+    await expect.poll(there).toBe(true);
+    await frames(page);
+    expect(await there()).toBe(true);
+    expect((await drawn(page)).filled).toBe(true);
+  }
+  /** Opens the card of the row after the row of `key`, which is whole in the view, and from the card the page of the
+   * row, and comes back. */
+  async function awayAndBack(key) {
+    await list.locator(`:scope > [data-id="${key}"] + li .row`).click();
+    await page.locator('.selected').getByRole('region').getByRole('link').first().click({ force: true });
+    await expect(page).toHaveURL(/#\/(route|track)\/\w+$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/#\/routes/);
+  }
+
+  // Far down, over rows of two heights that the list never drew, and with the first row cut by the view.
+  await scrollList(page, 15_040);
+  await frames(page);
+  let left = await place();
+  expect(left.top).toBeLessThan(0);
+  expect(left.key).toMatch(/^r1\d\d$/);
+
+  // A search that keeps this row keeps it in its place, and so does the end of the search.
+  const search = page.getByRole('searchbox');
+  await search.fill('Plan 1');
+  await expect(page.locator('.foot')).toContainText(`111 of ${COUNT} routes`);
+  await isAt(left);
+  await search.fill('');
+  await expect(page.locator('.foot')).toContainText(`${COUNT} routes`);
+  await isAt(left);
+
+  await awayAndBack(left.key);
+  await isAt(left);
+
+  // A list at its top comes back at its top.
+  await scrollList(page, 0);
+  await frames(page);
+  await awayAndBack(`r${COUNT - 1}`);
+  await expect(rows.first()).toContainText(`Plan ${COUNT - 1}`);
+  await frames(page);
+  expect(await list.evaluate(node => node.scrollTop)).toBe(0);
+
+  // The tracks: the list has its place again after it found the group, which takes eleven rows from over the view.
+  await page.getByRole('tab', { name: 'Recorded 123' }).click();
+  await expect.poll(async () => (await drawn(page)).of).toEqual([112]);
+  await scrollList(page, 6000);
+  await frames(page);
+  left = await place();
+  expect(left.key).toMatch(/^ride:/);
+  await awayAndBack(left.key);
+  await expect(rows.first()).toBeVisible();
+  await expect.poll(async () => (await drawn(page)).of).toEqual([112]);
+  await isAt(left);
+});
+
 test('a long list of tracks on a phone: the rows near the view, a group at its end, and Undo', async ({ context, page }) => {
   // One track a day on its own line, and before them three tracks on one line, which make a group at the end of the list.
-  const tracks = Array.from({ length: 123 }, (_, r) => {
-    const start = 1_700_000_000 + r * 86_400, lat = 48 + Math.max(0, r - 2) * 0.002;
-    return { key: new Date(start * 1000).toISOString().replace(/[-:]|\.\d+/g, ''), name: `Track ${r}`, source: 'file', format: 'gpx', maxHr: null, ftp: null,
-      summary: { line: [8, lat, 8.2, lat], heights: [400, 409], bounds: [8, lat, 8.2, lat], lengthM: 15_000, climbM: 50, highestM: 409, seconds: 3600, bike: 'road', start, movingS: 3600 } };
-  });
+  const tracks = Array.from({ length: 123 }, (_, r) => track(r, 48 + Math.max(0, r - 2) * 0.002));
   await seed(context, async tracks => { for (const track of tracks) await window.coverTest.library.addRide(track, new Blob(['track'])); }, tracks);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

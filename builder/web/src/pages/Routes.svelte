@@ -28,11 +28,12 @@
     import Statistics from './routes/Statistics.svelte';
     import WindowedList from './routes/WindowedList.svelte';
     import { deviceState, type DeviceState } from './routes/state';
+    import type { Place } from './routes/window';
 
     let { library }: { library: Library; active: boolean } = $props();
 
     /** A page that sends the rider here can give the search to start with. */
-    const search = () => history.state?.search as { chips?: ChipValues; text?: string } | undefined;
+    const search = () => history.state?.search as { chips?: ChipValues; text?: string; place?: Place } | undefined;
     const READ_AFTER_MS = 200;
     const BADGES: Record<DeviceState, string> = { waiting: 'Waits', sent: 'On the device', changed: 'Changed' };
     const KEYS = { planned: ['bike', 'place', 'length', 'climb', 'days'], ridden: ['place', 'year', 'bike', 'length'] } as const;
@@ -49,7 +50,9 @@
     let deleted = $state.raw(handed.entry);
     handed.entry = undefined;
     /** The list of the open tab, which draws only the rows near its view: `show` brings a row and gives it. */
-    let rowList = $state<{ show: (key: string) => Promise<HTMLElement | undefined> }>();
+    let rowList = $state<{ show: (key: string, top?: number) => Promise<HTMLElement | undefined> }>();
+    /** Where the list is, and where the rider left it in this entry of the history. */
+    let place = $state.raw<Place>(), start = $state.raw(search()?.place);
     const lineId = $props.id();
 
     /** The view of the address. The page keeps it while the address goes to another page. */
@@ -105,11 +108,11 @@
         if (router.route !== 'routes' || next === untrack(() => ridden)) return;
         reading?.abort();
         ridden = next;
-        untrack(() => { [chips, text, selected, opened, deleted] = [search()?.chips ?? {}, search()?.text ?? '', undefined, undefined, undefined]; });
+        untrack(() => { [chips, text, place, start, selected, opened, deleted] = [search()?.chips ?? {}, search()?.text ?? '', undefined, search()?.place, undefined, undefined, undefined]; });
     });
 
-    // Back from another page brings the search again.
-    const keep = keepInHistory('search', () => ({ chips, text }));
+    // Back from another page brings the search and the place of the list again.
+    const keep = keepInHistory('search', () => ({ chips, text, place }));
 
     const failed = (reason: unknown) => { failure = reason instanceof Error ? reason.message : String(reason); };
     // Only the recorded list and the run count on a selected plan need the tracks.
@@ -145,6 +148,14 @@
             if (!abort.signal.aborted) { grouped = next; grouping = false; }
         }, reason => { if (!abort.signal.aborted) failed(reason); });
         return () => abort.abort();
+    });
+    // Back brings the list to the place where the rider left it, once the list has all its rows, unless the rider
+    // scrolled it by then. This effect comes after the one that finds the groups: `grouping` is of the tracks read.
+    $effect(() => {
+        if (!start || !rowList || (ridden && (!records || grouping))) return;
+        const { key, top } = start;
+        start = undefined;
+        if (!untrack(() => place)) void rowList.show(key, top);
     });
 
     let revision = 0, routesChanged = true, ridesChanged = true, apartChanged = false;
@@ -299,7 +310,7 @@
                 </p>
             {/if}
             {#if ridden}
-                <WindowedList bind:this={rowList} rows={listRows} keyOf={rowKey} current={selected} empty="No track matches. Remove a chip or change the text.">
+                <WindowedList bind:this={rowList} bind:place rows={listRows} keyOf={rowKey} current={selected} empty="No track matches. Remove a chip or change the text.">
                     {#snippet row(row: Row)}
                         {@const first = row.rides[0]}
                         {@const key = rowKey(row)}
@@ -313,7 +324,7 @@
                     {/snippet}
                 </WindowedList>
             {:else}
-                <WindowedList bind:this={rowList} rows={shown} keyOf={item => item.id} current={selected} empty="No route matches. Remove a chip or change the text.">
+                <WindowedList bind:this={rowList} bind:place rows={shown} keyOf={item => item.id} current={selected} empty="No route matches. Remove a chip or change the text.">
                     {#snippet row(item: Item)}
                         {@const state = states.get(item.id)}
                         {@const summary = item.kind === 'route' && item.summary}

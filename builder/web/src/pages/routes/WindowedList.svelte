@@ -1,16 +1,19 @@
 <!-- A long list that draws only the rows in its view and a few around them, so that its work follows the view and not the
      length of the list. A row that is not drawn leaves its height, and each drawn row tells its place in the whole list.
      The two ends of the list, the selected row, and the row with the focus with the rows beside it stay drawn wherever the
-     list is, so Tab moves through the list as through a whole one, and the card of the selected row finds its row. -->
+     list is, so Tab moves through the list as through a whole one, and the card of the selected row finds its row. So
+     does the row that the list holds in its place, so a new list that has the row keeps it where it was. -->
 <script lang="ts" generics="T">
     import { tick, type Snippet } from 'svelte';
-    import { drawnRows, ROW_PX } from './window';
+    import { drawnRows, ROW_PX, type Place } from './window';
 
-    let { rows, keyOf, current, row, empty }: {
+    let { rows, keyOf, current, place = $bindable(), row, empty }: {
         rows: T[];
         keyOf: (row: T) => string;
         /** The key of the selected row: the list shows it when it changes. */
         current?: string;
+        /** Where the list is, which the list tells: a list at its top has no place. */
+        place?: Place;
         row: Snippet<[T]>;
         /** The text of a list with no row. */
         empty: string;
@@ -28,7 +31,7 @@
     const indexOf = $derived(new Map(keys.map((key, index) => [key, index])));
     const kept = $derived.by(() => {
         const at = indexOf.get(focused!);
-        return [indexOf.get(current!), indexOf.get(wanted!), ...at === undefined ? [] : [at - 1, at, at + 1]];
+        return [indexOf.get(current!), indexOf.get(wanted!), indexOf.get(place?.key!), ...at === undefined ? [] : [at - 1, at, at + 1]];
     });
     const drawn = $derived(drawnRows(keys.map(key => heights.get(key) ?? ROW_PX), top, view, kept));
 
@@ -36,28 +39,31 @@
      * its place while the rows over it change: a row drawn for the first time has its real height, which the observer
      * of the sizes tells, and a new list can have other rows over the view. A list at its top holds nothing, so rows that
      * come first show. Scroll anchoring is off, so every browser holds the same row. */
-    let held: { row: Element; top: number; scrolled: number } | undefined;
+    let held: { row: HTMLElement; top: number; scrolled: number } | undefined;
     function mark() {
         const within = box!.getBoundingClientRect();
         held = undefined;
-        if (!box!.scrollTop) return;
-        for (const row of box!.querySelectorAll(':scope > [data-id]')) {
+        if (box!.scrollTop) for (const row of box!.querySelectorAll<HTMLElement>(':scope > [data-id]')) {
             const at = row.getBoundingClientRect();
             if (at.bottom <= within.top || at.top >= within.bottom) continue;
             held = { row, top: at.top - within.top, scrolled: box!.scrollTop };
-            return;
+            break;
         }
+        place = held && { key: held.row.dataset.id!, top: held.top };
     }
-    /** After a scroll, the mark is of the place before it until the scroll event marks again: nothing to hold. */
-    function hold() {
-        if (!box || !held?.row.isConnected || box.scrollTop !== held.scrolled) return;
+    /** After a scroll, the mark is of the place before it until the scroll event marks again: nothing to hold. A list
+     * that got `shorter` can have moved by itself, to its new end, which is no scroll. */
+    function hold(shorter = false) {
+        if (!box || !held?.row.isConnected || (!shorter && box.scrollTop !== held.scrolled)) return;
         const move = held.row.getBoundingClientRect().top - box.getBoundingClientRect().top - held.top;
         if (Math.abs(move) >= 1) box.scrollTop += move;
         held.scrolled = box.scrollTop;
     }
+    // A new list can have another row at the top of its view without a scroll.
     $effect(() => {
         void rows;
-        hold();
+        hold(true);
+        if (box) mark();
     });
 
     const sizes = new ResizeObserver(entries => {
@@ -65,21 +71,25 @@
             if (target === box) view = blockSize;
             else if (blockSize) heights.set((target as HTMLElement).dataset.id!, blockSize);
         }
-        hold();
+        // After a jump, the rows of the view are drawn only now: the scroll event found none to mark.
+        if (held) hold();
+        else mark();
     });
     function measure(node: Element) {
         sizes.observe(node);
         return { destroy: () => sizes.unobserve(node) };
     }
 
-    /** Scrolls the list, and nothing else, until the row of `key` is in its view, and gives the row. */
-    export async function show(key: string): Promise<HTMLElement | undefined> {
+    /** Scrolls the list, and nothing else, until the row of `key` is in its view, or with `top` until the row starts that
+     * far under the top of the view, and gives the row. */
+    export async function show(key: string, top?: number): Promise<HTMLElement | undefined> {
         wanted = key;
         await tick();
         const row = box?.querySelector<HTMLElement>(`:scope > [data-id="${CSS.escape(key)}"]`);
         if (!box || !row) return;
         const within = box.getBoundingClientRect(), at = row.getBoundingClientRect();
-        if (at.top < within.top) box.scrollTop -= within.top - at.top;
+        if (top !== undefined) box.scrollTop += at.top - within.top - top;
+        else if (at.top < within.top) box.scrollTop -= within.top - at.top;
         else if (at.bottom > within.bottom) box.scrollTop += at.bottom - within.bottom;
         return row;
     }

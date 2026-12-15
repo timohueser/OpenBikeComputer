@@ -7,6 +7,10 @@ export const ROW_PX = 105;
 /** The rows that the list draws past each end of its view, so that a wheel step or Tab finds its row drawn. */
 export const OVERSCAN = 5;
 
+/** Where a list is scrolled to: a row in its view by key, and how far under the top of the view the row starts. A row
+ * that the view cuts starts over it. */
+export interface Place { key: string; top: number }
+
 /** A drawn row, and the height of the rows between it and the drawn row before it, which the list does not draw. */
 export interface Drawn { index: number; gap: number }
 
