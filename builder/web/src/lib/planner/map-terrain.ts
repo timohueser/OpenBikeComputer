@@ -1,4 +1,5 @@
 import type * as maplibre from 'maplibre-gl';
+import { patientFetch } from '../download';
 import type { PlannerConfig } from './config';
 import { cachedTiles, fetchTile } from './layers/archive';
 import { imagePixels } from './layers/terrain';
@@ -15,9 +16,6 @@ function reliefTile({ sourceId: source, tile }: TileEvent): Retry | undefined {
     const { x, y, z } = tile.tileID.canonical;
     return { source, key: `${source}/${z}/${x}/${y}`, x, y, z };
 }
-
-export const shadeUrl = (theme: string, snow = false) => `relief://${theme}${snow ? '-snow' : ''}/{z}/{x}/{y}`;
-export const contourUrl = 'relief://contours/{z}/{x}/{y}';
 
 /** The neutral WebP stores half contrast about 128. Alpha masks unknown ground. */
 export function tint(data: Uint8ClampedArray, look: string) {
@@ -37,7 +35,8 @@ export function tint(data: Uint8ClampedArray, look: string) {
 /** One cache per product for all maps on the page. Only the neutral bytes survive a change of look. */
 export function reliefProtocol(config: Pick<PlannerConfig, 'shade' | 'contours'>) {
     const cache = (template?: string) => cachedTiles(
-        async (z, x, y, signal) => template ? await fetchTile(template, z, x, y, signal) ?? null : null,
+        // A missing decoration must never trigger the release reload.
+        async (z, x, y, signal) => template ? await fetchTile(template, z, x, y, signal, patientFetch) ?? null : null,
         4 * 1024 * 1024, tile => tile.byteLength, { cancelUnused: true, maxEntries: 256 },
     );
     const shade = cache(config.shade), contours = cache(config.contours);
@@ -48,7 +47,10 @@ export function reliefProtocol(config: Pick<PlannerConfig, 'shade' | 'contours'>
         if (!bytes) return { data: new ArrayBuffer(0) };
         // MapLibre transfers the vector buffer to its worker.
         if (vector) return { data: bytes.slice(0) };
-        const image = await imagePixels(new Uint8Array(bytes));
+        const image = await imagePixels(new Uint8Array(bytes)).catch(error => {
+            shade.discard(+z, +x, +y, bytes);
+            throw error;
+        });
         signal.throwIfAborted();
         tint(image.data, look);
         const data = await createImageBitmap(image);

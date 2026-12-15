@@ -5,7 +5,7 @@ use serde_json::json;
 use super::{layer_files, whole, WEB_PLANNER};
 use crate::python;
 
-static RELIEF: Layer = whole("planner/relief", 1, &[&WEB_PLANNER]);
+static RELIEF: Layer = Layer { revision: 2, ..whole("planner/relief", 1, &[&WEB_PLANNER]) };
 
 /// Only the detail squares touching the region produce tiles. The terrain margin supplies their halo.
 pub(super) fn append(steps: &mut Vec<Step>, bounds: [f64; 4], areas: &[[f64; 4]]) {

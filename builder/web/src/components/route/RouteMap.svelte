@@ -158,7 +158,7 @@
         useMapProtocols();
         const created = new maplibregl.Map({
             container, style: basemapStyle(shown = theme, styleConfig, 'contours'), bounds: bounds(), fitBoundsOptions: { padding: 32 },
-            attributionControl: false, maxPitch: 0, renderWorldCopies: false,
+            attributionControl: false, maxPitch: 0, renderWorldCopies: false, zoomLevelsToOverscale: undefined,
         });
         created.dragRotate.disable();
         created.touchZoomRotate.disableRotation();

@@ -7,13 +7,14 @@ import math
 from pathlib import Path
 import sqlite3
 import tempfile
+import warnings
 
 import numpy as np
 from PIL import Image
 from pmtiles.tile import Compression, TileType, tileid_to_zxy, zxy_to_tileid
 
 from . import planner_grid_maps as packs, planner_offline as offline, planner_runtime as runtime, step_pool, step_request
-from .planner_contours import contours
+from .planner_contours import contours, ContourPrecisionError
 from .planner_map_archive import selected
 
 
@@ -72,7 +73,12 @@ def render(job):
         result = []
         for z, x, y in keys:
             heights = padded(read, z, x, y)
-            result.append(((z, x, y), shade(heights, z, y), contours(heights[2:-2, 2:-2], z)))
+            try:
+                lines = contours(heights[2:-2, 2:-2], z)
+            except ContourPrecisionError as error:
+                warnings.warn(f"Omitting contours at {z}/{x}/{y}: {error}")
+                lines = None
+            result.append(((z, x, y), shade(heights, z, y), lines))
         return result
 
 

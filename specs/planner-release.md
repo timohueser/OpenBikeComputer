@@ -225,7 +225,8 @@ decoration blank.
   pixel centres around each corner, omitting cells with missing samples. Keep two terrain pixels
   of buffer, pin shared crossings and check rounded geometry throughout the buffer. Restore
   detail where visible elevations touch, increasing the extent from 4096 to 8192 if needed.
-  Tiles without lines are absent.
+  Neighbours use the same edge samples to select crossing precision. Tiles without lines are
+  absent. If even the original lines touch at 8192, warn and omit only that contour tile.
 
 Both use a 512 CSS pixel footprint. The web map starts at zoom 10 and overzooms 12. Lines are
 200 m apart at 10, 100 m at 11–12, 50 m at 13 and 20 m thereafter. Source zoom 12 holds the

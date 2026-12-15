@@ -2,10 +2,12 @@ import { layers, namedFlavor, type Flavor } from "@protomaps/basemaps";
 import type { ExpressionSpecification, StyleSpecification, LayerSpecification, Map } from "maplibre-gl";
 import type { BasemapConfig } from "../map/basemap-config";
 import type { PlannerConfig } from "./config";
-import { contourUrl, shadeUrl } from "./map-terrain";
 
 /** The terrain tiles: their pixel size and deepest zoom. */
 export const DEM_TILE = 512, DEM_MAX_ZOOM = 12;
+
+export const shadeUrl = (theme: string, snow = false) => `relief://${theme}${snow ? "-snow" : ""}/{z}/{x}/{y}`;
+const contourUrl = "relief://contours/{z}/{x}/{y}";
 
 /** The credits are the release's: the OSM data, then the basemap's land cover. Protomaps draws the style. */
 const basemapSource = (config: BasemapConfig) => ({

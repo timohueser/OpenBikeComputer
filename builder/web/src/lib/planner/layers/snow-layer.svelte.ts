@@ -1,5 +1,5 @@
 import type { Map, RasterTileSource } from 'maplibre-gl';
-import { shadeUrl } from '../map-terrain';
+import { shadeUrl } from '../map-style';
 import type { Coordinate } from '../map-types';
 import { eachTile, openArchive, type Decoding } from './archive';
 import { abgr } from './colour';

@@ -466,7 +466,10 @@ for entries in [catalog['assets'], *(cell[key] for cell in cells for key in ('fi
     assert_eq!(pointer["active"]["areas"], serde_json::json!([pointer["active"]["bounds"]]));
     assert_eq!(pointer["active"]["device_catalog"], "https://maps.openbikecomputer.com/cell-catalog/catalog.json");
     assert_eq!(pointer["active"]["manifest"], format!("https://maps.openbikecomputer.com/releases/{id}/release.json"));
-    let tiles = format!("https://tiles.openbikecomputer.com/releases/{id}/routes/tiles");
+    let tiles = format!("https://tiles.openbikecomputer.com/releases/{id}");
+    assert_eq!(pointer["active"]["shade"], format!("{tiles}/shade/{{z}}/{{x}}/{{y}}.webp"));
+    assert_eq!(pointer["active"]["contours"], format!("{tiles}/contours/{{z}}/{{x}}/{{y}}.mvt"));
+    let tiles = format!("{tiles}/routes/tiles");
     assert_eq!(pointer["active"]["trails"], format!("{tiles}/trails/{{cell}}.json"));
     assert_eq!(pointer["active"]["trail"], format!("{tiles}/long/{{id}}.json"));
     let ways = format!("https://tiles.openbikecomputer.com/releases/{id}/ways.json");

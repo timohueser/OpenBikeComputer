@@ -248,7 +248,7 @@
         styledLook = look;
         const created = new maplibregl.Map({
             container, style: basemapStyle(styled = theme, styleConfig, 'contours'), bounds: styleConfig.bounds,
-            attributionControl: false, maxPitch: 0, renderWorldCopies: false,
+            attributionControl: false, maxPitch: 0, renderWorldCopies: false, zoomLevelsToOverscale: undefined,
         });
         // The selected card covers the bottom of the map.
         created.addControl(new ClosedAttribution(), 'top-left');

@@ -43,15 +43,18 @@ def contacts(lines, elevations):
     return np.unique(pairs[:, shapely.intersects(*lines[pairs])])
 
 
-def protect(paths, elevations):
+def protect(paths, elevations, fine_edges=()):
     simple = []
     for path in paths:
-        # A neighbour can require finer interior precision. Shared crossings use the same grid on both sides.
-        seam = ((path == 0) | (path == 8192)).any(axis=1)
+        # A neighbour can require finer interior precision. Only shared samples decide edge precision.
+        coarse = (path == 0) | (path == 8192)
+        for axis, edge in fine_edges:
+            coarse[:, axis] &= path[:, axis] != edge
+        seam = coarse.any(axis=1)
         path[seam] = np.rint(path[seam] / 2) * 2
         reduced = simplify(path)
         simple.append(np.asarray(reduced) if len(reduced) >= 2 else path)
-    for divisor in (2, 1):
+    for divisor in ((1,) if fine_edges else (2, 1)):
         def snapped(path):
             points = np.rint(path / divisor)
             # Rounding a nearby point onto an edge would add a crossing to just one of the neighbours.
@@ -70,7 +73,11 @@ def protect(paths, elevations):
             if not change: break
             for i in change: lines[i] = snapped(paths[i])
             restored.update(change)
-    raise ValueError(f"Different contour elevations touch at full precision: {elevations[bad]}, {shapely.bounds([lines[i] for i in bad])}")
+    raise ContourPrecisionError(f"Contour elevations touch at full precision: {np.unique(elevations[bad])}")
+
+
+class ContourPrecisionError(ValueError):
+    """Even the original paths cannot be represented on the finest display grid."""
 
 
 def contours(heights, zoom):
@@ -85,7 +92,11 @@ def contours(heights, zoom):
             paths.append(line)
             elevations.append(h)
     if not paths: return None
-    extent, lines = protect(paths, np.array(elevations))
+    # At extent 4096 there are eight units per terrain pixel. A steep edge can collapse two levels.
+    edges = np.stack((grid[:, 2], grid[:, -3], grid[2], grid[-3]))
+    steep = np.any(np.abs(np.diff(edges)) >= 8 * {10: 200, 11: 100, 12: 20}[zoom], axis=1)
+    sides = [(0, 0), (0, 8192), (1, 0), (1, 8192)]
+    extent, lines = protect(paths, np.array(elevations), [side for side, fine in zip(sides, steep) if fine])
     groups = defaultdict(list)
     for h, line in zip(elevations, lines):
         if line.length:

@@ -52,8 +52,8 @@ export type TileGetter = (z: number, x: number, y: number, signal: AbortSignal) 
 export const requestSignal = () => AbortSignal.timeout(20_000);
 
 /** Tile z/x/y of a `{z}/{x}/{y}` URL template. A tile service answers 204 for an absent tile. */
-export async function fetchTile(template: string, z: number, x: number, y: number, signal: AbortSignal): Promise<ArrayBuffer | undefined> {
-    const response = await releaseFetch(template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y)), { signal });
+export async function fetchTile(template: string, z: number, x: number, y: number, signal: AbortSignal, request = releaseFetch): Promise<ArrayBuffer | undefined> {
+    const response = await request(template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y)), { signal });
     if (response.status === 204) return undefined;
     if (!response.ok) throw new Error(`Tile ${z}/${x}/${y} answered ${response.status}.`);
     return response.arrayBuffer();
@@ -87,7 +87,7 @@ function waiting<T>(load: Promise<T>, signal?: AbortSignal): Promise<T> {
 export function cachedTiles<T>(load: (z: number, x: number, y: number, signal: AbortSignal) => Promise<T | null>, budget: number, bytes: (tile: T) => number,
     { keep = () => true, cancelUnused = false, maxEntries = Infinity }: {
         keep?: (tile: T) => boolean; cancelUnused?: boolean; maxEntries?: number;
-    } = {}): Tiles<T> {
+    } = {}): Tiles<T> & { discard(z: number, x: number, y: number, tile: T): void } {
     type Entry = { load: Promise<T | null>; tile?: T | null; bytes: number; stop?: AbortController; readers: number };
     const entries = new Map<string, Entry>();
     let held = 0, version = 0;
@@ -128,6 +128,14 @@ export function cachedTiles<T>(load: (z: number, x: number, y: number, signal: A
                     pending.stop?.abort();
                 }
             });
+        },
+        discard(z, x, y, tile) {
+            const key = `${z}/${x}/${y}`, entry = entries.get(key);
+            if (entry && entry.tile === tile) {
+                entries.delete(key);
+                held -= entry.bytes;
+                version++;
+            }
         },
         loaded(z, x, y) {
             const key = `${z}/${x}/${y}`, entry = entries.get(key);

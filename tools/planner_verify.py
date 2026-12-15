@@ -105,8 +105,8 @@ def vector_reader():
     try:
         if process.stdout.readline().strip() != 'ready':
             raise ValueError(process.stderr.read().strip() or 'Prepared MVT reader failed')
-        def read(data):
-            process.stdin.write(json.dumps(base64.b64encode(data).decode()) + '\n')
+        def read(data, kind):
+            process.stdin.write(json.dumps([kind, base64.b64encode(data).decode()]) + '\n')
             process.stdin.flush()
             if process.stdout.readline().strip() != 'ok':
                 raise ValueError(process.stderr.read().strip() or 'Prepared MVT reader failed')
@@ -176,7 +176,7 @@ def archive(path, kind, vector=None):
                 if [size(image) for image in images(data)] != [(512, 512)] * (1 if kind == 'snow' else 4):
                     raise ValueError('Snow tile size differs')
             elif expected == TileType.MVT:
-                vector(data)
+                vector(data, kind)
             elif kind == 'trailview-features':
                 features(data)
             elif kind == 'snow-seasons':

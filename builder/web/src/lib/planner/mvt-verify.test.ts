@@ -6,6 +6,7 @@ it('the publication reader accepts empty tiles and rejects malformed framing and
     const { validateTile } = await import(new URL('../../../../../tools/planner_mvt_verify.mjs', import.meta.url).href);
     const readers = { VectorTile, PbfReader };
     expect(() => validateTile(new Uint8Array(), readers)).not.toThrow();
+    expect(() => validateTile(new Uint8Array(), readers, 'contours')).toThrow('Missing contours');
     expect(() => validateTile(new Uint8Array([0x80]), readers)).toThrow();
     const writer = new PbfWriter();
     writer.writeMessage(3, (_, layer) => {

@@ -5,6 +5,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
@@ -44,6 +45,35 @@ class Relief(unittest.TestCase):
         self.assertTrue(protected[0].disjoint(protected[1]))
         self.assertTrue(protected[2].disjoint(protected[3]))
 
+    def test_cliff_crossings_match_at_both_precisions(self):
+        def read(z, x, y):
+            heights = np.zeros((512, 512), np.float32)
+            heights[255:] = np.clip(400 - (x * 512 + np.arange(512) - 512) / 2, 144, 400)
+            return heights
+
+        def crossings(x):
+            heights = relief.padded(read, 12, x, 0)
+            data = gzip.decompress(lines.contours(heights[2:-2, 2:-2], 12))
+            extent = dict(mvt.fields(dict(mvt.fields(data))[3]))[5]
+            def edge(at):
+                return [y * (8192 // extent) for line in mvt.lines(data, "contours") for u, y in line if u == at]
+            return extent, edge(0), edge(extent)
+
+        left, middle, right = map(crossings, range(3))
+        self.assertEqual((left[0], middle[0], right[0]), (8192, 8192, 4096))
+        self.assertEqual(left[2], middle[1])
+        self.assertEqual(middle[2], right[1])
+        self.assertTrue(any(y % 2 for y in left[2]))
+
+    def test_unrepresentable_cliff_keeps_shade(self):
+        heights = np.zeros((522, 522), np.float32)
+        heights[257:] = 800
+        with patch.object(relief, "padded", return_value=heights):
+            with self.assertWarnsRegex(UserWarning, "Omitting contours at 12/0/0"):
+                (_, image, contours), = relief.render(({}, [(12, 0, 0)]))
+            self.assertTrue(image)
+            self.assertIsNone(contours)
+
     def test_shade_uses_adjacent_heights_and_masks_unknown_ground(self):
         def read(z, x, y):
             return np.tile(np.arange(512, dtype=np.float32) + 512 * x, (512, 1)) * 10
@@ -79,4 +109,4 @@ class Relief(unittest.TestCase):
             for kind in ("shade", "contours"):
                 self.assertNotIn(kind, planner_grid_offline.PACKS)
                 pack, = (root / kind / "objects").iterdir()
-                planner_verify.archive(pack, kind, lambda data: self.assertTrue(list(mvt.lines(data, "contours"))))
+                planner_verify.archive(pack, kind, lambda data, name: self.assertTrue(list(mvt.lines(data, name))))

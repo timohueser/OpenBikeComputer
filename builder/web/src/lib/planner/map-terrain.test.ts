@@ -1,9 +1,30 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type * as maplibre from 'maplibre-gl';
 import { reliefProtocol, terrainRetry, tint } from './map-terrain';
+import { pageRelease } from './release';
 
 beforeEach(() => { vi.useFakeTimers(); });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { pageRelease(undefined); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it('does not recheck the active release when optional decoration is missing', async () => {
+    pageRelease('loaded');
+    const fetch = vi.fn(async () => new Response(null, { status: 404 }));
+    vi.stubGlobal('fetch', fetch);
+    const protocol = reliefProtocol({ shade: 'https://test/shade/{z}/{x}/{y}.webp' });
+    await expect(protocol({ url: 'relief://light/12/123/456' }, new AbortController())).rejects.toThrow('404');
+    expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('discards unreadable shade before the next retry', async () => {
+    const fetch = vi.fn(async () => new Response('broken'));
+    vi.stubGlobal('fetch', fetch);
+    vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('bad WebP')));
+    const protocol = reliefProtocol({ shade: 'https://test/shade/{z}/{x}/{y}.webp' });
+    for (let i = 0; i < 2; i++) {
+        await expect(protocol({ url: 'relief://light/12/123/456' }, new AbortController())).rejects.toThrow('bad WebP');
+    }
+    expect(fetch).toHaveBeenCalledTimes(2);
+});
 
 it('shares one load across maps and remounts, even after the vector buffer transferred', async () => {
     const fetch = vi.fn(async () => new Response(new Uint8Array([1, 2, 3])));
