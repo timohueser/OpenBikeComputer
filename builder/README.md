@@ -25,7 +25,7 @@ Rust cores behind the bridges (`host/obcm-assemble`, `host/obc-ground-plan`,
 | [`wasm/`](wasm/README.md) (`obc-builder-bridge`) | The core in the browser: conversion, assembly, preview, the device client. |
 | [`ground-plan-wasm/`](ground-plan-wasm/README.md), [`trailview-parts-wasm/`](trailview-parts-wasm/README.md), [`webp-wasm/`](webp-wasm/README.md) | The TrailView bridges. |
 | [`usb/`](usb/README.md) (`obc-usb`) | The native USB transport and `obc format-card`. |
-| `web/tests/browser/` | Playwright suites ([planner](web/tests/browser/planner/README.md), data, [trailview](web/tests/browser/trailview/README.md)), and the scripts that render home views and route pictures. |
+| `web/tests/browser/` | Playwright suites ([planner](web/tests/browser/planner/README.md), data, [trailview](web/tests/browser/trailview/README.md)), the scripts that render home views and route pictures, and the [measurement run](web/tests/browser/perf/README.md) of the planner: bytes, memory and time to a visible answer on a recorded release. |
 | [`web/tests/device-smoke/`](web/tests/device-smoke/README.md) | The upload smoke test on a real board. |
 | `presets/` | The default pack config of `obc pack`, and the skins. |
 | [`tests/corpus/`](tests/corpus/README.md) | OSM fixtures of the `host/obc-bake` ingest tests. Not for the web app. |

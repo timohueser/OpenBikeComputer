@@ -293,6 +293,15 @@ triggers = [
   "planner/search/query/contract.json",
 ]
 
+# The measurement run of the planner on a recording of the public release, which its first run
+# fetches from the public hosts. It reports figures; nothing in it passes or fails.
+[[suite]]
+id = "live.planner-perf"
+route = "live"
+command = "npm run perf:planner --prefix builder/web/tests/browser"
+platforms = ["linux", "macos"]
+triggers = ["builder/web/tests/browser/perf/**"]
+
 [[suite]]
 id = "web.data-page"
 route = "ordinary"
