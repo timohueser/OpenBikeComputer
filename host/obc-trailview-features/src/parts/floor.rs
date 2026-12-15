@@ -231,6 +231,7 @@ fn overs(lines: &[(Vec<[f64; 2]>, f64)], input: &Input) -> Vec<Over> {
 pub(crate) fn floors(
     rooms: &Rooms,
     frames: &[[Option<Station>; 2]],
+    limits: &[[f64; 2]],
     (spans, boxed): (&[Option<[f64; 2]>], &[bool]),
     (half, height): (&[f64], &[f64]),
     input: &Input,
@@ -563,6 +564,10 @@ pub(crate) fn floors(
                     }
                 }
             }
+        }
+        // The frame and coping also have to fit under a deck at an opening.
+        for (i, limit) in [0, n - 1].into_iter().zip(limits[t]) {
+            ceilings[i] = ceilings[i].min(limit);
         }
         (caps, ceilings, reads)
     };

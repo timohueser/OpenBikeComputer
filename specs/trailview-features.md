@@ -861,7 +861,9 @@ The numbers, in metres over the floor of the opening unless named:
   deck over the frame line or its wing walls less `coping_m`. In a head of holes, the least is over
   the highest crown and the most over the lowest; where the least lies over the most, the least
   holds. A deck is over them where that lies over the floor: a way that goes on from the opening on
-  a deck is not. A deck can make `face` lower than `height` + `shell_m`.
+  a deck is not. A wall holds at least `frame_m` + `shell_m` + `coping_m` above every opening.
+  Under a lower deck the section lowers to fit, down to each lane's least height. If any hole still
+  needs more room, the head takes rims instead, with `free` in place of each `arch` or `box`.
 - `left`, `right`: a row of wall tops, one per metre out from the outer edge of the frame, the
   ground plus `coping_m`, from `coping_m` up to `face`. A row ends before the first metre whose
   ground lies under the floor + `wing_ground_m`, or that comes within `wall_m` of another room or
