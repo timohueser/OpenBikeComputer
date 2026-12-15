@@ -2,9 +2,9 @@
      list of shelves loads the covers that the rider sees and those of the next step. -->
 <script module lang="ts">
     /** A card is near from 100 px above and below the view: the owner chose to load a little ahead over the fewest covers,
-     * and 100 px is a wheel step of Chromium. `scrollMargin` moves the edges of the list, which `rootMargin` does not
-     * reach; a browser without it takes the list as it is. */
-    const NEAR: IntersectionObserverInit & { scrollMargin: string } = { rootMargin: '100px 0px', scrollMargin: '100px 0px' };
+     * and 100 px is a wheel step of Chromium. `scrollMargin` moves the edges of the list and of the page; `rootMargin`
+     * reaches only the page, where Chromium adds the two. A browser without `scrollMargin` loads a card when it shows. */
+    const NEAR: IntersectionObserverInit & { scrollMargin: string } = { scrollMargin: '100px 0px' };
     // One observer for all cards, as the rows of `RouteRow.svelte`. A card that went has no entry, so a late answer of the
     // observer changes nothing.
     const cards = new WeakMap<Element, (near: boolean) => void>();

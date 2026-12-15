@@ -89,7 +89,7 @@ async function settled(page) {
     const { near, covered } = await cards(page);
     expect(covered).toEqual(near);
     expect(await openCovers(page)).toBe(near.length);
-  }).toPass();
+  }).toPass({ timeout: 15_000 });
   return (await cards(page)).near;
 }
 const rowImage = name => { const hike = HIKES.find(hike => hike.name === name); return `covers/${hike.id}/${hike.key}-0715-1000-row.webp`; };
@@ -112,14 +112,11 @@ async function loading(page, held) {
     ({ near } = await cards(page));
     expect(near.length).toBeGreaterThan(0);
     expect(held).toHaveLength(near.length);
-  }).toPass();
+  }).toPass({ timeout: 15_000 });
   return near;
 }
-async function wheel(page, steps, by) {
-  const box = await list(page).boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  for (let i = 0; i < steps; i++) await page.mouse.wheel(0, by);
-}
+/** Scrolls the list alone: a wheel at the end of the list on a phone scrolls the page on. */
+const scrollList = (page, top) => list(page).evaluate((list, top) => list.scrollTo({ top, behavior: 'instant' }), top);
 
 // The window of a laptop shows two shelves, and the third is a few pixels under them. A small phone shows two shelves with two
 // cards each, and the third is two wheel steps under them.
@@ -139,15 +136,20 @@ for (const [device, viewport, deviceScaleFactor, still] of [['a laptop', { width
       const boxes = () => list(page).locator('.picture').evaluateAll(pictures => pictures.map(picture => [picture.offsetWidth, picture.offsetHeight]));
       const sizes = await boxes();
 
-      await wheel(page, 10, 100);
+      await scrollList(page, 10_000);
       const last = await settled(page);
       expect(last).toContain('Forest trails 1');
       expect(last).not.toContain('By the water 1');
-      await wheel(page, 10, -100);
+      await scrollList(page, 0);
       expect(await settled(page)).toEqual(first);
       expect(await boxes()).toEqual(sizes);
 
       if (device === 'a phone') {
+        // The page scrolls as well: a card more than `NEAR_PX` over the screen holds no cover.
+        const { y, height } = await shelfCard(page, 'By the water 1').boundingBox(), over = y + height + 1.5 * NEAR_PX;
+        await page.evaluate(top => scrollBy({ top, behavior: 'instant' }), over);
+        expect(await settled(page)).not.toContain('By the water 1');
+        await page.evaluate(top => scrollBy({ top, behavior: 'instant' }), -over);
         // The third card of a shelf loads its cover when its row of cards shows it.
         expect(first).not.toContain('By the water 3');
         await list(page).locator('.previews').first().evaluate(row => row.scrollTo({ left: row.scrollWidth, behavior: 'instant' }));
@@ -169,7 +171,7 @@ test.describe('a laptop', () => {
     page.on('requestfailed', request => stopped.push(new URL(request.url()).pathname.slice('/route-pictures/'.length)));
     await open(page, asked, held);
     const first = await loading(page, held);
-    await wheel(page, 10, 100);
+    await scrollList(page, 10_000);
     const gone = first.filter(name => name.startsWith('By the water'));
     await expect.poll(() => images(stopped).sort()).toEqual(gone.map(rowImage).sort());
     // The shelves go with a search that finds nothing: each load that still waits stops.
