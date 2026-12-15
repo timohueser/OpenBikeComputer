@@ -45,8 +45,9 @@ for (let sample = 0; sample < Number(options.samples); sample++) {
       const result = await measure(origin, room, { build, viewport: size, keep: options.keep && join(out, `${journey}-${viewport}-${build}-${sample}`) }, steps);
       const live = origin.log.slice(from).filter(entry => entry.source === 'live').length;
       const missing = origin.log.slice(from).filter(entry => entry.state === 'missing').map(entry => `not in the capture: ${entry.method} ${entry.host}${entry.path}`);
-      console.log(`${journey} ${viewport} ${build} #${sample}: ${result.phases.length} phases, ${Math.round((Date.now() - at) / 1000)} s${live ? `, ${live} answers fetched live: a priming sample, run again` : ''}${result.failures.length + missing.length ? `\n  ${[...result.failures, ...missing].join('\n  ')}` : ''}`);
-      if (live && !attempt) continue;
+      console.log(`${journey} ${viewport} ${build} #${sample}: ${result.phases.length} phases, ${Math.round((Date.now() - at) / 1000)} s${live ? `, ${live} answers fetched live: a priming sample, run again` : ''}${missing.length && !attempt ? `, ${missing.length} answers not in the capture: run again` : ''}${result.failures.length + missing.length ? `\n  ${[...result.failures, ...missing].join('\n  ')}` : ''}`);
+      // A view that landed elsewhere asks what the capture does not hold; the app decides some views by its timing.
+      if ((live || missing.length) && !attempt) continue;
       run.samples.push({ ...result, journey, viewport: `${viewport} ${size.width}x${size.height} @${size.dpr}x`, sample, failures: [...result.failures, ...missing] });
       break;
     }

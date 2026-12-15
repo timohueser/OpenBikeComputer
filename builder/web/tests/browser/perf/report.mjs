@@ -20,6 +20,7 @@ const median = values => values.toSorted((a, b) => a - b)[Math.floor((values.len
 const spread = values => {
   const known = values.filter(value => value !== null && value !== undefined);
   if (!known.length) return '–';
+  if (known.some(value => Number.isNaN(Number(value)))) return [...new Set(known)].join(' / ');
   return known.length === 1 || Math.min(...known) === Math.max(...known) ? `${known[0]}` : `${median(known)} [${Math.min(...known)}–${Math.max(...known)}]`;
 };
 /** The value of each build, `base → head`. */
