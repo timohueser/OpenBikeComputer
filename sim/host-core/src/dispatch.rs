@@ -1221,30 +1221,26 @@ mod tests {
     use obc_ports::{Fix, InputClock, LocationSource, RideClock, Sensors, TrackPoint};
     use obc_route::RideStats;
 
-    /// An ordinary imported route is offered for Resume after a restart, from the same durable
-    /// checkpoint the Assistant uses. The checkpoint pins the exact bytes it names, and a restored
-    /// route opens no ride of its own.
-    #[test]
-    fn an_imported_route_is_offered_for_resume_after_a_restart() {
-        use obc_app::navigator::ReviewStatus;
+    pub(super) fn nav_map(
+        bbox: (i64, i64, i64, i64),
+        coords: &[(i32, i32)],
+        edges: impl IntoIterator<Item = (usize, usize, u32)>,
+        pois: &[obc_places::metadata::Poi],
+        elevation: &mut dyn obc_elevation::ElevationSource,
+    ) -> Vec<u8> {
         use obc_network::nav::{Edge, NavGraph, Node};
-        let bbox = (0, 0, 1_000_000, 1_000_000);
-        let points = [(500_000, 500_000), (500_000, 520_000), (520_000, 520_000)];
-        let graph = NavGraph {
-            nodes: points.iter().enumerate().map(|(id, &coord)| Node { id: id as u32, coord }).collect(),
-            edges: points
-                .windows(2)
-                .enumerate()
-                .map(|(id, p)| Edge {
-                    a: id as u32,
-                    b: id as u32 + 1,
-                    polyline: p.to_vec(),
-                    length_m: 2222,
-                    kind: 0,
-                    no_ride: 0,
-                })
-                .collect(),
-        };
+        let nodes = coords.iter().enumerate().map(|(id, &coord)| Node { id: id as u32, coord }).collect();
+        let edges = edges
+            .into_iter()
+            .map(|(a, b, length_m)| Edge {
+                a: a as u32,
+                b: b as u32,
+                polyline: vec![coords[a], coords[b]],
+                length_m,
+                kind: 0,
+                no_ride: 0,
+            })
+            .collect();
         let lods = [obc_draw::serialize::LodLayer {
             max_mpp: None,
             chunk_size: 2048,
@@ -1256,17 +1252,24 @@ mod tests {
             surface: [16; 8],
             climb_weight: 0,
         }];
-        let map_bytes = obc_bake::serialize::serialize_lods(
-            &lods,
+        obc_bake::serialize::serialize_lods(&lods, &[], 0, bbox, pois, &NavGraph { nodes, edges }, &profiles, elevation)
+            .0
+    }
+
+    /// An ordinary imported route is offered for Resume after a restart, from the same durable
+    /// checkpoint the Assistant uses. The checkpoint pins the exact bytes it names, and a restored
+    /// route opens no ride of its own.
+    #[test]
+    fn an_imported_route_is_offered_for_resume_after_a_restart() {
+        use obc_app::navigator::ReviewStatus;
+        let points = [(500_000, 500_000), (500_000, 520_000), (520_000, 520_000)];
+        let map_bytes = nav_map(
+            (0, 0, 1_000_000, 1_000_000),
+            &points,
+            [(0, 1, 2222), (1, 2, 2222)],
             &[],
-            0,
-            bbox,
-            &[],
-            &graph,
-            &profiles,
             &mut obc_elevation::NullElevation,
-        )
-        .0;
+        );
         let owner = crate::flat_store::HostStore::memory().unwrap();
         let map = crate::flat_map::FlatMap::from_bytes_in(&owner, &map_bytes).unwrap();
         let mut sink = crate::VecSink::default();
@@ -1351,46 +1354,14 @@ mod tests {
     }
     fn immutable_assistant_replay(visit: bool) {
         use obc_app::navigator::{ReviewContext, ReviewOrigin, ReviewPurpose, ReviewStatus, REVIEW_FACTS_POLICY};
-        use obc_network::nav::{Edge, NavGraph, Node};
-        let bbox = (0, 0, 1_000_000, 1_000_000);
         let points = [(500_000, 500_000), (502_000, 500_000), (504_000, 500_000)];
-        let graph = NavGraph {
-            nodes: points.iter().enumerate().map(|(id, &coord)| Node { id: id as u32, coord }).collect(),
-            edges: points
-                .windows(2)
-                .enumerate()
-                .map(|(id, p)| Edge {
-                    a: id as u32,
-                    b: id as u32 + 1,
-                    polyline: p.to_vec(),
-                    length_m: 222,
-                    kind: 0,
-                    no_ride: 0,
-                })
-                .collect(),
-        };
-        let lods = [obc_draw::serialize::LodLayer {
-            max_mpp: None,
-            chunk_size: 2048,
-            root: obc_draw::serialize::Node::Leaf { bbox, features: vec![] },
-        }];
-        let profiles = [obc_map_core::serialize::NavProfile {
-            name: "Neutral".into(),
-            highway: [16; 32],
-            surface: [16; 8],
-            climb_weight: 0,
-        }];
-        let map_bytes = obc_bake::serialize::serialize_lods(
-            &lods,
+        let map_bytes = nav_map(
+            (0, 0, 1_000_000, 1_000_000),
+            &points,
+            [(0, 1, 222), (1, 2, 222)],
             &[],
-            0,
-            bbox,
-            &[],
-            &graph,
-            &profiles,
             &mut obc_elevation::NullElevation,
-        )
-        .0;
+        );
         let owner = crate::flat_store::HostStore::memory().unwrap();
         let map = crate::flat_map::FlatMap::from_bytes_in(&owner, &map_bytes).unwrap();
         let mut sink = crate::VecSink::default();
@@ -1663,6 +1634,7 @@ mod tests {
         use obc_app::navigator::{ReviewContext, ReviewOrigin, ReviewPurpose, ReviewStatus, REVIEW_FACTS_POLICY};
         use obc_storage::flat::{DisplayName, ObjectKind};
         use std::sync::Arc;
+        let map_bytes = super::planner_tests::map_bytes();
         for (with_original, changed_map, changed_original) in [
             (true, false, false),
             (false, false, false),
@@ -1671,7 +1643,6 @@ mod tests {
             (true, false, true),
         ] {
             let card = HostStore::memory().unwrap();
-            let map_bytes = super::planner_tests::map_bytes();
             let map = crate::flat_map::FlatMap::from_bytes_in(&card, &map_bytes).unwrap();
             let mut routes = crate::FlatRouteStore::new(card.clone(), &[]).unwrap();
             if with_original {
