@@ -1,4 +1,7 @@
+<!-- A collection of the day routes: its heading and three cards. A card holds its cover only while a part of it is in the
+     view, so a list of shelves loads the covers that the rider sees. -->
 <script lang="ts">
+    import { onDestroy } from 'svelte';
     import type { CatalogRecord, FactsPlace } from '../../lib/planner/signed-routes';
     import { formatDistance } from '../../lib/settings/format';
     import Icon from '../../lib/ui/Icon.svelte';
@@ -17,6 +20,17 @@
         onopen: (row: Row) => void;
         onall: () => void;
     } = $props();
+
+    /** The cards in the view, by the id of their line. The list and a row of cards on a phone cut a card as the screen does. */
+    let seen = $state<Record<string, boolean>>({});
+    const observer = new IntersectionObserver(entries => {
+        for (const { target, isIntersecting } of entries) seen[(target as HTMLElement).dataset.line!] = isIntersecting;
+    });
+    onDestroy(() => observer.disconnect());
+    function watch(node: HTMLElement) {
+        observer.observe(node);
+        return { destroy: () => { observer.unobserve(node); delete seen[node.dataset.line!]; } };
+    }
 </script>
 
 <section>
@@ -33,10 +47,11 @@
         {#each group.cards as row (row.record.id)}
             {@const item = signedOf(row.record)}
             {@const grade = hikeGrade(row)}
-            <button type="button" class="row" data-line={item.id} aria-current={opened?.record.id === row.record.id && opened.shape === row.shape}
-                onclick={() => onopen(row)}>
+            {@const current = opened?.record.id === row.record.id && opened.shape === row.shape}
+            <button type="button" class="row" data-line={item.id} aria-current={current} onclick={() => onopen(row)} use:watch>
                 <span class="picture">
-                    <SignedPicture {item} {oncover} row />
+                    <!-- The selected card holds its cover wherever it is. -->
+                    <SignedPicture {item} {oncover} row held={seen[item.id] || current} />
                     {#if row.record.made}<span class="generated">Generated</span>{/if}
                     {#if row.record.kind !== 'bicycle'}<span class="grade">{grade ?? 'Ungraded'}</span>{/if}
                 </span>

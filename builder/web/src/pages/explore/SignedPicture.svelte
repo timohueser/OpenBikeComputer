@@ -6,10 +6,12 @@
     import { SIGNED_GROUND } from '../../lib/planner/route-colors';
     import { lineColor, type SignedItem, type TrailItem } from '../routes/filter';
 
-    let { item, row = false, oncover }: {
+    let { item, row = false, held = true, oncover }: {
         item: SignedItem | TrailItem;
         /** The row image of the cover, for a list row. */
         row?: boolean;
+        /** Without it, the picture loads no cover and shows the line. */
+        held?: boolean;
         /** The credits of the set when the cover shows, and undefined when that cover goes. */
         oncover?: (credits: string[] | undefined) => void;
     } = $props();
@@ -22,11 +24,10 @@
         return item.pieces.slice(0, -1).map(piece => at += piece.length);
     });
     let cover = $state.raw<RouteCover>();
-    // A row shows its picture only near the view: a picture that goes stops its load, and the last one closes the bitmap.
-    // A trail has no cover.
+    // A picture that goes, or that holds no more, stops its load, and the last one closes the bitmap. A trail has no cover.
     $effect(() => {
         cover = undefined;
-        if (item.kind === 'trail') return;
+        if (item.kind === 'trail' || !held) return;
         const { cover: loading, release } = holdCover(item.record, row);
         let live = true, shown = false;
         void loading.then(found => {
