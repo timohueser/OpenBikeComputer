@@ -282,17 +282,29 @@ describe('plan session', () => {
 });
 
 describe('save and draft', () => {
-    /** A session on a new library, with the library and its database. */
+    let routes: ReturnType<typeof service>;
+    const sessions: PlanSession[] = [];
+    beforeEach(() => { routes = service(); });
+    afterEach(() => { for (const session of sessions.splice(0)) session.close(); });
+
+    /** A session on a new library, with the library and its database. The test closes it at its end. */
     async function open(factory = new IDBFactory()) {
         const library = new Library(factory), session = new PlanSession();
+        sessions.push(session);
         await session.start(library);
         return { session, library, factory };
+    }
+    /** A session whose route "Lake loop" is stored as `plan`, with the id of the route. */
+    async function storedRoute() {
+        const opened = await open();
+        opened.session.commit(plan);
+        await opened.session.save('Lake loop');
+        return { ...opened, id: opened.session.plan.id };
     }
     const draftTrip = async (library: Library, id: string) => (await library.draft(id))?.trip as Trip | undefined;
     const settled = (session: PlanSession) => session.saved();
 
     it('writes each edit to the draft and not to the route, and Undo back to the clean step deletes the draft', async () => {
-        service();
         const { session, library } = await open();
         expect([session.stored, session.changed, session.canSave]).toEqual([false, false, false]);
         session.commit(plan);
@@ -306,11 +318,9 @@ describe('save and draft', () => {
         expect([session.changed, await library.draft(id), sessionStorage.getItem('obc-draft')]).toEqual([false, undefined, null]);
         vi.spyOn(library, 'saveRoute').mockRejectedValueOnce(new Error('Full'));
         expect([await session.save('Empty'), session.changed]).toEqual([false, false]);
-        session.close();
     });
 
     it('stores null for a save before the line, writes only the summary when the line arrives, and writes no draft for it', async () => {
-        const routes = service();
         const { session, library } = await open();
         routes.hold();
         session.commit(plan);
@@ -324,11 +334,9 @@ describe('save and draft', () => {
         await vi.waitFor(async () => expect((await library.route(id))?.summary).not.toBeNull());
         expect([drafts.mock.calls.length, (await library.route(id))!.updatedAt]).toEqual([0, session.plan.updatedAt]);
         expect(await library.state('active')).toBe(id);
-        session.close();
     });
 
     it('keeps the error of a draft write when a write that was called before it succeeds after it', async () => {
-        const routes = service();
         const { session, library } = await open();
         routes.hold();
         session.commit(plan);
@@ -345,22 +353,18 @@ describe('save and draft', () => {
         end();
         await summary.mock.results[0].value;
         expect(session.saveError).toBe('Browser storage is full. Delete routes you do not need, then save again.');
-        session.close();
     });
 
     it('gives an imported route its summary with no draft', async () => {
-        service();
         const { session, library } = await open();
         const file = new File([JSON.stringify({ format: 'openbikecomputer-plan', version: 1, name: 'Import', trip: plan })], 'import.obcplan');
         await session.importFiles([file]);
         const id = session.plan.id;
         await vi.waitFor(async () => expect((await library.route(id))?.summary).not.toBeNull());
         expect([session.changed, await library.draft(id)]).toEqual([false, undefined]);
-        session.close();
     });
 
     it('writes the summary of an import after a rename to the same name before its line arrives', async () => {
-        const routes = service();
         const { session, library } = await open();
         routes.hold();
         await session.importFiles([new File([JSON.stringify({ format: 'openbikecomputer-plan', version: 1, name: 'Import', trip: plan })], 'import.obcplan')]);
@@ -370,15 +374,10 @@ describe('save and draft', () => {
         await new Promise(resolve => setTimeout(resolve, 20));
         routes.release();
         await vi.waitFor(async () => expect((await library.route(id))?.summary).not.toBeNull());
-        session.close();
     });
 
     it('makes the route changed at Undo across a save, and gives the flags of before back when a save fails', async () => {
-        service();
-        const { session, library } = await open();
-        session.commit(plan);
-        await session.save('Lake loop');
-        const id = session.plan.id;
+        const { session, library, id } = await storedRoute();
         session.commit(moved(plan, 8.2));
         await session.save();
         session.undo();
@@ -400,15 +399,10 @@ describe('save and draft', () => {
         expect([session.saveError, await session.saved()]).toEqual(['The app was updated in another tab. Download the plan file to keep your changes, then reload.', false]);
         session.undo();
         expect(session.changed).toBe(false);
-        session.close();
     });
 
     it('continues the draft of the tab at a reload, for a stored route and a new route, and clears a key that names no draft', async () => {
-        service();
-        const first = await open();
-        first.session.commit(plan);
-        await first.session.save('Lake loop');
-        const stored = first.session.plan.id;
+        const first = await storedRoute(), stored = first.id;
         first.session.commit(moved(plan, 8.2));
         await settled(first.session);
         first.session.close();
@@ -431,15 +425,10 @@ describe('save and draft', () => {
         await first.library.setState('active', stored);
         const cleared = await open(first.factory);
         expect([sessionStorage.getItem('obc-draft'), cleared.session.plan.id, cleared.session.changed]).toEqual([null, stored, false]);
-        cleared.session.close();
     });
 
     it('discards the changes as one Undo step, for a stored route and a new route, and Undo writes the draft again', async () => {
-        service();
-        const { session, library } = await open();
-        session.commit(plan);
-        await session.save('Lake loop');
-        const id = session.plan.id;
+        const { session, library, id } = await storedRoute();
         session.commit(moved(plan, 8.2));
         await session.discard();
         await settled(session);
@@ -454,15 +443,10 @@ describe('save and draft', () => {
         await settled(session);
         expect([session.trip.points, session.changed, await library.draft(session.plan.id)]).toEqual([[], false, undefined]);
         expect(session.undo() && session.trip).toEqual(plan);
-        session.close();
     });
 
     it('keeps the changes and the draft at a rename, and the draft of the route that another route replaces', async () => {
-        service();
-        const { session, library } = await open();
-        session.commit(plan);
-        await session.save('Lake loop');
-        const id = session.plan.id;
+        const { session, library, id } = await storedRoute();
         await session.newPlan();
         session.commit(moved(plan, 8.4));
         await session.save('Other');
@@ -476,15 +460,10 @@ describe('save and draft', () => {
         await session.open(other);
         expect([session.changed, sessionStorage.getItem('obc-draft'), await draftTrip(library, id)]).toEqual([false, null, moved(plan, 8.2)]);
         expect((await library.route(id))!.trip).toEqual(plan);
-        session.close();
     });
 
     it('stores the route that a save started with, and leaves the route that opens during the save as it opened', async () => {
-        service();
-        const { session, library } = await open();
-        session.commit(plan);
-        await session.save('Lake loop');
-        const id = session.plan.id;
+        const { session, library, id } = await storedRoute();
         session.commit(moved(plan, 8.2));
         const saving = session.save();
         expect(await session.newPlan()).toBe(true);
@@ -493,36 +472,26 @@ describe('save and draft', () => {
         session.commit(moved(plan, 8.3));
         await session.save('Other');
         expect((await library.route(id))!.trip).toEqual(moved(plan, 8.2));
-        session.close();
     });
 
     it('keeps an edit that the rider makes while a copy is stored in the draft of the copy', async () => {
-        service();
-        const { session, library } = await open();
-        session.commit(plan);
-        await session.save('Lake loop');
+        const { session, library } = await storedRoute();
         const copying = session.saveCopy('Lake loop (copy)');
         session.commit(moved(plan, 8.2));
         expect(await copying).toBe(true);
         await settled(session);
         expect([session.changed, await draftTrip(library, session.plan.id), sessionStorage.getItem('obc-draft')]).toEqual([true, moved(plan, 8.2), session.plan.id]);
-        session.close();
     });
 
     it('duplicates the stored record of the open route, not its changes', async () => {
-        service();
-        const { session, library } = await open();
-        session.commit(plan);
-        await session.save('Lake loop');
+        const { session, library } = await storedRoute();
         const stored = session.plan;
         session.commit(moved(plan, 8.2));
         expect(await session.duplicate(stored)).toBe(true);
         expect([session.plan.name, (await library.route(session.plan.id))!.trip]).toEqual(['Lake loop (copy)', plan]);
-        session.close();
     });
 
     it('enables Save for a new route with points and a stored route with changes, and a line or a place name on a clean step changes nothing', async () => {
-        service();
         const routed = globalThis.fetch;
         vi.stubGlobal('fetch', (url: string, init: RequestInit) => url.endsWith('/reverse')
             ? Promise.resolve({ ok: true, json: async () => ({ label: 'Dorfstraße 12' }) }) : routed(url, init));
@@ -543,15 +512,10 @@ describe('save and draft', () => {
         await session.nameVisit(visit);
         await vi.waitFor(() => expect(session.line).toBeDefined());
         expect([session.trip.points.at(-1)!.label, state(), drafts.mock.calls.length]).toEqual(['Dorfstraße 12', [true, false, false], 0]);
-        session.close();
     });
 
     it('shows a save that fails while the rider asks for another route: the route stays open and changed, with the error', async () => {
-        service();
-        const { session, library } = await open();
-        session.commit(plan);
-        await session.save('Lake loop');
-        const id = session.plan.id;
+        const { session, library, id } = await storedRoute();
         session.commit(moved(plan, 8.2));
         let fail!: (error: Error) => void;
         vi.spyOn(library, 'saveRoute').mockImplementationOnce(() => new Promise((_, reject) => fail = reject));
@@ -562,25 +526,19 @@ describe('save and draft', () => {
         fail(Object.assign(new Error('Full'), { name: 'QuotaExceededError' }));
         expect(await asked).toEqual([id, moved(plan, 8.2), true, 'Browser storage is full. Delete routes you do not need, then save again.']);
         expect(await saving).toBe(false);
-        session.close();
     });
 
     it('discards the changes after a save in flight to the state that the save stored', async () => {
-        service();
-        const { session, library } = await open();
-        session.commit(plan);
-        await session.save('Lake loop');
+        const { session, library } = await storedRoute();
         session.commit(moved(plan, 8.2));
         const saving = session.save();
         session.commit(moved(plan, 8.3));
         await session.discard();
         expect(await saving).toBe(true);
         expect([session.trip, session.changed, (await library.route(session.plan.id))!.trip]).toEqual([moved(plan, 8.2), false, moved(plan, 8.2)]);
-        session.close();
     });
 
     it('gives the clean flag back to the step that was clean when a save fails while an edit drops the oldest Undo step', async () => {
-        service();
         const { session, library } = await open();
         for (let i = 0; i < 52; i++) session.commit(moved(plan, 8.1 + i / 1000));
         await session.save('Lake loop');
@@ -597,24 +555,18 @@ describe('save and draft', () => {
         expect([session.trip, session.changed]).toEqual([moved(plan, 8.3), true]);
         session.undo();
         expect([session.trip, session.changed]).toEqual([saved, false]);
-        session.close();
     });
 
     it('reports no discard when a queued save already stored the open step', async () => {
-        service();
-        const { session } = await open();
-        session.commit(plan);
-        await session.save('Lake loop');
+        const { session } = await storedRoute();
         session.commit(moved(plan, 8.2));
         void session.save();
         session.commit(moved(plan, 8.3));
         const queued = session.save();
         expect([await session.discard(), session.trip, await queued]).toEqual([false, moved(plan, 8.3), true]);
-        session.close();
     });
 
     it('leaves each step changed when the step that was clean before a failed save is gone from the history', async () => {
-        service();
         const { session, library } = await open();
         session.commit(plan);
         session.commit(moved(plan, 8.2));
@@ -630,15 +582,10 @@ describe('save and draft', () => {
         expect([session.changed, session.canSave, (await library.route(session.plan.id))!.trip]).toEqual([true, true, moved(plan, 8.2)]);
         session.undo();
         expect(session.changed).toBe(true);
-        session.close();
     });
 
     it('deletes the draft when a save fails after an Undo back to the stored step', async () => {
-        service();
-        const { session, library } = await open();
-        session.commit(plan);
-        await session.save('Lake loop');
-        const id = session.plan.id;
+        const { session, library, id } = await storedRoute();
         session.commit(moved(plan, 8.2));
         let fail!: (error: Error) => void;
         vi.spyOn(library, 'saveRoute').mockImplementationOnce(() => new Promise((_, reject) => fail = reject));
@@ -651,15 +598,10 @@ describe('save and draft', () => {
         await settled(session);
         expect([session.changed, await library.draft(id), sessionStorage.getItem('obc-draft'), session.saveError])
             .toEqual([false, undefined, null, 'Browser storage is full. Delete routes you do not need, then save again.']);
-        session.close();
     });
 
     it('writes the draft again when a save fails after an Undo and a Redo deleted it', async () => {
-        service();
-        const { session, library } = await open();
-        session.commit(plan);
-        await session.save('Lake loop');
-        const id = session.plan.id;
+        const { session, library, id } = await storedRoute();
         session.commit(moved(plan, 8.2));
         let fail!: (error: Error) => void;
         vi.spyOn(library, 'saveRoute').mockImplementationOnce(() => new Promise((_, reject) => fail = reject));
@@ -673,14 +615,10 @@ describe('save and draft', () => {
         await settled(session);
         expect([session.changed, await draftTrip(library, id), sessionStorage.getItem('obc-draft'), session.saveError])
             .toEqual([true, moved(plan, 8.2), id, 'Browser storage is full. Delete routes you do not need, then save again.']);
-        session.close();
     });
 
     it('stores a copy as a new route with one clean step, and leaves the first route as it was stored', async () => {
-        service();
-        const { session, library } = await open();
-        session.commit(plan);
-        await session.save('Lake loop');
+        const { session, library } = await storedRoute();
         const first = session.plan.id;
         session.commit(moved(plan, 8.2));
         await settled(session);
@@ -694,23 +632,19 @@ describe('save and draft', () => {
         session.redo();
         session.undo(); session.undo();
         expect([session.trip.points, session.changed]).toEqual([[], true]);
-        session.close();
     });
 
     /** A stored route "Lake loop" with the draft `moved(plan, 8.2)` that a closed tab wrote, and a new tab. */
     async function returned() {
-        const factory = new IDBFactory(), first = await open(factory);
-        first.session.commit(plan);
-        await first.session.save('Lake loop');
+        const first = await storedRoute();
         first.session.commit(moved(plan, 8.2));
         await settled(first.session);
         first.session.close();
         tab();
-        return { ...await open(factory), id: first.session.plan.id };
+        return { ...await open(first.factory), id: first.id };
     }
 
     it('opens a stored route with the draft of a closed tab as one Undo step over it, at the start and at "Open"', async () => {
-        service();
         const { session, library, id } = await returned();
         expect([session.plan.id, session.trip, session.changed, sessionStorage.getItem('obc-draft')]).toEqual([id, moved(plan, 8.2), true, id]);
         expect(session.undo() && session.trip).toEqual(plan);
@@ -721,11 +655,9 @@ describe('save and draft', () => {
         await session.newPlan();
         await session.open(id);
         expect([session.trip, session.changed]).toEqual([moved(plan, 8.2), true]);
-        session.close();
     });
 
     it('continues the newest draft of a route that is not stored before the active route, and "New route" opens an empty plan', async () => {
-        service();
         const library = new Library(new IDBFactory());
         for (const [id, updatedAt] of [['a', 1], ['b', 2], ['c', 3]] as const) await library.saveDraft({ id, updatedAt, trip: moved(plan, 8 + updatedAt / 10) });
         await library.saveRoute({ ...newPlan(plan, 'Stored'), id: 'stored' });
@@ -739,11 +671,9 @@ describe('save and draft', () => {
             .toEqual(['c', false, moved(plan, 8.3), true, false, 'c']);
         await session.newPlan();
         expect([session.trip.points, session.changed, await draftTrip(library, 'c')]).toEqual([[], false, moved(plan, 8.3)]);
-        session.close();
     });
 
     it('leaves the drafts that another open tab writes, and continues them once that tab closes', async () => {
-        service();
         const factory = new IDBFactory();
         tab();
         const c = await open(factory);
@@ -771,7 +701,5 @@ describe('save and draft', () => {
         expect([later.session.plan.id, later.session.trip]).toEqual([fresh, moved(plan, 8.3)]);
         await later.session.open(stored);
         expect(later.session.trip).toEqual(moved(plan, 8.2));
-        a.session.close();
-        later.session.close();
     });
 });
