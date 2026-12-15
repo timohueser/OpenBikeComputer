@@ -10,7 +10,7 @@ use crate::tiles::{decode, Geometry, Tiles, MAX_ZOOM};
 use crate::{world, Plan};
 
 /// The world point at metres east and north of a point at about 46.8° N.
-fn at([e, n]: [f64; 2]) -> [f64; 2] {
+pub(super) fn at([e, n]: [f64; 2]) -> [f64; 2] {
     let o = world(8.4, 46.8);
     let m = metres(o[1]);
     [o[0] + e / m, o[1] - n / m]
@@ -933,7 +933,11 @@ fn a_seams_record_is_whole() {
 /// head.
 fn not_whole_in_tiles(placed: &Placed, bounds: [f64; 4]) -> Vec<String> {
     let f = &placed.features;
-    (not_whole(f, &Tiles::new(bounds)).into_iter())
+    let mut folded = Vec::new();
+    let faults = not_whole(f, &Tiles::new(bounds), &mut folded);
+    assert!(folded.is_empty(), "{folded:?}");
+    faults
+        .into_iter()
         .filter(|(i, found)| f[*i].0 == "tunnel-tube" || found.contains(&true))
         .map(|(i, found)| format!("{} at {:?} ({found:?})", f[i].0, back(f[i].2.points[0])))
         .collect()
@@ -1099,6 +1103,7 @@ fn faces(placed: &Placed) -> Vec<[[f64; 3]; 3]> {
         }
     }
     let mesh = obc_trailview_parts::meshes([0.0, 0.0, U, U], &ends, &chords, rules);
+    assert_eq!(mesh.unfilled, 0);
     let point = |i: u32| {
         let v = &mesh.vertices[i as usize * obc_trailview_parts::WORDS..];
         let p = back([v[0] as i32 as f64 / U, v[1] as i32 as f64 / U]);
@@ -1362,4 +1367,68 @@ fn a_box_head_reaches_down_to_the_lowest_floor_of_its_underpass() {
     assert!(heads_in_rooms(&placed).is_empty(), "{:?}", heads_in_rooms(&placed));
     let m = &placed.metrics;
     assert_eq!((m["heads_in_rooms"].as_u64(), m["openings_moved_out_of_rooms"].as_u64()), (Some(0), Some(1)), "{m}");
+}
+
+#[test]
+fn short_bends_merge_before_the_floor_is_solved_and_fixed_joins_stay() {
+    // Two 1 m chords on a 23% grade with a 37° turn at each of the three inner vertices.
+    let mut line = vec![[0.0, 0.0]];
+    let mut z = vec![500.0];
+    for (length, degrees) in [(9.0, -111f64), (1.0, -74.0), (1.0, -37.0), (9.0, 0.0)] {
+        let [x, y] = *line.last().unwrap();
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        line.push([x + length * cos, y + length * sin]);
+        z.push(z.last().unwrap() + 0.23 * length);
+    }
+    let place = |cuts: &[usize]| {
+        let mut case = Case::default();
+        for w in cuts.windows(2) {
+            let span = w[0]..=w[1];
+            let tags = tags(&[("highway", "secondary_link"), ("tunnel", "yes")]);
+            case.ways.push(("tunnel", tags, vec![part(&line[span.clone()], &z[span])]));
+        }
+        case.place(&site(&|_| 500.0, &[], false), &mut Vec::new())
+    };
+    for cuts in [&[0, 4][..], &[0, 2, 4]] {
+        let placed = place(cuts);
+        let tubes = records(&placed, "tunnel-tube");
+        assert_eq!(tubes.len(), 2, "{}", placed.metrics);
+        assert!(tubes.iter().all(|t| t["half"] == "3.6"));
+        assert_eq!(placed.features, place(cuts).features);
+        for &i in cuts {
+            assert!(placed.features.iter().any(|f| f.0 == "tunnel-tube" && f.2.points.contains(&at(line[i]))));
+        }
+        assert!(not_whole_in_tiles(&placed, BOUNDS).is_empty());
+        assert!(!faces(&placed).is_empty());
+        assert_eq!(placed.metrics["arms_with_fixed_folds"], 0);
+    }
+    // With every bend a way join, even the two adjacent stations are protected.
+    let fixed = place(&[0, 1, 2, 3, 4]);
+    assert_eq!(fixed.metrics["arms_with_fixed_folds"], 1);
+    assert!(fixed.tags.is_empty() && fixed.features.is_empty());
+}
+
+#[test]
+fn three_lanes_share_an_unfolded_room_through_a_short_bend() {
+    let (sin, cos) = 30f64.to_radians().sin_cos();
+    let mut case = Case::default();
+    for north in [-5.0, 0.0, 5.0] {
+        let line = [-40.0, -10.0, -1.01, 0.0, 1.01, 10.0, 40.0].map(|s| {
+            if s <= 0.0 {
+                [s, north]
+            } else {
+                [s * cos, north + s * sin]
+            }
+        });
+        case.ways.push(("tunnel", tags(&ROAD), vec![part(&line, &[500.0; 7])]));
+    }
+    let placed = case.place(&site(&|_| 500.0, &[], false), &mut Vec::new());
+    assert!(
+        records(&placed, "tunnel-tube").iter().any(|t| t["class"].split_whitespace().count() == 3),
+        "{}",
+        placed.metrics
+    );
+    assert_eq!(placed.metrics["arms_with_fixed_folds"], 0);
+    assert!(not_whole_in_tiles(&placed, BOUNDS).is_empty());
+    assert!(!faces(&placed).is_empty());
 }

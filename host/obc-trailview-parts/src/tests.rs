@@ -1400,3 +1400,29 @@ fn a_cap_a_door_and_a_hole_narrower_than_its_tube_are_closed() {
         assert!((0..ends.len()).all(|r| net.built_record(r)), "{name}: a record the builder does not find");
     }
 }
+
+#[test]
+fn the_two_signed_bends_decide_whether_the_rings_cross() {
+    let rules = Rules::embedded();
+    let (sin, cos) = 37f64.to_radians().sin_cos();
+    let line = [
+        [-9.0 * cos, 9.0 * sin],
+        [0.0, 0.0],
+        [1.0, 0.0],
+        [1.0 + cos, sin],
+        [1.0 + cos + 9.0 * (cos * cos - sin * sin), sin + 18.0 * sin * cos],
+    ];
+    let mut chords = lone(&line, 5.0, "arch arch");
+    for c in &mut chords {
+        c.half = 3.6;
+    }
+    let net = Net::new(&[], &chords, rules);
+    assert_eq!((0..4).filter(|&c| net.folds(c)).collect::<Vec<_>>(), [1, 2]);
+    // The inside edge runs backwards by 1.74 m on the first short chord.
+    let x = |k| net.ring(1, k).at([4.1, 0.0])[0];
+    assert!(((x(1) - x(0)) * metres_per_unit(Y) + 1.744).abs() < 0.002);
+    // Opposite turns give parallel rings, even one metre apart.
+    let mut reverse = chords[..3].to_vec();
+    reverse[2].b[1] = 2.0 * Y - reverse[2].b[1];
+    assert!(!Net::new(&[], &reverse, rules).folds(1));
+}

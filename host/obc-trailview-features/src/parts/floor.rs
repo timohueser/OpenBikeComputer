@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use obc_ground_plan::faces::Rules as PlanRules;
+use obc_trailview_parts::Station;
 use serde_json::{json, Value};
 
 use super::rooms::{hold, Bound, Outline, Place, Rooms, MERGE_M};
@@ -229,6 +230,7 @@ fn overs(lines: &[(Vec<[f64; 2]>, f64)], input: &Input) -> Vec<Over> {
 /// it, its underside its floor less `slab_m`: the arms are solved from the highest down.
 pub(crate) fn floors(
     rooms: &Rooms,
+    frames: &[[Option<Station>; 2]],
     (spans, boxed): (&[Option<[f64; 2]>], &[bool]),
     (half, height): (&[f64], &[f64]),
     input: &Input,
@@ -341,11 +343,11 @@ pub(crate) fn floors(
         // out of the reach, so a chord that leaves the reach there is short; nearer than that to another vertex, it is
         // none.
         let joins = tube.curve.stretches.iter().map(|(_, ps)| ps[0].s).filter(|&x| x > s0 && x < s1);
-        let fixed: Vec<f64> = [s0, s1].into_iter().chain(joins).collect();
+        let mut fixed: Vec<f64> = [s0, s1].into_iter().chain(joins).collect();
         let curve: Vec<f64> = points.iter().map(|q| q.s).collect();
         extra.retain(|&(e, _)| e > s0 && e < s1);
         extra.sort_by(|x, y| x.0.total_cmp(&y.0));
-        let mut s = spaced(&curve, fixed, b.vertex_gap_m);
+        let mut s = spaced(&curve, fixed.clone(), b.vertex_gap_m);
         for &(x, out) in &extra {
             let at = s.partition_point(|&k| k < x);
             let mut near = [at.checked_sub(1), (at < s.len()).then_some(at)].into_iter().flatten();
@@ -353,6 +355,9 @@ pub(crate) fn floors(
             let x = inside.map_or(x, |i| s[i] + out * b.vertex_gap_m);
             if x > s0 && x < s1 {
                 s = spaced(&[x], s, b.vertex_gap_m);
+                if s.contains(&x) {
+                    fixed.push(x);
+                }
             }
         }
         // Behind a seam no vertex lies within `clear` of the hole, so each ring lies wholly behind the line.
@@ -363,10 +368,24 @@ pub(crate) fn floors(
         // A room of one lane at a seam has a vertex between its ends, in the middle of its metres outside the clear of
         // each end (`vertex_gap_m` at an end with none): behind the line the part of its other end stops there
         // (`boxes::stops`). A room behind a seam that holds no such metres does not draw.
-        if s.len() == 2 && rooms.lanes[t].len() < 2 && (0..2).any(|e| rooms.seam_at(t, e)) {
+        let stop = rooms.lanes[t].len() < 2 && (0..2).any(|e| rooms.seam_at(t, e));
+        if s.len() == 2 && stop {
             let [c0, c1] = clear.map(|c| c.unwrap_or(b.vertex_gap_m));
             s.insert(1, (s0 + c0 + s1 - c1) / 2.0);
         }
+        let mut ends = frames[t];
+        let width = super::ceil_cm(half[t]) + b.shell_m;
+        let mut widths = [width; 2];
+        for (e, bound) in rooms.bounds[t].iter().enumerate() {
+            if let Bound::Seam(j) = *bound {
+                let seam = &rooms.seams[j];
+                let hole = seam.children.iter().position(|&child| child == (t, e));
+                let (across, h) = hole.map_or((0.0, half[t]), |i| seam.holes[i]);
+                ends[e] = Some(frame(seam.p, seam.dir, across));
+                widths[e] = h + b.shell_m;
+            }
+        }
+        unfold(&mut s, &fixed, |x| tube.curve.at(x).0.p, ends, (width, widths), stop);
         (reaches, s)
     };
     let vertices: Vec<Reaches> = (0..with.len()).map(vertices_of).collect();
@@ -731,6 +750,81 @@ fn lanes_floor(
     Floor { s: s.to_vec(), z, f, h, lanes: lanes.iter().map(|l| l[0].clone()).zip(heights).collect() }
 }
 
+/// A tunnel record on the zoom-13 grid in the builder's world units.
+pub(super) fn grid(p: [f64; 2]) -> [f64; 2] {
+    let scale = (1u64 << crate::tiles::MAX_ZOOM) as f64 * f64::from(crate::tiles::EXTENT);
+    p.map(|x| (x * scale).round_ties_even() * ((1u64 << 30) as f64 / scale))
+}
+
+/// A hole on its record's frame line, with the heading as written.
+pub(super) fn frame(p: [f64; 2], dir: [f64; 2], across: f64) -> Station {
+    let heading = (dir[1].atan2(dir[0]) * 1000.0).round() / 1000.0;
+    let mut st = Station::across(grid(p), 0.0, [heading.cos(), heading.sin()], 1.0);
+    st.x += across * st.ax;
+    st.y += across * st.ay;
+    st
+}
+
+/// A change removes one station and affects at most the two bends either side. An impossible
+/// fixed chord goes to the same tile read-back and placement fallback as a broken joint.
+fn unfold(
+    s: &mut Vec<f64>,
+    fixed: &[f64],
+    at: impl Fn(f64) -> [f64; 2],
+    ends: [Option<Station>; 2],
+    (width, widths): (f64, [f64; 2]),
+    stop: bool,
+) {
+    let limit = obc_trailview_parts::Rules::embedded().design.mitre_max;
+    let mut points: Vec<_> = s.iter().map(|&m| grid(at(m))).collect();
+    let mut i = 0;
+    while i + 1 < s.len() {
+        let last = s.len() - 1;
+        let dir = |j: usize| {
+            let d = [points[j + 1][0] - points[j][0], points[j + 1][1] - points[j][1]];
+            let l = d[0].hypot(d[1]).max(f64::MIN_POSITIVE);
+            [d[0] / l, d[1] / l]
+        };
+        let d = dir(i);
+        let ring = |j: usize| {
+            let [x, y] = points[j];
+            if j == 0 || j == last {
+                let e = usize::from(j == last);
+                let r = ends[e].unwrap_or_else(|| Station::across([x, y], 0.0, d, 1.0));
+                return (if r.ax * d[1] < r.ay * d[0] { r.turned() } else { r }, widths[e]);
+            }
+            (Station::mitre([x, y, 0.0], dir(j - 1), dir(j), d, limit), width)
+        };
+        let ((a, wa), (b, wb)) = (ring(i), ring(i + 1));
+        if points[i] != points[i + 1] && a.precedes(&b, [wa, wb]) {
+            i += 1;
+            continue;
+        }
+        let movable = |j: usize| {
+            j > 0
+                && j < last
+                && !fixed.contains(&s[j])
+                && !(stop && last == 2)
+                && s[j + 1] - s[j - 1] < crate::tiles::BUFFER_M
+        };
+        let drop = match (movable(i), movable(i + 1)) {
+            (true, true) => {
+                s[i] = (s[i] + s[i + 1]) / 2.0;
+                points[i] = grid(at(s[i]));
+                i + 1
+            }
+            (true, false) => i,
+            (false, true) => i + 1,
+            (false, false) if i > 0 && movable(i - 1) => i - 1,
+            (false, false) if movable(i + 2) => i + 2,
+            _ => break,
+        };
+        s.remove(drop);
+        points.remove(drop);
+        i = i.saturating_sub(3);
+    }
+}
+
 /// The metres of `kept`, sorted, with each of `more` in its order that lies `gap` or farther from every kept one.
 pub(crate) fn spaced(more: &[f64], mut kept: Vec<f64>, gap: f64) -> Vec<f64> {
     kept.sort_by(f64::total_cmp);
@@ -757,4 +851,16 @@ pub(crate) fn line(tube: &Tube, [a, b]: [f64; 2]) -> Vec<Point> {
     }
     out.push(tube.curve.at(b).0);
     out
+}
+
+#[test]
+fn two_fixed_stations_can_lose_a_bend_beside_them() {
+    use super::tests::at;
+    let mut s = vec![0.0, 5.0, 10.0, 11.0, 16.0, 21.0];
+    let point = |x| at([x, if x == 5.0 || x == 16.0 { 2.0 } else { 0.0 }]);
+    let check = |s: &mut Vec<f64>| unfold(s, &[10.0, 11.0], point, [None; 2], (4.1, [4.1; 2]), false);
+    check(&mut s);
+    assert_eq!(s, [0.0, 10.0, 11.0, 16.0, 21.0]);
+    check(&mut s);
+    assert_eq!(s, [0.0, 10.0, 11.0, 16.0, 21.0]);
 }

@@ -514,11 +514,6 @@ pub(crate) fn decide(
     let boxed: Vec<bool> =
         (at_end.iter()).map(|ends| ends.iter().flatten().any(|&i| kinds[i].first() == Some(&Kind::Box))).collect();
     let boxed = rooms.one_section(boxed);
-    let (floors, floor_metrics) = floor::floors(rooms, (&spans, &boxed), (&half, &height), input);
-    let end_height = |o: &Opening| {
-        floors[o.tube].as_ref().map_or(height[o.tube], |f| f.h[if o.end == 0 { 0 } else { f.h.len() - 1 }])
-    };
-    let heights: Vec<f64> = openings.iter().map(end_height).collect();
     // The numbers of each drawn opening.
     let mut ends: Vec<End> = Vec::with_capacity(n);
     // The kind of each opening: it decides a hole's collar and whether a head has a wall.
@@ -545,6 +540,20 @@ pub(crate) fn decide(
         let first = list[0];
         members[first] = list;
     }
+    let mut frames = vec![[None; 2]; tubes.len()];
+    for (i, list) in members.iter().enumerate().filter(|(_, l)| !l.is_empty()) {
+        let far = &openings[far_of[i]];
+        for &k in list {
+            let o = &openings[k];
+            let across = cm(along_dir(openings[i].p, o.p, left_of(far.dir)));
+            frames[o.tube][o.end] = Some(floor::frame(openings[i].p, far.dir, across));
+        }
+    }
+    let (floors, floor_metrics) = floor::floors(rooms, &frames, (&spans, &boxed), (&half, &height), input);
+    let end_height = |o: &Opening| {
+        floors[o.tube].as_ref().map_or(height[o.tube], |f| f.h[if o.end == 0 { 0 } else { f.h.len() - 1 }])
+    };
+    let heights: Vec<f64> = openings.iter().map(end_height).collect();
     // A wing row ends at the metre that comes within a wall of another room or another head: per head, metres across
     // its frame line from the point of its far opening.
     let axes = super::rooms::Axes::new(tubes);

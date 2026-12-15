@@ -38,6 +38,28 @@ pub fn direction(c: &Chord) -> ([f64; 2], f64) {
     ([d[0] / l, d[1] / l], l * metres_per_unit((c.a[1] + c.b[1]) / 2.0))
 }
 
+impl Station {
+    /// The common ring at a bend. At a reversal each chord ends square.
+    pub fn mitre(v: [f64; 3], din: [f64; 2], dout: [f64; 2], fallback: [f64; 2], limit: f64) -> Self {
+        let sum = [din[0] + dout[0], din[1] + dout[1]];
+        let l = libm::hypot(sum[0], sum[1]);
+        if l < 1e-9 {
+            return Station::across([v[0], v[1]], v[2], fallback, 1.0);
+        }
+        let m = [sum[0] / l, sum[1] / l];
+        let cos = (m[0] * din[0] + m[1] * din[1] + (m[0] * dout[0] + m[1] * dout[1])) / 2.0;
+        Station::across([v[0], v[1]], v[2], m, 1.0 / cos.max(1.0 / limit))
+    }
+
+    /// Both outer edges of either ring must be inside the other plane. For uncapped mitres
+    /// this is L > width × |tan(turn_a / 2) + tan(turn_b / 2)|, with signed turns.
+    pub fn precedes(&self, next: &Self, widths: [f64; 2]) -> bool {
+        let (dx, dy) = (next.x - self.x, next.y - self.y);
+        let cross = (self.ax * next.ay - self.ay * next.ax).abs();
+        self.ax * dy - self.ay * dx > widths[1] * cross && next.ax * dy - next.ay * dx > widths[0] * cross
+    }
+}
+
 /// A hole of a record as the builder places it: its record and its place there, its point and floor, and its numbers;
 /// `foot` over its own floor.
 #[derive(Clone, Debug, PartialEq)]
@@ -264,14 +286,12 @@ impl<'a> Net<'a> {
         // The way through the vertex in the sense of chord c.
         let toward = if key(other.a) == key(v) { od } else { [-od[0], -od[1]] };
         let (din, dout) = if k == 1 { (d, toward) } else { ([-toward[0], -toward[1]], d) };
-        let sum = [din[0] + dout[0], din[1] + dout[1]];
-        let l = libm::hypot(sum[0], sum[1]);
-        if l < 1e-9 {
-            return Station::across([v[0], v[1]], v[2], d, 1.0);
-        }
-        let m = [sum[0] / l, sum[1] / l];
-        let cos = (m[0] * din[0] + m[1] * din[1] + (m[0] * dout[0] + m[1] * dout[1])) / 2.0;
-        Station::across([v[0], v[1]], v[2], m, 1.0 / cos.max(1.0 / self.rules.design.mitre_max))
+        Station::mitre(v, din, dout, d, self.rules.design.mitre_max)
+    }
+
+    pub fn folds(&self, c: usize) -> bool {
+        let half = |k| self.half_at(c, k) + self.rules.ladder.bake.shell_m;
+        !self.ring(c, 0).precedes(&self.ring(c, 1), [half(0), half(1)])
     }
 
     /// The ring of chord c at vertex k across to the left of a walk that runs through c forward or back.

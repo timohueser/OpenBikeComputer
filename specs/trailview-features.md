@@ -1115,6 +1115,12 @@ The rules:
    is that vertex. An end of a reach nearer than that to a vertex inside the reach lies that far past
    the vertex, out of the reach; nearer than that to another vertex, it is none. Behind a seam no
    vertex lies nearer to the hole than `clear` (see Rooms).
+   On the tile grid each ring, out to the outside of the shell, lies strictly on the inside of the
+   plane of the other ring of its chord. Where they cross, merge the two stations at their middle
+   along the curve. Openings, seams, way joins and reach anchors stay fixed. At one fixed end remove
+   the other station. At two fixed ends remove a movable neighbour that sets a bend. Check the new
+   bends after each change. A room that still folds tries separate heads or separate arms as for a
+   broken joint. An arm that cannot draw even alone is counted and keeps its tunnel way without parts.
 5. Rise: a chord may rise by the `grade` of the class of the widest way (`grade_default` for a class
    with none) times its length, or by the rise of the road solver's chord there, the larger.
 6. Cap: the cap at a vertex is the least underside of the ways on top there, less `shell_m` and
