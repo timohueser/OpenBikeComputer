@@ -105,6 +105,16 @@ async function open(page, asked, held) {
   await page.getByRole('option', { name: /^Freiburg/ }).click();
   await expect(page.locator('.cards > .list h2')).toHaveText(SHELVES.map(([title]) => title));
 }
+/** Waits until each card near the view waits for its cover image in `held`; gives the names of the cards. */
+async function loading(page, held) {
+  let near;
+  await expect(async () => {
+    ({ near } = await cards(page));
+    expect(near.length).toBeGreaterThan(0);
+    expect(held).toHaveLength(near.length);
+  }).toPass();
+  return near;
+}
 async function wheel(page, steps, by) {
   const box = await list(page).boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -143,6 +153,10 @@ for (const [device, viewport, deviceScaleFactor, still] of [['a laptop', { width
         await list(page).locator('.previews').first().evaluate(row => row.scrollTo({ left: row.scrollWidth, behavior: 'instant' }));
         expect(await settled(page)).toContain('By the water 3');
       }
+      // The shelves go with a search that finds nothing, and their bitmaps with them.
+      await page.getByRole('radio', { name: 'Cycling' }).click();
+      await expect(list(page)).toHaveCount(0);
+      await expect.poll(() => openCovers(page)).toBe(0);
     });
   });
 }
@@ -150,17 +164,22 @@ for (const [device, viewport, deviceScaleFactor, still] of [['a laptop', { width
 test.describe('a laptop', () => {
   test.use({ viewport: { width: 1366, height: 820 } });
 
-  test('a card that leaves the view before its cover comes stops its load and opens no bitmap', async ({ page }) => {
+  test('a card that leaves the view, or whose shelf goes, before its cover comes stops its load and opens no bitmap', async ({ page }) => {
     const asked = [], held = [], stopped = [];
     page.on('requestfailed', request => stopped.push(new URL(request.url()).pathname.slice('/route-pictures/'.length)));
     await open(page, asked, held);
-    const first = (await cards(page)).near;
-    await expect.poll(() => held.length).toBe(first.length);
+    const first = await loading(page, held);
     await wheel(page, 10, 100);
     const gone = first.filter(name => name.startsWith('By the water'));
-    await expect.poll(() => stopped.filter(path => path.endsWith('.webp')).sort()).toEqual(gone.map(rowImage).sort());
+    await expect.poll(() => images(stopped).sort()).toEqual(gone.map(rowImage).sort());
+    // The shelves go with a search that finds nothing: each load that still waits stops.
+    await page.getByRole('radio', { name: 'Cycling' }).click();
+    await expect(list(page)).toHaveCount(0);
+    await expect.poll(() => images(stopped).sort()).toEqual(images(asked).sort());
     while (held.length) held.pop().release();
-    expect(await settled(page)).not.toContain(gone[0]);
+    await page.getByRole('radio', { name: 'Hiking' }).click();
+    await loading(page, held);
+    expect(await openCovers(page)).toBe(0);
   });
 
   test('a card of a shelf opens at once and closes at once while its cover waits, and a late or a failed cover changes no selection', async ({ page }) => {
@@ -172,7 +191,7 @@ test.describe('a laptop', () => {
       return held.splice(held.findIndex(one => one.path === path), 1)[0];
     };
     await open(page, asked, held);
-    await expect.poll(async () => held.length === (await cards(page)).near.length).toBe(true);
+    await loading(page, held);
     while (held.length) held.pop().release();
     const still = await settled(page);
     const card = name => page.getByRole('region', { name });

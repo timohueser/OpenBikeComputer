@@ -10,7 +10,7 @@
         item: SignedItem | TrailItem;
         /** The row image of the cover, for a list row. */
         row?: boolean;
-        /** Without it, the picture loads no cover and shows the line. */
+        /** When false, the picture loads no cover and shows the line. */
         held?: boolean;
         /** The credits of the set when the cover shows, and undefined when that cover goes. */
         oncover?: (credits: string[] | undefined) => void;
