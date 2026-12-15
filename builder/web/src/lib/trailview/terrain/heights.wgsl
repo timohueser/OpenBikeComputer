@@ -1025,10 +1025,12 @@ fn h_region(block: u32, q: vec2f, mpu: f32, hp: ptr<function, HPoint>, label: u3
             present = max(present, h_phi((*hp).recs[k].d / (*hp).recs[k].feather));
         }
     }
+    // A sidewalk slab follows the pavement across its edge, including another road's surface.
+    let slab = faded && (mw(m_label(block, label)) >> 24u) == 4u;
     var sigma: array<f32, H_SLOTS>;
     var vs: array<f32, H_SLOTS + H_REGIONS + 1u>;
     for (var i = 0u; i < n; i++) {
-        if (dist[i] < H.region_fade && ((arms >> i) & 1u) != 0u) {
+        if (dist[i] < H.region_fade && (((arms >> i) & 1u) != 0u || (slab && h_kind(hp, i, false)))) {
             sigma[i] = h_phi((*hp).recs[i].d / (*hp).recs[i].feather) * present;
             vs[i] = (*hp).recs[i].z;
         }

@@ -1701,7 +1701,7 @@ pub const REGIONS: usize = 3;
 /// field), and near each of its edges toward another paved face a fade to that face. Every face of one field (`field`:
 /// a junction's faces) reads the edges of all of them and skips the edges between two of them, so they meet with no
 /// step on their shared edges and at the seam corners. The owner face beyond of one of its arms gives that arm's
-/// surface, which is that face's height; an owner face of another line keeps its step on the edge. Another fading face
+/// surface. A slab follows the adjacent pavement even when it belongs to another line. Another fading face
 /// gives the field of both faces' arms, the same from both sides.
 /// Toward a slope or the terrain the face keeps its own surface: the slope starts at its outline from it. Per group of
 /// edges, D its least distance, s = smoothstep(D / `region_fade_m`) and ω = σ (1 − s) / s; the height is
@@ -1756,7 +1756,9 @@ fn region(
     // Each group's distance, σ and target, in the painter's order: the hosts, then the regions.
     let mut groups: Vec<(f64, f64, f64)> = Vec::with_capacity(n + REGIONS);
     let present = (0..n).filter(|&k| arm(k)).map(beta).fold(0.0, f64::max);
-    for g in (0..n).filter(|&g| dist[g] < p.region_fade_m && arm(g)) {
+    // The slab takes its rise from the pavement at its edge, even where another road owns it.
+    let slab = label_words(b.w, label)[0] >> 24 == 4;
+    for g in (0..n).filter(|&g| dist[g] < p.region_fade_m && (arm(g) || (slab && !recs[g].water))) {
         groups.push((dist[g], beta(g) * present, recs[g].z));
     }
     let mut regions: Vec<(f64, f64, f64)> = (beyond.iter().filter(|g| g.0 != u32::MAX))
