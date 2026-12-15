@@ -102,6 +102,7 @@ pub struct Object {
 pub struct Upload<'a> {
     pub cache_control: Option<&'a str>,
     pub content_type: Option<&'a str>,
+    pub content_encoding: Option<&'a str>,
     /// An object that is already at the key must hold the same bytes; it is never replaced.
     pub immutable: bool,
 }
@@ -209,9 +210,17 @@ impl Bucket {
     }
 
     /// The objects of `keys` that the bucket holds. A key that it does not hold is absent from
-    /// the map.
+    /// the map. rclone lists each folder that holds a key, so the key of [`Bucket::list`] can be
+    /// a folder.
     pub fn stat(&self, keys: &[String]) -> Result<BTreeMap<String, Object>, String> {
-        Ok(self.stat_rows(keys, false, false)?.into_values().map(|(object, _)| (object.key.clone(), object)).collect())
+        Ok(self.stat_rows(keys, &[])?.into_values().map(|(object, _)| (object.key.clone(), object)).collect())
+    }
+
+    /// As [`Bucket::stat`], with one request for each key and no listing, so the requests do not
+    /// follow the size of the bucket.
+    pub fn stat_each(&self, keys: &[String]) -> Result<BTreeMap<String, Object>, String> {
+        let rows = self.stat_rows(keys, &["--no-traverse", "--checkers", CHECKERS])?;
+        Ok(rows.into_values().map(|(object, _)| (object.key.clone(), object)).collect())
     }
 
     /// Download one object into `file`.
@@ -246,9 +255,9 @@ impl Bucket {
         Ok(Put::Uploaded)
     }
 
-    /// Upload each `(file, key)` with one rclone call and the same headers. A key that already
-    /// holds the same checksum is skipped, so a repeated call uploads only what is missing. It
-    /// does not check immutability: a key with other bytes is replaced.
+    /// Upload each `(file, key)` with one rclone call and the same headers. It asks the bucket
+    /// nothing, so its requests are the upload of each key: a key is written whatever it holds,
+    /// and the caller names only keys that the bucket lacks.
     pub fn put_many(&self, files: &[(PathBuf, String)], upload: &Upload) -> Result<(), String> {
         if upload.immutable {
             return Err("a batch upload does not check immutable keys; upload only keys that the bucket lacks".into());
@@ -272,20 +281,26 @@ impl Bucket {
         }
         let list = scratch.0.join("keys.txt");
         std::fs::write(&list, keys).map_err(|e| format!("{}: {e}", list.display()))?;
+        // Without a look at the destination before a PUT or a HEAD after it. A second try of
+        // rclone would send every file again, so there is one.
         let mut args: Vec<String> =
-            ["copy", "--checksum", "--copy-links", "--no-traverse", "--transfers", TRANSFERS, "--checkers", CHECKERS]
+            ["copy", "--no-check-dest", "--s3-no-head", "--retries", "1", "--copy-links", "--transfers", TRANSFERS]
                 .map(String::from)
                 .into();
         args.push("--files-from-raw".into());
         args.push(list.display().to_string());
         args.extend(headers(upload));
         args.extend([staged.display().to_string(), self.root.clone()]);
-        self.copy_with_progress(&args, files.len())
+        // rclone skips a listed file that it does not find, without an error.
+        match self.copy_with_progress(&args, files.len())? {
+            sent if sent == files.len() as u64 => Ok(()),
+            sent => Err(format!("rclone copy sent {sent} of {} files", files.len())),
+        }
     }
 
-    /// Run the rclone copy `args` of `files` files, and write a progress line to stderr every 30
-    /// seconds and at the end.
-    fn copy_with_progress(&self, args: &[String], files: usize) -> Result<(), String> {
+    /// Run the rclone copy `args` of `files` files, write a progress line to stderr every 30
+    /// seconds and at the end, and give the number of files that it sent.
+    fn copy_with_progress(&self, args: &[String], files: usize) -> Result<u64, String> {
         let mut child = self
             .command(args)
             .args(["--use-json-log", "--stats", "30s", "--stats-log-level", "NOTICE"])
@@ -293,16 +308,20 @@ impl Bucket {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(rclone_missing)?;
-        let mut stderr = String::new();
+        let (mut stderr, mut sent) = (String::new(), 0);
         for line in std::io::BufReader::new(child.stderr.take().expect("stderr is piped")).split(b'\n') {
             let line = String::from_utf8_lossy(&line.map_err(|e| format!("rclone: {e}"))?).into_owned();
             match serde_json::from_str::<Logged>(&line) {
-                Ok(Logged { stats: Some(stats) }) => eprintln!("obc data: upload: {}", stats.progress(files)),
+                Ok(Logged { stats: Some(stats) }) => {
+                    eprintln!("obc data: upload: {}", stats.progress(files));
+                    sent = stats.transfers;
+                }
                 _ => stderr += &format!("{line}\n"),
             }
         }
         let status = child.wait().map_err(|e| format!("rclone: {e}"))?;
-        self.success(Output { status, stdout: Vec::new(), stderr: stderr.into_bytes() }, &args[0]).map(drop)
+        self.success(Output { status, stdout: Vec::new(), stderr: stderr.into_bytes() }, &args[0])?;
+        Ok(sent)
     }
 
     /// Prove that `key` holds the bytes of `file`: the same size, and the same MD5 when both
@@ -318,7 +337,8 @@ impl Bucket {
     fn compare(&self, file: &Path, key: &str) -> Result<Comparison, String> {
         let rows = self.lsjson(absolute(file)?.display().to_string(), &["--hash", "--hash-type", "MD5"])?;
         let (want, want_md5) = single(rows).ok_or_else(|| format!("{}: not a file", file.display()))?;
-        let Some((have, have_md5)) = self.stat_rows(&[key.to_string()], true, false)?.remove(key) else {
+        let Some((have, have_md5)) = self.stat_rows(&[key.to_string()], &["--hash", "--hash-type", "MD5"])?.remove(key)
+        else {
             return Ok(Comparison::Absent);
         };
         if have.bytes != want.bytes {
@@ -389,12 +409,7 @@ impl Bucket {
         format!("{}/{key}", self.root)
     }
 
-    fn stat_rows(
-        &self,
-        keys: &[String],
-        hash: bool,
-        brotli: bool,
-    ) -> Result<BTreeMap<String, (Object, Option<String>)>, String> {
+    fn stat_rows(&self, keys: &[String], flags: &[&str]) -> Result<BTreeMap<String, (Object, Option<String>)>, String> {
         if keys.is_empty() {
             return Ok(BTreeMap::new());
         }
@@ -406,20 +421,11 @@ impl Bucket {
         std::fs::write(&list, keys.iter().map(|key| format!("{key}\n")).collect::<String>())
             .map_err(|e| format!("{}: {e}", list.display()))?;
         let mut extra = vec!["--files-from-raw", list.to_str().ok_or("scratch path is not UTF-8")?];
-        if brotli {
-            extra.push("--metadata");
-        }
-        if hash {
-            extra.extend(["--hash", "--hash-type", "MD5"]);
-        }
+        extra.extend(flags);
         let mut found = BTreeMap::new();
         for row in self.lsjson(self.root.clone(), &extra)? {
             let md5 = row.hashes.get("md5").filter(|value| !value.is_empty()).cloned();
-            let size = brotli.then(|| row.decoded_size()).transpose()?;
-            let mut object = row.object("")?;
-            if let Some(size) = size {
-                object.bytes = size;
-            }
+            let object = row.object("")?;
             found.insert(object.key.clone(), (object, md5));
         }
         Ok(found)
@@ -488,8 +494,6 @@ struct Logged {
 struct Stats {
     /// The bytes sent.
     bytes: u64,
-    /// The files that the bucket already held: rclone compared them.
-    checks: u64,
     /// The files sent.
     transfers: u64,
     /// Bytes per second.
@@ -499,11 +503,9 @@ struct Stats {
 }
 
 impl Stats {
-    /// The files done of `files`, the bytes sent, the rate and the time left. A key that held other
-    /// bytes counts as compared and as sent, so the count stops at `files`.
+    /// The files sent of `files`, the bytes sent, the rate and the time left.
     fn progress(&self, files: usize) -> String {
-        let files = files as u64;
-        let done = (self.checks + self.transfers).min(files);
+        let (files, done) = (files as u64, self.transfers);
         let (sent, rate) = (crate::engine::runs::bytes(self.bytes), crate::engine::runs::bytes(self.speed as u64));
         let mut line = format!("{done} of {files} files, {sent} sent at {rate}/s");
         if done > 0 && done < files {
@@ -568,7 +570,12 @@ fn put_args(file: &Path, target: &str, upload: &Upload) -> Vec<String> {
 
 fn headers(upload: &Upload) -> Vec<String> {
     let mut args = Vec::new();
-    for (header, value) in [("Cache-Control", upload.cache_control), ("Content-Type", upload.content_type)] {
+    let fields = [
+        ("Cache-Control", upload.cache_control),
+        ("Content-Type", upload.content_type),
+        ("Content-Encoding", upload.content_encoding),
+    ];
+    for (header, value) in fields {
         if let Some(value) = value {
             args.extend(["--header-upload".to_string(), format!("{header}: {value}")]);
         }
@@ -585,8 +592,6 @@ struct Row {
     mod_time: String,
     #[serde(default)]
     hashes: BTreeMap<String, String>,
-    #[serde(default)]
-    metadata: BTreeMap<String, String>,
 }
 
 impl Row {
@@ -663,6 +668,10 @@ impl Drop for Scratch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::hex;
+    use md5::Digest;
+    use std::collections::BTreeSet;
+    use std::sync::{Arc, Mutex};
 
     fn vars(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let map: BTreeMap<String, String> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
@@ -692,6 +701,90 @@ mod tests {
         assert!(missing.starts_with("OBC_R2_ACCOUNT_ID is not set"), "{missing}");
     }
 
+    /// A request that [`s3`] got: its method and path, its `Content-Encoding` and its body.
+    type Seen = (String, Option<String>, Vec<u8>);
+
+    /// A stand-in for the S3 API of the bucket `maps`, which holds each key of `held` with its
+    /// stored length. It answers the HEAD and the PUT of a key, and no listing: each other request
+    /// gets a 404. It logs every request.
+    fn s3(runtime: &tokio::runtime::Runtime, held: &[(&str, u64)]) -> (Bucket, Arc<Mutex<Vec<Seen>>>) {
+        use axum::http::{Method, Response, StatusCode};
+        let held: BTreeMap<String, u64> = held.iter().map(|(key, bytes)| (format!("/maps/{key}"), *bytes)).collect();
+        let log = Arc::<Mutex<Vec<Seen>>>::default();
+        let seen = log.clone();
+        let answer = move |request: axum::extract::Request| {
+            let (held, seen) = (held.clone(), seen.clone());
+            async move {
+                let (parts, body) = request.into_parts();
+                let body = axum::body::to_bytes(body, usize::MAX).await.unwrap().to_vec();
+                let encoding = parts.headers.get("content-encoding").map(|value| value.to_str().unwrap().to_string());
+                let answer = Response::builder().header("last-modified", "Thu, 01 Jan 2026 00:00:00 GMT");
+                let answer = match (&parts.method, held.get(parts.uri.path())) {
+                    (&Method::HEAD, Some(bytes)) => answer.header("content-length", *bytes),
+                    (&Method::PUT, _) => answer.header("etag", format!("\"{}\"", hex(&md5::Md5::digest(&body)))),
+                    _ => answer.status(StatusCode::NOT_FOUND),
+                };
+                seen.lock().unwrap().push((format!("{} {}", parts.method, parts.uri.path()), encoding, body));
+                answer.body(axum::body::Body::empty()).unwrap()
+            }
+        };
+        let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        runtime.spawn(async move { axum::serve(listener, axum::Router::new().fallback(answer)).await.unwrap() });
+        let account = [
+            ("OBC_R2_BUCKET", "maps"),
+            ("OBC_R2_ENDPOINT", endpoint.as_str()),
+            ("OBC_R2_ACCESS_KEY_ID", "abc"),
+            ("OBC_R2_SECRET_ACCESS_KEY", "secret"),
+        ];
+        let mut bucket = Bucket::from_vars(Credentials::Main, vars(&account)).unwrap();
+        // rclone loads a certificate bundle that the environment names, also for plain HTTP.
+        bucket.env.push(("AWS_CA_BUNDLE".into(), String::new()));
+        (bucket, log)
+    }
+
+    #[test]
+    fn the_check_and_the_upload_of_a_release_send_one_request_for_each_key_and_list_nothing() {
+        use crate::target::{missing_in, upload_in};
+        use std::io::Read;
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let scratch = Scratch::new().unwrap();
+        let raw = b"cell".repeat(2048);
+        let file = |name: &str| {
+            let path = scratch.0.join(name);
+            std::fs::write(&path, &raw).unwrap();
+            path
+        };
+        let cells: BTreeSet<String> = ["objects/cell", "objects/kept-cell"].map(String::from).into();
+        // The kept cell is stored encoded: its stored length is not its size.
+        let (bucket, log) = s3(&runtime, &[("objects/kept", 5), ("objects/kept-cell", 3)]);
+
+        let sizes = [("objects/gone", 7), ("objects/kept", 5), ("objects/kept-cell", 8192)];
+        let sizes = sizes.map(|(key, bytes)| (key.to_string(), bytes));
+        assert_eq!(missing_in(&bucket, &sizes, &cells).unwrap(), ["objects/gone"]);
+        let files = [(file("cell"), "objects/cell".to_string()), (file("plain"), "releases/a/plain.txt".to_string())];
+        upload_in(&bucket, &files, &cells).unwrap();
+
+        let log = log.lock().unwrap();
+        let mut requests: Vec<&str> = log.iter().map(|(request, _, _)| request.as_str()).collect();
+        requests.sort();
+        let each = [
+            "HEAD /maps/objects/gone",
+            "HEAD /maps/objects/kept",
+            "HEAD /maps/objects/kept-cell",
+            "PUT /maps/objects/cell",
+            "PUT /maps/releases/a/plain.txt",
+        ];
+        assert_eq!(requests, each, "nothing lists, and no upload looks at its key before or after");
+        let put = |key: &str| log.iter().find(|(request, _, _)| request == &format!("PUT /maps/{key}")).unwrap();
+        let (_, encoding, wire) = put("objects/cell");
+        let mut decoded = Vec::new();
+        ::brotli::Decompressor::new(wire.as_slice(), 4096).read_to_end(&mut decoded).unwrap();
+        assert_eq!((encoding.as_deref(), decoded), (Some("br"), raw.clone()));
+        let (_, encoding, wire) = put("releases/a/plain.txt");
+        assert_eq!((encoding, wire), (&None, &raw));
+    }
+
     #[test]
     fn a_present_local_dir_never_falls_through_to_r2() {
         let r2 = [("OBC_R2_ACCOUNT_ID", "acct"), ("OBC_R2_ACCESS_KEY_ID", "abc"), ("OBC_R2_SECRET_ACCESS_KEY", "s")];
@@ -708,7 +801,7 @@ mod tests {
         let upload = Upload {
             cache_control: Some("public, max-age=31536000, immutable"),
             content_type: Some("application/json"),
-            immutable: false,
+            ..Upload::default()
         };
         assert_eq!(
             put_args(Path::new("/tmp/a.json"), "obcr2:maps/a.json", &upload),
@@ -727,10 +820,10 @@ mod tests {
 
     #[test]
     fn upload_progress_counts_files_and_estimates_the_time_left() {
-        let line = r#"{"level":"warning","stats":{"bytes":1200000000,"checks":3000,"transfers":4012,"speed":10200000.5,"elapsedTime":1380.0,"totalTransfers":4100}}"#;
+        let line = r#"{"level":"warning","stats":{"bytes":1200000000,"transfers":7012,"speed":10200000.5,"elapsedTime":1380.0,"totalTransfers":4100}}"#;
         let Logged { stats: Some(stats) } = serde_json::from_str(line).unwrap() else { panic!("{line}") };
         assert_eq!(stats.progress(29_171), "7012 of 29171 files, 1.20 GB sent at 10.2 MB/s, 1h 12m left");
-        assert_eq!(stats.progress(7_000), "7000 of 7000 files, 1.20 GB sent at 10.2 MB/s");
+        assert_eq!(stats.progress(7_012), "7012 of 7012 files, 1.20 GB sent at 10.2 MB/s");
         let error: Logged = serde_json::from_str(r#"{"level":"error","msg":"Failed to copy"}"#).unwrap();
         assert!(error.stats.is_none());
     }

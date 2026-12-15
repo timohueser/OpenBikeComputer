@@ -29,7 +29,7 @@ use crate::settings::Settings;
 use crate::sources::{compare_versions, FetchKind, Registry, Source};
 use crate::store::{sorted, Store};
 use crate::target::{Tag, Target};
-pub use review::{collects, disk_refusal, expect, AfterUpdate, Downloads, MachineCheck, Review};
+pub use review::{disk_refusal, expect, AfterUpdate, Downloads, MachineCheck, Review};
 
 #[derive(Args)]
 pub struct UpdateArgs {
@@ -711,28 +711,42 @@ fn apply(
     }
 
     let again = format!("obc data update {name}");
-    let (id, collected) = deliver(
+    let id = deliver(
         (root, store, http),
         (name, target, &again),
         &products,
         (serving.as_ref(), &next, base.as_ref()),
+        None,
         (run, held),
     )?;
+    // The switch is done: a lock that is lost now stops only the collection.
+    let label = format!("target `{name}`");
+    let since = base.as_ref().map(|(base, _)| base.serving.since.as_str());
+    let holds = || match held.holds()? {
+        true => Ok(()),
+        false => Err(lost(&label).message),
+    };
+    let collected = match enter_as((run, held), (&label, &again), Phase::Collect).and_then(|()| Ok(target.now()?)) {
+        Ok(now) => collection::collect((target, store), since, now, &holds),
+        Err(error) => Collected { stopped: Some(error.message), ..Collected::default() },
+    };
     updated.collection = Some(collected);
     updated.rollback = base.map(|(base, _)| base.serving.id);
     updated.serving = id;
     Ok(updated)
 }
 
-/// Verify `next` with `products`, give `target` its keys, switch it from `base` to `next` and
-/// collect it: the end of an update and of a publish. The fix of a run that stops names `again`.
+/// Verify `next` with `products`, give `target` the keys that it lacks, as [`release::publish`]
+/// says of `lacks`, and switch it from `base` to `next`: the end of an update and of a publish.
+/// The fix of a run that stops names `again`.
 pub(super) fn deliver(
     (root, store, http): (&Path, &Store, &Http),
     (name, target, again): (&str, &Target, &str),
     products: &[&dyn Product],
     (serving, next, base): (Option<&Release>, &Release, Option<&(Serving, Tag)>),
+    lacks: Option<&BTreeMap<String, u64>>,
     (run, held): (&mut Run, &Held),
-) -> Result<(String, Collected), Error> {
+) -> Result<String, Error> {
     let label = format!("target `{name}`");
     enter_as((run, held), (&label, again), Phase::Verify)?;
     for product in products {
@@ -741,20 +755,10 @@ pub(super) fn deliver(
         product.verify(root, serving, next, store).map_err(failed)?;
     }
     enter_as((run, held), (&label, again), Phase::Upload)?;
-    let id = release::publish(target, store, next, products)?;
+    let id = release::publish(target, store, next, lacks, products)?;
     let wait = matches!(target, Target::R2(_)).then_some(Wait::RUN);
     switch_to((name, target, again), base, &id, http, wait, (run, held))?;
-    // The switch is done: a lock that is lost now stops only the collection.
-    let since = base.map(|(base, _)| base.serving.since.as_str());
-    let holds = || match held.holds()? {
-        true => Ok(()),
-        false => Err(lost(&label).message),
-    };
-    let collected = match enter_as((run, held), (&label, again), Phase::Collect).and_then(|()| Ok(target.now()?)) {
-        Ok(now) => collection::collect((target, store), since, now, &holds),
-        Err(error) => Collected { stopped: Some(error.message), ..Collected::default() },
-    };
-    Ok((id, collected))
+    Ok(id)
 }
 
 /// The error of a switch whose `release.json` another writer changed.

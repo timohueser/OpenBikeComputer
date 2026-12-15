@@ -1,7 +1,7 @@
 //! `obc data publish TARGET`: give TARGET the release that `local`, this computer, serves, as it
 //! is: the same id, manifest and files. Nothing bakes. The review says what changes for riders
 //! against what TARGET serves; the run uploads what TARGET lacks, waits until the follower of an R2
-//! target serves the planner release, switches and collects, as an update does.
+//! target serves the planner release, and switches. It lists no target and deletes no key.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -12,8 +12,7 @@ use serde::Serialize;
 
 use super::update_cli::{self, AfterUpdate};
 use super::{print_json, print_table, Code, Error};
-use crate::collection::Collected;
-use crate::engine::runs::Run;
+use crate::engine::runs::{Phase, Run};
 use crate::fetch::http::Http;
 use crate::product::Product;
 use crate::release::{self, Release, Serving};
@@ -136,7 +135,6 @@ pub struct Published {
     pub serving: String,
     /// Its rollback; `null` when it has none.
     pub rollback: Option<String>,
-    pub collection: Option<Collected>,
 }
 
 pub fn command(root: &Path, products: &[&dyn Product], args: PublishArgs, json: bool) -> Result<(), Error> {
@@ -184,6 +182,8 @@ struct Reviewed {
     base: Option<(Serving, Tag)>,
     serving: Option<Release>,
     next: Release,
+    /// The keys of `next` that the target lacks, each with its size.
+    lacks: BTreeMap<String, u64>,
 }
 
 /// The release of `from` and the target `name` as they are now, and what a publish changes. It asks
@@ -209,49 +209,45 @@ fn review(
     }
     let files = next.load(release::in_store(store))?;
     let base = release::serving(target)?;
-    // A target that serves the release gets its pointers written again when one drifted.
+    let serving = base.as_ref().map(|(base, _)| update_cli::read(name, target, &base.serving.id)).transpose()?;
+    let rollback = match base.as_ref().and_then(|(base, _)| base.rollback.as_ref()) {
+        Some(role) => Some((role.id.as_str(), update_cli::read(name, target, &role.id)?)),
+        None => None,
+    };
+    // A bucket is asked only for the keys of the releases that it serves and keeps.
+    let kept = match target {
+        Target::R2(_) => {
+            let at_target = store.reading(target);
+            let roles = base.iter().map(|(base, _)| base.serving.id.as_str()).zip(&serving);
+            let mut kept = BTreeSet::new();
+            for (role, release) in roles.chain(rollback.iter().map(|(role, release)| (*role, release))) {
+                kept.insert(release::manifest_key(role));
+                kept.extend(release.keys(&release.load(release::in_store(&at_target))?).into_keys());
+            }
+            Some(kept)
+        }
+        Target::Dir(_) => None,
+    };
+    let on: Vec<&dyn Product> = products.iter().copied().filter(|product| product.on(&next.settings)).collect();
+    let lacks = release::lacks(target, &next, &files, kept.as_ref(), &files.brotli_keys(&on))?;
+    // A target that serves the release gets the keys of it that are gone, and its pointers
+    // written again when one drifted.
     let repairs = base.as_ref().is_some_and(|(base, _)| base.serving.id == id);
-    if repairs && release::drift(target, &next)?.is_empty() {
+    if repairs && lacks.is_empty() && release::drift(target, &next)?.is_empty() {
         return Err(Code::Usage
             .error(format!("`{name}` serves release {} already; nothing to publish", &id[..12]))
             .fix(format!("Bake a new release on this computer first: `obc data update {FROM}`.")));
     }
-    let serving = base.as_ref().map(|(base, _)| update_cli::read(name, target, &base.serving.id)).transpose()?;
-    let rollback = match base.as_ref().and_then(|(base, _)| base.rollback.as_ref()) {
-        Some(role) => Some((role.id.clone(), update_cli::read(name, target, &role.id)?)),
-        None => None,
-    };
     let decisions = serde_json::json!({ "target": name, "base": base.as_ref().map(|(_, tag)| &tag.0), "release": id });
     let canonical = serde_json::to_vec(&crate::engine::sorted(decisions)).expect("the decisions are JSON");
     let review_id = sha256_hex(&canonical)[..12].to_string();
-
-    let on: Vec<&dyn Product> = products.iter().copied().filter(|product| product.on(&next.settings)).collect();
-    let brotli = files.brotli_keys(&on);
-    let mut sizes: Vec<(String, u64)> =
-        next.lists().into_iter().chain(files.files()).map(|file| (file.key, file.size)).collect();
-    sizes.push((release::manifest_key(&id), next.canonical().len() as u64));
-    let sizes: BTreeMap<String, u64> = sizes.into_iter().collect();
-    let sizes: Vec<(String, u64)> = sizes.into_iter().collect();
-    let lacks: BTreeSet<String> = target.missing_release(&sizes, &brotli)?.into_iter().collect();
-    let upload = sizes
-        .iter()
-        .filter(|(key, _)| lacks.contains(key))
-        .fold(Upload::default(), |upload, (_, size)| Upload { keys: upload.keys + 1, bytes: upload.bytes + size });
-
-    let at_target = store.reading(target);
-    let served = serving.as_ref().map(|serving| serving.load(release::in_store(&at_target))).transpose()?;
+    let upload = Upload { keys: lacks.len() as u64, bytes: lacks.values().sum() };
     let after = AfterUpdate {
         rollback: match repairs {
-            true => rollback.as_ref().map(|(rollback_id, _)| rollback_id.clone()),
+            true => rollback.as_ref().map(|(rollback_id, _)| rollback_id.to_string()),
             false => base.as_ref().map(|(base, _)| base.serving.id.clone()),
         },
-        collects: match rollback {
-            Some((rollback_id, rollback)) if rollback_id != id && !repairs => {
-                let old = rollback.load(release::in_store(&at_target))?;
-                Some(update_cli::collects(&rollback_id, &old, &served.iter().chain([&files]).collect::<Vec<_>>()))
-            }
-            _ => None,
-        },
+        collects: None,
     };
     let regions = |release: &Release| release.settings.regions().ok();
     let countries = |release: &Release| -> BTreeSet<String> {
@@ -285,7 +281,7 @@ fn review(
         after,
         args,
     };
-    Ok(Reviewed { review, base, serving, next })
+    Ok(Reviewed { review, base, serving, next, lacks })
 }
 
 /// The outputs of a layer, as step and digest, and the format of the layer.
@@ -409,7 +405,7 @@ fn check(review: &PublishReview, expect: Option<&str>, accept_format_change: boo
 }
 
 /// Publish the release of `from` to the target `name` while the run holds the lock of the target:
-/// review again, verify, upload, wait for the follower of an R2 target, switch and collect.
+/// review again, verify, upload, wait for the follower of an R2 target and switch.
 fn publish(
     root: &Path,
     store: &Store,
@@ -420,29 +416,28 @@ fn publish(
     run: &mut Run,
 ) -> Result<Published, Error> {
     update_cli::locked(store, (name, target), run, |run, held| {
-        let Reviewed { review, base, serving, next } = review(root, store, http, ((name, target), from), products)?;
+        let Reviewed { review, base, serving, next, lacks } =
+            review(root, store, http, ((name, target), from), products)?;
         check(&review, expect, accept_format_change)?;
         let again = format!("obc data publish {name}");
+        let on: Vec<&dyn Product> = products.iter().copied().filter(|product| product.on(&next.settings)).collect();
         if let Some((current, _)) = base.as_ref().filter(|(base, _)| base.serving.id == review.release) {
-            // The target serves the release, and a pointer drifted: a switch writes them again.
+            // The target serves the release: it gets the keys that are gone, and a switch writes
+            // its pointers again.
+            update_cli::enter_as((run, held), (&format!("target `{name}`"), &again), Phase::Upload)?;
+            release::publish(target, store, &next, Some(&lacks), &on)?;
             update_cli::switch_to((name, target, &again), base.as_ref(), &review.release, http, None, (run, held))?;
             let rollback = current.rollback.as_ref().map(|role| role.id.clone());
-            return Ok(Published {
-                target: name.into(),
-                review: review.id,
-                serving: review.release,
-                rollback,
-                collection: None,
-            });
+            return Ok(Published { target: name.into(), review: review.id, serving: review.release, rollback });
         }
-        let on: Vec<&dyn Product> = products.iter().copied().filter(|product| product.on(&next.settings)).collect();
         // Verify reads the files of what the target serves, and of the release from `local`.
         let store = store.reading(target);
-        let (serving_now, collected) = update_cli::deliver(
+        let serving_now = update_cli::deliver(
             (root, &store, http),
             (name, target, &again),
             &on,
             (serving.as_ref(), &next, base.as_ref()),
+            Some(&lacks),
             (run, held),
         )?;
         Ok(Published {
@@ -450,7 +445,6 @@ fn publish(
             review: review.id,
             serving: serving_now,
             rollback: base.map(|(base, _)| base.serving.id),
-            collection: Some(collected),
         })
     })
 }
@@ -464,9 +458,6 @@ fn print(published: &Published) {
         None => println!("{} serves release {}", published.target, &published.serving[..12]),
     }
     println!("review {}", published.review);
-    if let Some(collected) = &published.collection {
-        println!("{}", collected.text());
-    }
 }
 
 /// Write `review` to standard output.
@@ -504,10 +495,6 @@ fn print_review(review: &PublishReview, json: bool, target: &Target) -> Result<(
     rows.push(vec!["  upload".into(), format!("{} keys, {} bytes", review.upload.keys, review.upload.bytes)]);
     if let Some(rollback) = &review.after.rollback {
         rows.push(vec!["  rollback".into(), short(rollback)]);
-    }
-    if let Some(collects) = &review.after.collects {
-        let text = format!("{}: {} keys, {} bytes", short(&collects.release), collects.keys, collects.bytes);
-        rows.push(vec!["  collects".into(), text]);
     }
     print_table(&rows);
     for line in review.refusals.iter().chain(&review.services) {
@@ -606,6 +593,15 @@ mod tests {
         for key in release::POINTERS {
             assert!(copy.get(key).unwrap().is_none(), "local catalogues come from the manifest");
         }
+
+        // The same publish gives the target a key of the release that is gone.
+        let objects = fixture.scratch.0.join("copy/objects");
+        let gone = std::fs::read_dir(&objects).unwrap().next().unwrap().unwrap().path();
+        std::fs::remove_file(&gone).unwrap();
+        let review = review_of(&fixture, &copy);
+        assert!(review.upload.keys == 1 && review.after.collects.is_none(), "{review:?}");
+        assert_eq!(publish_to(&fixture, &copy, (Some(&review.id), false)).unwrap().serving, first);
+        assert!(gone.is_file());
 
         write(&fixture.root().join("revised"), "test/upper");
         let second = update(&fixture, &local, |_| Ok(())).unwrap().serving;

@@ -427,7 +427,7 @@ impl ObjectStore for R2Store {
         let upload = obc_data::r2::Upload {
             cache_control: Some(object.cache_control()),
             content_type: Some(object.content_type()),
-            immutable: false,
+            ..Default::default()
         };
         self.bucket.put(&object.path, &object.key, &upload).map(drop)
     }

@@ -212,6 +212,7 @@ impl Target {
         Ok(missing)
     }
 
+    /// As [`Target::missing`], for a release whose keys of `brotli` an R2 target stores encoded.
     pub(crate) fn missing_release(
         &self,
         files: &[(String, u64)],
@@ -223,11 +224,12 @@ impl Target {
         }
     }
 
+    /// As [`Target::upload`], for a release whose keys of `brotli` an R2 target stores encoded.
     pub(crate) fn upload_release(&self, files: &[(PathBuf, String)], brotli: &BTreeSet<String>) -> Result<(), String> {
-        let Target::R2(remote) = self else { return self.upload(files) };
-        let (encoded, plain): (Vec<_>, Vec<_>) = files.iter().cloned().partition(|(_, key)| brotli.contains(key));
-        remote.writer()?.bucket()?.put_brotli(&encoded)?;
-        self.upload(&plain)
+        match self {
+            Target::R2(remote) => upload_in(&remote.writer()?.bucket()?, files, brotli),
+            Target::Dir(_) => self.upload(files),
+        }
     }
 
     /// The bytes at `key` and their tag, or `None` when the target has no such key.
@@ -267,15 +269,13 @@ impl Target {
         Ok(Some(Tag(sha256_hex(bytes))))
     }
 
-    /// Give each key of `files` the bytes of its file, unless the key has bytes. The key is a link
-    /// to the file when both are on one file system, so nothing ever writes a key in place.
+    /// Give each key of `files` the bytes of its file. In a folder, a key that has bytes keeps
+    /// them, and a key is a link to its file when both are on one file system, so nothing ever
+    /// writes a key in place. A bucket is not asked: name only keys that it lacks.
     pub fn upload(&self, files: &[(PathBuf, String)]) -> Result<(), String> {
         let dir = match self {
             Target::Dir(dir) => dir,
-            Target::R2(remote) => {
-                let upload = r2::Upload { cache_control: Some(r2::s3::IMMUTABLE), ..Default::default() };
-                return remote.writer()?.bucket()?.put_many(files, &upload);
-            }
+            Target::R2(remote) => return upload_in(&remote.writer()?.bucket()?, files, &BTreeSet::new()),
         };
         for (file, key) in files {
             crate::r2::check_key(key)?;
@@ -478,26 +478,37 @@ impl Target {
     }
 }
 
+/// The keys of `files` that `bucket` lacks, asked one by one. A key of `brotli` can be stored
+/// encoded, so its stored length says nothing; any other key that holds another size is refused.
 pub(crate) fn missing_in(
     bucket: &r2::Bucket,
     files: &[(String, u64)],
     brotli: &BTreeSet<String>,
 ) -> Result<Vec<String>, String> {
-    let (encoded, plain): (Vec<_>, Vec<_>) =
-        files.iter().map(|(key, _)| key.clone()).partition(|key| brotli.contains(key));
-    let mut held = bucket.stat(&plain)?;
-    held.extend(bucket.stat_brotli(&encoded)?);
+    let held = bucket.stat_each(&files.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>())?;
     let mut missing = Vec::new();
     for (key, size) in files {
         match held.get(key) {
             None => missing.push(key.clone()),
-            Some(object) if object.bytes == *size => {}
+            Some(object) if object.bytes == *size || brotli.contains(key) => {}
             Some(object) => {
                 return Err(format!("{key} holds {} bytes, not {size}, and a key is immutable", object.bytes))
             }
         }
     }
     Ok(missing)
+}
+
+/// Give `bucket` each key of `files`, Brotli-encoded when `brotli` names it. The bucket is not
+/// asked: each key is written.
+pub(crate) fn upload_in(
+    bucket: &r2::Bucket,
+    files: &[(PathBuf, String)],
+    brotli: &BTreeSet<String>,
+) -> Result<(), String> {
+    let (encoded, plain): (Vec<_>, Vec<_>) = files.iter().cloned().partition(|(_, key)| brotli.contains(key));
+    bucket.put_brotli(&encoded)?;
+    bucket.put_many(&plain, &r2::Upload { cache_control: Some(r2::s3::IMMUTABLE), ..Default::default() })
 }
 
 /// The client of the reads of an R2 target: one for the process, so its connections stay open.
