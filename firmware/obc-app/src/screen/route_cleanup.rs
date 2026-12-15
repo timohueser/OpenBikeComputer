@@ -59,6 +59,9 @@ impl RouteCleanupScreen {
     pub fn selection_is_guarded(&self) -> bool {
         !self.running && self.result.is_none() && self.actions.selection_is_guarded(&GUARDS)
     }
+    pub(crate) fn running(&self) -> bool {
+        self.running
+    }
     pub(crate) fn cancel(&mut self) {
         self.running = false;
         self.result = Some(false);
