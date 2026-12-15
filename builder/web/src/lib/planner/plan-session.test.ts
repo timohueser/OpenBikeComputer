@@ -2,12 +2,20 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyTrip, orderedRoutePoints, planTitle, setDays, type RoutePoint, type Trip } from './editor';
 import type { Coordinate } from './geo';
+import { initCore } from '../core/bridge';
 import { Library } from '../library/store';
 import { newPlan } from './library';
 import { PlanSession } from './plan-session.svelte';
 import * as routing from './routing';
 import { routeService } from '../../../test-support/planner/route-service';
 import { testLine } from '../../../test-support/planner/trip';
+
+// The setup loads the core; a test makes the session's next load fail or wait.
+vi.mock('../core/bridge', async original => {
+    const bridge = await original<typeof import('../core/bridge')>();
+    return { ...bridge, initCore: vi.fn(bridge.initCore) };
+});
+const coreLoads = vi.mocked(initCore);
 
 const point = (id: string, kind: RoutePoint['kind'], coordinate: Coordinate): RoutePoint => ({ id, kind, label: id, coordinate });
 // A route whose day count the rider set, so the planner does not guess it.
@@ -362,6 +370,39 @@ describe('save and draft', () => {
         const id = session.plan.id;
         await vi.waitFor(async () => expect((await library.route(id))?.summary).not.toBeNull());
         expect([session.changed, await library.draft(id)]).toEqual([false, undefined]);
+    });
+
+    const planFile = () => new File([JSON.stringify({ format: 'openbikecomputer-plan', version: 1, name: 'Import', trip: plan })], 'import.obcplan');
+    const gpxFile = (name: string) => new File(['<gpx><trk><trkseg><trkpt lat="48" lon="8"/><trkpt lat="48.01" lon="8.02"/></trkseg></trk></gpx>'], `${name}.gpx`);
+
+    it('loads the core for GPX files alone, and a failed load keeps the open plan and loads again at the next import', async () => {
+        const { session, library, id } = await storedRoute();
+        session.commit(moved(plan, 8.2));
+        await settled(session);
+        coreLoads.mockClear();
+        await session.importFiles([planFile(), gpxFile('a')]);
+        expect([session.libraryError, coreLoads.mock.calls.length]).toEqual(['Import GPX files and plan files separately.', 0]);
+        coreLoads.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        await session.importFiles([gpxFile('a')]);
+        expect([session.libraryError, session.gpxLines, session.plan.id, session.trip, session.busy])
+            .toEqual(['The GPX reader did not load. Check the connection, then import again.', null, id, moved(plan, 8.2), false]);
+        expect(await draftTrip(library, id)).toEqual(moved(plan, 8.2));
+        await session.importFiles([gpxFile('a')]);
+        expect([session.libraryError, session.gpxLines?.map(line => line.name), coreLoads.mock.calls.length]).toEqual(['', ['a'], 2]);
+        await session.importFiles([planFile()]);
+        expect([session.plan.name, coreLoads.mock.calls.length]).toEqual(['Import', 2]);
+    });
+
+    it('shows the GPX lines of the latest import alone while the core loads', async () => {
+        const { session } = await open();
+        const core = initCore();
+        let loaded = () => {};
+        coreLoads.mockImplementationOnce(() => new Promise(resolve => loaded = () => resolve(core)));
+        const first = session.importFiles([gpxFile('first')]);
+        await session.importFiles([gpxFile('second')]);
+        loaded();
+        await first;
+        expect(session.gpxLines?.map(line => line.name)).toEqual(['second']);
     });
 
     it('writes the summary of an import after a rename to the same name before its line arrives', async () => {
