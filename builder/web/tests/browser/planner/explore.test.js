@@ -11,6 +11,7 @@ function stub(page) {
     if (request.method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
     if (request.url().endsWith('/query')) return route.fulfill({ ...CORS_PREFLIGHT, status: 200, json: { type: 'places', request: { type: 'place' }, results: [FREIBURG] } });
     // No terrain tile: the cover view has no heights, so it finds no camera for the routes.
+    if (new URL(request.url()).pathname.startsWith('/tiles/terrain/')) return route.fulfill({ ...CORS_PREFLIGHT, status: 404 });
     const response = respond(request);
     return response ? route.fulfill(response) : route.abort();
   });

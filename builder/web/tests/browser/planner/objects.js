@@ -2,11 +2,17 @@ import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { pack, range } from '../../../test-support/planner/pack.ts';
 
-const objects = new Map(), blocks = new Map();
+const objects = new Map(), blocks = new Map(), levels = new Map();
 const hash = key => createHash('sha256').update(key).digest('hex');
 
 /** Recover the logical name for assertions and substitutions in individual journeys. */
 export const logical = url => objects.get(url.pathname)?.name ?? url.pathname;
+
+// The fixture writes bodies in input order. Only body ranges correspond to a zoom.
+export function tileZoom(request) {
+  const offset = Number(request.headers().range?.slice(6).split('-')[0]);
+  return levels.get(logical(new URL(request.url())))?.get(offset);
+}
 
 /** The fixture serves indexes and immutable object ranges on one origin. */
 export function grid(request, headers, tile) {
@@ -37,7 +43,8 @@ export function grid(request, headers, tile) {
     for (let x = bx * size; x < bx * size + size; x++) for (let y = by * size; y < by * size + size; y++) {
       const name = `${z}-${x}-${y}.pmtiles`;
       const archives = new Map();
-      add(name, `/${kind}/${name}`, tile => {
+      const path = `/${kind}/${name}`;
+      add(name, path, tile => {
         if (archives.has(tile)) return archives.get(tile);
         const tiles = [], end = z === 0 ? 6 : z === 7 ? 8 : 14;
         for (let level = z; level <= end; level++) {
@@ -49,6 +56,12 @@ export function grid(request, headers, tile) {
           }
         }
         const archive = pack(tiles, {}, kind === 'contours');
+        if (kind === 'shade' || kind === 'contours' || kind === 'terrain') {
+          const index = new Map();
+          let offset = archive.length - tiles.reduce((size, t) => size + t.data.length, 0);
+          for (const t of tiles) { index.set(offset, t.z); offset += t.data.length; }
+          levels.set(path, index);
+        }
         archives.set(tile, archive);
         return archive;
       });

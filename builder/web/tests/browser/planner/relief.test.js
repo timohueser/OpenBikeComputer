@@ -1,4 +1,4 @@
-import { logical } from './objects.js';
+import { logical, tileZoom } from './objects.js';
 import { expect, test } from '@playwright/test';
 import { CORS_PREFLIGHT, stubHosts } from './stubs.js';
 
@@ -10,9 +10,9 @@ test('2D relief waits for detail, reads only visible products and never falls ba
   await stubHosts(page);
   await page.route(url => /^\/(shade|contours|terrain)\//.test(logical(url)), route => {
     const [, kind] = logical(new URL(route.request().url())).split('/');
-    const range = route.request().headers().range;
-    if (range.startsWith('bytes=0-')) return route.fallback();
-    tiles.push(kind);
+    const z = tileZoom(route.request());
+    if (z === undefined) return route.fallback();
+    tiles.push([kind, z]);
     return kind === 'shade' ? route.fulfill({ ...CORS_PREFLIGHT, status: 500 }) : route.fallback();
   });
   const button = name => page.getByRole('button', { name, exact: true });
@@ -25,15 +25,15 @@ test('2D relief waits for detail, reads only visible products and never falls ba
   await toggle();
   expect(tiles).toEqual([]);
   for (let i = 0; i < 5; i++) await button('Zoom in').click();
-  await expect.poll(() => tiles).toContain('shade');
-  expect(tiles.every(kind => kind === 'shade')).toBe(true);
+  await expect.poll(() => tiles).toContainEqual(['shade', 12]);
+  expect(tiles.every(([kind]) => kind === 'shade')).toBe(true);
   await toggle();
-  await expect.poll(() => tiles).toContain('contours');
+  await expect.poll(() => tiles).toContainEqual(['contours', 12]);
   await button('Zoom in').click();
   await button('Zoom in').click();
   await page.locator('.map-area canvas').first().click();
   await expect(button('Start here')).toBeVisible();
-  expect(tiles.every(kind => kind !== 'terrain')).toBe(true);
+  expect(tiles.every(([kind, z]) => kind !== 'terrain' && z >= 10 && z <= 12)).toBe(true);
   await expect(page.getByText('Some map data could not load.', { exact: false })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
