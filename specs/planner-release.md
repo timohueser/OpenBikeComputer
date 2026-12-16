@@ -228,9 +228,11 @@ decoration blank.
   Neighbours use the same edge samples to select crossing precision. Tiles without lines are
   absent. If even the original lines touch at 8192, warn and omit only that contour tile.
 
-Both use a 512 CSS pixel footprint. The web map starts at zoom 10 and overzooms 12. Lines are
-200 m apart at 10, 100 m at 11–12, 50 m at 13 and 20 m thereafter. Source zoom 12 holds the
-union of 20 and 50 m levels. Labels start at 12 at five times the line interval.
+Both use a 512 CSS pixel footprint. The web map starts at zoom 10 and overzooms 12. Source
+zoom 12 holds the union of 20 and 50 m levels. The map draws nested levels so that zooming
+in keeps every visible elevation. Lines are 200 m apart at 10 and 100 m from 11. Between 13
+and 14 the intermediate 20 m lines fade in. Emphasize every fifth line at whole zooms.
+Labels start at 12 every 500 m and change to every 100 m at 14.
 
 ## Terrain tiles
 
