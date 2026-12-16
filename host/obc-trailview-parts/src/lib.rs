@@ -18,7 +18,7 @@ mod tube;
 use std::collections::BTreeMap;
 
 pub use boxes::{corners, need, outside, outside_plan, outside_wall, BOX};
-pub use mesh::{BORE, LAMP, VOID, WORDS};
+pub use mesh::{Station, BORE, LAMP, VOID, WORDS};
 pub use rules::{Bake, Bore, Design, Group, Inside, Ladder, Look, Rules};
 pub use tube::PAST_M;
 
@@ -462,15 +462,22 @@ pub fn meshes(square: [f64; 4], ends: &[End], chords: &[Chord], rules: &Rules) -
     b.mesh()
 }
 
+/// Closure at the two ends of a chord and whether its rings cross.
+pub type ChordCheck = ([bool; 2], bool);
+
 /// What the builder finds in records as a tile holds them: per record whether it finds each of its holes (a record is
 /// built where it finds all), and per chord whether each of its ends closes, as at a chord that does not draw: a chord
 /// of a built chain closes at the opening of a built record or where it meets another such chord, as `meshes` draws
-/// it. The bake reads its records back with it.
-pub fn read_back(ends: &[End], chords: &[Chord], rules: &Rules) -> (Vec<Vec<bool>>, Vec<[bool; 2]>) {
+/// it. The last flag of each chord reports a fold between its rings.
+pub fn read_back(ends: &[End], chords: &[Chord], rules: &Rules) -> (Vec<Vec<bool>>, Vec<ChordCheck>) {
     let net = Net::new(ends, chords, rules);
     let records = net.of_record.iter().map(|list| list.iter().map(|&e| net.found[e].is_some()).collect()).collect();
+    let shelled = boxes::shelled(&net);
     let closed = (0..chords.len())
-        .map(|c| [0, 1].map(|k| !net.built_chord(c) || net.opening_at(c, k) || net.meets(c, k)))
+        .map(|c| {
+            let ends = [0, 1].map(|k| !net.built_chord(c) || net.opening_at(c, k) || net.meets(c, k));
+            (ends, net.built_chord(c) && net.folds(c, shelled[c]))
+        })
         .collect();
     (records, closed)
 }

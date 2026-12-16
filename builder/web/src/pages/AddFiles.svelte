@@ -493,6 +493,16 @@
     }
     /* A row with the choice has its keys under the name. */
     @media (max-width: 520px) {
+        .drop.empty {
+            display: grid;
+            grid-template-columns: auto 1fr;
+            align-items: start;
+        }
+        .drop.empty .obc-key {
+            grid-column: 2;
+            justify-self: start;
+            margin-left: 0;
+        }
         li:has(:global([role="radiogroup"])) {
             grid-template-columns: 10px minmax(0, 1fr);
         }

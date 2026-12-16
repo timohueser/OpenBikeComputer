@@ -169,3 +169,12 @@ test('uses the next matching ride or excludes the photo when its GPX is added as
   const photos = await page.evaluate(async () => (await window.coverTest.library.photos('20260801T070500Z')).map(photo => photo.time));
   expect(photos).toEqual([start + 600]);
 });
+
+test('on a phone the file picker sits below the description', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/planner.html#/routes');
+  await page.getByRole('button', { name: 'Add files' }).click();
+  const text = await page.getByText(/^GPX and FIT files/).boundingBox();
+  const button = await page.getByRole('button', { name: 'Choose files' }).boundingBox();
+  expect(button.y).toBeGreaterThanOrEqual(text.y + text.height);
+});

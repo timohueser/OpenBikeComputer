@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde_json::{json, Value};
 
 use obc_ground_plan::graph::OpenEnd;
-use obc_trailview_parts::PAST_M;
+use obc_trailview_parts::{Bake, PAST_M};
 
 use super::checks;
 use super::floor::{self, Floor};
@@ -510,19 +510,10 @@ pub(crate) fn decide(
             (with && s1 - s0 > 1e-6).then_some([s0, s1])
         })
         .collect();
-    // A tube with an underpass at an end has a box section.
-    let boxed: Vec<bool> =
-        (at_end.iter()).map(|ends| ends.iter().flatten().any(|&i| kinds[i].first() == Some(&Kind::Box))).collect();
-    let boxed = rooms.one_section(boxed);
-    let (floors, floor_metrics) = floor::floors(rooms, (&spans, &boxed), (&half, &height), input);
-    let end_height = |o: &Opening| {
-        floors[o.tube].as_ref().map_or(height[o.tube], |f| f.h[if o.end == 0 { 0 } else { f.h.len() - 1 }])
-    };
-    let heights: Vec<f64> = openings.iter().map(end_height).collect();
     // The numbers of each drawn opening.
     let mut ends: Vec<End> = Vec::with_capacity(n);
     // The kind of each opening: it decides a hole's collar and whether a head has a wall.
-    let base: Vec<Option<Kind>> = kinds.iter().map(|k| k.first().copied()).collect();
+    let mut base: Vec<Option<Kind>> = kinds.iter().map(|k| k.first().copied()).collect();
     // A head: the openings on one frame line that a pair or an overlap links, from the right of the line. It has one
     // record, at its first.
     let mut head: Vec<usize> = (0..n).collect();
@@ -545,6 +536,83 @@ pub(crate) fn decide(
         let first = list[0];
         members[first] = list;
     }
+    let mut fronts = vec![[floor::Front::NONE; 2]; tubes.len()];
+    let mut face_limits = vec![f64::INFINITY; n];
+    for (i, list) in members.iter().enumerate().filter(|(i, l)| !l.is_empty() && base[*i].is_some()) {
+        let far = &openings[far_of[i]];
+        let site = sites[far_of[i]].as_ref().expect("a measured opening");
+        let floor = openings[i].floor;
+        let wing = input.rules.groups[tubes[openings[i].tube].group].wing_max_m;
+        let axis = |k: usize| along_dir(far.p, openings[k].p, left_of(far.dir));
+        let (lo, hi) = edges(list, &axis, openings, &half, b.shell_m);
+        // A deck carrying the approach at floor level is not overhead. Round the available
+        // face down to the record's centimetre before allowing for the frame and coping.
+        for &(x, under) in &site.decks {
+            let room = under - b.coping_m - (floor * 100.0).round_ties_even() / 100.0;
+            if x >= lo - wing && x <= hi + wing && room > 0.0 {
+                face_limits[i] = face_limits[i].min(-super::ceil_cm(-room));
+            }
+        }
+        let wall = list.iter().any(|&k| matches!(base[k], Some(Kind::Arch | Kind::Box)));
+        for &k in list {
+            let o = &openings[k];
+            let front = &mut fronts[o.tube][o.end];
+            front.frame = Some(floor::frame(openings[i].p, far.dir, cm(axis(k) - axis(i))));
+            if wall {
+                front.ceiling = o.floor + face_limits[i] - cm(o.floor - floor) - design.frame_m - b.coping_m;
+            }
+        }
+    }
+    // A shared head has a single wall. If one hole cannot fit even after the floor pass
+    // lowers its section, all wall kinds on that line take their free rung. Losing the last
+    // box can change the section of a whole set of rooms, so solve again without those caps.
+    let (floors, floor_metrics, heights) = loop {
+        // A tube with an underpass at an end has a box section.
+        let boxed: Vec<bool> =
+            (at_end.iter()).map(|ends| ends.iter().flatten().any(|&i| kinds[i].first() == Some(&Kind::Box))).collect();
+        let boxed = rooms.one_section(boxed);
+        for (k, o) in openings.iter().enumerate() {
+            fronts[o.tube][o.end].part_m = base[k].map_or(0.0, |kind| {
+                let c = collar(kind, cover[k], moved[k], tubes[o.tube].curve.len / 2.0, b);
+                obc_trailview_parts::need(kind, c, o.p[1] * (1u64 << 30) as f64, design)
+            });
+        }
+        let (floors, floor_metrics) = floor::floors(rooms, &fronts, (&spans, &boxed), (&half, &height), input);
+        let heights: Vec<_> = openings
+            .iter()
+            .map(|o| {
+                let h =
+                    floors[o.tube].as_ref().map_or(height[o.tube], |f| f.h[if o.end == 0 { 0 } else { f.h.len() - 1 }]);
+                if rooms.lanes[o.tube].len() > 1 {
+                    super::ceil_cm(h)
+                } else {
+                    cm(h)
+                }
+            })
+            .collect();
+        let mut changed = false;
+        for list in &members {
+            let fits = |&k: &usize| {
+                let o = &openings[k];
+                o.floor + heights[k] + b.shell_m <= fronts[o.tube][o.end].ceiling + 1e-6
+            };
+            if !list.iter().all(fits) {
+                for &k in list {
+                    let o = &openings[k];
+                    fronts[o.tube][o.end].ceiling = f64::INFINITY;
+                    if matches!(base[k], Some(Kind::Arch | Kind::Box)) {
+                        kinds[k].retain(|&kind| kind == Kind::Free);
+                        base[k] = Some(Kind::Free);
+                        rung[k] = Some("free: low deck");
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if !changed {
+            break (floors, floor_metrics, heights);
+        }
+    };
     // A wing row ends at the metre that comes within a wall of another room or another head: per head, metres across
     // its frame line from the point of its far opening.
     let axes = super::rooms::Axes::new(tubes);
@@ -564,7 +632,7 @@ pub(crate) fn decide(
     };
     for i in 0..n {
         let kind = kinds[i].first().copied();
-        let m = Measured { sites: &sites, rights: &rights, cover: &cover, moved: &moved };
+        let m = Measured { face: face_limits[i], sites: &sites, rights: &rights, cover: &cover, moved: &moved };
         let numbers = (kind.filter(|_| !members[i].is_empty())).map(|_| {
             let stop = |x: f64| blocked(&members[i], far_of[i], x);
             numbers(&members[i], &base, (far_of[i], &stop), &m, (openings, tubes), (&half, &heights), input)
@@ -619,14 +687,34 @@ pub(crate) fn decide(
     Decided { ends, half, floors, out, draws, metrics }
 }
 
-/// What the measure gave of each opening: its site, the metres of its row to the right, the metres to its first covered
+/// What the measure gave of each opening: its face limit, site, metres to the right of its row, metres to its first covered
 /// metre, and the metres that a pair moved it in.
 #[derive(Clone, Copy)]
 struct Measured<'a> {
+    face: f64,
     sites: &'a [Option<Site>],
     rights: &'a [u32],
     cover: &'a [Option<f64>],
     moved: &'a [f64],
+}
+
+/// The collar of an opening of a kind, to the centimetre as its record holds it: the metres to its first covered metre
+/// (`cover`, less the metres that the opening `moved` in), within half its chain.
+fn collar(kind: Kind, cover: Option<f64>, moved: f64, half_chain: f64, b: &Bake) -> f64 {
+    let covered = cover.map(|d| (d - moved).max(0.0));
+    cm(match kind {
+        Kind::Arch | Kind::Rock => covered.expect("an arch is covered within its collar"),
+        Kind::Box => covered.unwrap_or(f64::INFINITY).min(half_chain),
+        Kind::Free | Kind::Seam => covered.unwrap_or(f64::INFINITY).min(b.free_max_m).min(half_chain),
+    })
+}
+
+/// The frame's edges on the line of the far opening.
+fn edges(members: &[usize], axis: &dyn Fn(usize) -> f64, openings: &[Opening], half: &[f64], shell: f64) -> (f64, f64) {
+    let edge = |k: usize| half[openings[k].tube] + shell;
+    let lo = members.iter().map(|&k| axis(k) - edge(k)).fold(f64::INFINITY, f64::min);
+    let hi = members.iter().map(|&k| axis(k) + edge(k)).fold(f64::NEG_INFINITY, f64::max);
+    (lo, hi)
 }
 
 /// The numbers of the head of `members`, from the right of its frame line (Plan 8), with the kind and the inside height
@@ -641,7 +729,7 @@ fn numbers(
     (half, heights): (&[f64], &[f64]),
     input: &Input,
 ) -> Numbers {
-    let Measured { sites, rights, cover, moved } = *m;
+    let Measured { face: limit, sites, rights, cover, moved } = *m;
     let i = members[0];
     let b = &input.rules.bake;
     let o = &openings[i];
@@ -651,9 +739,7 @@ fn numbers(
     let site = sites[far].as_ref().expect("a measured opening");
     let left_far = left_of(openings[far].dir);
     let axis = |k: usize| along_dir(openings[far].p, openings[k].p, left_far);
-    let edge = |k: usize| half[openings[k].tube] + b.shell_m;
-    let lo = members.iter().map(|&k| axis(k) - edge(k)).fold(f64::INFINITY, f64::min);
-    let hi = members.iter().map(|&k| axis(k) + edge(k)).fold(f64::NEG_INFINITY, f64::max);
+    let (lo, hi) = edges(members, &axis, openings, half, b.shell_m);
     let ground = |x: f64| site.across(rights[far], x);
     let frame: Vec<f64> = std::iter::once(lo)
         .chain((lo.ceil() as i64..=hi.floor() as i64).map(|x| x as f64))
@@ -663,17 +749,14 @@ fn numbers(
     let highest = frame.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     // The wall holds its band over the higher crown of the frame's tubes, and fits the ground up to its cap over the
     // lower.
-    let crowns = members.iter().map(|&k| openings[k].floor - floor + heights[k] + b.shell_m);
+    let crowns = members.iter().map(|&k| cm(openings[k].floor - floor) + heights[k] + b.shell_m);
     let (low, high) = crowns.fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), c| (l.min(c), h.max(c)));
-    let mut face = (high + b.band_m).max((highest - floor + b.coping_m).min(low + b.face_over_crown_max_m));
+    let wall = members.iter().any(|&k| matches!(base[k], Some(Kind::Arch | Kind::Box)));
+    let band =
+        if wall { b.band_m.max(obc_trailview_parts::Rules::embedded().design.frame_m + b.coping_m) } else { b.band_m };
+    let face = (high + band).max((highest - floor + b.coping_m).min(low + b.face_over_crown_max_m));
     let short = (highest - floor + b.coping_m - face).max(0.0);
-    // A deck over the frame line or its wing walls: its underside lies over the floor (a way that goes on from the
-    // opening on a deck lies at the floor, not over it).
-    for &(x, under) in &site.decks {
-        if x >= lo - g.wing_max_m && x <= hi + g.wing_max_m && under - b.coping_m > floor {
-            face = face.min(under - b.coping_m - floor);
-        }
-    }
+    let face = face.min(limit);
     let wing = |from: f64, sign: f64| {
         let mut row = Vec::new();
         let mut d = 1.0;
@@ -696,26 +779,13 @@ fn numbers(
         row
     };
     let (left, right) = (wing(hi, 1.0), wing(lo, -1.0));
-    let collar_of = |k: usize| cover[k].map(|d| (d - moved[k]).max(0.0));
-    // Each tube of a pair has its own collar, by the kind of its opening, to the centimetre: the builder reads the
-    // record's.
+    // Each tube of a pair has its own collar, by the kind of its opening.
     let own = |k: usize| base[k].unwrap_or(Kind::Arch);
     let collars: Vec<f64> = (members.iter())
-        .map(|&k| {
-            let half_chain = tubes[openings[k].tube].curve.len / 2.0;
-            cm(match own(k) {
-                Kind::Arch | Kind::Rock => collar_of(k).expect("an arch is covered within its collar"),
-                Kind::Box => collar_of(k).unwrap_or(f64::INFINITY).min(half_chain),
-                Kind::Free | Kind::Seam => collar_of(k).unwrap_or(f64::INFINITY).min(b.free_max_m).min(half_chain),
-            })
-        })
+        .map(|&k| collar(own(k), cover[k], moved[k], tubes[openings[k].tube].curve.len / 2.0, b))
         .collect();
     // The record holds the wall's numbers but on a free end and on a pair of two rims.
-    let walls = if members.len() > 1 {
-        members.iter().any(|&k| !matches!(own(k), Kind::Rock | Kind::Free))
-    } else {
-        own(i) != Kind::Free
-    };
+    let walls = wall || (members.len() == 1 && own(i) == Kind::Rock);
     // The lowest ground under the frame, its wing walls and the collars, and the floors.
     let (from, to) = (lo - right.len() as f64, hi + left.len() as f64);
     let under = (from.ceil() as i64..=to.floor() as i64).filter_map(|x| ground(x as f64));

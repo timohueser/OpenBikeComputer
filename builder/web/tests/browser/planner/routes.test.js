@@ -171,6 +171,9 @@ test('the Routes page with a selected route, at the width of a computer and of a
     // Soft, so that a failure shows the parts of every width.
     await expect.soft.poll(() => misplaced(page, width), { message: `parts out of place at ${width} px` }).toEqual([]);
   }
+  // The phone card covers the list down to the screen edge, including the gap below the frame.
+  const covered = await page.locator('.selected').evaluate(card => card.contains(document.elementFromPoint(innerWidth / 2, innerHeight - 1)));
+  expect(covered).toBe(true);
   // In a low window, the picture of the card is lower, so the card holds it.
   await page.setViewportSize({ width: 1440, height: 320 });
   await expect.poll(() => page.getByRole('region', { name: 'Start → Finish' }).evaluate(card => {

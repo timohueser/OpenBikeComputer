@@ -77,6 +77,10 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
 
   const lanes = page.locator('.lanes');
   for (const label of ['Waypoints', 'Elevation']) await expect(lanes.locator('.label').filter({ hasText: label })).toBeVisible();
+  // The scale can sit over the grade fill when both ends of a stretch are high.
+  const scales = lanes.locator('.elevation .scale');
+  await expect(scales).toHaveCount(2);
+  for (const scale of await scales.all()) await expect(scale).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   // A drawn line has no surface data, and the Surface row says so.
   await expect(lanes.getByText('No surface data')).toBeVisible();
   await expect(lanes.getByRole('list', { name: 'Surface shares' })).toHaveCount(0);
