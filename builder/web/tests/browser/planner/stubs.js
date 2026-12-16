@@ -194,7 +194,7 @@ export function respond(request) {
       if (url.pathname.startsWith('/routes/tiles/long/')) return url.pathname.endsWith(`/${WESTWEG.id}.json`) ? json({ format: 1, routes: [WESTWEG] }) : { headers: CORS, status: 404 };
       if (url.pathname.startsWith('/routes/tiles/trails/')) return json({ format: 1, trails: [] });
       if (url.pathname.startsWith('/routes/tiles/facts/')) return json(url.pathname.endsWith(`/${ROUTE_CELL}.json`) ? FACTS : { format: 1, places: {}, routes: {} });
-      return json({ format: 1, routes: url.pathname.endsWith(`/${ROUTE_CELL}.json`) ? CATALOG : [] });
+      return json({ format: 1, routes: url.pathname.endsWith(`/${ROUTE_CELL}.json`) ? CATALOG.filter(route => url.pathname.startsWith(`/routes/tiles/${route.kind}/`)) : [] });
     case 'route': {
       const { points, profile } = request.postDataJSON();
       return json({ routes: [route(points, profile)] });

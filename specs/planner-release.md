@@ -197,7 +197,7 @@ The tile API serves `/releases/ID/basemap.json`, vector tiles at `/releases/ID/b
 `/releases/ID/overlays.json`, overlay tiles at `/releases/ID/overlays/Z/X/Y.mvt`, terrain tiles at
 `/releases/ID/terrain/Z/X/Y.webp`, and, for each data layer of the release,
 `/releases/ID/LAYER.json` and its tiles at `/releases/ID/LAYER/Z/X/Y`. It serves route catalog cells
-at `/releases/ID/routes/tiles/9-X-Y.json`, the [trail files](route-catalog.md#trail-files) at
+at `/releases/ID/routes/tiles/ACTIVITY/9-X-Y.json`, the [trail files](route-catalog.md#trail-files) at
 `/releases/ID/routes/tiles/trails/7-X-Y.json` and `/releases/ID/routes/tiles/long/T.json`, where `T`
 is the `id` of a trail, the [facts files](route-catalog.md#facts-files) at
 `/releases/ID/routes/tiles/facts/9-X-Y.json`, and TrailView's ruleset at `/releases/ID/trailview/rules.json`. Each TileJSON
@@ -323,7 +323,8 @@ catalogue URL, map asset URLs, tile URLs, and routing, search and downloads API 
 the name of the recipe's region in `data/regions/`. `layers` maps the name of each data layer of the
 release to its TileJSON URL. It has `ways` when the release has `ways.pmtiles`. `trailview_rules` is the URL of TrailView's ruleset when the release
 has it. `routes` is the route catalog cell URL template on the tile API origin,
-`/releases/ID/routes/tiles/{cell}.json`, where `{cell}` is a cell ID `9-X-Y`. When the release has
+`/releases/ID/routes/tiles/{activity}/{cell}.json`, where `{activity}` is `hiking`, `bicycle` or
+`mtb` and `{cell}` is a cell ID `9-X-Y`. When the release has
 trail files, `trails` is the far file URL template `/releases/ID/routes/tiles/trails/{cell}.json`, where
 `{cell}` is a cell ID `7-X-Y`, and `trail` is the trail record file URL template
 `/releases/ID/routes/tiles/long/{id}.json`, where `{id}` is the `id` of a trail. When the release

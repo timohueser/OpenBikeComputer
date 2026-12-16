@@ -1,7 +1,7 @@
 import { config, coversCell, loadFactsCell, loadRouteCell, loadTrailCell, loadTrailRecord } from './map-data';
 import { tileColumn, tileRow } from './place-index';
 import type { BikeType } from './riding-profiles';
-import { kinds, type CatalogFacts, type CatalogRecord, type FactsFile, type FactsPlace, type TrailEntry } from './signed-routes';
+import { ACTIVITIES, bikeActivity, type Activity, type CatalogFacts, type CatalogRecord, type FactsFile, type FactsPlace, type TrailEntry } from './signed-routes';
 
 /**
  * West, south, east and north, in degrees. The caller wraps longitudes to -180..180. A box with west above east,
@@ -99,6 +99,7 @@ function cached<K, V>(files: Map<K, Promise<V>>, key: K, load: (key: K) => Promi
  * record files have no limit: a session holds some tens of them; far files are larger and keep `FAR_FILES`.
  */
 export class RouteCatalog {
+    /** The cell files, by `<activity>/<cell>`. */
     private readonly cells = new Map<string, Promise<CatalogRecord[] | null>>();
     private readonly farCells = new Map<string, Promise<TrailEntry[] | null>>();
     /** The far files of `farCells` that have loaded. */
@@ -128,13 +129,18 @@ export class RouteCatalog {
         return this.places.get(id);
     }
 
-    /** The records of a cell, or null for a cell outside the release. A failed cell loads again on the next call. */
-    cell(id: string): Promise<CatalogRecord[] | null> {
-        return cached(this.cells, id, id => loadRouteCell(id).then(records => {
-            records?.forEach(record => this.records.set(record.id, record));
-            this.loaded.set(id, records);
-            return records;
-        }));
+    /**
+     * The records of `activity` in a cell, or of every activity with none given; null for a cell outside the release. A
+     * failed file loads again on the next call.
+     */
+    async cell(id: string, activity?: Activity): Promise<CatalogRecord[] | null> {
+        const files = await Promise.all((activity ? [activity] : ACTIVITIES).map(activity =>
+            cached(this.cells, `${activity}/${id}`, key => loadRouteCell(id, activity).then(records => {
+                records?.forEach(record => this.records.set(record.id, record));
+                this.loaded.set(key, records);
+                return records;
+            }))));
+        return files.includes(null) ? null : files.flatMap(file => file ?? []);
     }
 
     /**
@@ -165,21 +171,21 @@ export class RouteCatalog {
      * cells of `from`. A long route is not one, but its stages are. Null, with no load, when `from` meets more than
      * `MAX_CELLS` cells.
      */
-    async inBox(box: Box, bike?: BikeType, from = box): Promise<CatalogRecord[] | null> {
+    async inBox(box: Box, bike: BikeType, from = box): Promise<CatalogRecord[] | null> {
         if (tooWide(from)) return null;
-        await Promise.all(boxCells(from).map(id => this.cell(id)));
+        await Promise.all(boxCells(from).map(id => this.cell(id, bikeActivity(bike))));
         return this.inBoxNow(box, bike, from)!;
     }
 
     /** The answer of `inBox` with no wait, or undefined while a cell of `from` is not loaded. */
-    inBoxNow(box: Box, bike?: BikeType, from = box): CatalogRecord[] | null | undefined {
+    inBoxNow(box: Box, bike: BikeType, from = box): CatalogRecord[] | null | undefined {
         if (tooWide(from)) return null;
-        const cells = boxCells(from);
-        if (!cells.every(id => this.loaded.has(id))) return undefined;
+        const files = boxCells(from).map(id => `${bikeActivity(bike)}/${id}`);
+        if (!files.every(file => this.loaded.has(file))) return undefined;
         const found = new Map<number, CatalogRecord>();
-        for (const id of cells) {
-            for (const route of this.loaded.get(id) ?? []) {
-                if (route.line_udeg && (!bike || kinds[bike].includes(route.kind)) && inBox(route.line_udeg, box)) found.set(route.id, route);
+        for (const file of files) {
+            for (const route of this.loaded.get(file) ?? []) {
+                if (route.line_udeg && inBox(route.line_udeg, box)) found.set(route.id, route);
             }
         }
         return [...found.values()].sort((a, b) => a.id - b.id);

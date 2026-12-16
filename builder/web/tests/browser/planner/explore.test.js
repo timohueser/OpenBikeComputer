@@ -260,6 +260,49 @@ test('the name on the card of a hike opens the page of the route, and Back and t
   expect(errors).toEqual([]);
 });
 
+test('each activity loads its own routes: a fast change shows the last one, and a failed file leaves the others', async ({ page }) => {
+  await stub(page);
+  const asked = [], held = [];
+  let failing = false;
+  await page.route(/\/routes\/tiles\/(hiking|bicycle|mtb)\//, async route => {
+    const activity = new URL(route.request().url()).pathname.split('/')[3];
+    asked.push(activity);
+    if (activity === 'mtb') await new Promise(resolve => held.push(resolve));
+    return activity === 'bicycle' && failing ? route.fulfill({ ...CORS_PREFLIGHT, status: 500 }) : route.fallback();
+  });
+  await page.goto('/planner.html#/explore');
+  await page.getByRole('combobox', { name: 'Say what you want' }).fill('Freiburg');
+  await page.getByRole('option', { name: /^Freiburg/ }).click();
+  const rows = rowsOf(page), pick = name => page.getByRole('radiogroup', { name: 'Activity' }).getByRole('radio', { name }).click();
+  await expect(rows).toHaveText([/Schlossberg loop/]);
+  expect(new Set(asked)).toEqual(new Set(['hiking']));
+
+  // The files of MTB come after the rider has gone on to Cycling, whose file fails.
+  failing = true;
+  await pick('MTB');
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await pick('Cycling');
+  await expect(listOf(page).getByText('The routes could not load.')).toBeVisible();
+  for (const release of held.splice(0)) release();
+  await expect(listOf(page).getByText('The routes could not load.')).toBeVisible();
+  await expect(rows).toHaveCount(0);
+  // The hikes are there with no request.
+  asked.length = 0;
+  await pick('Hiking');
+  await expect(rows).toHaveText([/Schlossberg loop/]);
+  expect(asked).toEqual([]);
+  await pick('Cycling');
+  failing = false;
+  await listOf(page).getByRole('button', { name: 'Retry' }).click();
+  await expect(rows).toHaveText([/Dreisam path/]);
+  expect(new Set(asked)).toEqual(new Set(['bicycle']));
+  // The held files have loaded, so MTB needs none.
+  asked.length = 0;
+  await pick('MTB');
+  await expect(rows).toHaveText([/Schlossberg trail/, /Rosskopf trail/]);
+  expect(asked).toEqual([]);
+});
+
 test('with a start point, a view of more than 12 cells searches the cells in reach, with the drive of its cap', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

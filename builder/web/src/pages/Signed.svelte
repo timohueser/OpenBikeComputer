@@ -25,7 +25,7 @@
     import { routeWebsite } from '../lib/planner/route-overlays';
     import { calculateLine, type RoutingLine } from '../lib/planner/routing';
     import { planTrip, routeBase } from '../lib/planner/signed-route-plan';
-    import { gradeName, routePlan, type CatalogRecord, type RouteRecord, type TrailPart } from '../lib/planner/signed-routes';
+    import { activityOf, gradeName, routePlan, type CatalogRecord, type RouteRecord, type TrailPart } from '../lib/planner/signed-routes';
     import { router } from '../lib/router.svelte';
     import { ROUTES } from '../lib/routes';
     import Menu from '../lib/ui/Menu.svelte';
@@ -109,7 +109,9 @@
         // A cell id that the grid does not have gives no file.
         if (!coversCell(config.areas, target.cell)) return void (cell = { key: target.cell, records: null });
         let live = true;
-        catalog.cell(target.cell).then(records => { if (live) cell = { key: target.cell, records }; },
+        // A record that another page loaded names its activity; an opened link reads the files of all.
+        const known = catalog.record(target.id);
+        catalog.cell(target.cell, known && activityOf(known.kind)).then(records => { if (live) cell = { key: target.cell, records }; },
             () => { if (live) cell = { key: target.cell, failed: true }; });
         return () => { live = false; };
     });

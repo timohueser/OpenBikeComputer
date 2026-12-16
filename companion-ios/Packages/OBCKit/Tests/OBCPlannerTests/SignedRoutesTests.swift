@@ -110,7 +110,7 @@ struct SignedRoutesTests {
 
     @Test func anEmptySearchNamesTheFilterOrTheNextRadius() async throws {
         let vector = Self.vector
-        let loader: RouteCellLoader = { cell in vector.grid.contains(cell) ? vector.routes.filter { $0.cells.contains(cell) } : nil }
+        let loader: RouteCellLoader = { cell, _ in vector.grid.contains(cell) ? vector.routes.filter { $0.cells.contains(cell) } : nil }
         let start = Coordinate(latitude: 47.87, longitude: 8.15)
         let mtb = RouteQuery(start: start, radiusKm: 25, activity: .mtb, shape: .any, hardest: 0...1)
         #expect(try await SignedRoutes.hint(mtb, loadCell: loader) == .filter(.hardest))
@@ -125,7 +125,7 @@ struct SignedRoutesTests {
     @Test func readsTheCoveredCellsOfAnOfflineSelectionOrOfTheReleaseBounds() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        try FileManager.default.createDirectory(at: directory.appending(path: "routes/tiles"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: directory.appending(path: "routes/tiles/hiking"), withIntermediateDirectories: true)
         let routes = Self.vector.routes.filter { [101, 105].contains($0.id) }
         func write(_ records: [CatalogRecord], _ path: String) throws {
             let body = try JSONSerialization.data(withJSONObject: ["format": 1, "routes": records.map { ["id": $0.id, "kind": $0.kind.rawValue,
@@ -133,7 +133,7 @@ struct SignedRoutesTests {
             }])
             try body.write(to: directory.appending(path: path))
         }
-        try write(routes, "routes/tiles/9-267-178.json")
+        try write(routes, "routes/tiles/hiking/9-267-178.json")
         // The union of cells 9-267-177 and 9-267-178.
         let bounds = [7.734375, 47.5172006978394, 8.4375, 48.45835188280866]
         func release(_ routes: String, cells: [String]? = nil, areas: [[Double]]? = nil) -> PlannerRelease {
@@ -142,20 +142,20 @@ struct SignedRoutesTests {
                            manifest: directory.appending(path: "release.json"), overlays: directory, routes: routes, offlineCells: cells,
                            areas: areas)
         }
-        let tiles = directory.appending(path: "routes/tiles").absoluteString + "/{cell}.json"
+        let tiles = directory.appending(path: "routes/tiles").absoluteString + "/{activity}/{cell}.json"
         let grid = try #require(RouteCatalog(release: release(tiles, cells: ["9-267-177", "9-267-178"])))
         #expect(grid.covered == ["9-267-177", "9-267-178"])
-        #expect(try await grid.loadCell("9-267-178")?.map(\.id) == [101, 105])
-        #expect(try await grid.loadCell("9-268-178") == nil)
-        await #expect(throws: PlannerFailure.invalidData) { try await grid.loadCell("9-267-177") }
+        #expect(try await grid.loadCell("9-267-178", .hiking)?.map(\.id) == [101, 105])
+        #expect(try await grid.loadCell("9-268-178", .hiking) == nil)
+        await #expect(throws: PlannerFailure.invalidData) { try await grid.loadCell("9-267-177", .hiking) }
         let online = try #require(RouteCatalog(release: release(tiles)))
         #expect(online.covered == nil)
         // A neighbour that only shares an edge with the bounds is not covered.
-        #expect(try await online.loadCell("9-268-178") == nil)
-        #expect(try await online.loadCell("9-267-178")?.map(\.id) == [101, 105])
+        #expect(try await online.loadCell("9-268-178", .hiking) == nil)
+        #expect(try await online.loadCell("9-267-178", .hiking)?.map(\.id) == [101, 105])
         // A cell of the bounds that no area of the release meets has no file and is not covered.
         let apart = try #require(RouteCatalog(release: release(tiles, areas: [[7.8, 47.6, 8.0, 47.9]])))
-        #expect(try await apart.loadCell("9-267-177") == nil)
-        #expect(try await apart.loadCell("9-267-178")?.map(\.id) == [101, 105])
+        #expect(try await apart.loadCell("9-267-177", .hiking) == nil)
+        #expect(try await apart.loadCell("9-267-178", .hiking)?.map(\.id) == [101, 105])
     }
 }

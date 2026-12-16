@@ -25,7 +25,7 @@ public struct PlannerRelease: Decodable, Equatable, Sendable {
     public let manifest: URL
     /// The route network TileJSON.
     public let overlays: URL
-    /// The route catalog: a cell file URL with `{cell}`. Nil when the release has none.
+    /// The route catalog: a cell file URL with `{activity}` and `{cell}`. Nil when the release has none.
     public let routes: String?
     /// The cell IDs of an offline grid selection. Only routes wholly inside them are listed.
     public let offlineCells: [String]?
@@ -279,7 +279,7 @@ public actor PlannerService: PlannerDataSource {
                   r.bounds[0] >= -180, r.bounds[2] <= 180, r.bounds[1] >= -90, r.bounds[3] <= 90,
                   r.basemap.scheme == scheme, r.places.scheme == scheme, r.routing.scheme == scheme, r.manifest.scheme == scheme, r.search.scheme == scheme,
                   r.overlays.scheme == scheme, r.downloads.map({ $0.scheme == scheme }) ?? true,
-                  r.routes.map({ $0.hasPrefix(scheme + "://") && $0.contains("{cell}") }) ?? true,
+                  r.routes.map({ $0.hasPrefix(scheme + "://") && $0.contains("{activity}") && $0.contains("{cell}") }) ?? true,
                   [r.glyphs, r.sprites, r.terrain].allSatisfy({ $0.hasPrefix(scheme + "://") })
             else { throw PlannerFailure.invalidData }
             return r

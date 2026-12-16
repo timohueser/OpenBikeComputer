@@ -27,7 +27,7 @@ holds the plan that reproduces the route.
 | Location | Path | Content |
 | --- | --- | --- |
 | Routing step output | `routing/route-catalog.json` | Every record of the region |
-| Grid | `routes/tiles/9-X-Y.json` | One file for each grid cell |
+| Grid | `routes/tiles/ACTIVITY/9-X-Y.json` | Cell file: the records of one activity in one grid cell |
 | Grid | `routes/tiles/trails/7-X-Y.json` | Far file: the trails of one zoom 7 cell (see [Trail files](#trail-files)) |
 | Grid | `routes/tiles/long/ID.json` | Trail record file: the whole record of one trail (see [Trail files](#trail-files)) |
 | Grid | `routes/tiles/facts/9-X-Y.json` | Facts file: the facts of the routes of one grid cell, only with the layer `route-facts` (see [Facts files](#facts-files)) |
@@ -38,13 +38,18 @@ holds the plan that reproduces the route.
 - A grid release publishes the cell and trail files. A client configured with one region file
   reads the whole records from that file.
 - A grid cell is a Web Mercator tile at zoom 9 whose box, clipped to the release bounds, overlaps
-  one of the release `areas` with a positive area. A release without `areas` covers its bounds. Each
-  grid cell has a file. A cell with no routes has an empty `routes` list. Equal files
-  share one object in the pool.
-- A record is in the file of each grid cell in its `cells`, with all of its fields. A long route is
-  there without `parts` and `trail_profile_m`, which only the region file and the trail record files hold.
-- The tile API serves a cell file at `/releases/ID/routes/tiles/9-X-Y.json`. An offline selection
-  holds the files of its `offline.cells`.
+  one of the release `areas` with a positive area. A release without `areas` covers its bounds.
+- `ACTIVITY` is `hiking`, which holds the records of the `kind` values `hiking` and `foot`, `bicycle`
+  or `mtb`. Each grid cell has a file of each activity. A file with no routes has an empty `routes`
+  list. Equal files share one object in the pool.
+- A record is in the file of its activity of each grid cell in its `cells`, with all of its fields. A
+  long route is there without `parts` and `trail_profile_m`, which only the region file and the trail
+  record files hold.
+- The tile API serves a cell file at `/releases/ID/routes/tiles/ACTIVITY/9-X-Y.json`. An offline
+  selection holds the files of each activity of its `offline.cells`.
+- A client loads the files of the activity that it shows. A long route can have a stage of another
+  activity: a client that needs the stages of a long route reads the files of the other activities
+  for the stages that the files of its own do not hold.
 - A client reads only the files of covered cells: the grid cells online, and `offline.cells`
   offline. A cell outside this set is not downloaded. A covered cell without a file is an error, not
   a cell with no routes. In a regional release, the region file covers every cell.
@@ -489,7 +494,7 @@ GLO-30 and, when the release has them, the [canopy archive](trailview-tiles.md#c
 Each grid cell has a facts file `{"format": 1, "places": {...}, "routes": {...}}`, also a cell with
 no routes:
 
-- `routes` maps the `id` of each record of the cell file that has `line_udeg`, as a decimal string,
+- `routes` maps the `id` of each record of the cell files of the cell, of every activity, that has `line_udeg`, as a decimal string,
   to its entry. A negative `id` is a key too. A long route has no entry.
 - `places` maps a place id to its place, for each place that an entry of the file names and for the
   car park of each such lift. A place can lie in another cell.
@@ -592,7 +597,7 @@ distances, then the smallest place id.
 
 - A map view is a box of longitude and latitude. Its cells are the zoom 9 cells whose box intersects
   the view, edges included.
-- A client loads zoom 9 cell files only when the view has at most 12 such cells.
+- A client loads cell files only when the view has at most 12 such cells.
 - A route record is in the view when its `kind` fits the activity and a vertex of its `line_udeg`
   is in the box, edges included. A long route is never in the view, but its stages can be. Each
   record is in the view once, also when several of its cells are loaded. A cell outside the covered

@@ -174,7 +174,7 @@ test('grid archives share download objects and assets stream from their pointers
   const objects = new Map([...grid(prefix, { basemap: archive(), places: archive() }),
     [`${prefix}/public/maps/assets/fonts/Noto Sans Regular/0-255.pbf.json`, pointer('f'.repeat(64), packed, 'gzip', glyphs.length)],
     [`objects/${'f'.repeat(64)}`, packed],
-    [`${prefix}/public/routes/tiles/5-16-11.json`, JSON.stringify({ '9-268-178.json': JSON.parse(pointer('b'.repeat(64), packedRoutes, 'gzip', routes.length)) })],
+    [`${prefix}/public/routes/tiles/hiking/5-16-11.json`, JSON.stringify({ '9-268-178.json': JSON.parse(pointer('b'.repeat(64), packedRoutes, 'gzip', routes.length)) })],
     [`objects/${'b'.repeat(64)}`, packedRoutes],
     [`${prefix}/public/routes/tiles/trails/3-4-2.json`, JSON.stringify({ '7-66-45.json': JSON.parse(pointer('b'.repeat(64), packedRoutes, 'gzip', routes.length)) })],
     [`${prefix}/public/routes/tiles/facts/5-16-11.json`, JSON.stringify({ '9-268-178.json': JSON.parse(pointer('b'.repeat(64), packedRoutes, 'gzip', routes.length)) })],
@@ -202,7 +202,7 @@ test('grid archives share download objects and assets stream from their pointers
   assert.equal(sprite.status,200);assert.deepEqual(await sprite.json(),{hello:'map'});
   const font=await worker.fetch(new Request(`https://tiles.example/releases/${id}/maps/assets/fonts/Noto%20Sans%20Regular/0-255.pbf`),env,ctx);
   assert.equal(font.headers.get('Content-Type'),'application/x-protobuf');assert.deepEqual(new Uint8Array(await font.arrayBuffer()),glyphs);
-  const cell=await worker.fetch(new Request(`https://tiles.example/releases/${id}/routes/tiles/9-268-178.json`),env,ctx);
+  const cell=await worker.fetch(new Request(`https://tiles.example/releases/${id}/routes/tiles/hiking/9-268-178.json`),env,ctx);
   assert.equal(cell.headers.get('Content-Type'),'application/json');assert.deepEqual(await cell.json(),{format:1,routes:[]});
   // A far file and a facts file have their pointers in a block index, a trail record file in a pointer of its own; the
   // trail of a second source has a negative id.
@@ -212,7 +212,7 @@ test('grid archives share download objects and assets stream from their pointers
   }
   assert.equal((await worker.fetch(new Request(`https://tiles.example/releases/${id}/routes/tiles/trails/9-268-178.json`),env,ctx)).status,404);
   // A cell outside the grid has no file.
-  assert.equal((await worker.fetch(new Request(`https://tiles.example/releases/${id}/routes/tiles/9-0-0.json`),env,ctx)).status,404);
+  assert.equal((await worker.fetch(new Request(`https://tiles.example/releases/${id}/routes/tiles/hiking/9-0-0.json`),env,ctx)).status,404);
   await Promise.all(pending); delete globalThis.caches;
 });
 

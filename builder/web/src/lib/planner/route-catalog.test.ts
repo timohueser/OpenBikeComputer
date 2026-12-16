@@ -1,19 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import type { BikeType } from './riding-profiles';
-import type { CatalogRecord, FactsFile, TrailEntry } from './signed-routes';
+import { activityOf, type Activity, type CatalogRecord, type FactsFile, type TrailEntry } from './signed-routes';
 
 const host = vi.hoisted(() => {
     Object.assign(globalThis, { window: { location: { href: 'http://localhost/' }, addEventListener: () => {} } });
     return {
-        load: (_id: string): Promise<CatalogRecord[] | null> => Promise.resolve(null),
+        load: (_id: string, _activity: Activity): Promise<CatalogRecord[] | null> => Promise.resolve(null),
         far: (_id: string): Promise<TrailEntry[] | null> => Promise.resolve(null),
         facts: (_id: string): Promise<FactsFile | null> => Promise.resolve(null),
     };
 });
 vi.mock('./map-data', async importActual => ({
     ...await importActual<typeof import('./map-data')>(),
-    loadRouteCell: (id: string) => host.load(id),
+    loadRouteCell: (id: string, activity: Activity) => host.load(id, activity),
     loadTrailCell: (id: string) => host.far(id),
     loadFactsCell: (id: string) => host.facts(id),
 }));
@@ -25,9 +25,9 @@ const read = (name: string) => JSON.parse(readFileSync(new URL(`../../../../../s
 const vector: { grid: string[]; routes: CatalogRecord[] } = read('signed-routes.json');
 const boxes: { boxes: { name: string; box: Box; bike: BikeType; ids: number[] }[] } = read('route-boxes.json');
 const asked: string[] = [];
-const cell = async (id: string) => {
-    asked.push(id);
-    return vector.grid.includes(id) ? vector.routes.filter(route => route.cells.includes(id)) : null;
+const cell = async (id: string, activity: Activity) => {
+    asked.push(`${activity}/${id}`);
+    return vector.grid.includes(id) ? vector.routes.filter(route => activityOf(route.kind) === activity && route.cells.includes(id)) : null;
 };
 
 describe('route catalog', () => {
@@ -120,6 +120,26 @@ describe('route catalog', () => {
         const listed = (await new RouteCatalog().inBox(view, 'hiking', from))!;
         expect(listed.length).toBeGreaterThan((await new RouteCatalog().inBox(from, 'hiking'))!.length);
         expect(listed.every(route => route.cells.includes(id))).toBe(true);
-        expect(new Set(asked)).toEqual(new Set([id]));
+        expect(new Set(asked)).toEqual(new Set([`hiking/${id}`]));
+    });
+
+    it('loads the files of one activity, and those of the others when they are asked for', async () => {
+        host.load = cell;
+        asked.length = 0;
+        const box: Box = [8.1, 47.8, 8.2, 47.9], [id] = boxCells(box), catalog = new RouteCatalog();
+        await catalog.inBox(box, 'hiking');
+        expect(catalog.inBoxNow(box, 'mtb')).toBeUndefined();
+        expect((await catalog.inBox(box, 'mtb'))!.every(route => route.kind === 'mtb')).toBe(true);
+        expect(asked).toEqual([`hiking/${id}`, `mtb/${id}`]);
+        const every = await catalog.cell(id);
+        expect(new Set(every!.map(route => route.id))).toEqual(new Set(vector.routes.filter(route => route.cells.includes(id)).map(route => route.id)));
+        expect(asked).toEqual([`hiking/${id}`, `mtb/${id}`, `bicycle/${id}`]);
+        // A failed file of one activity loads again and leaves the others as they are.
+        host.load = (id, activity) => activity === 'mtb' ? Promise.reject(new Error('offline')) : cell(id, activity);
+        const other = new RouteCatalog();
+        await expect(other.inBox(box, 'mtb')).rejects.toThrow('offline');
+        await other.inBox(box, 'hiking');
+        host.load = cell;
+        expect(await other.inBox(box, 'mtb')).toEqual(await catalog.inBox(box, 'mtb'));
     });
 });

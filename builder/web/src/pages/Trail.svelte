@@ -20,7 +20,7 @@
     import TrailFacts from './explore/TrailFacts.svelte';
     import { bikeOf, signedHref } from './explore/signed-page';
     import { stageCount } from './explore/strip';
-    import { borderPoints, lastEnd, stageBorders, stageCells, stageNumbers, stageStretches, trailProfileLine, trailRows } from './explore/trail-page';
+    import { borderPoints, lastEnd, loadStageRecords, stageBorders, stageNumbers, stageStretches, trailProfileLine, trailRows } from './explore/trail-page';
     import { signedItem } from './routes/filter';
     import RoutesMap from './routes/RoutesMap.svelte';
 
@@ -94,7 +94,7 @@
         if (!trail?.parts || trail.line_udeg) return;
         const recordOf = (one: number) => catalog.record(one);
         let live = true;
-        void Promise.allSettled(stageCells(trail.parts, recordOf, config.areas).map(cell => catalog.cell(cell))).then(() => {
+        void loadStageRecords(trail.parts, trail.kind).catch(() => {}).then(() => {
             if (!live) return;
             const records = trail.parts!.flatMap(part => {
                 const found = part.missing ? undefined : recordOf(part.id);

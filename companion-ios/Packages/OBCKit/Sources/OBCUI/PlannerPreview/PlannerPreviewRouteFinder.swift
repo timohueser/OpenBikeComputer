@@ -83,7 +83,7 @@ final class PlannerRouteFinder {
         serial += 1
         let id = serial
         status = .loading; progress = (0, 0)
-        let loader: RouteCellLoader = { [weak self] cell in try await self?.cell(cell, counting: id) ?? nil }
+        let loader: RouteCellLoader = { [weak self] cell, folder in try await self?.cell(cell, folder, counting: id) ?? nil }
         do {
             let found = try await SignedRoutes.search(query, loadCell: loader)
             let hint = found.isEmpty ? try await SignedRoutes.hint(query, loadCell: loader) : nil
@@ -97,23 +97,24 @@ final class PlannerRouteFinder {
     /// The number of matches for draft filters, for the filter page.
     func count(_ filters: PlannerRouteFilters, activity: RouteActivity) async throws -> Int {
         guard let query = query(filters, activity: activity) else { return 0 }
-        return try await SignedRoutes.search(query) { [weak self] cell in try await self?.cell(cell, counting: nil) ?? nil }.count
+        return try await SignedRoutes.search(query) { [weak self] cell, folder in try await self?.cell(cell, folder, counting: nil) ?? nil }.count
     }
 
-    private func cell(_ id: String, counting search: Int?) async throws -> [CatalogRecord]? {
+    private func cell(_ id: String, _ folder: RouteFolder, counting search: Int?) async throws -> [CatalogRecord]? {
         guard let catalog = catalog?.value else { return nil }
         let counted = search != nil && search == serial
         if counted { progress.total += 1 }
         defer { if counted && search == serial { progress.loaded += 1 } }
-        let task = cells[id] ?? Task { try await catalog.loadCell(id) }
-        cells[id] = task
+        let key = "\(folder.rawValue)/\(id)"
+        let task = cells[key] ?? Task { try await catalog.loadCell(id, folder) }
+        cells[key] = task
         do {
             let file = try await task.value
             file?.forEach { records[$0.id] = $0 }
             return file
         } catch {
             // A failed cell loads again on the next search.
-            cells[id] = nil
+            cells[key] = nil
             throw error
         }
     }
@@ -128,7 +129,11 @@ final class PlannerRouteFinder {
         let family = route.stages != nil ? route : route.parent.flatMap { records[$0] }
         guard let family, let ids = family.stages else { return }
         do {
-            for cell in family.cells { _ = try await self.cell(cell, counting: nil) }
+            // A stage can have another kind than its long route: the other folders load only while a stage is missing.
+            let own = family.kind.folder
+            for folder in [own] + RouteFolder.allCases.filter({ $0 != own }) where ids.contains(where: { records[$0] == nil }) {
+                for cell in family.cells { _ = try await self.cell(cell, folder, counting: nil) }
+            }
             let stages = ids.compactMap { records[$0] }
             guard detail == selected else { return }
             detail?.family = family

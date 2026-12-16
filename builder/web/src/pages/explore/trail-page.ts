@@ -7,7 +7,7 @@ import { hours } from '../../lib/ui/figure';
 import { kmPerDegree, type Coordinate } from '../../lib/planner/geo';
 import { config, coversCell } from '../../lib/planner/map-data';
 import type { ProfileLine } from '../../lib/planner/profile-data';
-import { gradeName, type CatalogRecord, type TrailPart } from '../../lib/planner/signed-routes';
+import { activityOf, gradeName, type CatalogRecord, type TrailPart } from '../../lib/planner/signed-routes';
 import { ROUTES } from '../../lib/routes';
 import { formatDistance, formatHeight } from '../../lib/settings/format';
 import { partLabel, partSection, signedHref } from './signed-page';
@@ -106,6 +106,15 @@ export function stageCells(parts: TrailPart[], recordOf: (id: number) => Catalog
     return cells;
 }
 
-export async function loadStageRecords(parts: TrailPart[]): Promise<void> {
-    await Promise.all(stageCells(parts, id => catalog.record(id), config.areas).map(cell => catalog.cell(cell)));
+/**
+ * Loads the records of `parts` of a trail of `kind`. A stage can have another kind than its trail, so the files of the other
+ * activities load for the parts that those of `kind` do not hold. Rejects when a file fails, after the others have loaded.
+ */
+export async function loadStageRecords(parts: TrailPart[], kind: CatalogRecord['kind']): Promise<void> {
+    for (const activity of [activityOf(kind), undefined]) {
+        const cells = stageCells(parts, id => catalog.record(id), config.areas);
+        const files = await Promise.allSettled(cells.map(cell => catalog.cell(cell, activity)));
+        const failed = files.find(file => file.status === 'rejected');
+        if (failed) throw failed.reason;
+    }
 }

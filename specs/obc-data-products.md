@@ -270,7 +270,7 @@ must agree on the version and match any planned version, including when every ti
 
 | Layer | Reads | Files |
 | --- | --- | --- |
-| `planner/routing/grid` | `planner/routing` | Packed `routes/tiles/<cell>.json`, `routes/tiles/trails/<cell>.json` and `routes/tiles/long/<id>.json` |
+| `planner/routing/grid` | `planner/routing` | Packed `routes/tiles/<activity>/<cell>.json`, `routes/tiles/trails/<cell>.json` and `routes/tiles/long/<id>.json` |
 | `planner/routing/cells/grid` | `planner/routing` | `cells/` of `planner/routing`: `routing/package.json`, `routing/directory.bin` and `routing/objects/<sha256>` of [the route package contract](route-package.md), each with the transport `identity`. Its index has the kind `routing-cells` and `metadata`: `region`, `bounds`, `source_sha256` and the sorted profile names of `package.json` |
 | `planner/route-facts/grid` | `planner/route-facts` | Packed `routes/tiles/facts/<cell>.json` |
 | `planner/search/pois/grid`, `planner/search/addresses/grid` | The database of its search component | `search/<component>/<region>.sqlite`, the whole database, packed, which the search service reads; and `search/tiles/<component>/<cell>.sqlite`, packed, of each grid cell, which a phone downloads. A cell retains intersecting places, addresses, their streets and contexts. The index records regional metadata and clipped cell bounds |

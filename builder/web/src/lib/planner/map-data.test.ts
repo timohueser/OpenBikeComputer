@@ -158,14 +158,14 @@ describe('route catalog cells', () => {
     it('reads a covered grid cell, and never fetches a cell outside the covered set', async () => {
         const tiles = 'https://tiles.example/releases/id/routes/tiles';
         const loop = { ...record(7, ['9-267-178']), loop: true };
-        const { fetch, loadRouteCell } = await catalog(`${tiles}/{cell}.json`, {
-            [`${tiles}/9-267-178.json`]: { format: 1, routes: [loop] },
-            [`${tiles}/9-268-178.json`]: { format: 1, routes: [] },
+        const { fetch, loadRouteCell } = await catalog(`${tiles}/{activity}/{cell}.json`, {
+            [`${tiles}/hiking/9-267-178.json`]: { format: 1, routes: [loop] },
+            [`${tiles}/hiking/9-268-178.json`]: { format: 1, routes: [] },
         });
-        expect(await loadRouteCell('9-267-178')).toEqual([loop]);
-        expect(await loadRouteCell('9-268-178')).toEqual([]);
+        expect(await loadRouteCell('9-267-178', 'hiking')).toEqual([loop]);
+        expect(await loadRouteCell('9-268-178', 'hiking')).toEqual([]);
         // These neighbours share only an edge with the bounds.
-        for (const cell of ['9-266-178', '9-269-178', '9-267-177', '9-268-179']) expect(await loadRouteCell(cell)).toBeNull();
+        for (const cell of ['9-266-178', '9-269-178', '9-267-177', '9-268-179']) expect(await loadRouteCell(cell, 'hiking')).toBeNull();
         expect(fetch).toHaveBeenCalledTimes(2);
     });
 
@@ -173,21 +173,21 @@ describe('route catalog cells', () => {
         const tiles = 'https://tiles.example/releases/id/routes/tiles';
         // One area inside the cell 9-267-178 alone.
         const areas = [[7.8, 47.8, 8.0, 47.95]];
-        const { fetch, loadRouteCell } = await catalog(`${tiles}/{cell}.json`, { [`${tiles}/9-267-178.json`]: { format: 1, routes: [] } }, { areas });
-        expect(await loadRouteCell('9-267-178')).toEqual([]);
-        expect(await loadRouteCell('9-268-178')).toBeNull();
+        const { fetch, loadRouteCell } = await catalog(`${tiles}/{activity}/{cell}.json`, { [`${tiles}/hiking/9-267-178.json`]: { format: 1, routes: [] } }, { areas });
+        expect(await loadRouteCell('9-267-178', 'hiking')).toEqual([]);
+        expect(await loadRouteCell('9-268-178', 'hiking')).toBeNull();
         expect(fetch).toHaveBeenCalledTimes(1);
     });
 
     it('treats a covered cell without a file as an error', async () => {
-        const { loadRouteCell } = await catalog('https://tiles.example/routes/tiles/{cell}.json', {});
-        await expect(loadRouteCell('9-268-178')).rejects.toThrow('404');
+        const { loadRouteCell } = await catalog('https://tiles.example/routes/tiles/{activity}/{cell}.json', {});
+        await expect(loadRouteCell('9-268-178', 'hiking')).rejects.toThrow('404');
     });
 
     it('reads a facts file, and treats a covered cell without one as an error', async () => {
         const tiles = 'https://tiles.example/releases/id/routes/tiles';
         const facts = { format: 1, places: {}, routes: { 7: { paved_pct: 3, big_road_pct: 0, water_pct: 0 } } };
-        const { fetch, loadFactsCell } = await catalog(`${tiles}/{cell}.json`, { [`${tiles}/facts/9-267-178.json`]: facts }, { facts: `${tiles}/facts/{cell}.json` });
+        const { fetch, loadFactsCell } = await catalog(`${tiles}/{activity}/{cell}.json`, { [`${tiles}/facts/9-267-178.json`]: facts }, { facts: `${tiles}/facts/{cell}.json` });
         expect(await loadFactsCell('9-267-178')).toEqual(facts);
         await expect(loadFactsCell('9-268-178')).rejects.toThrow('404');
         expect(await loadFactsCell('9-269-178')).toBeNull();
@@ -197,10 +197,11 @@ describe('route catalog cells', () => {
     it('reads the cells of a regional release from its one region file', async () => {
         const url = 'https://planner.example/routes/freiburg.json';
         const long = { ...record(10, ['9-267-178', '9-268-178', '9-269-178']), stages: [21, 22] };
-        const { fetch, loadRouteCell } = await catalog(url, { [url]: { format: 1, routes: [long, record(21, ['9-267-178']), record(22, ['9-268-178', '9-269-178'])] } });
-        expect((await loadRouteCell('9-267-178'))?.map((route) => route.id)).toEqual([10, 21]);
-        expect((await loadRouteCell('9-268-178'))?.map((route) => route.id)).toEqual([10, 22]);
-        expect(await loadRouteCell('9-269-178')).toBeNull();
+        const { fetch, loadRouteCell } = await catalog(url, { [url]: { format: 1, routes: [long, record(21, ['9-267-178']), record(22, ['9-268-178', '9-269-178']), { ...record(23, ['9-267-178']), kind: 'mtb' }] } });
+        expect((await loadRouteCell('9-267-178', 'hiking'))?.map((route) => route.id)).toEqual([10, 21]);
+        expect((await loadRouteCell('9-268-178', 'hiking'))?.map((route) => route.id)).toEqual([10, 22]);
+        expect((await loadRouteCell('9-267-178', 'mtb'))?.map((route) => route.id)).toEqual([23]);
+        expect(await loadRouteCell('9-269-178', 'hiking')).toBeNull();
         expect(fetch).toHaveBeenCalledTimes(1);
     });
 });
@@ -211,7 +212,7 @@ describe('trail files', () => {
     it('reads a covered far file and a trail record file', async () => {
         const far = { id: 10, kind: 'hiking', rank: 2, loop: false, length_m: 9e4, ascent_m: 900, far_udeg: [[8000000, 47800000, 100, 100]] };
         const long = { ...record(10, ['9-267-178']), stages: [21, 22], parts: [{ id: 21, end_m: 3000 }] };
-        const { fetch, loadTrailCell, loadTrailRecord } = await catalog(`${tiles}/{cell}.json`, {
+        const { fetch, loadTrailCell, loadTrailRecord } = await catalog(`${tiles}/{activity}/{cell}.json`, {
             [`${tiles}/trails/7-66-44.json`]: { format: 1, tolerance_m: 100, trails: [far] },
             [`${tiles}/long/10.json`]: { format: 1, routes: [long] },
         }, { trails: `${tiles}/trails/{cell}.json`, trail: `${tiles}/long/{id}.json` });
@@ -223,7 +224,7 @@ describe('trail files', () => {
     });
 
     it('fetches nothing for a grid release with no trail files, and reads a trail of a regional release from its region file', async () => {
-        const grid = await catalog(`${tiles}/{cell}.json`, {});
+        const grid = await catalog(`${tiles}/{activity}/{cell}.json`, {});
         expect(await grid.loadTrailCell('7-66-44')).toBeNull();
         expect(await grid.loadTrailRecord(10)).toBeNull();
         expect(grid.fetch).not.toHaveBeenCalled();

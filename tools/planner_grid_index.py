@@ -10,6 +10,8 @@ from . import planner_grid as grid, planner_runtime as runtime, step_request
 
 MAP_KINDS = {"basemap", "places", "overlays", "terrain", *runtime.RELIEF, *runtime.DATA_LAYERS}
 GRID = {"format": 3, "zoom": grid.ZOOM}
+# The folders of the route catalog cell files, of `specs/route-catalog.md`, "Files".
+ACTIVITIES = ("hiking", "bicycle", "mtb")
 # The options of the release, which `release.json` repeats: a check that composes a release again reads them from it.
 RELEASE_OPTIONS = ("region", "name", "bounds", "areas", "attribution", "landcover_attribution")
 PACK_FORMATS = {
@@ -78,7 +80,7 @@ def compose(indexes, options):
             target = cells.setdefault(name, {"id": name, "bounds": bounds, "files": []})
             target["files"].extend(cell["files"])
     for cell in cells.values():
-        cell["files"].append(f"routes/tiles/{cell['id']}.json")
+        cell["files"].extend(f"routes/tiles/{activity}/{cell['id']}.json" for activity in ACTIVITIES)
     for kind in MAP_KINDS & indexes.keys():
         index = indexes[kind]
         info = index["metadata"]
