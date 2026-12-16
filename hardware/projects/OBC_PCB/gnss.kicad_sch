@@ -2670,7 +2670,7 @@
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Sourcing notes" " EUR unit-price tiers not verified; request quote."
+		(property "Sourcing notes" "Confirm MAX-F11N-00B availability with u-blox. MAX-M10S-00B is an L1-only candidate pending land, power and firmware checks."
 			(at 48.26 71.12 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -3327,6 +3327,21 @@
 					(unit 1)
 				)
 			)
+		)
+		(property "Price source" "https://www.digikey.de/en/products/detail/murata-electronics/GJM0335C1E220JB01D/4904162"
+			(at 97.79 66.04 90)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price breaks EUR" "1:0.09;10:0.026;50:0.0172;100:0.0146;500:0.01038;15000@15000:0.00541;45000@15000:0.00472"
+			(at 97.79 66.04 90)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price checked" "2026-12-16"
+			(at 97.79 66.04 90)
+			(hide yes)
+			(effects (font (size 1 1)))
 		)
 		(property "DigiKey" "https://www.digikey.de/en/products/detail/murata-electronics/GJM0335C1E220JB01D/4904162"
 			(at 97.79 71.12 0)
@@ -4303,7 +4318,7 @@
 				)
 			)
 		)
-		(property "MPN" "LQW15AN3N3B00D"
+		(property "MPN" "LQW15AN3N3B8ZD"
 			(at -317.5 -7.62 0)
 			(hide yes)
 			(show_name no)
@@ -4350,6 +4365,31 @@
 				)
 				(justify left)
 			)
+		)
+		(property "Mouser" "https://eu.mouser.com/en/ProductDetail/Murata-Electronics/LQW15AN3N3B8ZD?qs=Mv7BduZupUhprGKaWVtzpQ%3D%3D"
+			(at 129.54 81.28 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "DigiKey" "https://www.digikey.de/en/products/detail/murata-electronics/LQW15AN3N3B8ZD/6798844"
+			(at 129.54 81.28 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price source" "https://www.digikey.de/en/products/detail/murata-electronics/LQW15AN3N3B8ZD/6798844"
+			(at 129.54 81.28 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price breaks EUR" "1:0.15;10:0.123;25:0.1136;50:0.107;100:0.1009;250:0.09336;500:0.08802;1000:0.08298;2500:0.07677;10000@10000:0.06631"
+			(at 129.54 81.28 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price checked" "2026-12-16"
+			(at 129.54 81.28 0)
+			(hide yes)
+			(effects (font (size 1 1)))
 		)
 		(property "Manufacturer" "Murata"
 			(at -317.5 -7.62 0)

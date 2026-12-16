@@ -53,6 +53,10 @@ overrides. A bulk footprint refresh can discard these changes.
   mapping is checked but the footprint remains provisional. Confirm J6 tail pitch,
   exposed length, polarity, attachment method, LED current and forward voltage
   against the actual backlight. Check J1 contact orientation with the panel fitted.
+- The [MAX-M10S-00B](https://content.u-blox.com/sites/default/files/MAX-M10S_DataSheet_UBX-20035208.pdf)
+  is an L1-only fallback for U1. UART, supply and RF pins agree. Leave pins 16 and 17
+  open (I²C on the M10S, NC on the F11N). Verify the lands, supply ramps, backup
+  operation and receiver configuration before fitting it.
 - Keep J4 two-pin for the prototype (1 VBAT, 2 GND). Select a protected cell and
   verify harness polarity, charge voltage, current and temperature limits. Decide
   how to sense cell temperature before routing U2 pin 18. It is grounded, so keep
@@ -73,8 +77,11 @@ overrides. A bulk footprint refresh can discard these changes.
 - Confirm mounting hardware, cradle and shield clearances, button travel, vent
   and sealing, USB fold, cable reach and cell expansion allowance against the
   [Fusion fit checks](../../enclosure/export/README.md). Resolve the known screw
-  and pouch interferences in Fusion before ordering. Select L101, FL101 and the
-  L102 ground link for current, voltage drop, USB signal integrity and RF tests.
+  and pouch interferences in Fusion before ordering.
+- At 500 mA allow up to 100 mV across L101 at 25 °C and 25 mV across L102.
+  Check USB voltage under load, signal integrity and antenna tuning. FL101 is open.
+  The [modeled choke](https://www.we-online.com/components/products/datasheet/744233900.pdf)
+  calls for a different land pattern from the Coilank footprint. Resolve it before routing.
 
 ## Power checks before routing and at bring-up
 

@@ -10475,7 +10475,22 @@
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Sourcing notes" "DigiKey lists factory minimum 48000; use Mouser cut tape for small builds. EUR quote still needed. EUR unit-price tiers not verified; request quote."
+		(property "Price source" "https://www.mouser.de/en/c/connectors/ffc-fpc/ffc-fpc-connectors/?contact+location=Bottom+Contact"
+			(at 350.52 63.5 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price breaks EUR" "1:1.39;10:1.21;25:1.16;100:1.08;250:1.02"
+			(at 350.52 63.5 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price checked" "2026-12-16"
+			(at 350.52 63.5 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Sourcing notes" "Connector only. Use Mouser cut tape for small builds. Check the DigiKey factory minimum. Order the Sharp panel separately."
 			(at 342.9 91.44 0)
 			(hide yes)
 			(effects (font (size 1 1)))

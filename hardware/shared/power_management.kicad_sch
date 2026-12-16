@@ -16820,7 +16820,62 @@
 			(do_not_autoplace no)
 			(effects (font (size 1 1)) (justify left))
 		)
-		(property "Selection notes" "Series part at the flex connector J3 for antenna tests. Part not selected: it carries the USB input current. 0R makes a plain link."
+		(property "Manufacturer" "Coilcraft"
+			(at 78.2 46.99 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "MPN" "0603DC-47NXJRW"
+			(at 78.2 46.99 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Tolerance" "5%"
+			(at 78.2 46.99 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Rated Current" "1.2A at 25C"
+			(at 78.2 46.99 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "DCR" "200mOhm max"
+			(at 78.2 46.99 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Mouser" "https://nl.mouser.com/ProductDetail/Coilcraft/0603DC-47NXJRW?qs=KUoIvG%2F9IlZx735%2FHscoCg%3D%3D"
+			(at 78.2 46.99 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "DigiKey" "https://www.digikey.de/en/products/detail/coilcraft/0603DC-47NXJRW/16816206"
+			(at 78.2 46.99 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price source" "https://www.digikey.de/en/products/detail/coilcraft/0603DC-47NXJRW/16816206"
+			(at 78.2 46.99 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price breaks EUR" "1:0.83;200:0.65850;500:0.50486"
+			(at 78.2 46.99 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price checked" "2026-12-16"
+			(at 78.2 46.99 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Sourcing notes" "DigiKey Marketplace ships separately from Coilcraft. Check the additional freight charge."
+			(at 78.2 46.99 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Selection notes" "Check VBUS headroom at 500mA including up to 100mV across L101 at 25C. Compare a 0R link in antenna tests."
 			(at 76.2 48.26 0)
 			(hide yes)
 			(show_name no)
@@ -16886,7 +16941,47 @@
 			(do_not_autoplace no)
 			(effects (font (size 1 1)) (justify left))
 		)
-		(property "Selection notes" "Series part at the flex connector J3 for antenna tests. Fit 0R: the flex ground joins the main ground plainly. A 47nH coil fits the same lands."
+		(property "Manufacturer" "YAGEO"
+			(at 62.96 83.82 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "MPN" "RC0603JR-070RL"
+			(at 62.96 83.82 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Rated Current" "1A"
+			(at 62.96 83.82 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "DCR" "<50mOhm"
+			(at 62.96 83.82 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Mouser" "https://www.mouser.de/en/ProductDetail/YAGEO/RC0603JR-070RL?qs=sGAEpiMZZMtlubZbdhIBIP1i7CT%2FCYQhBC%2FfY1KUKW0%3D"
+			(at 62.96 83.82 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price source" "https://www.mouser.de/en/ProductDetail/YAGEO/RC0603JR-070RL?qs=sGAEpiMZZMtlubZbdhIBIP1i7CT%2FCYQhBC%2FfY1KUKW0%3D"
+			(at 62.96 83.82 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price breaks EUR" "1:0.089;10:0.009;100:0.006;1000:0.005;5000@5000:0.004;10000@5000:0.003"
+			(at 62.96 83.82 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price checked" "2026-12-16"
+			(at 62.96 83.82 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Selection notes" "Fit the 0R ground link on the 0603 inductor lands. Check USB return drop and antenna tuning with the cable present."
 			(at 60.96 85.09 0)
 			(hide yes)
 			(show_name no)
@@ -16953,7 +17048,12 @@
 			(do_not_autoplace no)
 			(effects (font (size 1 1)) (justify left))
 		)
-		(property "Selection notes" "Series part at the flex connector J3 for antenna tests. Part not selected. Two 0R links across 1-4 and 2-3 make a plain link."
+		(property "Sourcing notes" "Hold for footprint check. https://www.we-online.com/components/products/datasheet/744233900.pdf"
+			(at 64.77 58.42 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Selection notes" "Wurth 744233900 matches the common-mode model. Check its land pattern against the Coilank footprint before selection and verify USB signal integrity."
 			(at 68.58 66.04 0)
 			(hide yes)
 			(show_name no)
