@@ -560,6 +560,8 @@ async function findFreiburg(page, width, height) {
   await page.setViewportSize({ width, height });
   await stub(page);
   await page.goto('/planner.html#/explore?shapes=loop,back,liftDown,liftUp');
+  // The initial map view changes the place search area and repeats a query already in flight.
+  await expect(page.locator('.routes-map')).toHaveAttribute('data-loaded', 'true', { timeout: 15_000 });
   await page.getByRole('combobox', { name: 'Say what you want' }).fill('Freiburg');
   await page.getByRole('option', { name: /^Freiburg/ }).click();
 }
