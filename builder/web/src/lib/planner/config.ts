@@ -26,6 +26,9 @@ export interface PlannerConfig {
     overlays: string;
     /** A terrain WebP tile template (specs/planner-release.md, Terrain tiles). */
     terrain: string;
+    /** Optional display tile templates, independent of the precise heights. */
+    shade?: string;
+    contours?: string;
     /** The OSM credit, from data/sources.toml. */
     attribution: string;
     /** The credit of the basemap's land cover, from data/sources.toml. Older releases have none. */
@@ -79,5 +82,5 @@ export function plannerConfig(value: unknown): PlannerConfig {
             && area.every(Number.isFinite)) ? [] : ['areas']),
     ];
     if (invalid.length) throw new Error(`The planner config has invalid fields: ${invalid.join(', ')}.`);
-    return { ...config, areas, ...urls, layers };
+    return { ...config, areas, ...urls, layers, shade: configUrl(config.shade), contours: configUrl(config.contours) };
 }

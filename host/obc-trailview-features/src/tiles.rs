@@ -9,7 +9,7 @@ use obc_ground_plan::sections::WATER_KINDS;
 use crate::geometry::bounds;
 use crate::{world, Part, Plan, Tags, EQUATOR_M};
 
-pub const FORMAT: u32 = 5;
+pub const FORMAT: u32 = 6;
 /// The bit of `level` in a vertex word, over the widening's bits: 2^20, as the widening stays under 655 m.
 pub const LEVEL_BIT: u64 = 1 << 20;
 /// A unit of a zoom-13 tile is about 0.2 m in the Alps, a texel of the finest terrain node.
@@ -65,6 +65,7 @@ pub struct Aligned {
     pub side: Vec<u64>,
     /// Per vertex: the bits `WALK_LEFT` and `WALK_RIGHT`.
     pub walk: Vec<u64>,
+    pub landed: [bool; 2],
     /// Per vertex: 1 on a bed (`Plan::level`).
     pub level: Vec<u64>,
 }
@@ -211,8 +212,7 @@ impl Tile {
         Some(self.ids[k].1)
     }
 
-    /// The bytes of the tile with the tags of `more` on the features of each id: its own keys, which the feature
-    /// lacks. The tags of a feature stay sorted by key.
+    /// Add the tags of `more` in key order. Only a thinner deck can replace an existing tag.
     pub fn bytes_with<'a>(&self, more: &dyn Fn(u32) -> Option<&'a Tags>) -> Vec<u8> {
         let (mut strings, mut order) = (self.strings.clone(), self.order.clone());
         let mut string = |order: &mut Vec<String>, text: &str| {
@@ -234,8 +234,12 @@ impl Tile {
                 i = next;
             }
             at = i;
-            let own = |key: &str| pairs.iter().any(|p| order[p.0 as usize] == key);
-            assert!(more.keys().all(|k| !own(k)), "feature {id} has a tag of its own that the bake adds");
+            pairs.retain(|&(k, _)| {
+                let key = &order[k as usize];
+                let replace = more.contains_key(key);
+                assert!(!replace || key == "deck", "feature {id} already has {key}");
+                !replace
+            });
             for (key, value) in more {
                 pairs.push((string(&mut order, key), string(&mut order, value)));
             }
@@ -278,11 +282,11 @@ impl Streams {
             last = grade;
         }
         plan.bank.iter().for_each(|&bank| varint(&mut self.bank, zigzag(bank)));
-        // Few vertices have a widening, a sidewalk, a side or a bed, so the four share a word; the bed's bit lies over
-        // any widening.
-        for (((&widen, &walk), &side), &level) in plan.widen.iter().zip(&plan.walk).zip(&plan.side).zip(&plan.level) {
+        for (i, &widen) in plan.widen.iter().enumerate() {
             debug_assert!(widen * 16 < LEVEL_BIT, "a widening of {widen} cm reaches the bit of level");
-            varint(&mut self.words, widen * 16 + walk * 4 + side + level * LEVEL_BIT);
+            let landed = (i == 0 && plan.landed[0]) || (i + 1 == plan.widen.len() && plan.landed[1]);
+            let word = widen * 16 + plan.walk[i] * 4 + plan.side[i] + plan.level[i] * LEVEL_BIT;
+            varint(&mut self.words, word + u64::from(landed) * obc_ground_plan::tile::LANDED_BIT);
         }
     }
 }
@@ -324,6 +328,7 @@ pub fn decode(data: &[u8]) -> Result<Vec<Feature>, String> {
                     widen: plan.widen,
                     side: plan.side.into_iter().map(u64::from).collect(),
                     walk: plan.walk.into_iter().map(u64::from).collect(),
+                    landed: plan.landed,
                     level: plan.level.into_iter().map(u64::from).collect(),
                 }),
             })
@@ -629,6 +634,7 @@ fn aligned(plan: &[Plan], indices: &[usize]) -> Aligned {
         widen: indices.iter().map(|&i| code(plan[i].widen, 100.0) as u64).collect(),
         side: indices.iter().map(|&i| u64::from(plan[i].side)).collect(),
         walk: indices.iter().map(|&i| u64::from(plan[i].walk)).collect(),
+        landed: [indices[0], indices[indices.len() - 1]].map(|i| plan[i].landed),
         level: indices.iter().map(|&i| u64::from(plan[i].level)).collect(),
     }
 }
@@ -641,22 +647,24 @@ fn quantized(geometry: Geometry, parts: &[Part], left: i64, top: i64) -> Vec<Qua
     for part in parts {
         // A part with no heights, or an empty list of them, has none.
         let z = part.z.as_ref().filter(|z| !z.is_empty());
-        let (mut xy, mut heights): (Vec<[i64; 2]>, Vec<f64>) = (Vec::new(), Vec::new());
+        let mut xy = Vec::new();
         let mut indices = Vec::new();
         for (n, &[x, y]) in part.points.iter().enumerate() {
             let [x, y] = rounded(part, n, [x, y], unit);
             let point = [x - left * unit, y - top * unit];
             if xy.last() != Some(&point) {
                 xy.push(point);
-                heights.push(z.map_or(f64::NAN, |z| z[n]));
                 indices.push(n);
+            } else if part.plan.as_ref().is_some_and(|plan| plan[n].landed) {
+                // At a shared rounded point the landing owns the height and alignment.
+                *indices.last_mut().unwrap() = n;
             }
         }
         match geometry {
             Geometry::Area => {
                 if xy.len() > 1 && xy[0] == xy[xy.len() - 1] {
                     xy.pop();
-                    heights.pop();
+                    indices.pop();
                 }
                 let solid = xy.len() >= 3 && twice_area(&xy) != 0;
                 if part.outer {
@@ -671,7 +679,8 @@ fn quantized(geometry: Geometry, parts: &[Part], left: i64, top: i64) -> Vec<Qua
             _ => {}
         }
         let plan = part.plan.as_ref().map(|plan| aligned(plan, &indices));
-        result.push(Quantized { outer: part.outer, xy, z: z.map(|_| heights), plan });
+        let z = z.map(|z| indices.iter().map(|&i| z[i]).collect());
+        result.push(Quantized { outer: part.outer, xy, z, plan });
     }
     result
 }
@@ -1019,6 +1028,19 @@ mod tests {
     }
 
     #[test]
+    fn a_landing_keeps_its_height_and_marker_when_the_last_segment_rounds_away() {
+        let mut line = part(false, vec![[100., 0.], [104., 0.], [104.01, 0.]]);
+        let mut plan = vec![Plan::default(); 3];
+        plan[2].landed = true;
+        line.plan = Some(plan);
+        line.z = Some(vec![1., 2., 2.1]);
+        let result = quantized(Geometry::Line, &[line], 0, 0);
+        assert_eq!(result[0].xy, [[400, 0], [416, 0]]);
+        assert_eq!(result[0].z.as_deref().unwrap(), [1., 2.1]);
+        assert_eq!(result[0].plan.as_ref().unwrap().landed, [false, true]);
+    }
+
+    #[test]
     fn two_tiles_that_hold_a_vertex_hold_one_alignment_and_a_low_zoom_holds_none() {
         let n = (1u64 << MAX_ZOOM) as f64;
         let (column, row) = (4286.0, 2889.0);
@@ -1040,6 +1062,7 @@ mod tests {
                     whole: k == 2.0,
                     side: (k as u8) % 4,
                     walk: (k as u8 / 4) % 4,
+                    landed: k == 0.0 || k == (count - 1) as f64,
                     level: k as u8 % 3 == 1,
                 }
             })
@@ -1057,6 +1080,8 @@ mod tests {
         let unit = EXTENT as i64 * FINE;
         let at_east = |p: &[i64; 2]| [p[0] - unit, p[1]];
         let (west_plan, east_plan) = (west.plan.as_ref().unwrap(), east.plan.as_ref().unwrap());
+        assert_eq!(west_plan.landed, [true, false]);
+        assert_eq!(east_plan.landed, [false, true]);
         let shared: Vec<(usize, usize)> = west
             .xy
             .iter()

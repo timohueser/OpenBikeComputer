@@ -6,10 +6,10 @@ import { FORMAT } from './features';
 import { zxyToTileId } from 'pmtiles';
 import { featureTiles, fineTerrain, releaseTiles } from './terrain';
 
-const gets = vi.hoisted(() => ({ count: 0 }));
+const gets = vi.hoisted(() => ({ count: 0, format: 0 }));
 vi.mock('../../planner/layers/archive', async original => ({
     ...(await original<typeof import('../../planner/layers/archive')>()),
-    openSource: async () => ({ metadata: { features_format: FORMAT }, get: async () => (gets.count++, new Uint8Array([1, 2, 3])) }) as unknown as Source,
+    openSource: async () => ({ metadata: { features_format: gets.format }, get: async () => (gets.count++, new Uint8Array([1, 2, 3])) }) as unknown as Source,
 }));
 
 const RELEASE = 'https://maps.test/releases/abc';
@@ -169,7 +169,9 @@ describe('the stored terrain of a release', () => {
 });
 
 describe('the feature tiles of a release', () => {
-    it('ask once for a tile that three readers read, and give each a buffer of its own', async () => {
+    it.each([5, FORMAT])('fetches a format %i tile once and gives three readers independent buffers', async format => {
+        gets.format = format;
+        gets.count = 0;
         const tiles = featureTiles({ layers: { 'trailview-features': 'https://maps.test/features.pmtiles' } } as unknown as Parameters<typeof featureTiles>[0])!;
         const [a, b, c] = await Promise.all([tiles(14, 1, 2), tiles(14, 1, 2), tiles(14, 1, 2)]);
         expect(gets.count).toBe(1);

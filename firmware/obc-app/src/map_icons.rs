@@ -16,7 +16,7 @@ use crate::Settings;
 const CAPACITY: usize = 64;
 pub(crate) const DRAW_LIMIT: usize = 24;
 const GLYPH_SCALE: i32 = 2;
-/// Half the square every mark owns in placement, and the radius of a summit's white disc.
+/// Half the square every mark owns in placement.
 const HALO_RADIUS: i32 = 14;
 // The shipped map schema adds non-index contours at LOD 10 (10 metres per pixel).
 const FULL_CONTOURS_MAX_MPP: f32 = 10.0;
@@ -428,7 +428,7 @@ fn in_bounds(b: BBox, p: (i32, i32)) -> bool {
 fn draw_glyph(cv: &mut impl Surface, p: Point, kind: Kind) {
     let rows: [u16; 11] = match kind {
         Kind::Peak => {
-            cv.disc(p, HALO_RADIUS as u32, 0xffff);
+            cv.triangle(p + Point::new(0, -6), p + Point::new(-10, 4), p + Point::new(10, 4), 0xffff);
             cv.triangle(p + Point::new(0, -4), p + Point::new(-7, 3), p + Point::new(7, 3), 0x0000);
             return;
         }

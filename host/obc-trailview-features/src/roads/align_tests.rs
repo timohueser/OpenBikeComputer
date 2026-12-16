@@ -88,9 +88,13 @@ fn a_junction_a_deck_and_the_end_of_an_approach_stay_where_osm_has_them() {
     assert!(ways[0].points.contains(&place.at(0.0, 0.0)));
     assert!(ways[1].points.contains(&place.at(0.0, 0.0)));
     assert!(ways[2].points.contains(&place.at(340.0, 60.0)));
-    // The first vertex of the side road after its junction is the end of its approach.
+    // The first vertex of the side road after its junction is the end of its approach: the foot of the round of the
+    // residential's 4 m radius, 3 m + 4 m east of the side's line and as far off the east arm, which heads 1 north in
+    // 5 east.
     let (e, n) = place.east_north(ways[1].points[1]);
-    assert!((e.hypot(n) - 4.0).abs() < 0.1 && (e - n * 0.05).abs() < 1e-6, "{e} {n}");
+    let centre = (e + 7.0 * 100.0 / 5f64.hypot(100.0), n - 7.0 * 5.0 / 5f64.hypot(100.0));
+    let off_arm = (300.0 * centre.1 - 60.0 * centre.0) / 300f64.hypot(60.0);
+    assert!((off_arm - 7.0).abs() < 0.05 && (e - n * 0.05).abs() < 1e-6, "{e} {n}");
 }
 
 /// The solve of ways of (class, corners), and per way its `side` at the vertex on `at`.

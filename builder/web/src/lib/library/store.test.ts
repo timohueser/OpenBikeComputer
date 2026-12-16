@@ -125,6 +125,34 @@ describe('library store', () => {
         await library.close();
     });
 
+    it('counts only readable rides across upgrade, replacement, delete, Undo and restore', async () => {
+        const factory = new IDBFactory(), first = '20260801T070000Z', second = '20260802T070000Z';
+        await new Promise<void>((resolve, reject) => {
+            const open = factory.open('obc-library', 4);
+            open.onupgradeneeded = () => {
+                const rides = open.result.createObjectStore('rides', { keyPath: 'key' });
+                rides.put(ride(first));
+                rides.put({ key: second });
+            };
+            open.onsuccess = () => { open.result.close(); resolve(); };
+            open.onerror = () => reject(open.error);
+        });
+        const library = new Library(factory);
+        expect(await library.rideCount()).toBe(1);
+        expect(await library.rides()).toEqual([ride(first)]);
+        await library.saveRide(ride(second));
+        expect(await library.rideCount()).toBe(2);
+        const undo = await library.removeRide(first);
+        expect(await library.rideCount()).toBe(1);
+        await undo();
+        expect(await library.rideCount()).toBe(2);
+        const restored = new Library(new IDBFactory());
+        await restored.merge(await library.contents());
+        expect(await restored.rideCount()).toBe(2);
+        await library.close();
+        await restored.close();
+    });
+
     it('adds a ride once, and refuses a stored or a deleted key but keeps its device id', async () => {
         const library = new Library(new IDBFactory()), file = new Blob(['ride']);
         expect(await library.addRide(ride('20260801T070000Z'), file)).toBe(true);
@@ -149,7 +177,7 @@ describe('library store', () => {
         // Only microtasks ran: a page that closes now has handled no event since the calls.
         await Promise.resolve();
         expect([created.mock.calls.map(([stores]) => stores), committed.mock.calls.length])
-            .toEqual([[['rides', 'ride-files', 'state'], ['drafts'], ['drafts'], ['drafts']], 3]);
+            .toEqual([[['rides', 'ride-files', 'state', 'ride-keys'], ['drafts'], ['drafts'], ['drafts']], 3]);
         vi.restoreAllMocks();
         const read = library.draft('a');
         await Promise.all(writes);
@@ -181,7 +209,7 @@ describe('library store', () => {
         const factory = new IDBFactory(), library = new Library(factory);
         await library.saveRoute(route('a'));
         await new Promise<void>((resolve, reject) => {
-            const request = factory.open('obc-library', 5);
+            const request = factory.open('obc-library', 7);
             request.onsuccess = () => { request.result.close(); resolve(); };
             request.onerror = request.onblocked = () => reject(new Error('The upgrade did not run.'));
         });

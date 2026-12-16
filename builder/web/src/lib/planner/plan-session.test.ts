@@ -2,12 +2,20 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyTrip, orderedRoutePoints, planTitle, setDays, type RoutePoint, type Trip } from './editor';
 import type { Coordinate } from './geo';
+import { initCore } from '../core/bridge';
 import { Library } from '../library/store';
 import { newPlan } from './library';
 import { PlanSession } from './plan-session.svelte';
 import * as routing from './routing';
 import { routeService } from '../../../test-support/planner/route-service';
 import { testLine } from '../../../test-support/planner/trip';
+
+// The setup loads the core; a test makes the session's next load fail or wait.
+vi.mock('../core/bridge', async original => {
+    const bridge = await original<typeof import('../core/bridge')>();
+    return { ...bridge, initCore: vi.fn(bridge.initCore) };
+});
+const coreLoads = vi.mocked(initCore);
 
 const point = (id: string, kind: RoutePoint['kind'], coordinate: Coordinate): RoutePoint => ({ id, kind, label: id, coordinate });
 // A route whose day count the rider set, so the planner does not guess it.
@@ -134,6 +142,7 @@ describe('plan session', () => {
         await session.rename(session.plan, 'Lake round');
         await vi.waitFor(() => expect(session.plan.name).toBe('Lake round'));
         const other = (await library.saveRoute({ ...newPlan(plan, 'Older'), updatedAt: 0 })).id;
+        await session.listPlans();
         const undo = await session.remove(session.plan);
         expect([await library.route(id), session.plans.map(p => p.name)]).toEqual([undefined, ['Older']]);
         // The empty plan after a delete is a one-day route, also when the deleted route was a multi-day trip.
@@ -152,6 +161,97 @@ describe('plan session', () => {
         await library.removeRoute(second);
         await vi.waitFor(() => expect(session.plan.id).not.toBe(second));
         expect([session.trip.points, session.trip.mode, session.saveError]).toEqual([[], 'route', '']);
+        session.close();
+    });
+
+    it('drops late picker reads after a rename or close, and opens only the latest selection', async () => {
+        const session = new PlanSession(), library = new Library(new IDBFactory());
+        await session.start(library);
+        const first = await library.saveRoute(newPlan(emptyTrip(), 'First'));
+        const second = await library.saveRoute(newPlan(emptyTrip(), 'Second'));
+        const snapshot = await library.routeList();
+        let release!: () => void;
+        const delayedList = () => new Promise<typeof snapshot>(resolve => release = () => resolve(snapshot));
+        const list = vi.spyOn(library, 'routeList').mockImplementationOnce(delayedList);
+        const opening = session.listPlans();
+        await vi.waitFor(() => expect(list).toHaveBeenCalledOnce());
+        await library.renameRoute(first.id, 'Latest');
+        await vi.waitFor(() => expect(session.plans[0].name).toBe('Latest'));
+        release();
+        await opening;
+        expect(session.plans[0]).not.toHaveProperty('trip');
+        expect(session.plans[0].name).toBe('Latest');
+
+        list.mockImplementationOnce(delayedList);
+        const reopening = session.listPlans();
+        await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(3));
+        session.closeList();
+        release();
+        await reopening;
+        expect(session.plans).toEqual([]);
+
+        const read = vi.spyOn(library, 'route').mockImplementationOnce(() => new Promise(resolve => release = () => resolve(first)));
+        const previous = session.open(first.id);
+        await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+        expect(await session.open(second.id)).toBe(true);
+        release();
+        expect(await previous).toBe(false);
+        expect(session.plan.id).toBe(second.id);
+        expect(await library.state('active')).toBe(second.id);
+
+        read.mockImplementationOnce(() => new Promise(resolve => release = () => resolve(first)));
+        const stale = session.open(first.id);
+        await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+        await library.renameRoute(first.id, 'Changed again');
+        release();
+        expect(await stale).toBe(false);
+        expect(session.plan.id).toBe(second.id);
+        session.close();
+    });
+
+    it('restores the displayed plan after cancellation during the active write, unless another selection won', async () => {
+        const session = new PlanSession(), library = new Library(new IDBFactory());
+        await session.start(library);
+        const first = await library.saveRoute(newPlan(emptyTrip(), 'First'));
+        const second = await library.saveRoute(newPlan(emptyTrip(), 'Second'));
+        const third = await library.saveRoute(newPlan(emptyTrip(), 'Third'));
+        expect(await session.open(first.id)).toBe(true);
+        const write = library.setState.bind(library);
+        const state = vi.spyOn(library, 'setState');
+        for (const newer of [false, true]) {
+            state.mockImplementationOnce(async (key, value) => {
+                await write(key, value);
+                await library.renameRoute(second.id, newer ? 'Again' : 'Renamed');
+                if (newer) await session.open(third.id);
+            });
+            expect(await session.open(second.id)).toBe(false);
+            expect(session.plan.id).toBe(newer ? third.id : first.id);
+            expect(await library.state('active')).toBe(session.plan.id);
+        }
+        session.close();
+    });
+
+    it('keeps the picker busy across a download and clears only a recovered list error', async () => {
+        const session = new PlanSession(), library = new Library(new IDBFactory());
+        await session.start(library);
+        const route = await library.saveRoute(newPlan(emptyTrip(), 'Lake'));
+        const list = vi.spyOn(library, 'routeList').mockRejectedValueOnce(new Error('Read failed'));
+        expect(await session.listPlans()).toBe(false);
+        expect(session.libraryError).toBeTruthy();
+        await library.renameRoute(route.id, 'Hill');
+        await vi.waitFor(() => expect(session.libraryError).toBe(''));
+        let release!: () => void;
+        const snapshot = await library.routeList();
+        list.mockImplementationOnce(() => new Promise(resolve => release = () => resolve(snapshot)));
+        const reading = session.listPlans();
+        await vi.waitFor(() => expect(release).toBeDefined());
+        session.download({ id: 'missing' });
+        await vi.waitFor(() => expect(session.libraryError).toContain('deleted'));
+        expect(session.busy).toBe(true);
+        release();
+        await reading;
+        expect(session.busy).toBe(false);
+        expect(session.libraryError).toContain('deleted');
         session.close();
     });
 
@@ -184,7 +284,7 @@ describe('plan session', () => {
         expect(await session.listPlans()).toBe(true);
         expect(session.unreadable).toBe(2);
         expect(await session.removeUnreadable()).toBe(true);
-        expect([session.unreadable, await library.unreadableRoutes(), await library.routes()]).toEqual([0, [], []]);
+        expect([session.unreadable, (await library.routeList()).unreadable, await library.routes()]).toEqual([0, [], []]);
         session.close();
     });
 
@@ -362,6 +462,41 @@ describe('save and draft', () => {
         const id = session.plan.id;
         await vi.waitFor(async () => expect((await library.route(id))?.summary).not.toBeNull());
         expect([session.changed, await library.draft(id)]).toEqual([false, undefined]);
+    });
+
+    const planFile = () => new File([JSON.stringify({ format: 'openbikecomputer-plan', version: 1, name: 'Import', trip: plan })], 'import.obcplan');
+    const gpxFile = (name: string) => new File(['<gpx><trk><trkseg><trkpt lat="48" lon="8"/><trkpt lat="48.01" lon="8.02"/></trkseg></trk></gpx>'], `${name}.gpx`);
+
+    it('loads the core for GPX files alone, and a failed load keeps the open plan and loads again at the next import', async () => {
+        const { session, library, id } = await storedRoute();
+        session.commit(moved(plan, 8.2));
+        await settled(session);
+        coreLoads.mockClear();
+        await session.importFiles([planFile(), gpxFile('a')]);
+        expect([session.libraryError, coreLoads.mock.calls.length]).toEqual(['Import GPX files and plan files separately.', 0]);
+        const failure = new TypeError('Failed to fetch');
+        const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+        coreLoads.mockRejectedValueOnce(failure);
+        await session.importFiles([gpxFile('a')]);
+        expect([session.libraryError, session.gpxLines, session.plan.id, session.trip, session.busy, info.mock.calls])
+            .toEqual(['The GPX reader did not load. Check the connection, then import again.', null, id, moved(plan, 8.2), false, [['Builder core:', failure]]]);
+        expect(await draftTrip(library, id)).toEqual(moved(plan, 8.2));
+        await session.importFiles([gpxFile('a')]);
+        expect([session.libraryError, session.gpxLines?.map(line => line.name), coreLoads.mock.calls.length]).toEqual(['', ['a'], 2]);
+        await session.importFiles([planFile()]);
+        expect([session.plan.name, coreLoads.mock.calls.length]).toEqual(['Import', 2]);
+    });
+
+    it('shows the GPX lines of the latest import alone while the core loads', async () => {
+        const { session } = await open();
+        const core = initCore();
+        let loaded = () => {};
+        coreLoads.mockImplementationOnce(() => new Promise(resolve => loaded = () => resolve(core)));
+        const first = session.importFiles([gpxFile('first')]);
+        await session.importFiles([gpxFile('second')]);
+        loaded();
+        await first;
+        expect(session.gpxLines?.map(line => line.name)).toEqual(['second']);
     });
 
     it('writes the summary of an import after a rename to the same name before its line arrives', async () => {

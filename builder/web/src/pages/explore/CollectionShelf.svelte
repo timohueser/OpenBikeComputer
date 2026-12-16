@@ -1,3 +1,16 @@
+<!-- A collection of the day routes: its heading and three cards. A card holds its cover only while it is near the view, so a
+     list of shelves loads the covers that the rider sees and those of the next step. -->
+<script module lang="ts">
+    /** A card is near from 100 px above and below the view: the owner chose to load a little ahead over the fewest covers,
+     * and 100 px is a wheel step of Chromium. `scrollMargin` moves the edges of the list and of the page; `rootMargin`
+     * reaches only the page, where Chromium adds the two. A browser without `scrollMargin` loads a card when it shows. */
+    const NEAR: IntersectionObserverInit & { scrollMargin: string } = { scrollMargin: '100px 0px' };
+    // One observer for all cards, as the rows of `RouteRow.svelte`. A card that went has no entry, so a late answer of the
+    // observer changes nothing.
+    const cards = new WeakMap<Element, (near: boolean) => void>();
+    let observer: IntersectionObserver | undefined;
+</script>
+
 <script lang="ts">
     import type { CatalogRecord, FactsPlace } from '../../lib/planner/signed-routes';
     import { formatDistance } from '../../lib/settings/format';
@@ -17,6 +30,17 @@
         onopen: (row: Row) => void;
         onall: () => void;
     } = $props();
+
+    /** The cards near the view, by the id of their line. The list and a row of cards on a phone cut a card as the screen does. */
+    let near = $state<Record<string, boolean>>({});
+    function watch(node: HTMLElement, id: string) {
+        observer ??= new IntersectionObserver(entries => {
+            for (const { target, isIntersecting } of entries) cards.get(target)?.(isIntersecting);
+        }, NEAR);
+        cards.set(node, value => near[id] = value);
+        observer.observe(node);
+        return { destroy: () => { observer!.unobserve(node); cards.delete(node); delete near[id]; } };
+    }
 </script>
 
 <section>
@@ -33,10 +57,11 @@
         {#each group.cards as row (row.record.id)}
             {@const item = signedOf(row.record)}
             {@const grade = hikeGrade(row)}
-            <button type="button" class="row" data-line={item.id} aria-current={opened?.record.id === row.record.id && opened.shape === row.shape}
-                onclick={() => onopen(row)}>
+            {@const current = opened?.record.id === row.record.id && opened.shape === row.shape}
+            <button type="button" class="row" data-line={item.id} aria-current={current} onclick={() => onopen(row)} use:watch={item.id}>
                 <span class="picture">
-                    <SignedPicture {item} {oncover} row />
+                    <!-- The selected card holds its cover wherever it is. -->
+                    <SignedPicture {item} {oncover} row held={near[item.id] || current} />
                     {#if row.record.made}<span class="generated">Generated</span>{/if}
                     {#if row.record.kind !== 'bicycle'}<span class="grade">{grade ?? 'Ungraded'}</span>{/if}
                 </span>

@@ -8,7 +8,7 @@ import { placeTile, placeTileKeys } from '../place-index';
 import { fetchTile } from './archive';
 import { OVERVIEW, locate, type ClimateMeta, type ClimateTile } from './climate';
 import { detailCell, openClimate, sampleLine, type CellRef, type ClimateSource } from './climate-source';
-import { cropHeights, demPixel, demTile, metres, reliefZoom } from './climate-terrain';
+import { cropHeights, demPixel, demTile, metres, demZoom } from './climate-terrain';
 import { weekOf, type DataLayer, type Line, type Theme, type View } from './data-layer';
 import { Raster } from './raster';
 import { terrainHeights } from './terrain';
@@ -28,7 +28,6 @@ const PEAK_SYMBOLS = ROW_LEVEL;
 const SUMMITS = 12;
 const FAILED = 'Weather data could not load for this region.';
 
-/** The map's terrain tiles; the relief has loaded most of them, so the browser cache serves them. */
 const terrain = terrainHeights((z, x, y, signal) => fetchTile(config.terrain, z, x, y, signal));
 
 const palettes = Object.fromEntries((['temperature', 'rain'] as const).map(variable =>
@@ -56,8 +55,7 @@ function labelLayer(map: Map, theme: Theme): SymbolLayerSpecification {
 
 /**
  * The height at a coordinate from the most detailed decoded terrain tile that holds it. With `load`, a
- * coordinate outside them reads the terrain tile of the view zoom, which the relief has loaded; NaN
- * without terrain.
+ * coordinate outside them reads the terrain tile of the view zoom. NaN without terrain.
  */
 async function heightAt(coordinate: Coordinate, zoom: number, load: boolean): Promise<number> {
     for (let z = DEM_MAX_ZOOM; z >= 0; z--) {
@@ -65,7 +63,7 @@ async function heightAt(coordinate: Coordinate, zoom: number, load: boolean): Pr
         if (tile) return metres(tile[pixel]);
     }
     if (!load) return NaN;
-    const z = reliefZoom(zoom), { x, y, pixel } = demPixel(coordinate, z);
+    const z = demZoom(zoom), { x, y, pixel } = demPixel(coordinate, z);
     const tile = await terrain.tile(z, x, y).catch(() => null);
     return tile ? metres(tile[pixel]) : NaN;
 }

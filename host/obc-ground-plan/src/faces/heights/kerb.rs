@@ -35,7 +35,8 @@ pub(crate) fn rules(w: &[u32], l: u32) -> Vec<End> {
             at: [e[0] as i32, e[1] as i32],
             dir: [snorm(e[2]), snorm(e[2] >> 16)],
             left: e[3] >> 16 & 1 != 0,
-            target: f64::from(e[3] & 0xffff) / 100.0,
+            rise_only: e[3] & 0x8000 != 0,
+            target: f64::from(e[3] & 0x7fff) / 100.0,
             across: f64::from(e[3] >> 17) / 100.0,
         })
         .collect()

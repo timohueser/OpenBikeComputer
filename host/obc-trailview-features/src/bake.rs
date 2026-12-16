@@ -1,6 +1,8 @@
 //! The bake of a region: the features of the kind table with their heights, cut into the tiles of
 //! one archive.
 
+mod bridge_walks;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -66,6 +68,7 @@ pub struct Options {
 
 /// A feature as it enters the tiles: its kind, geometry and lowest zoom, its tags and parts.
 struct Placed {
+    id: Option<u32>,
     kind: String,
     geometry: Geometry,
     min_zoom: u8,
@@ -103,7 +106,7 @@ impl Placer {
             for point in parts.iter().flat_map(|p| &p.points) {
                 *self.shared.entry(key(*point)).or_default() += 1;
             }
-            self.low.push(Placed { kind: kind.to_string(), geometry, min_zoom, tags, parts });
+            self.low.push(Placed { id, kind: kind.to_string(), geometry, min_zoom, tags, parts });
         }
     }
 
@@ -252,8 +255,6 @@ pub fn bake(
     // The ways of kind `tunnel` as the tiles hold them, by id: the parts place their openings.
     let mut tunnels: HashMap<u32, (Tags, Vec<Part>)> = HashMap::new();
     let mut tunnel_ways: HashSet<usize> = HashSet::new();
-    // The deck depth of each bridge way, by its place in `ways`: the floors of the tubes under them read it.
-    let mut deck_depths: HashMap<usize, f64> = HashMap::new();
     if !(waters.is_empty() && ways.is_empty() && stations.is_empty() && lift_ways.is_empty()) {
         metrics.insert("water".into(), water);
         let is_river = |e: usize| RIVERS.contains(&kinds[e].kind.as_str());
@@ -319,10 +320,11 @@ pub fn bake(
             for &n in &culverts {
                 ways[n].1.remove("bridge");
             }
-            ways.iter_mut().for_each(|(_, tags, _)| decided(tags));
-            let decks: Vec<usize> = (0..ways.len())
+            let mut decks: Vec<usize> = (0..ways.len())
                 .filter(|&n| is_bridge(&kinds[ways[n].0].kind, &ways[n].1) && ways[n].2[0].z.is_some())
                 .collect();
+            bridge_walks::apply(&mut ways, &mut decks, options);
+            ways.iter_mut().for_each(|(_, tags, _)| decided(tags));
             // A pier stands on the curve of its deck, and off the outer half-width of a road under it.
             let deck_curves: Vec<Part> = decks.iter().map(|&n| roads::polyline(&ways[n].2[0])).collect();
             let grounded =
@@ -342,9 +344,11 @@ pub fn bake(
                 })
                 .collect();
             let (added, piers, bridge_metrics) = structures::bridges(&deck_ways, &waterways, &areas, terrain, &under);
-            let mut extra: HashMap<usize, Tags> =
-                decks.iter().zip(added).map(|(&n, tags)| (n, tags.unwrap_or_default())).collect();
-            deck_depths.extend(extra.iter().filter_map(|(&n, t)| Some((n, t.get("deck")?.parse().ok()?))));
+            for (&n, tags) in decks.iter().zip(added) {
+                if let Some(tags) = tags {
+                    ways[n].1.extend(tags);
+                }
+            }
             let (mut floating, mut shallow) = (None, None);
             // The vertices of the decks: a way on the ground that meets a deck there takes its height.
             let on_deck: HashSet<[u64; 2]> =
@@ -354,10 +358,14 @@ pub fn bake(
             let [c0, r0, c1, r1] = placer.tiles.span(MAX_ZOOM).map(|v| v as f64 / n_tiles);
             let on_tiles = |[x, y]: [f64; 2]| x >= c0 && x <= c1 + 1.0 / n_tiles && y >= r0 && y <= r1 + 1.0 / n_tiles;
             for (n, (e, tags, parts)) in ways.iter().enumerate() {
+                if parts.is_empty() {
+                    continue;
+                }
                 let (mut entry, mut parts) = (&kinds[*e], parts.clone());
+                let mut all = tags.clone();
                 if entry.kind == "gallery" && parts[0].z.is_some() {
                     let side = structures::uphill(&parts[0].points, terrain);
-                    extra.insert(n, Tags::from([("uphill".to_string(), side.to_string())]));
+                    all.insert("uphill".into(), side.into());
                 }
                 let tunnel = entry.kind == "tunnel";
                 if tunnel {
@@ -387,8 +395,6 @@ pub fn bake(
                     let top = |p: [f64; 2]| rims.get(&key(p)).copied().filter(|_| !skip(p));
                     ground_census.add(&entry.kind, &parts, half, terrain, &top);
                 }
-                let mut all = tags.clone();
-                all.extend(extra.get(&n).cloned().unwrap_or_default());
                 if is_track(tags) {
                     let curves = parts.iter().filter(|p| p.z.is_some()).map(roads::polyline);
                     tracks.extend(curves.map(|p| (entry.kind.clone(), tags.clone(), p)));
@@ -479,12 +485,17 @@ pub fn bake(
     let (mut levels, cells) = levels::tags(&placer.tiles, terrain, memory.saturating_sub(crate::step::resident()));
     eprintln!("levels: {cells} cells, {} ways tagged in {:.1} s", levels.len(), pass.elapsed().as_secs_f64());
     metrics.insert("levels".into(), json!({"cells": cells, "ways": levels.len()}));
+    // A thin crossing caps the whole way, including its coarse copies and the clearance above a tube.
+    for (&id, tags) in &levels {
+        if let Some(depth) = tags.get("deck") {
+            ways[id as usize].1.insert("deck".into(), depth.clone());
+        }
+    }
     // The tunnel parts read the tiles with the tags of the levels, and come after the sea.
     let pass = Instant::now();
     let input = parts::Input {
         tunnels: &tunnels,
         ways: ways.iter().map(|(e, tags, parts)| (kinds[*e].kind.as_str(), tags, parts.as_slice())).collect(),
-        decks: &deck_depths,
         tunnel_ways: &tunnel_ways,
         tiles: &placer.tiles,
         levels: &levels,
@@ -544,7 +555,7 @@ pub fn bake(
         levels.entry(id).or_default().extend(tags);
     }
     metrics.insert("parts".into(), placed.metrics);
-    low_zooms(&mut placer);
+    low_zooms(&mut placer, &levels);
     let size = write(&placer, &levels, options, output)?;
     eprintln!("tiles: {:.1} s", started.elapsed().as_secs_f64());
     let mut out = Map::new();
@@ -922,12 +933,16 @@ fn water_feature(name: &str, tags: &Tags, parts: Vec<Part>, options: &Options) -
     }
 }
 
+fn layer(tags: &Tags) -> i64 {
+    tags.get("layer").and_then(|l| l.trim().parse().ok()).unwrap_or(0)
+}
+
 /// A way of the road solver, with the facts of its tags. Its class's rank in the width rule is its row
 /// of the class table: both keep the order of `solver_rows`.
 fn road(kind: &str, tags: &Tags, parts: &[Part], options: &Options) -> roads::Feature {
     let tag = |key: &str| tags.get(key).map(String::as_str);
     let free = kind == "tunnel" || tag("bridge").is_some_and(|b| !GROUND.contains(&b));
-    let layer = tag("layer").and_then(|l| l.trim().parse::<i64>().ok()).unwrap_or(0);
+    let layer = layer(tags);
     let widths = options.widths.way(kind, tags, false);
     let stones = kind == "path" && tag("ford") == Some("stepping_stones");
     let ford = !stones && (tag("ford").is_some_and(|f| f != "no") || tag("bridge") == Some("low_water_crossing"));
@@ -961,7 +976,7 @@ fn road_metrics(m: &roads::Metrics) -> Map<String, Value> {
         "clearances_low_cm": m.clearances_low_cm, "passes": m.passes, "passes_near_cm": m.passes_near_cm,
         "grade_excess_m": round(m.grade_excess_m, 4), "grade_excess_at": m.grade_excess_at.map(|v| round(v, 5)),
         "grade_excess_over_1cm": m.grade_excess_over_1cm, "grounded": m.grounded,
-        "bed_m": m.bed_m.round(), "beds_apart": m.beds_apart,
+        "bed_m": m.bed_m.round(), "beds_apart": m.beds_apart, "beside_apart": m.beside_apart,
         "residual_p99_m": round(m.residual_p99_m, 2),
         "refinements_unconverged": m.refinements_unconverged, "covers": m.covers, "covers_lifted": m.covers_lifted,
         "covers_untagged": m.covers_untagged, "covers_untagged_lifted": m.covers_untagged_lifted,
@@ -1030,9 +1045,12 @@ fn write(placer: &Placer, levels: &HashMap<u32, Tags>, options: &Options, output
 
 /// Add the features that reach the low zooms to them, simplified at each zoom. The vertices that
 /// other features share stay.
-fn low_zooms(placer: &mut Placer) {
+fn low_zooms(placer: &mut Placer, levels: &HashMap<u32, Tags>) {
     let low = std::mem::take(&mut placer.low);
-    for feature in &low {
+    for mut feature in low {
+        if let Some(depth) = feature.id.and_then(|id| levels.get(&id)).and_then(|tags| tags.get("deck")) {
+            feature.tags.insert("deck".into(), depth.clone());
+        }
         let anchors: Vec<Vec<usize>> = feature
             .parts
             .iter()
@@ -1156,6 +1174,120 @@ mod tests {
             ];
             let rivers = [open(vec![at(-10.0), at(0.0)], 10.0), open(vec![at(length), at(length + 10.0)], 7.0)];
             assert_eq!(culvert_levels(&pipes, &rivers, &options).len() == 2, culvert, "{length} m");
+        }
+    }
+
+    #[test]
+    fn bridge_walks_follow_both_banks_and_only_absorb_a_confirmed_sidewalk() {
+        let mut opt = options();
+        opt.kinds =
+            crate::kinds::validate(&serde_json::from_str(include_str!("../../../data/trailview/kinds.json")).unwrap())
+                .unwrap();
+        let way = |a: f64, b: f64, y: f64, bridge: bool, walk: u8| {
+            let path = y != 0.0;
+            let kind = if path { "path" } else { "road" };
+            let e = opt.kinds.iter().position(|k| k.kind == kind).unwrap();
+            let mut t = if path {
+                tags(&[("highway", "footway"), ("footway", "sidewalk")])
+            } else {
+                tags(&[("highway", "residential")])
+            };
+            if bridge {
+                t.insert("bridge".into(), "yes".into());
+            }
+            let points = [a, b].map(|x| [0.5 + x / metres(0.3), 0.3 + y / metres(0.3)]).to_vec();
+            let plan = vec![crate::Plan { walk, bank: 0.04, ..Default::default() }; 2];
+            (
+                e,
+                t,
+                vec![Part {
+                    points,
+                    plan: Some(plan),
+                    z: Some(vec![if path { -0.68 } else { 0.0 }; 2]),
+                    ..Default::default()
+                }],
+            )
+        };
+        let left = way(-5., 0., 0., false, 1);
+        let right = way(15., 10., 0., false, 2);
+        let mut split = [way(0., 5., 0., true, 0), way(10., 5., 0., true, 0), left.clone(), right.clone()];
+        split[1].1.insert("layer".into(), "0".into());
+        for (n, want) in [(3, [0, 0]), (4, [1, 2])] {
+            let mut ways = split.clone();
+            bridge_walks::apply(&mut ways[..n], &mut vec![0, 1], &opt);
+            assert_eq!([0, 1].map(|i| ways[i].2[0].plan.as_ref().unwrap()[0].walk), want);
+        }
+        let mut crossing = [
+            way(0., 10., 0., true, 0),
+            way(10., 0., -2.7, true, 0),
+            left,
+            right,
+            way(-5., 0., -2.7, false, 0),
+            way(10., 15., -2.7, false, 0),
+        ];
+        crossing[2].2[0].plan.as_mut().unwrap()[0].walk = 0;
+        crossing[0].1.insert("sidewalk".into(), "left".into());
+        crossing[1].1.insert("layer".into(), "0".into());
+        for independent in [
+            "separate",
+            "footbridge",
+            "material",
+            "bridge:material",
+            "lower",
+            "layer",
+            "offset",
+            "one end",
+            "rival",
+            "",
+        ] {
+            let mut ways = crossing.to_vec();
+            let mut decks = vec![0, 1];
+            match independent {
+                "separate" => {
+                    ways[0].1.insert("sidewalk".into(), "separate".into());
+                }
+                "footbridge" => {
+                    ways[1].1.remove("footway");
+                }
+                "material" | "bridge:material" => {
+                    ways[1].1.insert(independent.into(), "wood".into());
+                    if independent == "bridge:material" {
+                        ways[1].1.insert("surface".into(), "asphalt".into());
+                    }
+                }
+                "lower" => ways[1].2[0].z = Some(vec![-1.2; 2]),
+                "layer" => {
+                    ways[1].1.insert("layer".into(), "1".into());
+                }
+                "offset" => {
+                    for i in [1, 4, 5] {
+                        for p in &mut ways[i].2[0].points {
+                            p[1] -= 1.5 / metres(0.3);
+                        }
+                    }
+                }
+                "one end" => {
+                    ways.pop();
+                }
+                "rival" => {
+                    ways.push(ways[1].clone());
+                    decks.push(6);
+                }
+                _ => {}
+            }
+            let original = ways.clone();
+            bridge_walks::apply(&mut ways, &mut decks, &opt);
+            assert_eq!(decks.len() == 1, independent.is_empty(), "{independent}");
+            if independent.is_empty() {
+                assert_eq!(ways[0].2[0].plan.as_ref().unwrap()[0].walk, 1);
+                for (i, k) in [(4, 1), (5, 0)] {
+                    let p = &ways[i].2[0];
+                    assert!(p.plan.as_ref().unwrap()[k].landed);
+                    assert_eq!(p.z.as_ref().unwrap()[k], 0.1);
+                }
+            } else {
+                assert_eq!(ways, original);
+            }
         }
     }
 

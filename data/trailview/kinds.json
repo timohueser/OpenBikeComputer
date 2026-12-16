@@ -47,7 +47,7 @@
     "geometry": "line",
     "match": [{"highway": ["path", "footway", "cycleway", "bridleway", "steps", "pedestrian", "via_ferrata"]}],
     "keep": ["highway", "footway", "crossing", "crossing:markings", "surface", "width", "bridge", "bridge:structure",
-             "layer", "ford", "lit", "sac_scale"],
+             "material", "bridge:material", "layer", "ford", "lit", "sac_scale"],
     "height": "profile"
   },
   {

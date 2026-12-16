@@ -186,7 +186,7 @@ pub fn side_along(p: &[P], inner: &[f64], outer: &[f64], dirs: &[Option<[f64; 2]
 
 /// `pieces_along` with the offset of each point on its left and on its right side (`d[i]`): a negative offset lies
 /// on the other side.
-fn along(
+pub(super) fn along(
     p: &[P],
     d: &[[f64; 2]],
     dirs: &[Option<[f64; 2]>],

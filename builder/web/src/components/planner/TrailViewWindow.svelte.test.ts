@@ -3,7 +3,8 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Pointer } from '../../lib/trailview/frame/controls';
 import { defaultView } from '../../lib/trailview/view';
-import TrailViewWindow, { caught } from './TrailViewWindow.svelte';
+import TrailViewWindow from './TrailViewWindow.svelte';
+import TrailViewCover, { caught } from './TrailViewCover.svelte';
 
 const engine = {
     view: defaultView([8.3, 47, 8.31, 47.01]), attribution: [] as string[],
@@ -40,6 +41,7 @@ let shown: ReturnType<typeof mount> | undefined;
 afterEach(() => {
     if (shown) unmount(shown);
     shown = undefined;
+    localStorage.removeItem('trailview-shaders');
     document.body.replaceChildren();
 });
 
@@ -90,6 +92,7 @@ it('hides the line independently of its colour and restores the chosen colour', 
 });
 
 it('names the direction of the view once it has settled', async () => {
+    localStorage.setItem('trailview-shaders', import.meta.env.VITE_TRAILVIEW_SHADERS);
     engine.view = { ...engine.view, heading: 150 };
     shown = mount(TrailViewWindow, { target: document.body, props: { routes: [], view: engine.view, origin: [0, 0], onClose: () => {} } });
     const caption = document.querySelector('[role="status"]')!;
@@ -141,5 +144,52 @@ it('runs the needle from where it is on to the heading, a quarter turn at least,
         expect(travel).toBeLessThan(450);
         expect(((angle(run) - heading) % 360 + 360) % 360).toBeCloseTo(0);
         expect(angle(duration)).toBeCloseTo(angle(run));
+    }
+});
+
+it('shows setup immediately on first open and after shader changes, until a view settles', async () => {
+    shown = mount(TrailViewCover, { target: document.body });
+    expect(document.querySelector('.cover.setup')).toBeTruthy();
+    await unmount(shown);
+    expect(localStorage.getItem('trailview-shaders')).toBeNull();
+
+    localStorage.setItem('trailview-shaders', 'previous');
+    const cover = mount(TrailViewCover, { target: document.body });
+    shown = cover;
+    expect(document.querySelector('[role=status]')!.textContent).toContain('Setting up TrailView');
+    flushSync();
+    await cover.swing(270);
+    await unmount(cover);
+
+    shown = mount(TrailViewCover, { target: document.body });
+    expect(document.querySelector('[role=status]')!.textContent).toBe('Loading the view');
+});
+
+it('returns to setup for a slow batch, keeps it until the view settles and hands off to the heading', async () => {
+    localStorage.setItem('trailview-shaders', import.meta.env.VITE_TRAILVIEW_SHADERS);
+    vi.useFakeTimers();
+    const media = vi.spyOn(window, 'matchMedia').mockImplementation(() => ({ matches: true }) as MediaQueryList);
+    const cover = mount(TrailViewCover, { target: document.body });
+    try {
+        const status = document.querySelector('[role=status]')!;
+        cover.compiling(Promise.resolve());
+        await vi.advanceTimersByTimeAsync(1500);
+        expect(status.textContent).toBe('Loading the view');
+        cover.compiling(new Promise(resolve => setTimeout(resolve, 1500)));
+        await vi.advanceTimersByTimeAsync(999);
+        expect(status.textContent).toBe('Loading the view');
+        await vi.advanceTimersByTimeAsync(1);
+        expect(status.textContent).toContain('Setting up TrailView');
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(status.textContent).toContain('Later visits are faster.');
+        const swing = cover.swing(270);
+        await vi.advanceTimersByTimeAsync(150);
+        await swing;
+        expect(status.textContent).toBe('Looking west');
+        expect(document.querySelector<HTMLElement>('.needle')!.style.transform).toBe('rotate(270deg)');
+    } finally {
+        unmount(cover);
+        media.mockRestore();
+        vi.useRealTimers();
     }
 });

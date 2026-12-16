@@ -6,6 +6,9 @@ import type { PlannerConfig } from "./config";
 /** The terrain tiles: their pixel size and deepest zoom. */
 export const DEM_TILE = 512, DEM_MAX_ZOOM = 12;
 
+export const shadeUrl = (theme: string, snow = false) => `relief://${theme}${snow ? "-snow" : ""}/{z}/{x}/{y}`;
+const contourUrl = "relief://contours/{z}/{x}/{y}";
+
 /** The credits are the release's: the OSM data, then the basemap's land cover. Protomaps draws the style. */
 const basemapSource = (config: BasemapConfig) => ({
     type: "vector",
@@ -173,47 +176,40 @@ function flavor(dark: boolean): Flavor {
     };
 }
 
-/** The relief over the land: hill shading from the terrain tiles at `dem`, and with `contours`, contour lines with
- * their heights from the vector tiles at that address. */
-export type Relief = { dem: string; contours?: string };
+const multiple = (step: number): ExpressionSpecification => ["==", ["%", ["get", "ele"], step], 0];
+const width = (step: number): ExpressionSpecification => ["case", multiple(step), 0.9, 0.45];
 
 /** The basemap with no points of interest. With `relief`, the config gives the bounds of the terrain. The credit of the
  * terrain is not in the style: its long text would cover a page map, which shows it behind a button of credits. */
-export function basemapStyle(theme: "light" | "dark", config: BasemapConfig & Partial<Pick<PlannerConfig, "bounds">>, relief?: Relief): StyleSpecification {
+export function basemapStyle(theme: "light" | "dark", config: BasemapConfig & Partial<Pick<PlannerConfig, "bounds" | "shade" | "contours">>, relief?: "shade" | "contours"): StyleSpecification {
     const dark = theme === "dark";
     const layers = baseLayers(dark).filter((layer) => layer.id !== "pois");
     const sources: StyleSpecification["sources"] = { basemap: basemapSource(config) };
-    if (relief) {
-        sources.terrain = { type: "raster-dem", tiles: [relief.dem], tileSize: DEM_TILE, encoding: "mapbox", maxzoom: DEM_MAX_ZOOM, bounds: config.bounds };
-        layers.splice(layers.findIndex((layer) => layer.id === "land-detail") + 1, 0, {
-            id: "relief", type: "hillshade", source: "terrain",
-            paint: { ...reliefPaint(dark), "hillshade-illumination-direction": 315, "hillshade-illumination-anchor": "map" },
+    const display = { minzoom: 10, maxzoom: 12, bounds: config.bounds };
+    const position = layers.findIndex(layer => layer.id === "land-detail") + 1;
+    const hidden = { visibility: "none" } as const;
+    if (relief && config.shade) {
+        sources.shade = { type: "raster", tiles: [shadeUrl(theme)], tileSize: 512, ...display };
+        layers.splice(position, 0, {
+            id: "relief", type: "raster", source: "shade", minzoom: 10, layout: hidden, paint: { "raster-fade-duration": 0 },
         });
     }
-    if (relief?.contours) {
-        sources.contours = { type: "vector", tiles: [relief.contours], maxzoom: 15, bounds: config.bounds };
-        layers.splice(layers.findIndex((layer) => layer.id === "relief") + 1, 0, {
-            id: "contour-lines", type: "line", source: "contours", "source-layer": "contours", minzoom: 10,
-            paint: { "line-color": dark ? "#b7b184" : "#647f73", "line-opacity": dark ? 0.38 : 0.44, "line-width": ["match", ["get", "level"], 1, 0.9, 0.45] },
+    if (relief === "contours" && config.contours) {
+        sources.contours = { type: "vector", tiles: [contourUrl], ...display };
+        layers.splice(position + (config.shade ? 1 : 0), 0, {
+            id: "contour-lines", type: "line", source: "contours", "source-layer": "contours", minzoom: 10, layout: hidden,
+            filter: ["step", ["zoom"], multiple(200), 11, multiple(100), 13, multiple(50), 14, multiple(20)],
+            paint: { "line-color": dark ? "#b7b184" : "#647f73", "line-opacity": dark ? 0.38 : 0.44,
+                "line-width": ["step", ["zoom"], width(1000), 11, width(500), 13, width(250), 14, width(100)] },
         });
         layers.push({
             id: "contour-labels", type: "symbol", source: "contours", "source-layer": "contours", minzoom: 12,
-            filter: ["==", ["get", "level"], 1],
-            layout: { "symbol-placement": "line", "symbol-spacing": 500, "text-field": ["concat", ["to-string", ["get", "ele"]], " m"], "text-font": ["Noto Sans Regular"], "text-size": 11 },
+            filter: ["step", ["zoom"], multiple(500), 13, multiple(250), 14, multiple(100)],
+            layout: { ...hidden, "symbol-placement": "line", "symbol-spacing": 500, "text-field": ["concat", ["to-string", ["get", "ele"]], " m"], "text-font": ["Noto Sans Regular"], "text-size": 11 },
             paint: { "text-color": dark ? "#b7b184" : "#596f65", "text-halo-color": dark ? "#20271e" : "#f4f2eb", "text-halo-width": 1 },
         });
     }
     return { version: 8, glyphs: config.glyphs, sprite: `${config.sprites}/${theme}`, sources, layers };
-}
-
-/** Relief shading; over the snow layer, shadows turn blue-grey so snow reads as snow. */
-export function reliefPaint(dark: boolean, snow = false) {
-    return {
-        "hillshade-exaggeration": dark ? 0.31 : snow ? 0.26 : 0.2,
-        "hillshade-shadow-color": snow ? (dark ? "#070b12" : "#3f5770") : dark ? "#0c120f" : "#657363",
-        "hillshade-highlight-color": snow ? (dark ? "#8a98a6" : "#ffffff") : dark ? "#6c7d68" : "#fffdf5",
-        "hillshade-accent-color": snow ? (dark ? "#1f2d3a" : "#8297ad") : dark ? "#26392f" : "#99a58c",
-    };
 }
 
 /** The first of the planner's own layers, the areas of the towns. The planner draws its lines over the lines of the map
@@ -226,7 +222,7 @@ export const firstSymbol = (map: Map) => map.getStyle().layers.find((layer) => l
 export const underPlannerLines = (map: Map) => (map.getLayer(PLANNER_LINES) ? PLANNER_LINES : firstSymbol(map));
 
 /** The basemap with the relief and the cycleways of the planner. */
-export function mapStyle(theme: "light" | "dark", config: PlannerConfig, relief: Relief): StyleSpecification {
+export function mapStyle(theme: "light" | "dark", config: PlannerConfig, relief: "shade" | "contours" = "contours"): StyleSpecification {
     const dark = theme === "dark";
     const style = basemapStyle(theme, config, relief), base = style.layers;
     const firstLabel = base.findIndex((layer) => layer.type === "symbol");
@@ -236,6 +232,9 @@ export function mapStyle(theme: "light" | "dark", config: PlannerConfig, relief:
         paint: { "line-color": dark ? "#45a382" : "#14855f", "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.4, 16, 2.8] },
     });
     // The planner map lists the credit of the terrain behind its own button of credits.
-    for (const id of ["terrain", "contours"]) Object.assign(style.sources[id] ?? {}, { attribution: config.terrain_attribution });
+    for (const id of ["shade", "contours"]) {
+        const source = style.sources[id];
+        if (source && (source.type === "raster" || source.type === "vector")) source.attribution = config.terrain_attribution;
+    }
     return style;
 }

@@ -190,9 +190,10 @@ impl SegmentOrder {
         let swap = |bits: u8| if forward { bits } else { (bits & 1) << 1 | (bits >> 1) & 1 };
         let turn = |t: f64| if forward { t } else { (t + PI).rem_euclid(core::f64::consts::TAU) };
         let (lo, hi) = if forward { (a, b) } else { (b, a) };
-        let mut data = Vec::with_capacity(13);
+        let mut data = Vec::with_capacity(15);
         for v in [lo, hi] {
             data.extend([turn(v.tangent), v.z_m, sign * v.grade, sign * v.bank, v.widen_m, f64::from(swap(v.side))]);
+            data.push(f64::from(u8::from(v.level)));
         }
         data.push(f64::from(swap(a.walk)));
         let at = |i: Option<usize>| i.and_then(|i| part.vertices.get(i)).map(|v| v.pos);

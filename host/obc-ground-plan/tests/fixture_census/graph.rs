@@ -265,7 +265,7 @@ fn carried_levels(key: CellKey, input: &CellInput, computed: &WayGraph) -> (usiz
 }
 
 /// The levels that the fixture's tiles carry are those that `levels` gives the cells: the tags of each feature are
-/// those that the bake's merge (`level_tags::merge`) gives of what the cells find, storey and slab included; and the
+/// those that the bake's merge (`level_tags::merge`) gives of what the cells find, with storeys and no further thinning; and the
 /// graph of the storeys (`build_levelled`) gives every way inside a cell's square the level of its stretch's state,
 /// with no way on a HIDDEN stretch, and cuts each bridge at its end lines; a tunnel way keeps its level. A change of the
 /// levels or of their rules takes a new bake of the fixture. The fixture's tunnel ways still carry `levels` of an older
@@ -281,7 +281,7 @@ pub fn the_tiles_carry_the_levels_of_each_cell(census: &Census) {
             let f = input.features.iter().find(|f| f.parts[0].tile == (c, r) && f.index == index).unwrap();
             let next = ids.len() as u32;
             let id = *ids.entry(format!("{} {:?}", f.kind, f.tags)).or_insert(next);
-            let own = [level_tags::LEVELS, level_tags::STOREY, level_tags::SLAB];
+            let own = [level_tags::LEVELS, level_tags::STOREY];
             let tags = f.tags.iter().filter(|(k, _)| own.contains(&k.as_str()));
             carried_tags.insert(id, tags.map(|(k, v)| (k.clone(), v.clone())).collect());
             id

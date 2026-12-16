@@ -30,6 +30,8 @@ pub(crate) struct Line {
     pub grade: Vec<f64>,
     /// Per vertex, the sides of the segment from it on with a sidewalk: 1 left, 2 right.
     pub walk: Vec<u8>,
+    /// Per vertex, on a bed (`Alignment::level`).
+    pub level: Vec<bool>,
     /// The alignment's stroke metres at the first vertex, and whether they run backward.
     pub plan: (f64, bool),
 }
@@ -43,6 +45,7 @@ pub(crate) fn line(kind: &'static str, tags: &[(&'static str, &'static str)], po
         z: vec![500.0; n],
         grade: vec![0.0; n],
         walk: vec![0; n],
+        level: vec![false; n],
         plan: (0.0, false),
     }
 }
@@ -76,6 +79,7 @@ fn feature(l: &Line, tile: (u32, u32), index: u32) -> Feature {
         })
         .collect();
     let plan = Some(Alignment {
+        landed: [false; 2],
         along_m: l.plan.0,
         backward: l.plan.1,
         tangent,
@@ -84,6 +88,7 @@ fn feature(l: &Line, tile: (u32, u32), index: u32) -> Feature {
         widen: vec![0.0; n],
         side: vec![0; n],
         walk: l.walk.clone(),
+        level: l.level.clone(),
     });
     let tags: Tags = l.tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     let heights = Some(l.z.iter().map(|&z| Some(z)).collect());
@@ -462,6 +467,9 @@ fn a_platform_line_is_a_platform_face_that_beats_the_rail_bed() {
     assert_eq!(surface_at(&p, [0.0, 0.5]), Surface::RailBed);
     assert_ne!(surface_at(&p, [0.0, 5.3]), Surface::Platform, "past its half-width");
     assert!(p.faces.iter().any(|f| matches!(f.owner, Owner::Platform(1)) && f.reach_m == 0.0));
+    // It lies on the track's surface.
+    let track = p.faces.iter().find(|f| f.surface == Surface::RailBed).unwrap().material;
+    assert!(track.is_some() && p.faces.iter().all(|f| !matches!(f.owner, Owner::Platform(_)) || f.material == track));
 }
 
 #[test]
@@ -476,6 +484,36 @@ fn a_junction_of_one_class_takes_a_host_arms_material() {
         let face = p.faces.iter().find(|f| matches!(f.owner, Owner::Junction(_))).unwrap();
         assert_eq!(face.material, Some(host_way));
     }
+}
+
+#[cfg(feature = "storeys")]
+#[test]
+fn a_mapped_bridge_walk_has_one_kerb_and_no_inner_railing() {
+    let mut deck = line(
+        "road",
+        &[("highway", "residential"), ("bridge", "yes"), ("deck", "0.5"), ("levels", "O 2 A D 8 A O")],
+        &[[-5., 0.], [5., 0.]],
+    );
+    deck.walk[0] = 1;
+    let input = input_of(cell(), &[deck, road(&[[-20., 0.], [-5., 0.]]), road(&[[5., 0.], [20., 0.]])]);
+    let rules = Rules::embedded();
+    let g = crate::graph::build_levelled(cell(), &input, &rules.sections, rules.structures.edge_band_m);
+    assert_eq!(g.ways.iter().filter(|w| w.level == Level::Deck).count(), 1);
+    let slab = super::build(&g, &input, rules, cell(), 1, true);
+    let across = |surface| {
+        let coords = slab
+            .faces
+            .iter()
+            .filter(|f| f.surface == surface)
+            .flat_map(|f| f.rings.iter().flatten())
+            .map(|&v| (CELL_UNITS / 2 - i64::from(slab.vertices[v as usize][1])) as f64 * mpu());
+        coords
+            .fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], x| [a.min(x), b.max(x)])
+            .map(|x| (x * 100.).round() as i32)
+    };
+    assert_eq!(across(Surface::Carriageway), [-250, 250]);
+    assert_eq!(across(Surface::Sidewalk), [250, 400]);
+    assert_eq!(across(Surface::DeckEdge), [-300, 450]);
 }
 
 #[cfg(feature = "storeys")]

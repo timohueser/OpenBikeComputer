@@ -285,7 +285,7 @@ time_zone = "Europe/Berlin"
     }
     // Machine setup, which a set-up machine has done: the step itself runs offline.
     let sync = Command::new("uv")
-        .args(["sync", "--locked", "--inexact", "--group", "planner-maps", "--group", "planner-search"])
+        .args(["sync", "--locked", "--inexact", "--group", "planner-relief", "--group", "planner-search"])
         .current_dir(&root)
         .status();
     assert!(sync.unwrap().success(), "uv sync of the planner groups");
@@ -314,8 +314,9 @@ time_zone = "Europe/Berlin"
     let archive = std::fs::read(store.object(&overlays.files[0].sha256)).unwrap();
     assert_eq!((&archive[..7], archive[7]), (&b"PMTiles"[..], 3), "overlays.pmtiles is a PMTiles v3 archive");
     assert!(overlays.metrics["tiles"].as_u64().unwrap() > 0, "the cycle route draws tiles");
-    for kind in ["places", "overlays", "terrain", "ways"] {
-        let name = format!("planner/{kind}/grid");
+    for kind in ["places", "overlays", "terrain", "ways", "shade", "contours"] {
+        let prefix = if matches!(kind, "shade" | "contours") { "planner/relief" } else { "planner" };
+        let name = format!("{prefix}/{kind}/grid");
         let receipt = &built.iter().find(|built| built.receipt.step == name).unwrap().receipt;
         let index = receipt.files.iter().find(|file| file.path == "index.json").unwrap();
         let index: serde_json::Value =
@@ -465,7 +466,10 @@ for entries in [catalog['assets'], *(cell[key] for cell in cells for key in ('fi
     assert_eq!(pointer["active"]["areas"], serde_json::json!([pointer["active"]["bounds"]]));
     assert_eq!(pointer["active"]["device_catalog"], "https://maps.openbikecomputer.com/cell-catalog/catalog.json");
     assert_eq!(pointer["active"]["manifest"], format!("https://maps.openbikecomputer.com/releases/{id}/release.json"));
-    let tiles = format!("https://tiles.openbikecomputer.com/releases/{id}/routes/tiles");
+    let tiles = format!("https://tiles.openbikecomputer.com/releases/{id}");
+    assert_eq!(pointer["active"]["shade"], format!("{tiles}/shade/{{z}}/{{x}}/{{y}}.webp"));
+    assert_eq!(pointer["active"]["contours"], format!("{tiles}/contours/{{z}}/{{x}}/{{y}}.mvt"));
+    let tiles = format!("{tiles}/routes/tiles");
     assert_eq!(pointer["active"]["trails"], format!("{tiles}/trails/{{cell}}.json"));
     assert_eq!(pointer["active"]["trail"], format!("{tiles}/long/{{id}}.json"));
     let ways = format!("https://tiles.openbikecomputer.com/releases/{id}/ways.json");

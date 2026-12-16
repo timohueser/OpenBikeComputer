@@ -15,6 +15,7 @@ type Built = Array<{
     type: string;
     fileName: string;
     isEntry?: boolean;
+    imports?: string[];
     modules?: Record<string, unknown>;
     code?: string;
     source?: string | Uint8Array;
@@ -221,5 +222,37 @@ describe("the USB stack's chunk", () => {
             const exports = WebAssembly.Module.exports(new WebAssembly.Module(source as Uint8Array<ArrayBuffer>));
             expect(exports.some((entry) => /flatdevice|devicereaction/.test(entry.name))).toBe(false);
         }
+    }, 180_000);
+});
+
+// The 2D planner starts without TrailView: the binoculars and the cover job import the engine and its shaders when they
+// need them. One static import of a module that reaches `gpu/wgsl.ts` puts every shader in the planner's start, and
+// everything still works.
+
+/** The source modules of the chunks that the browser fetches with the chunks that hold `roots`. */
+function startOf(b: Built, roots: RegExp): string[] {
+    const byName = new Map(chunks(b).map((f) => [f.fileName, f]));
+    const queue = chunks(b).filter((f) => Object.keys(f.modules ?? {}).some((id) => roots.test(id))).map((f) => f.fileName);
+    const seen = new Set(queue);
+    for (const name of queue) for (const next of byName.get(name)!.imports ?? []) if (!seen.has(next)) seen.add(next), queue.push(next);
+    return [...seen].flatMap((name) => Object.keys(byName.get(name)!.modules ?? {}));
+}
+
+const RENDERER = [
+    /\.wgsl(\?raw)?$/,
+    ...["trailview/engine", "trailview/still", "trailview/still-view", "trailview/gpu/wgsl", "planner/trailview-start"]
+        .map((path) => new RegExp(`/src/lib/${path}\\.ts$`)),
+];
+
+describe("the planner's start", () => {
+    it("holds no TrailView engine or shader", async () => {
+        const built = await web();
+        const start = startOf(built, /\/src\/(Shell|components\/planner\/PlannerApp)\.svelte$/);
+        // Guard the guard: the shell, the planner and the job's adapter check are there, and each renderer path is in the bundle.
+        for (const path of ["/src/Shell.svelte", "/src/components/planner/PlannerApp.svelte", "/src/lib/trailview/gpu/adapter.ts"])
+            expect(start.some((id) => id.endsWith(path)), path).toBe(true);
+        const all = modulesOf(built);
+        for (const renderer of RENDERER) expect(all.some((id) => renderer.test(id)), String(renderer)).toBe(true);
+        expect(start.filter((id) => RENDERER.some((renderer) => renderer.test(id)))).toEqual([]);
     }, 180_000);
 });

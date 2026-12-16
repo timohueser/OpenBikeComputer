@@ -61,8 +61,6 @@ const CYCLE: [(&str, &str); 2] = [("highway", "cycleway"), ("tunnel", "yes")];
 #[derive(Default)]
 struct Case {
     ways: Vec<(&'static str, Tags, Vec<Part>)>,
-    /// The deck depth of a bridge way, by its place in `ways`.
-    decks: HashMap<usize, f64>,
     /// The bake's region (west, south, east, north), where not the default.
     bounds: Option<[f64; 4]>,
 }
@@ -100,7 +98,6 @@ impl Case {
         let input = Input {
             tunnels: &tunnels,
             ways: self.ways.iter().map(|(k, t, p)| (*k, t, p.as_slice())).collect(),
-            decks: &self.decks,
             tunnel_ways: &tunnel_ways,
             tiles: &tiles,
             levels: &levels,
@@ -448,7 +445,7 @@ fn under(points: &[[f64; 2]], top: f64, deck: Option<f64>) -> Placed {
     let road = tags(&[("highway", "residential")]);
     case.ways.push(("road", road, vec![part(points, &vec![top; points.len()])]));
     if let Some(deck) = deck {
-        case.decks.insert(1, deck);
+        case.ways[1].1.insert("deck".into(), deck.to_string());
     }
     case.place(&site(&|_| 500.0, &[], false), &mut Vec::new())
 }

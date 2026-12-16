@@ -269,6 +269,9 @@ mod tests {
         let walk = serde_json::json!({"highway": "footway", "footway": "crossing", "crossing": "marked"});
         let expected = kept(&[("highway", "footway"), ("footway", "crossing"), ("crossing", "marked")]);
         assert_eq!(of(line(), walk), ("path".to_string(), expected));
+        let deck = serde_json::json!({"highway": "footway", "material": "wood", "bridge:material": "wood"});
+        let expected = kept(&[("highway", "footway"), ("material", "wood"), ("bridge:material", "wood")]);
+        assert_eq!(of(line(), deck), ("path".to_string(), expected));
         let point = serde_json::json!({"type": "Point", "coordinates": [8.0, 46.0]});
         let zebra =
             serde_json::json!({"highway": "crossing", "crossing": "uncontrolled", "crossing:markings": "zebra"});

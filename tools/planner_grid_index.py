@@ -8,18 +8,20 @@ import re
 
 from . import planner_grid as grid, planner_runtime as runtime, step_request
 
-MAP_KINDS = {"basemap", "places", "overlays", "terrain", *runtime.DATA_LAYERS}
+MAP_KINDS = {"basemap", "places", "overlays", "terrain", *runtime.RELIEF, *runtime.DATA_LAYERS}
 GRID = {"format": 3, "zoom": grid.ZOOM}
 # The options of the release, which `release.json` repeats: a check that composes a release again reads them from it.
 RELEASE_OPTIONS = ("region", "name", "bounds", "areas", "attribution", "landcover_attribution")
 PACK_FORMATS = {
-    "trailview-features": 5, "trailview-ground": 3, "trailview-canopy": 1,
+    "trailview-features": 6, "trailview-ground": 3, "trailview-canopy": 1,
     **{f"trailview-colour-q{quarter}": 2 for quarter in range(1, 5)},
     "snow": 1, "snow-levels": 1, "snow-seasons": 1,
 }
 
 
 def check_pack_format(kind, metadata):
+    if kind in runtime.RELIEF and metadata.get("relief_format") != 1:
+        raise ValueError("Unsupported relief format")
     if kind in PACK_FORMATS:
         key = runtime.DATA_LAYERS[kind]
         version = metadata.get(key)
@@ -83,6 +85,9 @@ def compose(indexes, options):
         if kind != "terrain" and info["bounds"] != options["bounds"]:
             raise ValueError("Map coverage differs")
         check_pack_format(kind, info)
+        if kind in runtime.RELIEF and (info["minzoom"] != 10 or info["maxzoom"] != 12
+                                       or info["attribution"] != indexes["terrain"]["metadata"]["attribution"]):
+            raise ValueError("Display relief coverage or credit differs")
         if kind in runtime.DATA_LAYERS and runtime.DATA_LAYERS[kind] not in info:
             raise ValueError("Incomplete optional map metadata")
         if kind == "places" and info["osm_sha256"] != osm:
