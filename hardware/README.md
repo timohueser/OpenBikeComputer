@@ -56,13 +56,14 @@ materials**. It includes shield lids: board exclusion and BOM exclusion are sepa
 ```sh
 python3 hardware/bom.py            # writes target/bom/index.html, purchasing.csv and the board CSVs
 python3 hardware/bom.py --schematics   # also one PDF per board with all sheets
+python3 hardware/bom.py --order 3      # prepare local supplier lists for three devices
 python3 -m unittest tools.tests.test_hardware_bom
 python3 -m unittest tools.tests.test_enclosure_export   # the manifest of enclosure/export/ against its files
 python3 docs/build_docs.py --hardware --check-links   # the site page, as published
 ```
 
-`bom.py` uses the Python standard library and KiCad 10's `kicad-cli`, from PATH or the macOS
-application; `--kicad-cli PATH` and `--output PATH` override the defaults. The tests mock
+`bom.py` uses the Python standard library and KiCad 10's `kicad-cli` from PATH, the macOS
+application or Flatpak. `--kicad-cli PATH` and `--output PATH` override the defaults. The tests mock
 `kicad-cli`, so they run without KiCad. No `obc` task covers hardware, and no CI job runs ERC
 or DRC: run them by hand from the main board README.
 
@@ -171,7 +172,7 @@ hardware/rf/run main_board.py --antenna gnss --device all,mount=metal,hand=on --
 
 ## How prices are computed
 
-The two build sizes are 10 and 1,000 devices. Each device has one main board and one USB board.
+The estimates cover 3, 10, 100 and 1,000 devices without spares. Each has one main and one USB board.
 
 - A price break uses the total quantity of a part number over both boards, because one purchase
   buys the total.
@@ -182,6 +183,27 @@ The two build sizes are 10 and 1,000 devices. Each device has one main board and
   the battery, the SD card, the enclosure, assembly, shipping and VAT.
 
 `tools/tests/test_hardware_bom.py` holds these rules.
+
+## Prepare an order
+
+`--order 3` writes to `target/bom/order-3/`. Upload `quote-all.csv` to either
+[Mouser](https://www.mouser.com/bom/) or [DigiKey](https://www.digikey.com/en/mylists/)
+to check whether one can supply every selected MPN. For a split order, use only
+`Mouser.csv` and `DigiKey.csv`. Map manufacturer part number and quantity, with a build
+multiplier of one. Mouser gets first choice where both are linked. Use `--prefer DigiKey`
+to reverse it. Check `review.csv` for unassigned parts, which stay out of both split lists.
+Recorded prices can come from the other supplier. Check matches, stock, packaging, minimums
+and prices before adding to a cart. The script uploads nothing.
+
+To add spares or pick a linked supplier, pass `--overrides FILE` with a local CSV like this.
+Spares are extra pieces for the whole order, added once per MPN before pricing. Blank fields
+mean zero spares and the default supplier choice. Leave unmodified parts out.
+
+```csv
+MPN,Spares,Supplier
+RC0402FR-0710KL,7,
+CC0603KRX7R8BB105,2,DigiKey
+```
 
 ## Gotchas
 

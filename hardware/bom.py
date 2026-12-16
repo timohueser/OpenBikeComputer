@@ -2,6 +2,7 @@
 """Export KiCad BOMs and cost one main board plus one USB board per device."""
 
 import argparse
+from collections import defaultdict
 import csv
 from decimal import Decimal
 from html import escape
@@ -13,8 +14,9 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent
 BOARDS = ("OBC_PCB", "USB_Baseboard")
-TIERS = (10, 1000)
-KICAD_CLI = shutil.which("kicad-cli") or "/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli"
+TIERS = (3, 10, 100, 1000)
+SUPPLIERS = ("Mouser", "DigiKey")
+KICAD_CLI = shutil.which("kicad-cli") or shutil.which("/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli")
 
 
 def unit_price(breaks, quantity):
@@ -30,29 +32,36 @@ def unit_price(breaks, quantity):
     return max(eligible)[1] if eligible else None
 
 
+def part_groups(rows):
+    groups = defaultdict(list)
+    for row in rows:
+        # Two unselected parts, even with the same value, need separate decisions.
+        key = (row["Manufacturer"], row["MPN"]) if row["MPN"] else (row["Board"], row["Reference"], "")
+        groups[key].append(row)
+    for group in groups.values():
+        part = group[0]
+        quotes = {(r["Price source"], r["Price breaks EUR"], r["Price checked"]) for r in group}
+        if len(quotes) > 1:
+            raise ValueError(f"Conflicting prices for {part['MPN']}; edit all instances in KiCad")
+        if part["Price breaks EUR"] and not (part["Price source"] and part["Price checked"]):
+            raise ValueError(f"Price lacks source or check date: {part['MPN']}")
+        yield group, sum(int(r["Qty"]) for r in group)
+
+
 def cost_rows(rows):
-    quantities = {}
-    prices = {}
-    for row in rows:
-        key = (row["Manufacturer"], row["MPN"])
-        if not key[1]:
-            continue
-        quantities[key] = quantities.get(key, 0) + int(row["Qty"])
-        quote = (row["Price source"], row["Price breaks EUR"], row["Price checked"])
-        if key in prices and prices[key] != quote:
-            raise ValueError(f"Conflicting prices for {key[1]}; edit all instances in KiCad")
-        prices[key] = quote
-    for row in rows:
-        key = (row["Manufacturer"], row["MPN"])
-        qty = int(row["Qty"])
+    for group, quantity in part_groups(rows):
+        part = group[0]
         for count in TIERS:
-            row[f"Qty / {count} devices"] = str(qty * count)
-            purchase_qty = quantities.get(key, qty) * count
-            price = unit_price(row["Price breaks EUR"], purchase_qty) if key[1] else None
-            if price is not None and not all(row[f] for f in ("Price source", "Price checked")):
-                raise ValueError(f"Price lacks source or check date: {key[1]}")
-            row[f"Unit EUR / {count} devices"] = str(price) if price is not None else ""
-            row[f"Line EUR / {count} devices"] = f"{price * qty * count:.2f}" if price is not None else ""
+            price = unit_price(part["Price breaks EUR"], quantity * count) if part["MPN"] else None
+            # Apportion the rounded purchase line across the KiCad rows without losing cents.
+            running = Decimal(0)
+            for row in group:
+                qty = int(row["Qty"]) * count
+                before = round(running, 2)
+                running += (price or 0) * qty
+                row[f"Qty / {count} devices"] = str(qty)
+                row[f"Unit EUR / {count} devices"] = str(price) if price is not None else ""
+                row[f"Line EUR / {count} devices"] = f"{round(running, 2) - before:.2f}" if price else ""
     return rows
 
 
@@ -80,8 +89,8 @@ def report_html(rows, schematics=False):
         label = "Known-price subtotal" if missing else "Estimated parts total"
         parts.append(f'<p><strong>{count:,} devices: {label} €{total:,.2f}</strong> '
                      f'(€{total / count:,.2f}/device); {missing} unpriced rows.</p>')
-    columns = ["Board / references", "Qty", "Part", "Specifications", "10 devices",
-               "1,000 devices", "Suppliers"]
+    columns = ["Board / references", "Qty", "Part", "Specifications",
+               *(f"{count:,} devices" for count in TIERS), "Suppliers"]
     parts.append('<div class="table-wrap" tabindex="0" role="region" aria-label="Component bill of materials"><table><thead><tr>' +
                  ''.join(f'<th scope="col">{escape(c)}</th>' for c in columns) +
                  '</tr></thead><tbody>')
@@ -109,18 +118,22 @@ def report_html(rows, schematics=False):
     return '\n'.join(parts)
 
 
-def write_report(rows, output, schematics=False):
-    columns = list(dict.fromkeys(key for row in rows for key in row))
-    with (output / "purchasing.csv").open("w", newline="", encoding="utf-8-sig") as stream:
+def write_csv(path, rows, columns=None):
+    columns = columns or list(dict.fromkeys(key for row in rows for key in row))
+    with path.open("w", newline="", encoding="utf-8-sig") as stream:
         writer = csv.DictWriter(stream, fieldnames=columns)
         writer.writeheader()
         writer.writerows({key: row.get(key, "") for key in columns} for row in rows)
+
+
+def write_report(rows, output, schematics=False):
+    write_csv(output / "purchasing.csv", rows)
     content = report_html(rows, schematics)
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             '<title>OBC bill of materials</title>'
             '<style>body{font:15px system-ui;margin:2rem;color:#222}'
-            'table{border-collapse:collapse;width:100%;min-width:1000px;table-layout:fixed;font-size:13px}'
+            'table{border-collapse:collapse;width:100%;min-width:1250px;table-layout:fixed;font-size:13px}'
             'th,td{padding:.6rem;border:1px solid #ccc;text-align:left;vertical-align:top}'
             'th{background:#eee}td{overflow-wrap:anywhere}a{color:#155e75}'
             '.table-wrap{overflow:auto}small{display:block;color:#555;margin-top:.3rem}</style>'
@@ -129,23 +142,101 @@ def write_report(rows, output, schematics=False):
     return content
 
 
-def export(output, kicad_cli=KICAD_CLI, schematics=False):
+def export_boards(output, kicad_cli, schematics):
     rows = []
+    output = output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="obc-bom-") as temporary:
+    cli = [kicad_cli] if kicad_cli else [
+        "flatpak", "run", "--command=kicad-cli", f"--filesystem={output}", "org.kicad.KiCad"]
+    # Flatpak uses a private /tmp.
+    with tempfile.TemporaryDirectory(dir=output) as temporary:
         for board in BOARDS:
             schematic = ROOT / "projects" / board / f"{board}.kicad_sch"
             exported = Path(temporary) / f"{board}.csv"
-            subprocess.run([kicad_cli, "sch", "export", "bom", "--preset", "OBC purchasing",
+            subprocess.run([*cli, "sch", "export", "bom", "--preset", "OBC purchasing",
                             "--format-preset", "CSV", "--output", str(exported), str(schematic)],
                            check=True)
             with exported.open(encoding="utf-8-sig", newline="") as stream:
                 rows.extend(dict(row, Board=board) for row in csv.DictReader(stream))
             shutil.copyfile(exported, output / exported.name)
             if schematics:
-                subprocess.run([kicad_cli, "sch", "export", "pdf", "--no-background-color",
+                subprocess.run([*cli, "sch", "export", "pdf", "--no-background-color",
                                 "--output", str(output / f"{board}.pdf"), str(schematic)], check=True)
-    return write_report(cost_rows(rows), output, schematics)
+    return rows
+
+
+def read_overrides(path):
+    changes = {}
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        if sorted(reader.fieldnames or []) != ["MPN", "Spares", "Supplier"]:
+            raise ValueError("Expected CSV columns MPN,Spares,Supplier")
+        for row in reader:
+            if None in row or None in row.values():
+                raise ValueError(f"Expected three fields on line {reader.line_num}")
+            mpn, spares, supplier = (row[k].strip() for k in ("MPN", "Spares", "Supplier"))
+            if not mpn or mpn in changes or int(spares or 0) < 0:
+                raise ValueError(f"Invalid or duplicate override on line {reader.line_num}")
+            changes[mpn] = (int(spares or 0), supplier)
+    return changes
+
+
+def order_lines(rows, count, prefer, overrides=None):
+    changes = read_overrides(overrides) if overrides else {}
+    lines, seen = [], set()
+    for group, quantity in part_groups(rows):
+        part = group[0]
+        mpn = part["MPN"]
+        if mpn and mpn in seen:
+            raise ValueError(f"Ambiguous MPN across manufacturers: {mpn}")
+        seen.add(mpn)
+        spares, supplier = changes.pop(mpn, (0, ""))
+        available = [s for s in SUPPLIERS if any(r.get(s, "").startswith("https://") for r in group)]
+        if supplier and supplier not in available:
+            raise ValueError(f"No {supplier} link for {mpn}")
+        if not supplier and available and mpn:
+            supplier = prefer if prefer in available else available[0]
+        required = count * quantity
+        buy = required + spares
+        price = unit_price(part["Price breaks EUR"], buy) if mpn else None
+        lines.append({
+            "Manufacturer": part["Manufacturer"], "Manufacturer Part Number": mpn,
+            "References": " / ".join(f"{r['Board']} {r['Reference']}" for r in group),
+            "Value": part["Value"], "Required": required, "Spares": spares, "Quantity": buy,
+            "Supplier": supplier or "Unassigned",
+            "Product link": next((r[supplier] for r in group if r.get(supplier)), ""),
+            "Recorded EUR": f"{buy * price:.2f}" if price is not None else "",
+            "Price source": part["Price source"], "Price checked": part["Price checked"],
+            "Sourcing notes": " ".join(dict.fromkeys(r.get("Sourcing notes", "") for r in group)),
+        })
+    if changes:
+        raise ValueError(f"Unknown MPNs: {', '.join(changes)}")
+    return lines
+
+
+def write_order(lines, output):
+    output.mkdir(parents=True, exist_ok=True)
+    write_csv(output / "review.csv", lines)
+    columns = ["Manufacturer Part Number", "Quantity"]
+    named = [line for line in lines if line["Manufacturer Part Number"]]
+    write_csv(output / "quote-all.csv", named, columns)
+    for supplier in SUPPLIERS:
+        selected = [line for line in lines if line["Supplier"] == supplier]
+        write_csv(output / f"{supplier}.csv", selected, columns)
+        print(f"{supplier}: {len(selected)} lines")
+    missing = [line["References"] for line in lines if line["Supplier"] == "Unassigned"]
+    if missing:
+        print("Excluded from both supplier lists:", ", ".join(missing))
+    costs = [Decimal(line["Recorded EUR"]) for line in lines if line["Recorded EUR"]]
+    print(f"Recorded-price subtotal with spares: €{sum(costs):,.2f} ({len(lines) - len(costs)} unpriced)")
+    print(f"Review matches, quantities and live quotes before ordering: {output / 'review.csv'}")
+
+
+def export(output, kicad_cli=KICAD_CLI, schematics=False, order=None, prefer="Mouser", overrides=None):
+    rows = cost_rows(export_boards(output, kicad_cli, schematics))
+    if order:
+        write_order(order_lines(rows, order, prefer, overrides), output / f"order-{order}")
+    return write_report(rows, output, schematics)
 
 
 def main():
@@ -153,8 +244,18 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT.parent / "target" / "bom")
     parser.add_argument("--kicad-cli", default=KICAD_CLI)
     parser.add_argument("--schematics", action="store_true", help="Also export all schematic sheets as PDFs")
+    parser.add_argument("--order", type=int, metavar="N", help="Prepare supplier CSVs for N devices")
+    parser.add_argument("--prefer", choices=SUPPLIERS, help="First choice when both suppliers are linked")
+    parser.add_argument("--overrides", type=Path, help="CSV with MPN,Spares,Supplier for this order")
     args = parser.parse_args()
-    export(args.output, args.kicad_cli, args.schematics)
+    if args.order is None and (args.prefer or args.overrides):
+        parser.error("--prefer and --overrides require --order")
+    if args.order is not None and args.order < 1:
+        parser.error("--order requires a positive device count")
+    try:
+        export(args.output, args.kicad_cli, args.schematics, args.order, args.prefer or "Mouser", args.overrides)
+    except ValueError as error:
+        parser.error(str(error))
     print(f"BOM: {args.output.resolve() / 'index.html'}")
 
 
