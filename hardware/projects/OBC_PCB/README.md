@@ -79,9 +79,9 @@ overrides. A bulk footprint refresh can discard these changes.
   [Fusion fit checks](../../enclosure/export/README.md). Resolve the known screw
   and pouch interferences in Fusion before ordering.
 - At 500 mA allow up to 100 mV across L101 at 25 °C and 25 mV across L102.
-  Check USB voltage under load, signal integrity and antenna tuning. FL101 is open.
-  The [modeled choke](https://www.we-online.com/components/products/datasheet/744233900.pdf)
-  calls for a different land pattern from the Coilank footprint. Resolve it before routing.
+  [FL101](https://www.we-online.com/components/products/datasheet/744233900.pdf)
+  uses the WE-CNSW HF land pattern. Route D+ through 1–2 and D− through 4–3.
+  Check USB voltage under load, data transfers and GNSS C/N₀ with the cable attached.
 
 ## Power checks before routing and at bring-up
 
