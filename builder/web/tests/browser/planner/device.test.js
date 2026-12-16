@@ -58,6 +58,21 @@ test('a remembered device that is not connected shows the last sync and what wai
   expect(errors).toEqual([]);
 });
 
+test('the current tab stays in view as a phone reconnects to a device', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/planner.html?fake-device#/device');
+  await page.getByRole('button', { name: 'Connect a device' }).click();
+  await expect(chip(page)).toBeVisible();
+  const nav = page.getByRole('navigation', { name: 'Pages' });
+  await expect(nav.getByRole('link', { name: 'Device' })).toBeInViewport({ ratio: 0.99 });
+  await expect(nav.getByRole('link', { name: 'Planner' })).toBeInViewport({ ratio: 0.99 });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(nav.getByRole('link', { name: 'Device' })).toBeInViewport({ ratio: 0.99 });
+  await page.reload();
+  await expect(chip(page)).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Device' })).toBeInViewport({ ratio: 0.99 });
+});
+
 test('connected, the rows show the sync, the routes, the rides, the memory card, the map and the software', async ({ page }) => {
   // The pretend device holds "Lake loop", which the library sent to its card.
   await page.goto('/planner.html?fake-device#/device');

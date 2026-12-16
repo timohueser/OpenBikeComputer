@@ -40,7 +40,7 @@ test('a focused tab that the narrow top bar cuts scrolls into the bar', async ({
   await tab.focus();
   const [bar, shown] = [await nav.boundingBox(), await tab.boundingBox()];
   expect(Math.round(shown.x)).toBeGreaterThanOrEqual(Math.round(bar.x));
-  expect(right(shown)).toBeLessThanOrEqual(right(bar));
+  expect(right(shown) + 4).toBeLessThanOrEqual(right(bar));
 });
 
 test('the planner credits open and close in place even when the text wraps', async ({ page }) => {
@@ -58,4 +58,17 @@ test('the planner credits open and close in place even when the text wraps', asy
   await expect(text).toBeVisible();
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(text).toBeHidden();
+});
+
+test.describe('TrailView on a touch phone', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('the hint asks for a tap and Cancel clears the hint', async ({ page }) => {
+    await start(page, '/planner.html#/planner');
+    await page.getByRole('button', { name: 'Drag onto the map to open TrailView' }).tap();
+    const hint = page.getByRole('status').filter({ hasText: 'TrailView' });
+    await expect(hint).toHaveText(/^Tap the map for TrailView\s*Cancel$/);
+    await hint.getByRole('button', { name: 'Cancel' }).tap();
+    await expect(hint).toHaveCount(0);
+  });
 });

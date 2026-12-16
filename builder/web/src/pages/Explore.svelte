@@ -749,7 +749,7 @@
     {/if}
     {#if canOpenTrailView}
         <button type="button" class="obc-key trailview" bind:this={trailViewButton} aria-busy={opening} title={trailViewTitle} onclick={openTrailView}>
-            {#if opening}<span class="spinner" aria-hidden="true"></span>{:else}<Icon name="binoculars" size={18} />{/if}TrailView
+            {#if opening}<span class="spinner obc-turning" aria-hidden="true"></span>{:else}<Icon name="binoculars" size={18} />{/if}TrailView
         </button>
         {#if notice && notice.view === view}<p class="trailview-notice obc-float" role="status">{notice.text}</p>{/if}
     {/if}
@@ -823,13 +823,6 @@
         border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
         border-top-color: currentColor;
         border-radius: 50%;
-        animation: spin 900ms linear infinite;
-    }
-    @keyframes spin {
-        to { transform: rotate(1turn); }
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .spinner { animation-duration: 3s; }
     }
     /* Under the zoom keys of the map, as wide as they and the control together: the credits of the map end before
        the control, so the notice is never over the open credits. The numbers are the zoom keys of the map: 12 px from

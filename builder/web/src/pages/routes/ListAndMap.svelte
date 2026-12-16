@@ -429,10 +429,19 @@
         .selected {
             position: fixed;
             z-index: 20;
-            bottom: max(12px, env(safe-area-inset-bottom));
+            --gap: max(12px, env(safe-area-inset-bottom));
+            bottom: var(--gap);
             /* The card is never higher than the screen, and leaves a part of the page over it: its long text scrolls
                inside it, so its buttons stay on the screen. On a high screen it leaves more of the page. */
             --card-height: min(100dvh - 96px - env(safe-area-inset-top) - env(safe-area-inset-bottom), max(60dvh, 360px));
+        }
+        /* Keep the last strip of a row from showing below the fixed card as the list scrolls. */
+        .selected::after {
+            content: '';
+            position: absolute;
+            inset: 100% -12px auto;
+            height: var(--gap);
+            background: var(--panel);
         }
         :global(body) {
             padding-bottom: var(--card-room, 0);
