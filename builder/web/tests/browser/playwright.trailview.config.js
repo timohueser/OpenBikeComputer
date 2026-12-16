@@ -2,8 +2,8 @@ import { defineConfig } from '@playwright/test';
 import { loopbackPort } from '../../../../tools/loopback_port.mjs';
 import { launchOptions } from './trailview/harness.js';
 
-// The shipped TrailView build, served from loopback. `pretest:trailview` points it at the fixture
-// config, and the test answers its tile host in the page, so nothing leaves the machine.
+// The shipped TrailView build, served from loopback. `pretest:trailview` names a test catalogue.
+// The tests answer the catalogue and its files in the page, so nothing leaves the machine.
 const PORT = await loopbackPort('OBC_TRAILVIEW_BROWSER_PORT');
 
 export default defineConfig({

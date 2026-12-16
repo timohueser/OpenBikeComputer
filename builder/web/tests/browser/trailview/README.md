@@ -146,3 +146,14 @@ than its full image.
   the bucket. After a 429 of the host it waits one minute, at most 5 times for a file.
 - `upload` and `switch` call `obc data r2`, which needs `OBC_R2_*`. `switch` checks the covers in
   the bucket, because the public host keeps a deleted file in its cache for a year.
+
+# Startup request budget
+
+From `builder/web/tests/browser`, run `npm run test:trailview -- --grep-invert @gpu`.
+`trailview-requests.test.js` starts the shipped page in a fresh browser context on SwiftShader.
+It counts HTTP requests per host from navigation through the first frame with drawn terrain.
+The page comes from loopback. Playwright serves a format 2 catalogue, block indexes and PMTiles
+ranges on `maps.test` from the Engelberg terrain and feature tiles. Other hosts fail the test.
+
+To recalibrate after an intentional change, record three cold starts on the same build.
+Keep the build, measurements and per-host limits together in `request-budget.json`.
