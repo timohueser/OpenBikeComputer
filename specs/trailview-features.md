@@ -148,6 +148,24 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
   engine reads the same rules.
 - A bridge is a way with a `bridge` tag other than `no`, `boardwalk` and `low_water_crossing`.
 
+#### Ends of bridges
+
+OSM often ends a bridge over the road that it crosses. Before the solve, the bake moves such an end on along the line
+that goes on from it, so the deck spans the whole road:
+
+1. The end line of a deck is as wide as its carriageway with the band `edge_band_m` of `plan.json` on both sides. The
+   end moves where this line touches the outermost band of a way on the ground that the bridge crosses with no shared
+   vertex.
+2. One bridge holds the point. Every other way there is on the ground, ends there and goes on within 60° of straight
+   on. The one of the first class, then the straightest, carries the line. It is of the bridge's class.
+3. The end moves to the first place, in steps of 0.25 m, where the end line is clear of each way that the bridge or the
+   line crosses, and from there on by the half-width of the way that goes on, as far as the end line stays clear.
+4. The end moves at most 30 m, at most half the length of each way that goes on, and not as far as a vertex that
+   another way holds. With no clear place before that, it stays.
+5. The other ways at the point start at the new end.
+
+A bridge that fails rule 2 lands on the way, and keeps its end. The bake's log gives the number of ends that moved.
+
 #### At grade
 
 Before the solve, the bake gives two ways that meet at grade with no shared vertex one vertex, the same point in

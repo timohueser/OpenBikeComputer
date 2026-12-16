@@ -31,6 +31,7 @@ mod fit;
 mod network;
 mod pits;
 mod rows;
+mod run_on;
 mod sidewalks;
 #[cfg(test)]
 mod tests;
@@ -50,6 +51,7 @@ use fit::{fit, settle, Block, Graph, Limits, Rows, Term};
 use network::{hypot, sub, Network};
 pub(crate) use rows::crossing;
 use rows::union;
+pub use run_on::run_on;
 use sidewalks::Town;
 pub use sidewalks::Walks;
 

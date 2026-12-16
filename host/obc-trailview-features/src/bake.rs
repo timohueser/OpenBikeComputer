@@ -711,6 +711,8 @@ fn solve(
     let ([x0, y1], [x1, y0]) = (world(west, south), world(east, north));
     let inside = |[x, y]: [f64; 2]| x > x0 && x < x1 && y > y0 && y < y1;
     let pass = Instant::now();
+    let run_on = roads::run_on(&mut ways, &mut beyond);
+    eprintln!("ends of bridges: {} moved on past the way below", run_on.len());
     let mut at_grade = roads::join(&mut ways, &mut beyond, &options.classes);
     eprintln!(
         "at grade: {} crossings, {} ends joined end to end, {} ends joined to a way in {:.1} s",
