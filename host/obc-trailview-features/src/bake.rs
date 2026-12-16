@@ -18,7 +18,7 @@ use crate::geometry::{area, bounds, contains, key, Boxes};
 use crate::kinds::{kind_of, Entry, Waterway};
 use crate::osm::{self, Selected, LANDUSE, LIFT_REACH_M};
 use crate::pmtiles::{self, Header};
-use crate::roads::{self, Classes, River, Surroundings};
+use crate::roads::{self, Classes, Lake, River, Surroundings};
 use crate::structures::{self, is_bridge, KeepOut, GROUND};
 use crate::tiles::{simplified, Geometry, Tiles, BUFFER_M, EXTENT, FORMAT, MAX_ZOOM, MIN_ZOOM, TOLERANCE};
 use crate::water::{self, Kind, Level};
@@ -702,6 +702,13 @@ fn solve(
         .iter()
         .flat_map(|water| rivers(water, kinds).map(move |p| (kinds[water.0].kind.as_str(), &water.1, p)))
         .filter_map(|(kind, tags, p)| Some(River { levels: p.z.clone()?, ..river(kind, tags, &p.points, options) }))
+        .collect();
+    let lakes = waters.iter().filter(|water| LAKES.contains(&kinds[water.0].kind.as_str()));
+    around.lakes = lakes
+        .filter_map(|(_, _, parts)| {
+            let level = parts.iter().find_map(|p| p.z.as_ref()?.first().copied()).filter(|z| z.is_finite())?;
+            Some(Lake { rings: parts.iter().map(|p| p.points.clone()).collect(), level })
+        })
         .collect();
     around.culverts = culvert_levels(&culverts, &around.rivers, options);
     drop(culverts);

@@ -94,6 +94,8 @@ const CULVERT_RISE_M: f64 = 1.0;
 /// The least height of a deck's road over the water, the road, the path and the track that it
 /// crosses: the clearance under the deck and the deck's depth (DECK_M for a road, DECK_PATH_M for a path).
 pub const CLEAR_WATER_M: f64 = 1.5;
+/// The room under a deck over a lake, from shore to shore: the least that the ground plan draws as an opening.
+pub const CLEAR_LAKE_M: f64 = 0.5;
 pub const CLEAR_ROAD_M: f64 = 4.5;
 pub const CLEAR_PATH_M: f64 = 2.5;
 pub const CLEAR_RAIL_M: f64 = 6.0;
@@ -251,20 +253,29 @@ pub struct River {
     pub untagged_culvert: bool,
 }
 
-/// What the ways of a region meet besides the terrain: the solved waterways, the culvert parts with the
-/// levels of their water, and the box of each building.
+/// The rings of a lake and its level.
+#[derive(Clone, Debug)]
+pub struct Lake {
+    pub rings: Vec<Vec<[f64; 2]>>,
+    pub level: f64,
+}
+
+/// What the ways of a region meet besides the terrain: the solved waterways, the lakes, the culvert
+/// parts with the levels of their water, and the box of each building.
 #[derive(Default)]
 pub struct Surroundings {
     pub rivers: Vec<River>,
+    pub lakes: Vec<Lake>,
     pub culverts: Vec<River>,
     pub buildings: RTree<Rectangle<[f64; 2]>>,
 }
 
-/// What the ways of one solve meet: the solved waterways and the culvert parts near them, and the boxes
-/// of the buildings.
+/// What the ways of one solve meet: the solved waterways, the lakes and the culvert parts near them, and
+/// the boxes of the buildings.
 #[derive(Default)]
 pub struct Near<'a> {
     pub rivers: Vec<&'a River>,
+    pub lakes: Vec<&'a Lake>,
     pub culverts: Vec<&'a River>,
     pub buildings: Option<&'a RTree<Rectangle<[f64; 2]>>>,
 }
@@ -615,7 +626,7 @@ pub fn solve(
     let (bores, tunnels) = rows::chains(&net, &net.tunnel, &stops);
     let bridge: Vec<bool> = (0..net.free.len()).map(|w| net.free[w] && !net.tunnel[w]).collect();
     // The decks over what they cross and the bridges that do not sag: each ≥ its value.
-    let (above, deck_ways, deck_crossings) = rows::clearances(&net, rivers, classes, terrain);
+    let (above, deck_ways, deck_crossings) = rows::clearances(&net, (rivers, &near.lakes), classes, terrain);
     let (sags, _) = rows::chains(&net, &bridge, &beds.held);
     // The covers over the culverts, tagged and untagged: each ≥ its value where its way lies on the ground.
     let (cover, cover_ways, cover_untagged) = rows::covers(&net, (&near.culverts, rivers), &untagged, classes, terrain);

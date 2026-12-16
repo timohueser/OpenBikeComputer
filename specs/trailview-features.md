@@ -334,6 +334,8 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
     | Path | 2.5 m |
     | Track | 6 m |
 
+    Over a lake the road lies at least 0.5 m plus the deck over the water, from shore to shore.
+
     The way below may sink to give the room. Over a way the room holds where the middle lines cross
     and where the bridge passes each edge of the way's carriageway: along the bridge by that way's
     half-width over the sine of their angle, at most 16 m and to the end of the bridge. A bridge whose

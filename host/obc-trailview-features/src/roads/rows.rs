@@ -11,7 +11,7 @@ use super::align::{joins, JOIN_COS};
 use super::network::{dot, hypot, sub, Network};
 use super::*;
 use crate::crossings::{Crossing, On, Rule};
-use crate::geometry::{key, percentile};
+use crate::geometry::{bounds, contains, key, percentile, Boxes};
 use crate::{metres, Terrain};
 use obc_ground_plan::frame::GlobalPoint;
 use obc_ground_plan::graph::end_on_chord;
@@ -1003,7 +1003,8 @@ pub(crate) fn covers(
 }
 
 /// The rows of the decks over what they cross, and per row its bridge: where a bridge segment
-/// crosses a waterway, z ≥ water + CLEAR_WATER_M + its deck; where it crosses a road, a path or a
+/// crosses a waterway, z ≥ water + CLEAR_WATER_M + its deck; over a lake, from shore to shore,
+/// z ≥ lake + CLEAR_LAKE_M + its deck; where it crosses a road, a path or a
 /// track on the ground that it does not meet, z − z_below ≥ CLEAR_ROAD_M, CLEAR_PATH_M or
 /// CLEAR_RAIL_M + its deck; but a bridge whose end lies on that road, within its outer half-width, meets it
 /// there and has no row. Where a bridge lands at a height that it cannot move (`landings`), its deck
@@ -1013,7 +1014,7 @@ pub(crate) fn covers(
 /// Last every crossing, with its row or the rule that gives it none.
 pub(crate) fn clearances(
     net: &Network,
-    rivers: &[&River],
+    (rivers, lakes): (&[&River], &[&Lake]),
     classes: &Classes,
     terrain: &dyn Terrain,
 ) -> (Pins<4>, Vec<usize>, Vec<Found>) {
@@ -1034,6 +1035,7 @@ pub(crate) fn clearances(
     let ground: Vec<bool> = net.free.iter().map(|&f| !f).collect();
     below.extend(near(net, &bridges, &ground).into_iter().map(|(p, q, (w, k))| (p, q, Below::Road(w, k))));
     let grid = Grid::new(below.iter().map(|b| (b.0, b.1)));
+    let lake_boxes = Boxes::new(&lakes.iter().map(|l| bounds(&l.rings.concat())).collect::<Vec<_>>());
     let landed = landings(net);
     let mut continued = vec![0usize; net.osm_count];
     for o in 0..net.osm_xy.len() {
@@ -1073,11 +1075,11 @@ pub(crate) fn clearances(
         let mut wet: Vec<f64> = Vec::new();
         for v in first..last {
             let (p, q) = (net.vertex_xy[v], net.vertex_xy[v + 1]);
+            let (va, vb) = (net.vertex_var[v], net.vertex_var[v + 1]);
             for number in grid.near(p, q) {
                 let (r0, r1, ref crossed) = below[number];
                 let Some((u, tr)) = crossing(p, q, r0, r1) else { continue };
                 let at = along[v - first] + u * (along[v - first + 1] - along[v - first]);
-                let (va, vb) = (net.vertex_var[v], net.vertex_var[v + 1]);
                 let (other, k) = match *crossed {
                     Below::Water(river, z0, z1) => {
                         let (variables, coefficients) = ([va, vb, va, va], [1.0 - u, u, 0.0, 0.0]);
@@ -1133,6 +1135,16 @@ pub(crate) fn clearances(
                     (variables, coefficients, 0.0),
                     row,
                 ));
+            }
+            for lake in lake_boxes.overlapping(bounds(&[p, q])).into_iter().map(|i| lakes[i]) {
+                let rings: Vec<&[[f64; 2]]> = lake.rings.iter().map(Vec::as_slice).collect();
+                let edges = rings.iter().flat_map(|r| (0..r.len()).map(|i| (r[i], r[(i + 1) % r.len()])));
+                let shores = edges.filter_map(|(a, b)| Some(crossing(p, q, a, b)?.0));
+                let inside = [(0.0, p), (1.0, q)].into_iter().filter(|end| contains(&rings, end.1)).map(|end| end.0);
+                for u in shores.chain(inside) {
+                    let (value, at) = (lake.level + CLEAR_LAKE_M + deck, along[v - first] + u * net.length[v - w]);
+                    let _ = add([va, vb, va, va], [1.0 - u, u, 0.0, 0.0], value, value, at);
+                }
             }
         }
     }

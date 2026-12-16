@@ -1088,6 +1088,24 @@ fn a_steep_deck_clears_both_edges_of_the_road_under_it_but_not_an_edge_that_it_c
 }
 
 #[test]
+fn a_deck_clears_a_lake_from_shore_to_shore() {
+    let place = bridges();
+    let line = |corners: &[(f64, f64)]| place.line(corners, None);
+    let features = [
+        way("residential", line(&[(-100.0, 0.0), (0.0, 0.0)]), plain),
+        way("residential", line(&[(0.0, 0.0), (60.0, 0.0)]), bridge),
+        way("residential", line(&[(60.0, 0.0), (160.0, 0.0)]), plain),
+    ];
+    let lake = Lake { rings: vec![line(&[(5.0, -50.0), (55.0, -50.0), (55.0, 50.0), (5.0, 50.0)])], level: 499.7 };
+    let refs: Vec<&Feature> = features.iter().collect();
+    let near = Near { lakes: vec![&lake], ..Default::default() };
+    let (along, z) = place.profile(&solve(&refs, &flat, &near, &table().1, None).ways[1][0]);
+    for at in [5.0, 30.0, 55.0] {
+        assert!(interp(at, &along, &z) >= 499.7 + CLEAR_LAKE_M + DECK_M - KEEP_M, "{z:?}");
+    }
+}
+
+#[test]
 fn a_stream_by_the_end_of_a_footbridge_neither_levers_it_up_nor_lifts_it_off_the_path_that_it_leaves() {
     let place = bridges();
     let line = |corners: &[(f64, f64)]| place.line(corners, None);

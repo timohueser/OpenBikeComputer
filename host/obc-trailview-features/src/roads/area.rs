@@ -240,6 +240,7 @@ pub fn solve_by_area(
     let every: Vec<&Feature> = features.iter().chain(context).copied().collect();
     let region = Region::new(&every);
     let boxes = Boxes::new(&rivers.iter().map(|r| bounds(&r.points)).collect::<Vec<_>>());
+    let lake_boxes = Boxes::new(&around.lakes.iter().map(|l| bounds(&l.rings.concat())).collect::<Vec<_>>());
     let wanted: BTreeSet<Area> = (0..region.vertex.len())
         .filter(|&o| region.feature[o] < count)
         .map(|o| area_of(region.point[region.vertex[o]]))
@@ -283,7 +284,7 @@ pub fn solve_by_area(
         for _ in 0..cores.min(jobs.len()) {
             scope.spawn(|| {
                 while let Some((k, mut held)) = budget.next(&estimates) {
-                    let boxes = (&boxes, &culvert_boxes);
+                    let boxes = (&boxes, &lake_boxes, &culvert_boxes);
                     let job = solve_area(&every, terrain, around, boxes, classes, &near[k], jobs[k]);
                     // glibc keeps what a thread frees for that thread: without this, each thread would hold the
                     // memory of the largest job that it ran.
@@ -346,7 +347,7 @@ fn solve_area(
     features: &[&Feature],
     terrain: &dyn Terrain,
     around: &Surroundings,
-    (boxes, culvert_boxes): (&Boxes, &Boxes),
+    (boxes, lake_boxes, culvert_boxes): (&Boxes, &Boxes, &Boxes),
     classes: &Classes,
     chosen: &[usize],
     area: Area,
@@ -359,6 +360,7 @@ fn solve_area(
     let subset: Vec<&Feature> = chosen.iter().map(|&f| features[f]).collect();
     let near = Near {
         rivers: rivers.iter().map(|&i| &around.rivers[i]).collect(),
+        lakes: lake_boxes.overlapping(bounds(&points)).into_iter().map(|i| &around.lakes[i]).collect(),
         culverts,
         buildings: Some(&around.buildings),
     };
