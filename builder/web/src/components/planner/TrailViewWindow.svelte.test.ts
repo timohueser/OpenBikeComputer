@@ -41,6 +41,7 @@ let shown: ReturnType<typeof mount> | undefined;
 afterEach(() => {
     if (shown) unmount(shown);
     shown = undefined;
+    localStorage.removeItem('trailview-shaders');
     document.body.replaceChildren();
 });
 
@@ -91,6 +92,7 @@ it('hides the line independently of its colour and restores the chosen colour', 
 });
 
 it('names the direction of the view once it has settled', async () => {
+    localStorage.setItem('trailview-shaders', import.meta.env.VITE_TRAILVIEW_SHADERS);
     engine.view = { ...engine.view, heading: 150 };
     shown = mount(TrailViewWindow, { target: document.body, props: { routes: [], view: engine.view, origin: [0, 0], onClose: () => {} } });
     const caption = document.querySelector('[role="status"]')!;
@@ -145,7 +147,26 @@ it('runs the needle from where it is on to the heading, a quarter turn at least,
     }
 });
 
-it('shows setup only for a slow batch, keeps it until the view settles and hands off to the heading', async () => {
+it('shows setup immediately on first open and after shader changes, until a view settles', async () => {
+    shown = mount(TrailViewCover, { target: document.body });
+    expect(document.querySelector('.cover.setup')).toBeTruthy();
+    await unmount(shown);
+    expect(localStorage.getItem('trailview-shaders')).toBeNull();
+
+    localStorage.setItem('trailview-shaders', 'previous');
+    const cover = mount(TrailViewCover, { target: document.body });
+    shown = cover;
+    expect(document.querySelector('[role=status]')!.textContent).toContain('Setting up TrailView');
+    flushSync();
+    await cover.swing(270);
+    await unmount(cover);
+
+    shown = mount(TrailViewCover, { target: document.body });
+    expect(document.querySelector('[role=status]')!.textContent).toBe('Loading the view');
+});
+
+it('returns to setup for a slow batch, keeps it until the view settles and hands off to the heading', async () => {
+    localStorage.setItem('trailview-shaders', import.meta.env.VITE_TRAILVIEW_SHADERS);
     vi.useFakeTimers();
     const media = vi.spyOn(window, 'matchMedia').mockImplementation(() => ({ matches: true }) as MediaQueryList);
     const cover = mount(TrailViewCover, { target: document.body });
