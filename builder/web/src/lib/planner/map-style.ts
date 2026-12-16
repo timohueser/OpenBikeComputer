@@ -195,16 +195,18 @@ export function basemapStyle(theme: "light" | "dark", config: BasemapConfig & Pa
         });
     }
     if (relief === "contours" && config.contours) {
+        const opacity = dark ? 0.38 : 0.44;
         sources.contours = { type: "vector", tiles: [contourUrl], ...display };
         layers.splice(position + (config.shade ? 1 : 0), 0, {
             id: "contour-lines", type: "line", source: "contours", "source-layer": "contours", minzoom: 10, layout: hidden,
-            filter: ["step", ["zoom"], multiple(200), 11, multiple(100), 13, multiple(50), 14, multiple(20)],
-            paint: { "line-color": dark ? "#b7b184" : "#647f73", "line-opacity": dark ? 0.38 : 0.44,
-                "line-width": ["step", ["zoom"], width(1000), 11, width(500), 13, width(250), 14, width(100)] },
+            filter: ["step", ["zoom"], multiple(200), 11, multiple(100), 13, multiple(20)],
+            paint: { "line-color": dark ? "#b7b184" : "#647f73",
+                "line-opacity": ["interpolate", ["linear"], ["zoom"], 13, ["case", multiple(100), opacity, 0], 14, opacity],
+                "line-width": ["step", ["zoom"], width(1000), 11, width(500), 14, width(100)] },
         });
         layers.push({
             id: "contour-labels", type: "symbol", source: "contours", "source-layer": "contours", minzoom: 12,
-            filter: ["step", ["zoom"], multiple(500), 13, multiple(250), 14, multiple(100)],
+            filter: ["step", ["zoom"], multiple(500), 14, multiple(100)],
             layout: { ...hidden, "symbol-placement": "line", "symbol-spacing": 500, "text-field": ["concat", ["to-string", ["get", "ele"]], " m"], "text-font": ["Noto Sans Regular"], "text-size": 11 },
             paint: { "text-color": dark ? "#b7b184" : "#596f65", "text-halo-color": dark ? "#20271e" : "#f4f2eb", "text-halo-width": 1 },
         });
