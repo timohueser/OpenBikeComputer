@@ -204,17 +204,22 @@
       .controls .ctl b { display: block; color: var(--ink); font: 700 13px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
       .controls .ctl .hint { display: block; min-height: 1.3em; }
       .controls .ctl:is(:hover, :active, .pressed) .hint { color: var(--ink); }
+      /* A press, the visitor's or a guided part's, turns the name and its leader amber. */
+      .controls .ctl b { transition: color var(--tint) var(--arrive); }
+      .controls .ctl:is(.pressed, .held) b { color: var(--amber-deep); }
+      .controls .ctl:is(.pressed, .held)::after { background: var(--amber-deep); }
       .controls .ctl.obc-key:disabled { opacity: 0.45; }
       .controls .ctl::after { inset: auto; top: 9px; width: 10px; height: 1px; background: var(--ink-faint); }
       .ctl-up, .ctl-down { right: 100%; text-align: right; }
       .ctl-select, .ctl-back { left: 100%; text-align: left; }
-      .ctl-up::after, .ctl-down::after { right: 0; }
-      .ctl-select::after, .ctl-back::after { left: 0; }
+      .controls :is(.ctl-up, .ctl-down)::after { right: 0; }
+      .controls :is(.ctl-select, .ctl-back)::after { left: 0; }
       .ctl-up, .ctl-select { top: 150px; }
       .ctl-down, .ctl-back { top: 227px; }
     }
     /* While a guided part drives, the controls dim but stay live: a press takes over. */
     .paused .ctl { opacity: 0.45; }
+    .paused .ctl:is(.pressed, .held, .obc-down) { opacity: 1; }
 
     /* Under the device: the two button chords, and the shell colour or the compass. */
     .under { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 18px; margin-top: 18px; }
@@ -904,10 +909,10 @@
           companion: 'upload', staged: true,
           steps: [
             { cmds: ['upload'], until: ["Home", "Journey"], label: 'The device starts up', dwell: 600 },
-            { cmds: ['back'], until: ["Home"], label: 'Ready for today’s route', companionFrame: 0, dwell: 1500 },
-            { cmds: ['receive'], until: ["RouteReceived"], label: 'The route arrives', companionFrame: 1, dwell: 2200 },
-            { cmds: ['press'], until: ["RouteOverview"], label: 'A look at the route', dwell: 2800 },
-            { cmds: ['press'], until: ["Map"], label: 'Start the ride', dwell: 3600 }
+            { cmds: ['back'], until: ["Home"], label: 'Ready for today’s route', companionFrame: 0, dwell: 1100 },
+            { cmds: ['receive'], until: ["RouteReceived"], label: 'The route arrives', companionFrame: 1, dwell: 1600 },
+            { cmds: ['press'], until: ["RouteOverview"], label: 'A look at the route', dwell: 2000 },
+            { cmds: ['press'], until: ["Map"], label: 'Start the ride', dwell: 2600 }
           ]
         },
         {
@@ -947,7 +952,7 @@
           steps: [
             { cmds: ['enter:.76', 'pause'], until: ["Map"], label: 'Stopped for a look around' },
             { cmds: ['heading:260', 'backhold'], until: ["Menu"], label: 'Hold Back for the menu' },
-            { cmds: ['step:3', 'press'], until: ["PeakView"], label: 'The summits to the west', dwell: 6000 }
+            { cmds: ['step:3', 'press'], until: ["PeakView"], label: 'The summits to the west', dwell: 4500 }
           ]
         },
         {
@@ -969,9 +974,9 @@
           text: 'At the end of the day the app collects the ride from the device. The track, the time and the climbing are yours to keep, or to export as a GPX.',
           companion: 'download', staged: true,
           steps: [
-            { cmds: ['enter:1'], until: ["Arrival"], label: 'At the top of the pass', companionFrame: 0, dwell: 2600 },
-            { cmds: ['down:select'], until: ["Home"], label: 'Hold Select to finish and save', companionFrame: 1, dwell: 2600 },
-            { cmds: ['up:select'], until: ["Home"], label: 'The saved track, in the app', companionFrame: 2, dwell: 3600 }
+            { cmds: ['enter:1'], until: ["Arrival"], label: 'At the top of the pass', companionFrame: 0, dwell: 1900 },
+            { cmds: ['down:select'], until: ["Home"], label: 'Hold Select to finish and save', companionFrame: 1, dwell: 1900 },
+            { cmds: ['up:select'], until: ["Home"], label: 'The saved track, in the app', companionFrame: 2, dwell: 2600 }
           ]
         }
       ];
@@ -1066,13 +1071,58 @@
       // to Live. Idempotent when live.
       function takeControl() {
         runToken++;
+        clearKeys();
         if (demoRunning) cmd('exit');
         setMode(false);
       }
 
-      // The beat between scripted physical inputs — long enough to read as a human interaction,
-      // short enough not to drag a step out (a 2-step + press menu hop takes ~1 s).
-      var CLICK_MS = 420;
+      // The beat between scripted physical inputs, and how long a scripted press stays down: long
+      // enough to see the key go down, short enough not to drag a step out.
+      var CLICK_MS = 240;
+      var PRESS_MS = 180;
+
+      // The keys a scripted input presses: the control a visitor would use and the housing's own
+      // button, so the reader sees which button does what.
+      function keyOf(selector) { return document.querySelector(selector); }
+      var SELECT = [keyOf('.controls .ctl-select'), sideSelect], BACK = [keyOf('.controls .ctl-back'), sideBack];
+      var PRESSES = {
+        press: SELECT, hold: SELECT, 'down:select': SELECT, 'up:select': SELECT, back: BACK, backhold: BACK,
+        'step:-1': [keyOf('.controls .ctl-up'), sideUp], 'step:1': [keyOf('.controls .ctl-down'), sideDown],
+        quick: [keyOf('.chord[data-cmd="quick"]'), sideUp, sideSelect],
+        context: [keyOf('.chord[data-cmd="context"]'), sideDown, sideBack]
+      };
+      var keysDown = [], heldTimer = null;
+      function showKeys(keys, down) {
+        keys.forEach(function (k) { k.classList.toggle('pressed', down); k.classList.toggle('obc-down', down); });
+        keysDown = down ? keysDown.concat(keys) : keysDown.filter(function (k) { return keys.indexOf(k) < 0; });
+      }
+      function showHeld(keys) { keys.forEach(function (k) { k.classList.add('held'); }); }
+      function clearKeys() {
+        if (heldTimer) { clearTimeout(heldTimer); heldTimer = null; }
+        keysDown.forEach(function (k) { k.classList.remove('pressed', 'held', 'obc-down'); });
+        keysDown = [];
+      }
+
+      // Send a scripted input as a visitor would. The keys go down, and the input acts when they come
+      // up, as the device acts on release; a hold turns amber at the device's hold threshold first.
+      // `down:select` leaves Select down until `up:select`. False once the part was left.
+      async function send(c, token) {
+        var keys = (PRESSES[c] || []).filter(Boolean);
+        if (!keys.length) { cmd(c); return true; }
+        if (c === 'up:select') { cmd(c); clearKeys(); return true; }
+        showKeys(keys, true);
+        if (c === 'down:select') {
+          cmd(c);
+          heldTimer = setTimeout(function () { heldTimer = null; showHeld(keys); }, HOLD_MS);
+          return true;
+        }
+        var hold = c === 'hold' || c === 'backhold';
+        await sleep(hold ? HOLD_MS : PRESS_MS);
+        if (token !== runToken) { clearKeys(); return false; }
+        if (hold) { showHeld(keys); cmd(c); await sleep(PRESS_MS); } else cmd(c);
+        clearKeys();
+        return token === runToken;
+      }
 
       // Unroll a step's cmds into individually-dispatchable inputs: `step:<n>` becomes |n| single
       // steps (so the reader sees the selection walk item by item), gestures are marked for
@@ -1112,6 +1162,7 @@
       // screen is actually reached; a timeout re-syncs from step 0 instead of advancing.
       async function runScript(token) {
         var s = SCENARIOS[scnIdx];
+        clearKeys();
         while (!ready() && token === runToken) { await sleep(120); }
         if (token !== runToken) return;
         var i = 0;
@@ -1134,7 +1185,7 @@
             while (rafId === null && token === runToken) { await sleep(150); }
             if (token !== runToken) return;
             if (k > 0 && api.obc_demo_reset_status() === 'Failed') { takeControl(); return; }
-            cmd(inputs[k].cmd);
+            if (!(await send(inputs[k].cmd, token))) return;
             if (inputs[k].paced && k < inputs.length - 1) await sleep(CLICK_MS);
           }
           // A step that stays on the same screen (e.g. moving the Pause-page selection from
@@ -1155,7 +1206,7 @@
           // Reached: now the label may say so.
           setStep((i + 1) + ' of ' + s.steps.length + ' · ' + step.label);
           if (typeof step.companionFrame === 'number') setCompanionFrame(step.companionFrame);
-          await sleep(step.dwell || 2600); // deliberate dwell so a reader can follow
+          await sleep(step.dwell || 1800); // deliberate dwell so a reader can follow
           if (token !== runToken) return;
           i++;
         }
@@ -1292,6 +1343,7 @@
           inactiveTimer = setTimeout(function () {
             inactiveTimer = null;
             runToken++;                 // cancel any in-flight script (no late step on resume)
+            clearKeys();
             // Let go of the buttons, drain, then freeze: a button left down would fire its hold on
             // the first frame back.
             if (haveApi()) {
