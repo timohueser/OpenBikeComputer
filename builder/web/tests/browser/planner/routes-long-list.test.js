@@ -283,6 +283,7 @@ test('Back from the page of a route or of a track brings the list to the place w
 
   // The tracks: the list has its place again after it found the group, which takes eleven rows from over the view.
   await page.getByRole('tab', { name: 'Recorded 123' }).click();
+  await expect(rows.first()).toBeVisible();
   await expect.poll(async () => (await drawn(page)).of).toEqual([112]);
   await scrollList(page, 6000);
   await frames(page);
