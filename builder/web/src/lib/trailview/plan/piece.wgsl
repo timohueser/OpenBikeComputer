@@ -476,14 +476,12 @@ fn on_bridge(k: u32) -> bool {
     return (piece[params.out + 4u * k + 1u] & BRIDGE_SIDE) != 0u;
 }
 
-// Whether corner k lies on water (MAT_WATER of corners.wgsl).
-fn on_water(k: u32) -> bool {
-    return (piece[params.out + 4u * k + 1u] & MAT_BITS) == MAT_WATER;
+fn corner_material(k: u32) -> u32 {
+    return piece[params.out + 4u * k + 1u] & MAT_BITS;
 }
 
-// Whether corner k lies on a sidewalk's slab (MAT_SIDEWALK of corners.wgsl): a step beside it is its kerb.
-fn on_sidewalk(k: u32) -> bool {
-    return (piece[params.out + 4u * k + 1u] & MAT_BITS) == MAT_SIDEWALK;
+fn hard_surface(mat: u32) -> bool {
+    return mat >= LOOK_ASPHALT && mat <= LOOK_PAVERS;
 }
 
 // A corner's metres across and half-width, and its metres along, from its look and place words.
@@ -500,7 +498,7 @@ fn place_at(k: u32) -> CornerPlace {
 // A corner's place in a ground corner's terms (corridor_ground): a paved corner lies on its way.
 fn ground_place(k: u32) -> CornerPlace {
     let p = place_at(k);
-    if ((piece[params.out + 4u * k + 1u] & MAT_BITS) == MAT_GROUND) {
+    if (corner_material(k) == MAT_GROUND) {
         return p;
     }
     return CornerPlace(vec2f(abs(p.road.x) - p.road.y, p.road.y), p.along);
@@ -566,15 +564,17 @@ fn slot_vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) tail:
     let left = normalize(vec2f(-along.y, along.x) + vec2f(1e-9, 0.0));
     // An end face (the mesh's last slots, on a deck end line) is plain concrete at any height. A step whose upper
     // side is water falls as water (its look foams on the upright slot). A step beside a wall class's road surface
-    // that stands as high as a wall is a wall, of concrete beside a bridge's ground stretch; a lower one beside a
-    // sidewalk is its kerb; any other is a bank of the ground, as on a path or a track.
+    // that stands as high as a wall is a wall, of concrete beside a bridge's ground stretch. At a sidewalk
+    // or between two hard surfaces the exposed edge has a kerb finish. Else it is a bank of the ground.
     let upper = select(vec2u(piece[w + 2u], piece[w + 3u]), vec2u(piece[w], piece[w + 1u]), rise > 0.0);
     let wall = (on_road(piece[w]) || on_road(piece[w + 3u])) && max(abs(dp), abs(dq)) >= WALL_STEP_M;
     var mat = select(MAT_GROUND, select(MAT_WALL, MAT_ABUTMENT, on_bridge(piece[w]) || on_bridge(piece[w + 3u])), wall);
-    if (!wall && (on_sidewalk(piece[w]) || on_sidewalk(piece[w + 3u]))) {
+    let ma = corner_material(piece[w]);
+    let mb = corner_material(piece[w + 3u]);
+    if (!wall && (ma == MAT_SIDEWALK || mb == MAT_SIDEWALK || (hard_surface(ma) && hard_surface(mb)))) {
         mat = MAT_KERB;
     }
-    if (on_water(upper.x) || on_water(upper.y)) {
+    if (corner_material(upper.x) == MAT_WATER || corner_material(upper.y) == MAT_WATER) {
         mat = MAT_WATER;
     }
     mat = select(mat, MAT_ABUTMENT, index / 6u >= params.faces);
@@ -744,6 +744,8 @@ fn storey_vertex(@builtin(vertex_index) index: u32) -> PieceOut {
         }
         out = piece_out(v, word, CornerPlace(vec2f(height, half_of(word)), v.s.x + v.s.y), n);
     }
+    // Guard rails and delineators stand on the ground and share its tunnel cuts. The deck above keeps its surface.
+    corridor_tail(&out, u32(i >= params.rails));
     // A storey stands on no terrain vertex: a triangle with a corner of no height yet draws nothing.
     if (!known(a.h) || !known(b.h) || !known(c.h)) {
         out.clip = vec4f(0.0, 0.0, 2.0, 1.0);

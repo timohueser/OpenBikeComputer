@@ -393,7 +393,10 @@ fn reach_rows(plan: &PlanRules, band_m: f64, inner_m: f64, radius_m: f64) -> Vec
     let mut off = vec![("GP2 room_m", room)];
     off.extend(&points);
     off.extend(off_terms(radius_m));
+    // A beside face: a pair's two carriageways and its lines' joins within `REACH_M`.
+    let beside = [("two carriageways", 2.0 * HALF_MAX_M), ("beside::REACH_M", crate::beside::REACH_M)];
     let rows = [
+        ("beside", &beside[..]),
         ("input", &input[..]),
         ("cell", &cell),
         ("hosts", &hosts),

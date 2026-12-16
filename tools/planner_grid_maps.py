@@ -164,6 +164,41 @@ def map_tiles(tiles, header, metadata, target, terrain):
     return zooms
 
 
+def include_pack(files, objects, path, entry, layer, prefix=""):
+    if path in files: raise ValueError(f"Two {Path(path).parts[2]} parts own {path}")
+    files[path] = entry
+    sha = entry["transport"]["sha256"]
+    target = objects / sha
+    if target.exists(): return
+    source = Path(layer[f"{prefix}objects/{sha}"]).resolve(strict=True)
+    try: os.link(source, target)
+    except OSError: shutil.copyfile(source, target)
+
+
+def join_relief(request, kind):
+    output = Path(request["output"])
+    objects = output / "objects"
+    objects.mkdir()
+    files = {}
+    terrain = request["layers"]["planner/terrain/grid"]
+    credit = json.loads(Path(terrain["index.json"]).read_bytes())["metadata"]["attribution"]
+    for name, layer in sorted(request["layers"].items()):
+        if name == "planner/terrain/grid": continue
+        for path, entry in json.loads(Path(layer[f"{kind}/index.json"]).read_bytes()).items():
+            include_pack(files, objects, path, entry, layer, kind + "/")
+    metadata = {"tilejson": "3.0.0", "bounds": request["options"]["bounds"], "minzoom": 10, "maxzoom": 12,
+                "attribution": credit, "relief_format": 1}
+    if kind == "contours":
+        metadata["vector_layers"] = [{"id": "contours", "fields": {"ele": "Number"}}]
+    with tempfile.TemporaryDirectory() as work:
+        tilejson = Path(work) / f"{kind}.json"
+        tilejson.write_bytes(runtime.encoded(metadata))
+        files[f"maps/{kind}.json"] = offline.pack_file(tilejson, objects)
+    index = {"format": 1, "kind": kind, "files": files, "metadata": metadata}
+    (output / "index.json").write_bytes(runtime.encoded(index))
+    step_request.metrics(request, {"archives": len(files) - 1})
+
+
 def join_terrain(request):
     """Join only this plan's packs. No previous release or tile decoder participates."""
     output = Path(request["output"])
@@ -180,14 +215,7 @@ def join_terrain(request):
         credits.update(dict.fromkeys(json.loads(info["terrain_credits"])))
         for path, entry in index["files"].items():
             if path == "maps/terrain.json": continue
-            if path in files: raise ValueError(f"Two terrain parts own {path}")
-            files[path] = entry
-            sha = entry["transport"]["sha256"]
-            target = objects / sha
-            if target.exists(): continue
-            source = Path(layer[f"objects/{sha}"]).resolve(strict=True)
-            try: os.link(source, target)
-            except OSError: shutil.copyfile(source, target)
+            include_pack(files, objects, path, entry, layer)
         if len(index["files"]) > 1:
             zooms.extend((info["minzoom"], info["maxzoom"]))
     # The overview read the complete set of height inputs, including routing's reach.
@@ -211,6 +239,7 @@ def step(request):
     if request["options"].get("join"):
         return join_terrain(request)
     kind = request["options"]["kind"]
+    if kind in runtime.RELIEF: return join_relief(request, kind)
     output = Path(request["output"])
     # A step that writes more than one archive names itself; its grid selects one archive.
     layer = request["layers"][request["options"].get("step", f"planner/{kind}")]

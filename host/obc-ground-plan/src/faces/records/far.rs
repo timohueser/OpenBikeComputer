@@ -8,7 +8,7 @@
 
 use super::{f, f32w, key_word, line_words, outline_units, HEAD, LEG_SHIFT, SAMPLE};
 use crate::faces::geom::P;
-use crate::faces::{legs, record_lines, way_key, Glob, Rules, WayLine};
+use crate::faces::{band_key, legs, record_lines, Glob, Rules, WayLine};
 use crate::frame::{metres_per_unit, CellKey, GlobalPoint, CELL_UNITS};
 use crate::graph::WayGraph;
 use crate::CellInput;
@@ -105,7 +105,7 @@ pub(crate) fn encode(
             w[2] = (samples_w.len() / SAMPLE) as u32;
             w[3] = n as u32;
             lines_w.extend(w);
-            keys.push(key_word(way_key(rules, line)));
+            keys.push(key_word(band_key(rules, line)));
             for (i, s) in (a..a + n).zip(s[SAMPLE * (a - lo)..][..SAMPLE * n].as_chunks::<SAMPLE>().0) {
                 samples_w.extend(s);
                 let (p, m) = (line.p[i].map(f64::from), [f32w(s[8]), f32w(s[9])]);

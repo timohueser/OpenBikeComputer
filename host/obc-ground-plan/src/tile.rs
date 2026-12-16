@@ -1,4 +1,4 @@
-//! The reader of the feature tiles of format 5, and of format 4, which has no `level` (`specs/trailview-features.md`): the raw codes of a
+//! The reader of the feature tiles of format 6 (`specs/trailview-features.md`): the raw codes of a
 //! tile, its features in the frame, the owner of each element of a cell's tiles, and a decode cache.
 //!
 //! The tiles hold no OSM id. A segment's key is (kind, tags, its two global end points): the same in
@@ -85,6 +85,8 @@ pub struct RawPart {
 
 /// The bit of `RawPlan::level` in a vertex word, over the widening (`word` of specs/trailview-features.md).
 const LEVEL_BIT: u64 = 1 << 20;
+/// The path end joins a deck walk. It must not snap back to the carriageway.
+pub const LANDED_BIT: u64 = 1 << 21;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct RawPlan {
@@ -100,6 +102,7 @@ pub struct RawPlan {
     pub widen: Vec<u64>,
     pub side: Vec<u8>,
     pub walk: Vec<u8>,
+    pub landed: [bool; 2],
     /// On a bed: the bit 2^20 of the word.
     pub level: Vec<bool>,
 }
@@ -229,6 +232,7 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<RawFeature>, DecodeError> {
     };
     for (n, &(f, p, code)) in aligned.iter().enumerate() {
         features[f].parts[p].plan = Some(RawPlan {
+            landed: [words[n].first(), words[n].last()].map(|w| w.is_some_and(|v| v & LANDED_BIT != 0)),
             along: code - 1,
             tangent: running(&tangents[n]).iter().map(|turn| turn.rem_euclid(TURN)).collect(),
             grade: running(&grades[n]),
@@ -289,6 +293,9 @@ pub struct Alignment {
     pub side: Vec<u8>,
     /// The sides of the segment from the vertex on with a sidewalk: 1 left, 2 right. 0 at the last vertex.
     pub walk: Vec<u8>,
+    pub landed: [bool; 2],
+    /// Whether the vertex lies on a bed: a segment whose two ends have it lies at grade with the way beside it.
+    pub level: Vec<bool>,
 }
 
 /// The features of a zoom-13 tile's bytes after gzip, in the tile's order, with no vertex changed.
@@ -330,7 +337,9 @@ fn alignment(plan: RawPlan) -> Alignment {
         bank: plan.bank.iter().map(|&code| code as f64 / BANK).collect(),
         widen: plan.widen.iter().map(|&cm| cm as f64 / 100.0).collect(),
         side: plan.side,
+        landed: plan.landed,
         walk,
+        level: plan.level,
     }
 }
 

@@ -72,11 +72,13 @@
     const label = $derived(`Share card: ${[card.date, name, ...card.numbers.map(number => number.join(' ').trim())].filter(Boolean).join(', ')}`);
 
     // The cover job of the page renders a missing cover; the card changes to the picture when it is there. A cover of
-    // an earlier line is no picture of the card. With no cover, the window makes the picture of the map one time, in
+    // an earlier line is no picture of the card. With no cover, the window makes the picture once per line, in
     // the light look as the card, and does not store it; when that fails, the ground stays plain.
+    const geometry = $derived(summary.line.join(','));
     $effect(() => {
-        const target = id, abort = new AbortController();
-        let live = true, asked = false;
+        const target = id, line = geometry, abort = new AbortController();
+        map = cover = undefined;
+        let revision = 0, asked = false;
         const mapGround = async () => {
             const { mapPicture } = await import('../../lib/covers/map-picture');
             // A hidden page draws no map: the window tries again each time the page comes into view.
@@ -85,22 +87,23 @@
             const make = (): Promise<MapPictureResult | 'none'> => mapPicture(summary, false, abort.signal, 'share').catch(hidden);
             const made = await make();
             const bitmap = made === 'none' ? undefined : await createImageBitmap(made.image).catch(() => undefined);
-            if (!live || made === 'none') return bitmap?.close();
+            if (abort.signal.aborted || made === 'none') return bitmap?.close();
             map = bitmap && { bitmap, points: made.points };
         };
         const load = async () => {
-            const [item, stored] = await Promise.all([library.item(target), library.cover(target)]);
-            const current = item && stored?.state === 'done' && stored.lineKey === coverKey(item) && stored.image && stored.points ? stored : undefined;
+            const run = ++revision;
+            const [item, stored] = await Promise.all([library.coverItem(target), library.cover(target)]);
+            const current = item?.summary?.line.join(',') === line && stored?.state === 'done' && stored.lineKey === coverKey(item) && stored.image && stored.points ? stored : undefined;
             const bitmap = current && await createImageBitmap(current.image!).catch(() => undefined);
-            if (!live) return bitmap?.close();
+            if (run !== revision) return bitmap?.close();
             cover = bitmap && { bitmap, points: current!.points! };
             if (cover || asked) return;
             asked = true;
             void mapGround();
         };
         void load();
-        const stop = library.onChange((store, key) => { if (key === target && store !== 'state') void load(); });
-        return () => { live = false; abort.abort(); stop(); };
+        const stop = library.onChange((store, key) => { if (key === target && store !== 'state') void load(); }, true);
+        return () => { revision++; abort.abort(); stop(); };
     });
 
     $effect(() => {

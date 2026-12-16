@@ -212,7 +212,7 @@ fn pieces(a: &At, b: &At) -> Vec<(At, At)> {
 
 /// The share of segment p + s·d (s from 0 to 1) within r of segment a → b, if any: the hull of its shares in the band
 /// beside a → b and in the discs at its ends, one interval as the capsule is convex.
-fn capsule(p: V, d: V, a: V, b: V, r: f64) -> Option<(f64, f64)> {
+pub fn capsule(p: V, d: V, a: V, b: V, r: f64) -> Option<(f64, f64)> {
     let mut out = (f64::INFINITY, f64::NEG_INFINITY);
     let mut take = |lo: f64, hi: f64| {
         let (lo, hi) = (lo.max(0.0), hi.min(1.0));

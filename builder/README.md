@@ -93,8 +93,12 @@ and `routes.test.js` fail there too.
   matches its Rust source.
 - `wasm-pack` downloads `wasm-opt` from GitHub. Where that is blocked, build the bridges with
   `--no-opt` for a local run (the lines of `build-wasm-bridges.sh`). Debian's `wasm-opt` 108
-  builds a core bridge that stops the planner at start with `WebAssembly.Table.grow(): failed
-  to grow table by 4`.
+  builds a core bridge whose first load fails with `WebAssembly.Table.grow(): failed to grow
+  table by 4`.
+- The planner starts without the builder core and without TrailView's engine. Planner code that calls
+  `core()` awaits `initCore()` first, as the GPX import does, and a static import of a module that
+  reaches `trailview/gpu/wgsl.ts` puts every shader in its start. `web/src/lib/platform/bundle.test.ts`
+  and `web/tests/browser/planner/startup.test.js` hold this.
 - The simulated device (`web/test-support/flat-device/`, `lib/usb/flat-device.ts`,
   `loopback.ts`) must never ship. `lib/platform/bundle.test.ts` holds this. Nothing under
   `web/test-support/` may be imported by a shipped build.
@@ -125,6 +129,12 @@ and `routes.test.js` fail there too.
   Protomaps upgrade that widens the roads fails it.
 - A Svelte element in an `{#if}` inside an `{#each}` needs `transition:…|global`, else it does
   not play when the `{#each}` adds or removes it.
+- The lists of the Routes page (`web/src/pages/routes/WindowedList.svelte`) draw the rows near their
+  view, the first and the last row, the selected row and the rows around the focus. A selector
+  finds only a drawn row: code that needs another one calls `show(key)`, a test scrolls the list.
+- A microtask runs between the `focusout` and the `focusin` of one Tab press. State that
+  `focusout` clears is drawn before the next element has the focus, so an element that this state
+  kept is gone by then.
 - A planner draft belongs to the tab that holds the Web Lock `obc-draft:<id>`. Take it with
   `ifAvailable` in one step: a `navigator.locks.query()` and a later request let two tabs take
   the same draft (`web/src/lib/planner/plan-session.svelte.ts`).

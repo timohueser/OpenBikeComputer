@@ -24,7 +24,7 @@ export function launch(gpu, window) {
 export const DIST = new URL('../../../dist/trailview/', import.meta.url).pathname;
 const FIXTURE = new URL('./fixture/terrain/', import.meta.url).pathname;
 const FEATURES = new URL('./fixture/features/', import.meta.url).pathname;
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.txt': 'text/plain', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.txt': 'text/plain', '.svg': 'image/svg+xml' };
 /**
  * The tile service of the planner hosts at `origin`: a function from a path to its answer
  * `{ status, type, body }`, or undefined for a path that the service does not know. The terrain tiles
@@ -44,7 +44,7 @@ export async function tileService(origin, tiles, ground, colour = 'webp-12', fea
     const json = value => found(Buffer.from(JSON.stringify(value)), 'application/json');
     return async path => {
         if (!layers['trailview-features'] && path === '/trailview-features.json') {
-            return json({ tilejson: '3.0.0', tiles: [`${origin}/trailview-features/{z}/{x}/{y}.bin`], minzoom: 8, maxzoom: 13, bounds: [-180, -85, 180, 85], features_format: 5, extent: 16384 });
+            return json({ tilejson: '3.0.0', tiles: [`${origin}/trailview-features/{z}/{x}/{y}.bin`], minzoom: 8, maxzoom: 13, bounds: [-180, -85, 180, 85], features_format: 6, extent: 16384 });
         }
         const feature = /^\/trailview-features\/(\d+\/\d+\/\d+\.bin)$/.exec(path);
         if (feature && !layers['trailview-features']) {

@@ -21,6 +21,7 @@ const KINDS: [&str; 4] = ["main-road", "road", "path", "railway"];
 /// keeps MIN_SPAN_M from another pier and from the bridge's ends.
 const CHANNEL_M: f64 = 30.0;
 const PIER_GAP_M: f64 = 2.0;
+pub(crate) const FOOT_SPAN_M: f64 = 30.0;
 const MIN_SPAN_M: f64 = 6.0;
 /// A pier keeps this far from a waterway's edge and from a road's outer half-width.
 const BANK_M: f64 = 1.0;
@@ -70,7 +71,7 @@ pub fn bore(tags: &Tags) -> f64 {
 
 /// The bridges: lists of (way, reversed) whose parts meet end to end, where exactly two bridge ends
 /// meet.
-fn chains(ways: &[&[[f64; 2]]]) -> Vec<Vec<(usize, bool)>> {
+pub(crate) fn chains(ways: &[&[[f64; 2]]]) -> Vec<Vec<(usize, bool)>> {
     let end_point = |w: usize, end: usize| if end == 0 { ways[w][0] } else { ways[w][ways[w].len() - 1] };
     let mut ends: HashMap<[u64; 2], Vec<(usize, usize)>> = HashMap::new();
     for w in 0..ways.len() {
@@ -268,7 +269,7 @@ pub fn bridges(
             structure = (high > HIGH_M).then(|| "simple-suspension".to_string());
         }
         metrics.cable_bridges += usize::from(structure.is_some());
-        let span_m = if path { 30.0 } else { 45.0 };
+        let span_m = if path { FOOT_SPAN_M } else { 45.0 };
         let spans = if structure.is_some() { 1 } else { ((total / span_m).ceil() as usize).max(1) };
         let mut stations: Vec<f64> = (1..spans).map(|k| k as f64 * total / spans as f64).collect();
         if !stations.is_empty() {

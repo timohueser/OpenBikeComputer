@@ -318,8 +318,8 @@ setting_enum! {
 }
 
 setting_enum! {
-    /// How long the UI sits idle before it navigates itself back to where it belongs: the Home root
-    /// when not tracking a ride, the Map when a ride is running. The Power settings screen picks it.
+    /// How long a screen the rider left sits before the UI takes it away. Which screens that is
+    /// follows from their [`Idle`](crate::screen::Idle) role. The Display settings page picks it.
     ///
     /// The durations are unit-glued numbers, catalogued whole so a language can localize the
     /// `s`/`min` grain.

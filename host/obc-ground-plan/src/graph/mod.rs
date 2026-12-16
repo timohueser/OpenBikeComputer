@@ -135,6 +135,8 @@ pub struct Vertex {
     pub widen_m: f64,
     pub walk: u8,
     pub side: u8,
+    /// On a bed (`tile::Alignment::level`).
+    pub level: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -166,6 +168,8 @@ pub struct Part {
     /// The level of the feature. A way of the part can lie on another: read `Way::level`.
     pub level: Level,
     pub backward: bool,
+    /// Path ends already joined to a deck sidewalk, in part order.
+    pub landed: [bool; 2],
     pub vertices: Vec<Vertex>,
     pub spans: Vec<Span>,
 }
@@ -192,6 +196,8 @@ pub struct Sample {
     pub bank: f64,
     pub widen_m: f64,
     pub walk: u8,
+    /// The segment from it on lies at grade with the way beside it: both its vertices are on a bed.
+    pub level: bool,
     pub kind: SampleKind,
 }
 
@@ -506,6 +512,12 @@ pub struct Fault {
     pub what: String,
 }
 
+/// The OSM `layer` of a part's feature, 0 where none is tagged or it is no number.
+pub(crate) fn layer(input: &CellInput, feature: FeatureRef) -> i64 {
+    let tags = &input.features[feature.0 as usize].tags;
+    tags.get("layer").and_then(|l| l.trim().parse().ok()).unwrap_or(0)
+}
+
 /// The cell square grown by `MARGIN_M` at its edge nearer the pole: [x0, y0, x1, y1], closed.
 pub fn work_area(cell: CellKey) -> [i64; 4] {
     let o = cell.origin();
@@ -553,7 +565,7 @@ fn build_with(cell: CellKey, input: &CellInput, rules: &Sections, levelled: Opti
         parts.iter().zip(&part_rules).map(|(part, rule)| curve::samples(part, rule, cell, area)).unzip();
     let plan = points::pieces(&parts, &sampled, input, &mut stats);
     let plan = open::open(cell, &parts, &mut samples, plan, ends);
-    let plan = crossings::crossings(cell, area, &parts, &part_rules, &mut samples, plan, &mut stats);
+    let plan = crossings::crossings(cell, area, (&parts, input), &part_rules, &mut samples, plan, &mut stats);
     let plan = snap::snap(cell, area, &mut parts, &mut part_rules, &mut samples, plan, &mut stats);
     let plan = match levelled {
         Some(band_m) => {

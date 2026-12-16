@@ -28,6 +28,11 @@ pub(crate) struct HoldSample {
     pub(crate) back: f32,
 }
 
+/// The least time a place sits untouched, with no ride recording, before the idle return takes it:
+/// long enough to read a page, short enough that a forgotten sky view or sensor scan does not
+/// keep its radio on. The owner chose it.
+const PLACE_BACKSTOP_MS: u32 = 5 * 60_000;
+
 impl HoldSample {
     fn charging(&self) -> bool {
         self.select > 0.0 || self.back > 0.0
@@ -482,14 +487,11 @@ impl UiRuntime {
         self.stack.iter().rev().find(|s| !s.is_overlay()).is_some_and(|s| s.kind().is_settings())
     }
 
-    /// Millis until the idle-return timeout expires, or `None` when no return is pending. At least
-    /// `1` while pending, so a due return has already fired this pass and the wake is strictly in
-    /// the future.
-    pub(crate) fn idle_return_remaining_ms(&self, settings: &Settings, tracking: bool) -> Option<u32> {
-        let timeout = settings.idle_return.timeout_ms()?;
-        if !self.idle_return_pending(tracking) {
-            return None;
-        }
+    /// Millis until the idle return takes the top screen, or `None` when no return is pending. At
+    /// least `1` while pending, so a due return has already fired this pass and the wake is
+    /// strictly in the future.
+    pub(crate) fn idle_return_remaining_ms(&self, settings: &Settings, tracking: bool, moving: bool) -> Option<u32> {
+        let timeout = self.idle_timeout_ms(settings, tracking, moving)?;
         if !self.idle_return_timing {
             return Some(timeout);
         }
@@ -497,72 +499,68 @@ impl UiRuntime {
         Some(timeout.saturating_sub(elapsed).max(1))
     }
 
-    /// Whether an idle return would actually move somewhere. It gates both the idle wake and the
-    /// sweep, so an already-arrived device arms no needless wake.
-    fn idle_return_pending(&self, tracking: bool) -> bool {
-        if self.idle_return_exempt() {
+    /// How long the top screen may sit untouched before the idle return takes it, or `None` when
+    /// it stays: the screen's declared [`Idle`](crate::screen::Idle) role, read against the ride.
+    /// It gates both the idle wake and the sweep, so a device with nothing to take arms no
+    /// needless wake.
+    fn idle_timeout_ms(&self, settings: &Settings, tracking: bool, moving: bool) -> Option<u32> {
+        use crate::screen::Idle;
+        let timeout = settings.idle_return.timeout_ms()?;
+        // Nothing dismisses the powering-off frame.
+        if crate::screen::powering_off(&self.stack) {
+            return None;
+        }
+        match self.stack.last()? {
+            // A wait in progress is not the rider's idleness.
+            Screen::WhatsNext(_) if self.ahead.pending() => None,
+            Screen::RouteCleanup(cleanup) if cleanup.running() => None,
+            top => match top.caps().idle {
+                Idle::Way => Some(timeout),
+                Idle::Place if tracking => moving.then_some(timeout),
+                Idle::Place => Some(timeout.max(PLACE_BACKSTOP_MS)),
+                Idle::Stays => None,
+            },
+        }
+    }
+
+    /// Take away what the rider left, once per animation pass. It pops every screen whose idle
+    /// timeout has elapsed with no input, so a drawer closes to the screen under it and a menu
+    /// returns to the view it was opened over. With nothing left over the Home root it reseeds the
+    /// screensaver, or opens the Map during a ride. Returns whether the stack moved.
+    pub(crate) fn apply_idle_return(&mut self, settings: &Settings, tracking: bool, moving: bool) -> bool {
+        // Suspend the clock rather than ignore an expired deadline: when a wait, a card or a
+        // standing rider's place later gives way to a screen the timeout takes, that screen gets a
+        // fresh full window.
+        if self.idle_timeout_ms(settings, tracking, moving).is_none() {
+            self.idle_return_timing = false;
             return false;
-        }
-        if tracking {
-            !self.is_ride_view()
-        } else {
-            // Not tracking: any overlay above the Home root returns to Home, except a
-            // browse-exempt view. Riding with the map open without recording is a deliberate view,
-            // not idleness.
-            self.stack.len() > 1 && !self.stack.last().is_some_and(|s| s.caps().browse_exempt)
-        }
-    }
-
-    /// Whether the base screen is exempt from the idle-return timeout: the modal cards that stay
-    /// put until dismissed, the route-planning spinner, and the SD-sideload update flow. It reads
-    /// the declared [`idle_exempt`](crate::screen::Caps::idle_exempt) capability, so a new modal
-    /// card cannot be forgotten here. The base answers, because a sheet over a card is not
-    /// consent to take the card away.
-    fn idle_return_exempt(&self) -> bool {
-        crate::screen::base_screen(&self.stack)
-            .is_some_and(|s| s.caps().idle_exempt || (matches!(s, Screen::WhatsNext(_)) && self.ahead.pending()))
-    }
-
-    /// Whether the top screen is a deliberate ride view that must never time out while a ride is
-    /// tracked. Every other screen returns to the Map on the idle timeout when tracking. It reads
-    /// the declared [`ride_view`](crate::screen::Caps::ride_view) capability.
-    fn is_ride_view(&self) -> bool {
-        self.stack.last().is_some_and(|s| s.caps().ride_view)
-    }
-
-    /// Navigate back to where it belongs once the idle-return timeout has elapsed with no user
-    /// input, once per animation pass. Not tracking, it clears every overlay back to the Home root
-    /// and reseeds the screensaver. Tracking, a menu, list, settings or overview screen returns to
-    /// the Map, while the deliberate ride views stay put.
-    pub(crate) fn apply_idle_return(&mut self, settings: &Settings, tracking: bool) {
-        let Some(timeout) = settings.idle_return.timeout_ms() else {
-            self.idle_return_timing = false;
-            return;
-        };
-        // Suspend the clock rather than ignore an expired deadline: when a long plan, upload or
-        // update wait later reveals an ordinary screen, that screen gets a fresh full window.
-        if !self.idle_return_pending(tracking) {
-            self.idle_return_timing = false;
-            return;
         }
         // A charging hold is live activity even before it resolves into a gesture.
         if self.hold_charging() || !self.idle_return_timing {
             self.last_input_ms = self.now_ms;
             self.idle_return_timing = true;
-            return;
+            return false;
         }
-        if self.now_ms.wrapping_sub(self.last_input_ms) < timeout {
-            return;
+        let elapsed = self.now_ms.wrapping_sub(self.last_input_ms);
+        let due = |ui: &Self| ui.idle_timeout_ms(settings, tracking, moving).is_some_and(|timeout| elapsed >= timeout);
+        if !due(self) {
+            return false;
         }
-        // Past the deadline: consume it so the return fires once, not every pass hereafter. The
-        // repaint needs no request, because the return moves the visible stack.
+        // Past the deadline: consume it so the return fires once, not every pass hereafter, and a
+        // place it uncovers gets its own full window. The repaint needs no request, because the
+        // return moves the visible stack.
         self.last_input_ms = self.now_ms;
-        self.stack.truncate(1);
-        if tracking {
-            let _ = self.stack.push(Screen::Map(MapScreen::new()));
-        } else if let Some(Screen::Home(home)) = self.stack.first_mut() {
-            home.reseed(self.now_ms);
+        while self.stack.len() > 1 && due(self) {
+            self.stack.pop();
         }
+        if self.stack.len() == 1 {
+            if tracking {
+                let _ = self.stack.push(Screen::Map(MapScreen::new()));
+            } else if let Some(Screen::Home(home)) = self.stack.first_mut() {
+                home.reseed(self.now_ms);
+            }
+        }
+        true
     }
 
     /// Ask for a repaint contained in `r`, which is `opaque` when the screen redraws every pixel

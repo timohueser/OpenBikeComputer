@@ -97,7 +97,7 @@ export function slopeTiles(heights: Pick<Tiles<Float32Array>, 'tile'>): Tiles<Ui
         const classes = slopeClasses(tile, { north, south, west, east }, pixelMetres);
         if (failed) oneSided.add(classes);
         return classes;
-    }, 16 * 2 ** 20, tile => tile.byteLength, tile => !oneSided.has(tile));
+    }, 16 * 2 ** 20, tile => tile.byteLength, { keep: tile => !oneSided.has(tile) });
 }
 
 /** The ImageData words of map tile z/x/y: its part of the terrain tile, one pixel for one pixel; null where the terrain has no tile. */
@@ -112,7 +112,7 @@ export async function slopeWords(classes: Pick<Tiles<Uint8Array>, 'tile'>, z: nu
     return words;
 }
 
-/** The map's terrain tiles; the relief has loaded most of them, so the browser cache serves them. A tile takes 1 MiB. */
+/** Keep fractional heights for the slope calculation. A tile takes 1 MiB. */
 const classes = slopeTiles(decodedTiles((z, x, y, signal) => fetchTile(config.terrain, z, x, y, signal), async body => {
     const { data, width, height } = await imagePixels(body);
     return exactHeights(data, width * height);

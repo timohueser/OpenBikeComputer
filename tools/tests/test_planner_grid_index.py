@@ -22,7 +22,7 @@ def write_indexes(root):
     bounds, cells = OPTIONS["bounds"], dict(grid.reach(OPTIONS["bounds"], OPTIONS["areas"]))
     files = lambda *names: {name: entry(name) for name in names}
     tiles = lambda kind, *cells: [f"maps/tiles/{kind}/{cell}.pmtiles" for cell in cells]
-    routing = files(*(f"routes/tiles/{cell}.json" for cell in cells))
+    routing = files(*(f"routes/tiles/{activity}/{cell}.json" for activity in ("hiking", "bicycle", "mtb") for cell in cells))
     package = files("routing/package.json", "routing/directory.bin", "routing/objects/" + "d" * 64)
     indexes = {
         "routing": {"files": routing},

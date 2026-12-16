@@ -118,8 +118,8 @@ interface Resources {
     /** The culvert mouths' models (`culvert_vertex` of plan/piece.wgsl). */
     culverts: GPURenderPipeline;
     cutCulverts: GPURenderPipeline;
-    /** The storeys' triangles, whole and cut, and their caster into the shadow map. */
-    storeys: GPURenderPipeline[];
+    /** The storeys' triangles and their caster into the shadow map. */
+    storeys: GPURenderPipeline;
     storeyCaster: GPURenderPipeline;
     details: Awaited<ReturnType<typeof detailPipelines>>;
     corners: GPUComputePipeline;
@@ -590,7 +590,7 @@ export class Pieces {
                 pass.draw(CULVERT_VERTICES * (piece.mesh.culverts.length / 4));
             }
             const storeyed = pieces.filter(piece => piece.gpu!.storeys?.computed && piece.mesh.storeys!.triangles.length);
-            pass.setPipeline(r.storeys[+cut]);
+            pass.setPipeline(r.storeys);
             for (const piece of storeyed) {
                 pass.setBindGroup(0, piece.gpu!.storeys!.draw);
                 pass.draw(piece.mesh.storeys!.triangles.length);
@@ -692,18 +692,18 @@ export async function piecePipelines(gpu: Gpu) {
         vertex: { module: modules[0], entryPoint: 'storey_caster' }, primitive: CASTER_PRIMITIVE, depthStencil: CASTER_DEPTH,
     });
     // A step faces its lower side from either side of its edge.
-    const [triangles, slots, cutTriangles, cutSlots, mouthTriangles, cutMouthTriangles, culverts, cutCulverts, storeys, cutStoreys, storeyCaster, corners, details] = await Promise.all([
+    const [triangles, slots, cutTriangles, cutSlots, mouthTriangles, cutMouthTriangles, culverts, cutCulverts, storeys, storeyCaster, corners, details] = await Promise.all([
         render('piece_vertex', 'back', false), render('slot_vertex', 'none', false), render('piece_vertex', 'back', true), render('slot_vertex', 'none', true),
         render('piece_vertex', 'back', false, true), render('piece_vertex', 'back', true, true),
         render('culvert_vertex', 'none', false), render('culvert_vertex', 'none', true),
-        render('storey_vertex', 'back', false), render('storey_vertex', 'back', true), caster,
+        render('storey_vertex', 'back', true), caster,
         device.createComputePipelineAsync({
             label: 'plan corners', layout: device.createPipelineLayout({ bindGroupLayouts: [computeLayout, surface] }),
             compute: { module: device.createShaderModule({ label: 'plan corners', code: wgsl('plan/corners.wgsl') }), entryPoint: 'corners' },
         }),
         detailPipelines(gpu, drawLayout, [surface, ground, features], [surface, empty, features]),
     ]);
-    return { triangles, slots, cutTriangles, cutSlots, mouthTriangles, cutMouthTriangles, culverts, cutCulverts, storeys: [storeys, cutStoreys], storeyCaster, corners, details, drawLayout, computeLayout };
+    return { triangles, slots, cutTriangles, cutSlots, mouthTriangles, cutMouthTriangles, culverts, cutCulverts, storeys, storeyCaster, corners, details, drawLayout, computeLayout };
 }
 
 /**

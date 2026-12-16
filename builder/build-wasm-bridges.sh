@@ -16,7 +16,7 @@ wasm-pack build builder/wasm --release --target web --no-opt \
   --out-name obc_builder_bridge --features test-device
 
 # The TrailView ground plan: the cell build in the viewer's plan worker, the timing page and check 7.
-wasm-pack build builder/ground-plan-wasm --release --target web \
+CARGO_PROFILE_RELEASE_OPT_LEVEL=2 wasm-pack build builder/ground-plan-wasm --release --target web \
   --out-dir ../web/src/lib/trailview/plan/pkg \
   --out-name obc_ground_plan_bridge
 

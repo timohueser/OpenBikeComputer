@@ -37,7 +37,7 @@
     import type { RoutePlan, StageEnd } from '../../lib/planner/signed-route-plan';
     import type { CatalogRecord } from '../../lib/planner/signed-routes';
     import LibraryPanel from './PlanLibrary.svelte';
-    import type { Plan } from '../../lib/planner/library';
+    import type { RouteListing } from '../../lib/library/records';
     import type { Library } from '../../lib/library/store';
     import { PlanSession } from '../../lib/planner/plan-session.svelte';
     import { router } from '../../lib/router.svelte';
@@ -616,6 +616,11 @@
         if (label) session.autoName(point.id, point.coordinate, label);
     }
 
+    $effect(() => {
+        if (!active) libraryOpen = false;
+        if (!libraryOpen) session.closeList();
+    });
+
     async function openLibrary() {
         libraryOpen = true;
         await session.listPlans();
@@ -704,7 +709,7 @@
         await session.importFiles(files);
     }
 
-    async function duplicate(plan: Plan) {
+    async function duplicate(plan: RouteListing) {
         if (await leave()) await session.duplicate(plan);
     }
 
@@ -1370,7 +1375,7 @@
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div class="map-area" bind:clientHeight={mapHeight} style:--map-height={`${mapHeight}px`} ondragover={dragOver} ondrop={drop}
                 ondragleave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) dropping = false; }}>
-                <PlannerMap
+                <PlannerMap {active}
                     bind:this={map} {part} {segments} gaps={gaps.map(gap => gap.coordinates)} {coordinates} points={mapPoints} action={selectedId === 'add' ? probe?.kind : undefined} {selectedId} {hoveredId} onPointHover={(id) => hoveredId = id} callout={calloutCoordinate} {drawing}
                     {theme} {contours} {slopeAngle} {wayLayer} {mapOverlays} dataLayer={{ layers: dataLayers, shown: dataLayer, date: shownDate, notes: layerNotes }} bottomInset={legends.length ? legendsHeight + legendBottom : legendBottom - 8} bottomKept={dateHeight ? dateHeight + legendBottom : 0} onZoom={zoom => mapZoom = zoom} accessMode={trip.bike === 'hiking' ? 'walking' : 'cycling'} {showRoute} {hoverProgress} highlightedLines={highlighted} surfaceHighlight={!!litSurface} pickMode={picking} routingPackage={currentRoute?.package}
                     onPick={mapMode?.kind === 'look' ? openTrailView : null}

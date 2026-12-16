@@ -15,8 +15,6 @@ pub enum Field {
     BinSegments,
     /// The height segment items of a bin's window.
     HeightSegments,
-    /// The height disc items of a bin's window.
-    HeightDiscs,
     /// The item words of a bin (asserted).
     BinItems,
     /// The outline edges of a cell (asserted).
@@ -27,8 +25,6 @@ pub enum Field {
     Line,
     /// A sample's index in a segment item.
     Sample,
-    /// A disc's index in a height disc item.
-    Disc,
     /// The sample offsets from its leg's start of a junction arm.
     Span,
     /// The arms of a junction record (8 bits, asserted).
@@ -40,18 +36,16 @@ pub enum Field {
 }
 
 /// The fields in code order, with their names.
-pub const FIELDS: [(Field, &str); 15] = [
+pub const FIELDS: [(Field, &str); 13] = [
     (Field::Candidate, "candidate"),
     (Field::BinCandidates, "bin_candidates"),
     (Field::BinSegments, "bin_segments"),
     (Field::HeightSegments, "height_segments"),
-    (Field::HeightDiscs, "height_discs"),
     (Field::BinItems, "bin_items"),
     (Field::OutlineEdges, "outline_edges"),
     (Field::Leg, "leg"),
     (Field::Line, "line"),
     (Field::Sample, "sample"),
-    (Field::Disc, "disc"),
     (Field::Span, "span"),
     (Field::JunctionArms, "junction_arms"),
     (Field::JunctionId, "junction_id"),

@@ -15,7 +15,7 @@ export function square(tile: { level: number; x: number; y: number }, part: { le
     return [part.x * size - tile.x * EXTENT, part.y * size - tile.y * EXTENT, size];
 }
 /** The archive format of specs/trailview-features.md that this decoder reads. */
-export const FORMAT = 5;
+export const FORMAT = 6;
 /** The bit of a vertex word that marks a vertex on a bed, over the widening (`word` of specs/trailview-features.md): the
  * engine reads no `level`. */
 const LEVEL_BIT = 2 ** 20;

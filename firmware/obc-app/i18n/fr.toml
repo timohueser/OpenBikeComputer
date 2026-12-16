@@ -88,7 +88,7 @@ off = "Arrêt"
 approach = "Approche"
 always = "Toujours"
 
-# --- IdleReturn enum labels (Power settings picker) ---
+# --- IdleReturn enum labels (Display settings picker) ---
 [idle]
 s15 = "15 s"
 s30 = "30 s"

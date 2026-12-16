@@ -1,7 +1,7 @@
 // The stamp data of a terrain node from the feature tile above it: the segments, lake edges and
 // junctions near the node, binned into a grid of cells, as stamp.wgsl reads them. A worker uses it.
 import { EARTH_RADIUS, metresPerUnit, WORLD_UNITS } from '../frame/frame';
-import { TileMap, DEEPEST, EXTENT, SIDE_BACK, SIDE_ON, unitScale, type Feature, type FeaturePart } from '../stream/features';
+import { TileMap, WALK_LEFT, WALK_RIGHT, DEEPEST, EXTENT, SIDE_BACK, SIDE_ON, unitScale, type Feature, type FeaturePart } from '../stream/features';
 import { PAGE } from '../stream/heights';
 import { addPlan, curveOf, PATH_SAG, planPart, ROAD_SAG, type Curve, type Plan } from '../stream/curve';
 import SURFACES from '../../../../../../data/trailview/finishes.json' with { type: 'json' };
@@ -174,6 +174,7 @@ export function classPaint(cls: string, surface = '') {
 }
 
 export const roadClass = (line: Line) => CLASSES[line.profile];
+export const EDGE_BAND_M = PLAN_RULES.structures.edge_band_m;
 export const walkOf = (line: Line) => PROFILE_BY_ID[line.profile].walk;
 
 /** The possible sidewalk width for curve subdivision, even where individual spans have none. */
@@ -181,7 +182,7 @@ export const sidewalkOf = (tags: Record<string, string>, surface: Surface) =>
     PAVED_ROADS.includes(surface) && !(tags.ford && tags.ford !== 'no') && Object.hasOwn(CLASS_RULES, tags.highway) ? PROFILES[tags.highway].walk : 0;
 
 /** Whether a line is a path, by its class: a footbridge has railings, whatever its surface. */
-export const isPath = (line: Line) => PATHS.has(CLASSES[line.profile]);
+export const isPath = (line: Pick<Line, 'profile'>) => PATHS.has(CLASSES[line.profile]);
 
 /**
  * A line; `anchors` marks its vertices of the tile among the points of its bends, and `plan` holds its
@@ -198,6 +199,7 @@ export interface Line {
      * bridge's source tags, the side of a gallery's hill (1 left, -1 right of the line), whether the start and the end of a bridge or a tunnel meet the ground,
      * and whether those of a tunnel are shut in the hill, as `abutments` has it.
      */
+    deckWalk?: number;
     deck?: number; bridge?: Feature['tags']; gallery?: 1 | -1; abut?: [boolean, boolean]; shut?: [boolean, boolean];
     /** A pedestrian access leg that reaches the next open junction before the first measured cover. */
     ramp?: boolean;
@@ -230,7 +232,7 @@ export interface Shapes {
     zoom: number; square?: number[];
     lines: Line[]; lakes: Lake[]; seas: Lake[]; areas: Omit<Lake, 'level'>[]; pads: Lake[]; buildings: Building[];
     /** Each part of a bridge whole, missing heights included, in world units, and the half-width of its deck in metres. */
-    bridges: { xy: number[]; half: number }[];
+    bridges: { xy: number[]; half: number; shift?: number }[];
 }
 
 /**
@@ -341,7 +343,7 @@ const MITRE_CAP = 2;
  * the half-width (two deck lines that meet at a bend leave no wedge, and the ground past a deck's end is paved road), and
  * offset by the half-width and the tolerance with mitred bends, capped at `MITRE_CAP`.
  */
-function deckRing(xy: number[], half: number): number[] {
+function deckRing(xy: number[], half: number, shift = 0): number[] {
     const metres = metresPerUnit(xy[1]), tol = DECK_TOLERANCE_M / metres;
     const pts: number[][] = [];
     for (let i = 0; i < xy.length; i += 2) {
@@ -379,7 +381,7 @@ function deckRing(xy: number[], half: number): number[] {
             const nx = -(a[1] + b[1]), ny = a[0] + b[0], l = Math.hypot(nx, ny) || 1;
             // The bisector's normal, out by 1 / cos(θ/2) of the turn θ, capped.
             const cos = Math.max((nx * -a[1] + ny * a[0]) / l, 1 / MITRE_CAP);
-            const off = (side * out) / cos / l;
+            const off = (side * out - shift / metres) / cos / l;
             ring.push(line[v][0] + nx * off, line[v][1] + ny * off);
         }
     }
@@ -392,7 +394,7 @@ const deckIndexes = new TileMap<Shapes, DeckIndex>();
 function deckIndex(shapes: Shapes): DeckIndex {
     let index = deckIndexes.get(shapes);
     if (!index) {
-        const rings = shapes.bridges.map(({ xy, half }) => ({ rings: [deckRing(xy, half)], outer: [true] })).filter(({ rings }) => rings[0].length);
+        const rings = shapes.bridges.map(({ xy, half, shift }) => ({ rings: [deckRing(xy, half, shift)], outer: [true] })).filter(({ rings }) => rings[0].length);
         deckIndexes.set(shapes, (index = { grid: gridOf(rings.map(({ rings }) => ringsBox(rings)), indexShift(shapes)), rings }));
     }
     return index;
@@ -529,11 +531,14 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], { kind, tags, parts
     // A deck also covers the full class width, paved shoulder, edge band and widest widening.
     const deckHalf = Math.max(h, rule.half_m) + (rule.shoulder_paved ? rule.shoulder_m : 0) + PLAN_RULES.structures.edge_band_m;
     for (const part of parts) {
+        const deckWalk = bridge ? part.plan?.walk[0] ?? 0 : 0;
         const curve = drawn(part, tags, h, surface, paving), { xy, z } = curve;
         if (bridge) {
             let widen = 0;
             if ('plan' in curve && curve.plan) for (let v = 0; v < curve.plan.widen.length; v++) widen = Math.max(widen, curve.plan.widen[v]);
-            bridges.push({ xy: Array.from({ length: xy.length / 2 }, (_, v) => world(xy, v)).flat(), half: deckHalf + widen });
+            const left = deckWalk & WALK_LEFT ? rule.sidewalk_m : 0, right = deckWalk & WALK_RIGHT ? rule.sidewalk_m : 0;
+            const half = deckWalk ? h + EDGE_BAND_M + (left + right) / 2 : deckHalf;
+            bridges.push({ xy: Array.from({ length: xy.length / 2 }, (_, v) => world(xy, v)).flat(), half: half + widen, shift: (left - right) / 2 || undefined });
         }
         if (!z) continue;
         const side = part.plan?.side.some(Boolean) ? part.plan.side : undefined;
@@ -563,6 +568,7 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], { kind, tags, parts
                         gallery: kind === 'gallery' ? (tags.uphill === 'right' ? -1 : 1) : undefined, wire, sidewalks: walks?.slice(from, to), sideWays: sideWays?.slice(from, to + 1), marked, roundabout: tags.junction === 'roundabout' || undefined, stroke,
                         parts: bore ? tags.parts : undefined,
                     };
+                    if (deckWalk) line.deckWalk = deckWalk;
                     if (type === RAIL) line.sleepers = sleepers(line);
                     if (roads && (type === ROAD || type === PATH)) roads.push({ xy: line.xy, kind: type, gallery: line.gallery, h: line.h });
                     lines.push(line);

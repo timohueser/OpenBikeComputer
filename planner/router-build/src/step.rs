@@ -238,7 +238,8 @@ pub fn ways(request: &Request) -> Result<(), String> {
 ///
 /// - `routing/`: `overlays.sqlite` and `route-catalog.json`;
 /// - `cells/`: the objects, `package.json` and `directory.bin` of the package (`cells::write`);
-/// - `routes/<cell>.json`: the routes of each grid cell of [`grid::cells_in`];
+/// - `routes/<activity>/<cell>.json`: the routes of each of [`grid::ACTIVITIES`] in each grid cell of
+///   [`grid::cells_in`];
 /// - `routes/trails/<cell>.json`: the far file of each such cell at `grid::TRAIL_ZOOM`;
 /// - `routes/long/<id>.json`: the record of each trail.
 ///
@@ -309,6 +310,9 @@ pub fn step(request: &Request) -> Result<(), String> {
         });
         sizes.collect()
     };
+    for (activity, _) in grid::ACTIVITIES {
+        fs::create_dir_all(routes.join(activity)).map_err(|e| e.to_string())?;
+    }
     files(&routes, grid::route_tiles(&catalog, &ids)?.into_iter().collect())?;
     let far_cells = grid::cells_in(bounds, &areas, grid::TRAIL_ZOOM);
     let far_ids: Vec<&str> = far_cells.iter().map(|(id, _)| id.as_str()).collect();
@@ -390,7 +394,7 @@ pub fn cells_step(request: &Request) -> Result<(), String> {
 struct Catalog {
     /// Each record with a line once, by id.
     routes: Vec<Route>,
-    /// The ids of the records of each cell file.
+    /// The ids of the records of each cell, of every activity.
     cells: BTreeMap<String, Vec<i64>>,
     /// The size of each cell file.
     bytes: Vec<usize>,
@@ -399,7 +403,7 @@ struct Catalog {
     ungraded: usize,
 }
 
-/// The catalog of the files `routes/<cell>.json` of the routing layer `files` for each of
+/// The catalog of the files `routes/<activity>/<cell>.json` of the routing layer `files` for each of
 /// `cells`. The far files and the trail record files do not count.
 fn catalog(files: &BTreeMap<String, PathBuf>, cells: impl IntoIterator<Item = String>) -> Result<Catalog, String> {
     let cells = cells.into_iter().map(|id| (id, Vec::new())).collect();
@@ -407,7 +411,8 @@ fn catalog(files: &BTreeMap<String, PathBuf>, cells: impl IntoIterator<Item = St
     let mut routes = BTreeMap::new();
     for (path, object) in files {
         let name = path.strip_prefix("routes/").and_then(|name| name.strip_suffix(".json"));
-        let Some(ids) = name.and_then(|name| catalog.cells.get_mut(name)) else { continue };
+        let cell = name.and_then(|name| name.split_once('/')).map(|(_, cell)| cell);
+        let Some(ids) = cell.and_then(|cell| catalog.cells.get_mut(cell)) else { continue };
         let bytes = fs::read(object).map_err(|e| format!("{path}: {e}"))?;
         catalog.bytes.push(bytes.len());
         let file: Value = serde_json::from_slice(&bytes).map_err(|e| format!("{path}: {e}"))?;
@@ -509,8 +514,9 @@ mod tests {
         // Record 2 is a long route: it has no line. The far file and the trail record file are no
         // cell files.
         let files = [
-            ("routes/9-1-1.json", json!({"format": 1, "routes": [route(1), {"id": 2, "kind": "hiking"}]})),
-            ("routes/9-1-2.json", json!({"format": 1, "routes": [route(1)]})),
+            ("routes/hiking/9-1-1.json", json!({"format": 1, "routes": [route(1), {"id": 2, "kind": "hiking"}]})),
+            ("routes/hiking/9-1-2.json", json!({"format": 1, "routes": [route(1)]})),
+            ("routes/mtb/9-1-2.json", json!({"format": 1, "routes": [{"id": 5, "kind": "mtb"}]})),
             ("routes/trails/7-0-0.json", json!({"format": 1, "routes": [route(3)]})),
             ("routes/long/4.json", json!({"format": 1, "routes": [route(4)]})),
         ];
@@ -522,8 +528,9 @@ mod tests {
         let catalog = catalog(&layer, ["9-1-1", "9-1-2", "9-1-3"].map(String::from)).unwrap();
         fs::remove_dir_all(dir).unwrap();
         assert_eq!(catalog.routes.iter().map(|route| route.id).collect::<Vec<_>>(), [1]);
-        let cells = BTreeMap::from([("9-1-1".into(), vec![1, 2]), ("9-1-2".into(), vec![1]), ("9-1-3".into(), vec![])]);
+        let cells =
+            BTreeMap::from([("9-1-1".into(), vec![1, 2]), ("9-1-2".into(), vec![1, 5]), ("9-1-3".into(), vec![])]);
         assert_eq!(catalog.cells, cells);
-        assert_eq!((catalog.bytes.len(), catalog.hiking, catalog.ungraded), (2, 1, 1));
+        assert_eq!((catalog.bytes.len(), catalog.hiking, catalog.ungraded), (3, 1, 1));
     }
 }

@@ -15,7 +15,7 @@ class PublicMetadata(unittest.TestCase):
         files = {"maps/tiles/basemap/9-268-180.pmtiles": item(1), "maps/tiles/basemap/10-537-361.pmtiles": item(2),
                  "maps/tiles/basemap/11-1072-720.pmtiles": item(3), "maps/tiles/terrain/13/10-536-360.pmtiles": item(4),
                  "maps/tiles/basemap/8-134-90.pmtiles": item(5), "maps/tiles/basemap/3-4-2.pmtiles": item(6),
-                 "routes/tiles/9-268-178.json": item(7), "maps/basemap.json": item(8),
+                 "routes/tiles/hiking/9-268-178.json": item(7), "maps/basemap.json": item(8),
                  "maps/assets/fonts/Noto Sans Regular/0-255.pbf": item(9), "search/pois/central.sqlite": item(10),
                  "routes/tiles/trails/7-66-45.json": item(11), "routes/tiles/long/123.json": item(12)}
         public = runtime.public_metadata(files)
@@ -28,7 +28,7 @@ class PublicMetadata(unittest.TestCase):
             "public/maps/tiles/terrain/13/7-67-45.json": {"10-536-360.pmtiles": pointer(4)},
             "public/maps/tiles/basemap/5-16-11.json": {"8-134-90.pmtiles": pointer(5)},
             "public/maps/tiles/basemap/0-0-0.json": {"3-4-2.pmtiles": pointer(6)},
-            "public/routes/tiles/5-16-11.json": {"9-268-178.json": pointer(7)},
+            "public/routes/tiles/hiking/5-16-11.json": {"9-268-178.json": pointer(7)},
             "public/maps/basemap.json.json": pointer(8),
             "public/maps/assets/fonts/Noto Sans Regular/0-255.pbf.json": pointer(9),
             "public/routes/tiles/trails/3-4-2.json": {"7-66-45.json": pointer(11)},

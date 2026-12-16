@@ -34,9 +34,8 @@ vi.mock('maplibre-gl', () => ({
 }));
 vi.mock('../../lib/planner/map-setup', () => ({
     ClosedAttribution: class {}, styleConfig: {}, useMapProtocols() {},
-    terrain: { acquire: () => ({ relief: () => ({}), release() {} }) },
 }));
-vi.mock('../../lib/planner/map-terrain', () => ({ terrainRetry: () => () => false }));
+vi.mock('../../lib/planner/map-terrain', () => ({ showRelief() {}, terrainRetry: () => () => false }));
 vi.mock('../../lib/planner/map-style', () => ({ basemapStyle: () => ({}) }));
 // The test canvas lacks a drawing context.
 vi.mock('./start', async original => ({ ...await original<typeof import('./start')>(), chevronImage: () => ({}) }));

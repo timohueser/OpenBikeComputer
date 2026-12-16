@@ -551,7 +551,7 @@ pub fn outline_border(a: (&[u32], CellKey), b: (&[u32], CellKey)) -> (u64, [Vec<
                     .min_by_key(|s| (s[0] - g[0]).pow(2) + (s[1] - g[1]).pow(2))
                     .unwrap_or([0, 0]);
                 let name = [i64::from(host[7]), near[0], near[1]];
-                (g, [e[3] >> 16, e[4], e[5], e[6], e[7], e[8] & 0xffff, e[9] & 0xffff, e[8] >> 16], name)
+                (g, [e[3] >> 16, e[4], e[5], e[6], e[7], e[8] & 0xffff, e[9], e[8] >> 16], name)
             })
             .collect()
     };

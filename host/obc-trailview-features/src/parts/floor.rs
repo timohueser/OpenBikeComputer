@@ -199,8 +199,8 @@ fn overs(lines: &[(Vec<[f64; 2]>, f64)], input: &Input) -> Vec<Over> {
     let sections = &PlanRules::embedded().sections;
     let index = Boxes::new(&lines.iter().map(|(ps, reach)| grown(ps, *reach)).collect::<Vec<_>>());
     let mut out = Vec::new();
-    for (w, (kind, tags, parts)) in input.ways.iter().enumerate() {
-        if *kind == "gallery" || *kind == "tunnel" {
+    for &(kind, tags, parts) in &input.ways {
+        if kind == "gallery" || kind == "tunnel" {
             continue;
         }
         let outer = input.widths.way(kind, tags, false).outer_m();
@@ -212,7 +212,7 @@ fn overs(lines: &[(Vec<[f64; 2]>, f64)], input: &Input) -> Vec<Over> {
             out.push(Over {
                 points: curve.points,
                 z: curve.z.unwrap(),
-                depth: input.decks.get(&w).copied().unwrap_or(input.rules.bake.slab_m),
+                depth: tags.get("deck").and_then(|s| s.parse().ok()).unwrap_or(input.rules.bake.slab_m),
                 outer,
                 band: sections.way(kind, tags, false).snap_height_m,
                 room: None,

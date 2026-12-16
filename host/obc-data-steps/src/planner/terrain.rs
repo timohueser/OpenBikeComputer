@@ -245,6 +245,7 @@ mod tests {
         let areas = [[8.43, 46.49, 8.44, 46.51], [14.5, 46.49, 14.6, 46.51]];
         let bounds = [8.43, 46.49, 14.6, 46.51];
         let mut steps = split(step(bounds, &areas, vec![], None), bounds, &areas, None);
+        super::super::relief::append(&mut steps, bounds, &areas);
         // Supply the overview's files as fixture bytes. The engine computes the real step keys.
         steps[0].inputs.clear();
         let file = |path: String, bytes: &[u8]| {
@@ -258,7 +259,13 @@ mod tests {
                 let Some(build) = plan.builds().find(|b| b.step == step.name) else { continue };
                 work.push(step.name.clone());
                 let key = build.key.clone().unwrap();
-                let mut files = vec![file(step.outputs[0].clone(), key.as_bytes())];
+                let mut files = if step.name.ends_with("/grid") {
+                    vec![file("index.json".into(), key.as_bytes())]
+                } else if step.name.starts_with("planner/relief/packs/") {
+                    step.outputs.iter().map(|kind| file(format!("{kind}/index.json"), key.as_bytes())).collect()
+                } else {
+                    vec![file(step.outputs[0].clone(), key.as_bytes())]
+                };
                 if step.name == "planner/terrain" {
                     for id in ["66-45", "67-45", "69-45"] {
                         let data = if id == "69-45" { b"east".as_slice() } else { edge };
@@ -289,7 +296,11 @@ mod tests {
                 "planner/terrain/packs/66-45",
                 "planner/terrain/packs/67-45",
                 "planner/terrain/packs/overview",
-                "planner/terrain/grid"
+                "planner/terrain/grid",
+                "planner/relief/packs/66-45",
+                "planner/relief/packs/67-45",
+                "planner/relief/shade/grid",
+                "planner/relief/contours/grid"
             ]
         );
     }

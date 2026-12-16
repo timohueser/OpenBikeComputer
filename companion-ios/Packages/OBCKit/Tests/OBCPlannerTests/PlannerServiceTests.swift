@@ -222,7 +222,7 @@ struct PlannerServiceTests {
             let host = URL(string: "https://planner.test/\(id)")!
             return PlannerRelease(id: String(repeating: id, count: 64), region: "test", bounds: [7, 47, 9, 49], basemap: host, places: host,
                                   glyphs: "", sprites: "", terrain: "", terrain_attribution: "", search: host, routing: host,
-                                  manifest: host, overlays: host, routes: "https://planner.test/\(id)/{cell}.json")
+                                  manifest: host, overlays: host, routes: "https://planner.test/\(id)/{activity}/{cell}.json")
         }
         let next = release("b"), reads = Bodies()
         let transport: RouteCatalog.Transport = { request in
@@ -232,8 +232,8 @@ struct PlannerServiceTests {
         let active: @Sendable () async throws -> PlannerRelease = { await reads.append(Data()); return next }
         let made = RouteCatalog(release: release("a"), transport: transport, active: active)
         let catalog = try #require(made)
-        async let first = catalog.loadCell("9-267-178")
-        async let second = catalog.loadCell("9-268-178")
+        async let first = catalog.loadCell("9-267-178", .hiking)
+        async let second = catalog.loadCell("9-268-178", .hiking)
         let counts = try await [first?.count, second?.count]
         let readCount = await reads.values.count
         #expect(counts == [0, 0])

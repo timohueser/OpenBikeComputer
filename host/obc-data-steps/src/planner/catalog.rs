@@ -102,10 +102,15 @@ pub fn pointer(request: &Request) -> Result<(), String> {
         "basemap": format!("{tiles}/basemap.json"), "places": format!("{tiles}/places.json"),
         "overlays": format!("{tiles}/overlays.json"), "terrain": format!("{tiles}/terrain/{{z}}/{{x}}/{{y}}.webp"),
         "glyphs": format!("{tiles}/maps/assets/fonts/{{fontstack}}/{{range}}.pbf"),
-        "sprites": format!("{tiles}/maps/assets/sprites/v4"), "routes": format!("{tiles}/routes/tiles/{{cell}}.json"),
+        "sprites": format!("{tiles}/maps/assets/sprites/v4"), "routes": format!("{tiles}/routes/tiles/{{activity}}/{{cell}}.json"),
         "attribution": document["attribution"], "landcover_attribution": document["landcover_attribution"],
         "terrain_attribution": document["terrain_attribution"], "layers": layers,
     });
+    for (kind, extension) in [("shade", "webp"), ("contours", "mvt")] {
+        if files.contains_key(&format!("maps/{kind}.json")) {
+            active[kind] = json!(format!("{tiles}/{kind}/{{z}}/{{x}}/{{y}}.{extension}"));
+        }
+    }
     if files.contains_key("trailview/rules.json") {
         active["trailview_rules"] = json!(format!("{tiles}/trailview/rules.json"));
     }

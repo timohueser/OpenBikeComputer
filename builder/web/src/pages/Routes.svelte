@@ -10,7 +10,7 @@
     import { keepInHistory } from '../lib/keep-in-history.svelte';
     import { unfold } from '../lib/ui/motion';
     import { groups } from '../lib/library/groups';
-    import type { Bike, LibraryState, RideRecord, RouteRecord } from '../lib/library/records';
+    import type { Bike, LibraryState, RideRecord, RouteListing } from '../lib/library/records';
     import { yearTotals } from '../lib/library/statistics';
     import type { Library } from '../lib/library/store';
     import { trips } from '../lib/library/trips';
@@ -21,37 +21,43 @@
     import Chips from './routes/Chips.svelte';
     import ListAndMap from './routes/ListAndMap.svelte';
     import RouteRow from './routes/RouteRow.svelte';
-    import { readSearch, results, rideItem, routeItem, type Box, type Chips as ChipValues, type Item, type Naming, type RideItem } from './routes/filter';
+    import { readSearch, results, rideItem, routeItem, type Box, type Chips as ChipValues, type Item, type RideItem } from './routes/filter';
     import { deleted as handed, fresh, newFirst } from './routes/fresh.svelte';
     import { dayText, rideRows, rowBike, tripDates, type Row } from './routes/rows';
     import SelectedCard from './routes/SelectedCard.svelte';
     import Statistics from './routes/Statistics.svelte';
+    import WindowedList from './routes/WindowedList.svelte';
     import { deviceState, type DeviceState } from './routes/state';
+    import type { Place } from './routes/window';
 
     let { library }: { library: Library; active: boolean } = $props();
 
     /** A page that sends the rider here can give the search to start with. */
-    const search = () => history.state?.search as { chips?: ChipValues; text?: string } | undefined;
+    const search = () => history.state?.search as { chips?: ChipValues; text?: string; place?: Place } | undefined;
     const READ_AFTER_MS = 200;
     const BADGES: Record<DeviceState, string> = { waiting: 'Waits', sent: 'On the device', changed: 'Changed' };
     const KEYS = { planned: ['bike', 'place', 'length', 'climb', 'days'], ridden: ['place', 'year', 'bike', 'length'] } as const;
 
-    let records = $state.raw<RouteRecord[]>(), rides = $state.raw<RideRecord[]>(), apart = $state.raw<string[]>([]);
+    let records = $state.raw<RouteListing[]>(), rides = $state.raw<RideRecord[]>(), rideCount = $state<number>();
     let waiting = $state.raw<LibraryState['waiting']>(), sent = $state.raw<LibraryState['sent']>();
-    let naming = $state.raw<Naming>(), failure = $state('');
+    let failure = $state('');
     let chips = $state<ChipValues>(search()?.chips ?? {}), text = $state(search()?.text ?? '');
     let onlyView = $state(false), view = $state.raw<Box>(), selected = $state<string>(), fit = $state(0), adding = $state(false), statistics = $state(false);
     /** The ride groups by ride key, once `groups` ends; until then each ride is its own group. */
-    let grouped = $state.raw(new Map<string, string>()), opened = $state<string>();
+    let grouped = $state.raw(new Map<string, string>()), grouping = $state(false), opened = $state<string>();
     /** The route or the ride that the rider deleted on its page, for the line over the list that puts it back. The next
      * change of the library or of the tab ends the line, and so does leaving the page. */
     let deleted = $state.raw(handed.entry);
     handed.entry = undefined;
+    /** The list of the open tab, which draws only the rows near its view: `show` brings a row and gives it. */
+    let rowList = $state<{ show: (key: string, top?: number) => Promise<HTMLElement | undefined> }>();
+    /** Where the list is, and where the rider left it in this entry of the history. */
+    let place = $state.raw<Place>(), start = $state.raw(search()?.place);
     const lineId = $props.id();
 
     /** The view of the address. The page keeps it while the address goes to another page. */
     let ridden = $state(router.id === 'recorded');
-    const routeItems = $derived(records?.map(record => routeItem(record, naming)) ?? []);
+    const routeItems = $derived(records?.map(routeItem) ?? []);
     const rideItems = $derived(rides?.map(rideItem) ?? []);
     const items: Item[] = $derived(ridden ? rideItems : routeItems);
     const shown = $derived(newFirst(results(items, chips, text, onlyView ? view : undefined), item => fresh.has(item.id)));
@@ -68,7 +74,8 @@
     const listRows: Row[] = $derived(group ? group.rides.map(ride => ({ kind: 'ride', id: ride.id, name: ride.name, rides: [ride], at: ride.at }))
         : ridden ? rows : []);
     const mapShown = $derived(ridden ? listRows.flatMap(row => row.rides) : shown);
-    const chosenRow = $derived(listRows.find(row => `${row.kind}:${row.id}` === selected));
+    const rowKey = (row: Row) => `${row.kind}:${row.id}`;
+    const chosenRow = $derived(listRows.find(row => rowKey(row) === selected));
     const chosen = $derived(ridden ? chosenRow?.rides[0] : shown.find(item => item.id === selected));
     const states = $derived(new Map(records?.map(record => [record.id, deviceState(record, waiting, sent)])));
     const times = $derived([...grouped.values()].reduce((counts, id) => counts.set(id, (counts.get(id) ?? 0) + 1), new Map<string, number>()));
@@ -99,30 +106,74 @@
     $effect(() => {
         const next = router.id === 'recorded';
         if (router.route !== 'routes' || next === untrack(() => ridden)) return;
+        reading?.abort();
         ridden = next;
-        untrack(() => { [chips, text, selected, opened, deleted] = [search()?.chips ?? {}, search()?.text ?? '', undefined, undefined, undefined]; });
+        untrack(() => { [chips, text, place, start, selected, opened, deleted] = [search()?.chips ?? {}, search()?.text ?? '', undefined, search()?.place, undefined, undefined, undefined]; });
     });
 
-    // The groups need the rides and the routes; the list shows before they end.
-    let grouping = 0;
+    // Back from another page brings the search and the place of the list again.
+    const keep = keepInHistory('search', () => ({ chips, text, place }));
+
+    const failed = (reason: unknown) => { failure = reason instanceof Error ? reason.message : String(reason); };
+    // Only the recorded list and the run count on a selected plan need the tracks.
+    const needRides = $derived(rideCount !== undefined && (ridden || (!!chosen?.summary && rideCount > 0)));
+    let rideVersion = $state(0), apartVersion = $state(0);
+    let readingRides: Promise<void> | undefined;
     $effect(() => {
-        if (!rides || !records) return;
-        const run = ++grouping;
-        groups(rides, records, apart).then(next => { if (run === grouping) grouped = next; },
-            reason => { failure = reason instanceof Error ? reason.message : String(reason); });
+        if (!needRides) {
+            rides = undefined;
+            readingRides = undefined;
+            return;
+        }
+        void rideVersion;
+        let live = true;
+        readingRides = library.rides().then(next => {
+            if (live) rides = next;
+        }, reason => { if (live) failed(reason); });
+        return () => { live = false; };
     });
 
-    // Back from another page brings the search again.
-    const keep = keepInHistory('search', () => ({ chips, text }));
+    // Keep an open group in place while recalculating it. Device state and filters don't affect membership.
+    $effect(() => {
+        const tracks = rides, plans = records;
+        if (!tracks || !plans) {
+            grouped = new Map();
+            grouping = false;
+            return;
+        }
+        void apartVersion;
+        grouping = true;
+        const abort = new AbortController();
+        library.state('apart').then(apart => groups(tracks, plans, apart, abort.signal)).then(next => {
+            if (!abort.signal.aborted) { grouped = next; grouping = false; }
+        }, reason => { if (!abort.signal.aborted) failed(reason); });
+        return () => abort.abort();
+    });
+    // Back brings the list to the place where the rider left it, once the list has all its rows, unless the rider
+    // scrolled it by then. This effect comes after the one that finds the groups: `grouping` is of the tracks read.
+    $effect(() => {
+        if (!start || !rowList || (ridden && (!rides || !records || grouping))) return;
+        const { key, top } = start;
+        start = undefined;
+        if (!untrack(() => place)) void rowList.show(key, top);
+    });
 
+    let revision = 0, routesChanged = true, ridesChanged = true, apartChanged = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     async function load() {
+        clearTimeout(timer);
+        const run = ++revision;
         try {
-            let taken;
-            [records, rides, taken, waiting, sent] = await Promise.all([library.routes(), library.rides(), library.state('apart'),
-                library.state('waiting'), library.state('sent')]);
-            apart = taken ?? [];
+            const [list, count, ids, copies] = await Promise.all([routesChanged ? library.routeList() : undefined,
+                ridesChanged ? library.rideCount() : undefined, library.state('waiting'), library.state('sent')]);
+            if (run !== revision) return;
+            if (list) records = list.routes;
+            if (count !== undefined) { rideCount = count; rideVersion++; }
+            if (apartChanged) apartVersion++;
+            routesChanged = ridesChanged = apartChanged = false;
+            [waiting, sent] = [ids, copies];
         } catch (reason) {
-            failure = reason instanceof Error ? reason.message : String(reason);
+            if (run === revision) failed(reason);
         }
     }
 
@@ -130,20 +181,19 @@
         // The key "Delete" went with the page of the ride.
         if (deleted) document.querySelector<HTMLElement>('.list .deleted button')?.focus();
         void load();
-        // The planner modules wait for the map catalogue, so the list shows before the titles of plans with no name.
-        Promise.all([import('../lib/planner/library'), import('../lib/planner/editor')])
-            .then(([{ isPlan }, { planTitle }]) => { naming = { isPlan, planTitle }; },
-                reason => { failure = reason instanceof Error ? reason.message : String(reason); });
-        let timer: ReturnType<typeof setTimeout> | undefined;
         const stop = library.onChange((store, key) => {
-            if (store !== 'routes' && store !== 'rides' && !(store === 'state' && ['waiting', 'sent', 'apart'].includes(key))) return;
+            if (store === 'routes') routesChanged = true;
+            else if (store === 'rides') ridesChanged = true;
+            else if (store === 'state' && key === 'apart') apartChanged = true;
+            else if (store !== 'state' || !['waiting', 'sent'].includes(key)) return;
+            revision++;
             const had = !restoring && document.activeElement?.closest('.deleted');
             deleted = undefined;
             if (had) focusList();
             clearTimeout(timer);
             timer = setTimeout(load, READ_AFTER_MS);
-        });
-        return () => { stop(); clearTimeout(timer); reading?.abort(); };
+        }, true);
+        return () => { revision++; stop(); clearTimeout(timer); reading?.abort(); };
     });
 
     /** Enter turns a place that the text names into a chip. */
@@ -177,6 +227,8 @@
         try {
             await undo();
             await load();
+            await tick();
+            await readingRides;
         } catch (reason) {
             failure = reason instanceof Error ? reason.message : String(reason);
             return;
@@ -184,21 +236,20 @@
             restoring = false;
         }
         await tick();
-        const line = ridden ? rowOf(key)?.rides[0].id : key;
-        focusList(line ? document.querySelector<HTMLElement>(`.list .row[data-line="${CSS.escape(line)}"]`) : null);
+        const row = rowOf(key), shownKey = ridden ? row && rowKey(row) : key;
+        focusList(shownKey ? (await rowList?.show(shownKey))?.querySelector<HTMLElement>('.row') : null);
     }
 
     /** A click on a line selects its route, or the row that holds the ride. */
     function select(id: string | undefined) {
         const row = rowOf(id);
-        selected = row ? `${row.kind}:${row.id}` : ridden ? undefined : id;
+        selected = row ? rowKey(row) : ridden ? undefined : id;
     }
 
     /** The row of a trip is in the list only with no search and no open group. The list then scrolls to the row. */
-    async function showTrip(id: string) {
+    function showTrip(id: string) {
         [chips, text, onlyView, opened, selected] = [{}, '', false, undefined, `trip:${id}`];
-        await tick();
-        document.querySelector(`.list li[data-id="${CSS.escape(selected!)}"]`)?.scrollIntoView({ block: 'nearest' });
+        void rowList?.show(selected);
     }
 
     /** The figures, the tags, the date of a ride row, and the room of the button that opens a group. */
@@ -223,7 +274,7 @@
     card={chosen ? selectedCard : undefined}>
     {#snippet tabs()}
         <Tabs title label="Planned or recorded" value={ridden ? 'ridden' : 'planned'}
-            options={[{ value: 'planned', label: 'Planned', count: records?.length }, { value: 'ridden', label: 'Recorded', count: rides?.length }]}
+            options={[{ value: 'planned', label: 'Planned', count: records?.length }, { value: 'ridden', label: 'Recorded', count: rides?.length ?? rideCount }]}
             onChange={next => { keep(); location.hash = next === 'ridden' ? RECORDED : ROUTES.routes; }} />
     {/snippet}
     {#snippet actions(small: boolean)}
@@ -258,41 +309,35 @@
                     · {group.name} · {count(group.rides.length, 'track')}
                 </p>
             {/if}
-            <ul>
-                {#if ridden}
-                    {#each listRows as row (`${row.kind}:${row.id}`)}
+            {#if ridden}
+                <WindowedList bind:this={rowList} bind:place rows={listRows} keyOf={rowKey} current={selected} empty="No track matches. Remove a chip or change the text.">
+                    {#snippet row(row: Row)}
                         {@const first = row.rides[0]}
-                        {@const key = `${row.kind}:${row.id}`}
-                        <li data-id={key}>
-                            <RouteRow name={row.name} {...bike(rowBike(row))} current={key === selected} line={first.id} fresh={isNew(row)}
-                                onclick={() => selected = key} {...rideLine(row)}>
-                                {#snippet picture()}<Cover {library} id={first.id} />{/snippet}
-                            </RouteRow>
-                            {#if row.kind === 'group'}
-                                <button type="button" class="open" onclick={() => { opened = row.id; selected = undefined; }}>{count(row.rides.length, 'track')} ›</button>
-                            {/if}
-                        </li>
-                    {:else}
-                        <li class="note">No track matches. Remove a chip or change the text.</li>
-                    {/each}
-                {:else}
-                    {#each shown as item (item.id)}
+                        {@const key = rowKey(row)}
+                        <RouteRow name={row.name} {...bike(rowBike(row))} current={key === selected} line={first.id} fresh={isNew(row)}
+                            onclick={() => selected = key} {...rideLine(row)}>
+                            {#snippet picture()}<Cover {library} id={first.id} />{/snippet}
+                        </RouteRow>
+                        {#if row.kind === 'group'}
+                            <button type="button" class="open" onclick={() => { opened = row.id; selected = undefined; }}>{count(row.rides.length, 'track')} ›</button>
+                        {/if}
+                    {/snippet}
+                </WindowedList>
+            {:else}
+                <WindowedList bind:this={rowList} bind:place rows={shown} keyOf={item => item.id} current={selected} empty="No route matches. Remove a chip or change the text.">
+                    {#snippet row(item: Item)}
                         {@const state = states.get(item.id)}
                         {@const summary = item.kind === 'route' && item.summary}
-                        <li>
-                            <RouteRow name={item.name} {...bike(item.summary?.bike)} current={item.id === selected} line={item.id} fresh={fresh.has(item.id)}
-                                onclick={() => selected = item.id}
-                                figures={summary ? [{ text: formatDistance(summary.lengthM) }, { text: formatHeight(summary.climbM), climb: true }] : undefined}
-                                tags={summary && summary.days > 1 ? [`${summary.days} days`] : []} date={dayText(item.at)}
-                                badge={state && { text: BADGES[state], kind: state }}>
-                                {#snippet picture()}{#if item.summary}<Cover {library} id={item.id} />{/if}{/snippet}
-                            </RouteRow>
-                        </li>
-                    {:else}
-                        <li class="note">No route matches. Remove a chip or change the text.</li>
-                    {/each}
-                {/if}
-            </ul>
+                        <RouteRow name={item.name} {...bike(item.summary?.bike)} current={item.id === selected} line={item.id} fresh={fresh.has(item.id)}
+                            onclick={() => selected = item.id}
+                            figures={summary ? [{ text: formatDistance(summary.lengthM) }, { text: formatHeight(summary.climbM), climb: true }] : undefined}
+                            tags={summary && summary.days > 1 ? [`${summary.days} days`] : []} date={dayText(item.at)}
+                            badge={state && { text: BADGES[state], kind: state }}>
+                            {#snippet picture()}{#if item.summary}<Cover {library} id={item.id} />{/if}{/snippet}
+                        </RouteRow>
+                    {/snippet}
+                </WindowedList>
+            {/if}
             <div class="foot">
                 <span>{shown.length === items.length ? count(items.length, noun) : `${shown.length.toLocaleString('en')} of ${count(items.length, noun)}`}</span>
                 <span class="switch"><Switch bind:checked={onlyView} label="Only in this map view" /></span>
@@ -309,7 +354,7 @@
 
 {#snippet selectedCard(refocus: () => void)}
     <SelectedCard {library} item={chosen!} row={chosenRow} device={states.get(chosen!.id)} inGroup={!!group} bind:credits={cardCredits}
-        runs={ridden ? 0 : times.get(chosen!.id)}
+        runs={!ridden && !grouping ? times.get(chosen!.id) : undefined}
         route={chosenRow?.kind === 'group' && records?.some(record => record.id === chosenRow.id) ? chosenRow.id : undefined}
         onclose={() => { refocus(); selected = undefined; }} />
 {/snippet}
@@ -365,21 +410,6 @@
     .group .obc-key {
         margin-left: -6px;
         color: var(--ink);
-    }
-    /* The rows reach 10 px past the column, so the light of a row has room around its picture. */
-    ul {
-        flex: 1;
-        min-height: 0;
-        margin: 0 -10px;
-        padding: 0;
-        overflow: auto;
-        list-style: none;
-    }
-    li {
-        position: relative;
-    }
-    li.note {
-        padding: 10px;
     }
     /* The button that opens a group lies on its row, over a column of the row with the same text, padding and font size. */
     .open {
@@ -437,10 +467,5 @@
     }
     .totals strong {
         color: var(--ink);
-    }
-    @media (max-width: 760px) {
-        ul {
-            max-height: 60vh;
-        }
     }
 </style>

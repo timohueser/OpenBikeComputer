@@ -125,6 +125,14 @@ export const kinds: Record<BikeType, CatalogRecord['kind'][]> = {
     hiking: ['hiking', 'foot'], mtb: ['mtb'], road: ['bicycle'], gravel: ['bicycle'], touring: ['bicycle'],
 };
 
+/** The folders of the cell files (`specs/route-catalog.md`, "Files"). */
+export const ACTIVITIES = ['hiking', 'bicycle', 'mtb'] as const;
+export type Activity = typeof ACTIVITIES[number];
+/** The folder of the routes of `kind`. */
+export const activityOf = (kind: CatalogRecord['kind']): Activity => kind === 'foot' ? 'hiking' : kind;
+/** The folder of the routes that `bike` rides. */
+export const bikeActivity = (bike: BikeType): Activity => activityOf(kinds[bike][0]);
+
 /** The distinct credits of `records`, in their order. A long route joins the credits of its parts with `; `. */
 export const recordCredits = (records: { credit?: string }[]) =>
     [...new Set(records.flatMap(record => record.credit?.split('; ').filter(Boolean) ?? []))];

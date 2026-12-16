@@ -3,12 +3,12 @@
     import * as maplibregl from "maplibre-gl";
     import type { GeoJSONSource } from "maplibre-gl";
     import type { Feature, FeatureCollection, LineString, Polygon } from "geojson";
-    import { ClosedAttribution, markerIcon, styleConfig, terrain, useMapProtocols } from "../../lib/planner/map-setup";
+    import { ClosedAttribution, markerIcon, styleConfig, useMapProtocols } from "../../lib/planner/map-setup";
     import { config } from "../../lib/planner/map-data";
     import { regionPlace } from "../../lib/planner/config";
-    import { terrainRetry } from "../../lib/planner/map-terrain";
+    import { showRelief, terrainRetry } from "../../lib/planner/map-terrain";
     import "maplibre-gl/dist/maplibre-gl.css";
-    import { firstSymbol, mapStyle, PLANNER_LINES, type Relief } from "../../lib/planner/map-style";
+    import { firstSymbol, mapStyle, PLANNER_LINES } from "../../lib/planner/map-style";
     import { mapIcon } from "../../lib/planner/map-icons";
     import { placeCategories, type PlaceCategory } from "../../lib/planner/poi-kinds";
     import { poiPlace } from "../../lib/planner/place-index";
@@ -32,7 +32,7 @@
 
     let {
         segments = [], gaps = [], coordinates = [], highlightedLines = [], surfaceHighlight = false, points = [], action, selectedId = null, hoveredId = null, callout = null,
-        drawing = null, highlightedPlaceIds = [], theme = "light", contours = true, slopeAngle = false, wayLayer = null, pickMode = false,
+        drawing = null, highlightedPlaceIds = [], theme = "light", active = true, contours = true, slopeAngle = false, wayLayer = null, pickMode = false,
         routing = false, draw = false,
         showRoute = true, hoverProgress = null,
         placeKinds = [], highlightedKind = null, mapOverlays = { network: 'none', access: false }, accessMode = 'cycling', routingPackage, dataLayer, bottomInset = 0, bottomKept = 0,
@@ -55,7 +55,7 @@
         /** The next new line draws itself from the start to the finish; otherwise it takes the place of the earlier one. */
         draw?: boolean;
         /** While picking, any map click places the overnight; the line takes no edits. */
-        pickMode?: boolean; showRoute?: boolean; theme?: "light" | "dark"; contours?: boolean; slopeAngle?: boolean;
+        pickMode?: boolean; showRoute?: boolean; theme?: "light" | "dark"; active?: boolean; contours?: boolean; slopeAngle?: boolean;
         /** The layer of the ways that the map draws; the trail grade follows the travel mode. */
         wayLayer?: WayLayer | null;
         /** The kinds of places that the map draws, and the one of them that it highlights. */
@@ -143,7 +143,6 @@
     let madePins = $state.raw<Pin[]>([]);
     let draggingPin = $state(false);
     let calloutPopup: MapCallout | undefined;
-    let relief: Relief;
     let appliedTheme: "light" | "dark";
     let fittedInitialRoute = false;
     let dragging = $state(false);
@@ -467,9 +466,7 @@
 
     // A hidden layer leaves its source unused, so MapLibre requests none of its tiles.
     function syncTerrain() {
-        if (!map?.getLayer("relief")) return;
-        for (const id of ["contour-lines", "contour-labels"]) map.setLayoutProperty(id, "visibility", basemapComplete && contours ? "visible" : "none");
-        map.setLayoutProperty("relief", "visibility", basemapComplete ? "visible" : "none");
+        if (map) showRelief(map, active && basemapComplete, contours);
     }
 
     function reportView(event?: { type: string; preserveSearch?: boolean }) {
@@ -594,16 +591,13 @@
     onMount(() => {
         appliedTheme = theme;
         useMapProtocols();
-        const terrainLease = terrain.acquire(maplibregl);
-        // The relief and the contour lines show when the basemap is complete (`syncTerrainAndOverlays`).
-        relief = terrainLease.relief();
         insertDot = new maplibregl.Marker({ element: Object.assign(document.createElement("div"), { className: "planner-insert-dot" }) });
         hoverDot = new maplibregl.Marker({ element: Object.assign(document.createElement("div"), { className: "planner-hover-dot" }) });
         try {
             // `zoomLevelsToOverscale` must stay `undefined`: its default splits the tiles of each vector source past the deepest
             // zoom of the source, and keeps only the source layers that a style layer draws. The route details read a source
             // layer that no style layer draws.
-            map = new maplibregl.Map({ container, center: [8.8, 48.65], zoom: 7, maxBounds: config.bounds, style: mapStyle(theme, styleConfig, relief), attributionControl: false, maxPitch: 0, renderWorldCopies: false, zoomLevelsToOverscale: undefined });
+            map = new maplibregl.Map({ container, center: [8.8, 48.65], zoom: 7, maxBounds: config.bounds, style: mapStyle(theme, styleConfig), attributionControl: false, maxPitch: 0, renderWorldCopies: false, zoomLevelsToOverscale: undefined });
             // The script of the tile pictures moves the map.
             if (import.meta.env.DEV) Object.assign(window, { plannerMap: map });
             // The callout fits clear of the controls column and the bottom strip.
@@ -729,19 +723,18 @@
             calloutPopup?.remove();
             overlayLayer?.destroy();
             map?.remove();
-            terrainLease.release();
         };
     });
 
     $effect(() => {
-        if (!map || !ready || appliedTheme === theme) return;
+        if (!active || !map || !ready || appliedTheme === theme) return;
         appliedTheme = theme;
         ready = false;
         // The new style shows the line as it is: a drawing stops, and the line that comes back is not new.
         cancelAnimationFrame(drawFrame);
         drawFrame = 0;
         waited = false;
-        map.setStyle(mapStyle(theme, styleConfig, relief));
+        map.setStyle(mapStyle(theme, styleConfig));
     });
     $effect(() => {
         coordinates;
@@ -783,20 +776,20 @@
     });
     $effect(() => { void [towns, litStop]; if (ready) untrack(drawTowns); });
     $effect(() => { const stop = overStop; untrack(() => onStopHover?.(stop)); });
-    $effect(() => { contours; if (ready) syncTerrain(); });
+    $effect(() => { if (ready) syncTerrain(); });
     $effect(() => { const options = { ...mapOverlays }; const mode = accessMode; if (ready) { overlaySelection = null; overOverlay = false; overlayLayer?.set(options, mode); } });
     $effect(() => { void showRoute; if (ready) syncRouteVisibility(); });
     function syncDataLayer() {
         if (!map || !dataLayer) return;
-        const { layers, shown, date } = dataLayer;
+        const { layers, date } = dataLayer, shown = active ? dataLayer.shown : undefined;
         // The hidden layers first, so a hidden layer never undoes what the shown one set on shared base layers.
         for (const layer of layers) if (layer !== shown) layer.sync(map, { shown: false, date, theme });
         shown?.sync(map, { shown: true, date, theme });
     }
-    $effect(() => { void [dataLayer?.shown, dataLayer?.date, dataLayer?.shown?.variable?.value]; if (ready) untrack(syncDataLayer); });
+    $effect(() => { void [active, dataLayer?.shown, dataLayer?.date, dataLayer?.shown?.variable?.value]; if (ready) untrack(syncDataLayer); });
     const slope = new SlopeAngle();
     // `ready` runs it again after a change of the theme, which loads a new style without the layer.
-    $effect(() => { const shown = slopeAngle; if (map && ready) slope.sync(map, shown); });
+    $effect(() => { const shown = active && slopeAngle; if (map && ready) slope.sync(map, shown); });
     $effect(() => {
         const shown = wayLayer && { layer: wayLayer, hiking: accessMode === "walking", theme };
         if (map && ready && config.layers.ways) syncWays(map, config.layers.ways, shown);

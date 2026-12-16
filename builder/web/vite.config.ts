@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig, loadEnv } from "vite";
@@ -19,6 +21,15 @@ function checkMode(mode: string): void {
     throw new Error(`unknown --mode "${mode}": expected one of ${Object.keys(PAGES).join(", ")} (or development/test)`);
 }
 
+// The cover needs a hint before the planner downloads the TrailView chunk.
+function shaderVersion(): string {
+    const root = "src/lib/trailview", hash = createHash("sha256");
+    for (const file of readdirSync(root, { recursive: true, encoding: "utf8" }).filter(name => name.endsWith(".wgsl")).sort()) {
+        hash.update(readFileSync(`${root}/${file}`));
+    }
+    return hash.digest("hex").slice(0, 16);
+}
+
 export default defineConfig(({ mode }) => {
     checkMode(mode);
     // A preview config that the planner cannot use fails the build. Without one, the planner reads the live catalogue.
@@ -33,7 +44,10 @@ export default defineConfig(({ mode }) => {
         // The licence notices ride along with the bundle, which is a distribution.
         plugins: [svelte(), thirdPartyLicenses(), stampVersion(), bundleVersions(), modelFiles()],
         // Always a string, so a build without it drops the pretend device of `planner.ts` with its wasm.
-        define: { "import.meta.env.VITE_FAKE_DEVICE": JSON.stringify(process.env.VITE_FAKE_DEVICE ?? "") },
+        define: {
+            "import.meta.env.VITE_FAKE_DEVICE": JSON.stringify(process.env.VITE_FAKE_DEVICE ?? ""),
+            "import.meta.env.VITE_TRAILVIEW_SHADERS": JSON.stringify(shaderVersion()),
+        },
         resolve: {
             // Component tests run through Vitest's SSR transform even when their
             // per-file environment supplies a DOM. Select Svelte's client runtime

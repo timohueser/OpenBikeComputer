@@ -328,7 +328,7 @@ fn fill_fragment(in: VOut) -> ConeOut {
     if (near >= H_BIG * 0.5) {
         discard;
     }
-    fill += h_round_back(k.ln.fill, max(near - k.ln.crest, 0.0));
+    fill += h_round_back(k.ln.fill, max(near - k.ln.crest, 0.0), H.round);
     return ConeOut(fill, s_depth(fill));
 }
 
@@ -362,8 +362,8 @@ fn cut_fragment(in: VOut) -> ConeOut {
     if (near >= H_BIG * 0.5) {
         discard;
     }
-    cut -= h_round_back(k.ln.cut, near);
-    steep -= h_round_back(steepest, near);
+    cut -= h_round_back(k.ln.cut, near, H.round);
+    steep -= h_round_back(steepest, near, select(H_SIDE_UNITS * k.mpu, H.round, (k.ln.rank & H_WALL) != 0u));
     let fill = textureLoad(lower, vec2i(in.pos.xy), 0).x;
     let up = max(cut, min(fill, steep));
     return ConeOut(up, s_depth(up));
