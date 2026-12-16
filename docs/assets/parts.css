@@ -455,7 +455,7 @@ dl.obc-figs {
     inset: 0;
     width: 34%;
     background: var(--amber-deep);
-    animation: obc-busy 1.1s cubic-bezier(0.4, 0, 0.6, 1) infinite alternate;
+    animation: obc-busy 1.1s var(--sway) infinite alternate;
 }
 @keyframes obc-busy {
     from { transform: translateX(-20%); }
@@ -505,7 +505,7 @@ dl.obc-figs {
     }
 }
 
-/* An icon that turns while the device syncs. */
+/* A turning busy indicator. */
 .obc-turning {
     display: inline-grid;
     animation: obc-turn 1.2s linear infinite;

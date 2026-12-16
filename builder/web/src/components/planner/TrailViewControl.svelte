@@ -8,7 +8,7 @@
         /** The next map click opens TrailView. */
         active: boolean;
         /** A click, Enter or Space without a drag. */
-        onActivate: () => void;
+        onActivate: (touch: boolean) => void;
         /** The drop point in the viewport; true when TrailView opens there. */
         onDrop: (x: number, y: number) => boolean;
     } = $props();
@@ -61,7 +61,7 @@
         const over = event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
         if (!drag || over) {
             if (drag) end(true);
-            onActivate();
+            onActivate(event.pointerType === 'touch');
         } else if (drop) {
             end(onDrop(...drop));
         }
@@ -96,7 +96,7 @@
 <!-- A pointer activates on its release (see `up`); a click with detail 0 comes from Enter or Space. -->
 <button type="button" class="obc-key obc-square" bind:this={button} aria-pressed={active} aria-label="Drag onto the map to open TrailView" title="Drag onto the map to open TrailView"
     onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={cancel} onlostpointercapture={cancel}
-    onclick={event => { if (event.detail === 0) onActivate(); }}>
+    onclick={event => { if (event.detail === 0) onActivate(false); }}>
     <Icon name="binoculars" />
 </button>
 {#if drag}

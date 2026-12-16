@@ -508,7 +508,7 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
     let mut lone = vec![false; tubes.len()];
     let mut apart = vec![false; openings.len()];
     let mut pushed = vec![0.0f64; openings.len()];
-    let (rooms, mut decided, placed, not_whole, stands, at_rooms) = loop {
+    let (rooms, mut decided, placed, faults, stands, at_rooms) = loop {
         let moved: Vec<Opening> = (openings.iter().zip(&pushed))
             .map(|(o, &m)| if m > o.shift { o.at(&tubes[o.tube], m) } else { o.clone() })
             .collect();
@@ -543,7 +543,7 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
             }
         }
         if (&lone, &apart, &pushed) == (&before.0, &before.1, &was) {
-            break (rooms, decided, placed, found.not_whole, stands, openings);
+            break (rooms, decided, placed, found, stands, openings);
         }
     };
     if let Value::Object(m) = &mut decided.metrics {
@@ -554,7 +554,10 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
         m.insert("tunnel_ways_without_id".into(), without_id.into());
         m.insert("chains_without_tube".into(), lost.into());
         m.insert("rooms".into(), rooms.metrics.clone());
-        m.insert("joints_not_whole".into(), not_whole.into());
+        m.insert("joints_not_whole".into(), faults.not_whole.into());
+        m.insert("folded_chords".into(), faults.folded.len().into());
+        let places = faults.folded.iter().take(10).map(|&p| lat_lon(p));
+        m.insert("folded_chords_places".into(), places.collect::<Vec<_>>().join("; ").into());
         m.insert("arms_alone".into(), lone.iter().filter(|&&l| l).count().into());
         m.insert("openings_apart".into(), apart.iter().filter(|&&a| a).count().into());
         let moved = (openings.iter().zip(&pushed)).filter(|(o, &p)| p > o.shift).map(|(o, &p)| p - o.shift);
@@ -630,10 +633,11 @@ pub(crate) fn ceil_cm(v: f64) -> f64 {
 type HoleOf = (usize, Option<usize>);
 
 /// The joints that the records would not hold whole: the rooms of lanes whose seam or inside is not whole; the room
-/// and the end of each opening whose head it shares with others; and how many records and chords the builder did not
-/// find whole.
+/// and the end of each opening whose head it shares with others; how many records and chords the builder did not find
+/// whole; and the places of the chords whose rings cross.
 #[derive(Default)]
 struct Faults {
+    folded: Vec<[f64; 2]>,
     rooms: Vec<usize>,
     ends: Vec<(usize, usize)>,
     not_whole: usize,
@@ -845,7 +849,8 @@ fn records(rooms: &rooms::Rooms, openings: &[Opening], decided: &ladder::Decided
     }
     // Read back as the tiles hold them: each hole and chord end of rooms that draw that the builder does not find whole
     // is a fault, at its room's end where it is one.
-    for (f, found) in not_whole(&features, input.tiles) {
+    let mut folded = Vec::new();
+    for (f, found) in not_whole(&features, input.tiles, &mut folded) {
         let holes = &of_feature[f];
         if holes.iter().all(|h| draws[h.0]) {
             faults.not_whole += 1;
@@ -855,6 +860,9 @@ fn records(rooms: &rooms::Rooms, openings: &[Opening], decided: &ladder::Decided
             }
         }
     }
+    folded.sort_unstable();
+    let drawn = folded.into_iter().filter(|&f| draws[of_feature[f][0].0]);
+    faults.folded = drawn.map(|f| features[f].2.points[0]).collect();
     faults.rooms.sort_unstable();
     faults.rooms.dedup();
     let placed = Placed {
@@ -874,12 +882,22 @@ fn records(rooms: &rooms::Rooms, openings: &[Opening], decided: &ladder::Decided
 /// What the builder does not find whole in the part records as the zoom-13 tiles of the region hold them, each tile
 /// with its buffer: per record that it does not find whole in the tile that owns its point, whether it finds each of
 /// its holes there, and per chord that does not close in the tile that owns its `a`, whether each of its ends closes
-/// there; by feature.
-pub(crate) fn not_whole(features: &[(&'static str, Tags, Part)], region: &Tiles) -> Vec<(usize, Vec<bool>)> {
+/// there; by feature. `folded` receives the feature of each crossing pair of rings.
+pub(crate) fn not_whole(
+    features: &[(&'static str, Tags, Part)],
+    region: &Tiles,
+    folded: &mut Vec<usize>,
+) -> Vec<(usize, Vec<bool>)> {
     use crate::tiles::{decode, Geometry, EXTENT, MAX_ZOOM};
     let rules = obc_trailview_parts::Rules::embedded();
     let mut tiles = region.empty();
     for (f, (kind, tags, part)) in features.iter().enumerate() {
+        // The tile writer omits a line whose two fixed stations round to one point.
+        if let [a, b] = part.points.as_slice() {
+            if floor::grid(*a) == floor::grid(*b) {
+                folded.push(f);
+            }
+        }
         let geometry = if part.points.len() == 1 { Geometry::Point } else { Geometry::Line };
         tiles.add(MAX_ZOOM, kind, geometry, tags, std::slice::from_ref(part), Some(f as u32));
     }
@@ -912,9 +930,14 @@ pub(crate) fn not_whole(features: &[(&'static str, Tags, Part)], region: &Tiles)
                 out.push((f, holes));
             }
         }
-        for ((c, ok), &f) in chords.iter().zip(closed).zip(&of_chord) {
-            if owns([c.a[0], c.a[1]]) && ok.contains(&false) {
-                out.push((f, ok.to_vec()));
+        for ((c, (ok, fold)), &f) in chords.iter().zip(closed).zip(&of_chord) {
+            if owns([c.a[0], c.a[1]]) {
+                if fold {
+                    folded.push(f);
+                }
+                if ok.contains(&false) {
+                    out.push((f, ok.to_vec()));
+                }
             }
         }
     }
