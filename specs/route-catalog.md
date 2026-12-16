@@ -42,14 +42,15 @@ holds the plan that reproduces the route.
 - `ACTIVITY` is `hiking`, which holds the records of the `kind` values `hiking` and `foot`, `bicycle`
   or `mtb`. Each grid cell has a file of each activity. A file with no routes has an empty `routes`
   list. Equal files share one object in the pool.
-- A record is in the file of its activity of each grid cell in its `cells`, with all of its fields. A
+- A record is in the file of its activity, for each grid cell in its `cells`, with all of its fields. A
   long route is there without `parts` and `trail_profile_m`, which only the region file and the trail
   record files hold.
 - The tile API serves a cell file at `/releases/ID/routes/tiles/ACTIVITY/9-X-Y.json`. An offline
   selection holds the files of each activity of its `offline.cells`.
-- A client loads the files of the activity that it shows. A long route can have a stage of another
-  activity: a client that needs the stages of a long route reads the files of the other activities
-  for the stages that the files of its own do not hold.
+- A long route and a part of it can have different activities. Both are then in the files of both
+  activities, so a file that holds a part also holds its long route, and the files of the activity of
+  a long route hold all its parts. A client lists the routes of an activity by their `kind`.
+- A client loads the files of the activity that it shows.
 - A client reads only the files of covered cells: the grid cells online, and `offline.cells`
   offline. A cell outside this set is not downloaded. A covered cell without a file is an error, not
   a cell with no routes. In a regional release, the region file covers every cell.

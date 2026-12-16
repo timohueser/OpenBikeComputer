@@ -1,7 +1,6 @@
 import { config, coversCell, loadFactsCell, loadRouteCell, loadTrailCell, loadTrailRecord } from './map-data';
 import { tileColumn, tileRow } from './place-index';
-import type { BikeType } from './riding-profiles';
-import { ACTIVITIES, bikeActivity, type Activity, type CatalogFacts, type CatalogRecord, type FactsFile, type FactsPlace, type TrailEntry } from './signed-routes';
+import { ACTIVITIES, type Activity, type CatalogFacts, type CatalogRecord, type FactsFile, type FactsPlace, type TrailEntry } from './signed-routes';
 
 /**
  * West, south, east and north, in degrees. The caller wraps longitudes to -180..180. A box with west above east,
@@ -130,8 +129,8 @@ export class RouteCatalog {
     }
 
     /**
-     * The records of `activity` in a cell, or of every activity with none given; null for a cell outside the release. A
-     * failed file loads again on the next call.
+     * The records of the file of `activity` of a cell, or of all its files with none given; null for a cell outside the
+     * release. A failed file loads again on the next call.
      */
     async cell(id: string, activity?: Activity): Promise<CatalogRecord[] | null> {
         const files = await Promise.all((activity ? [activity] : ACTIVITIES).map(activity =>
@@ -167,20 +166,20 @@ export class RouteCatalog {
     }
 
     /**
-     * The route records for `bike` with a vertex of their line in `box`, edges included, in ascending `id` order, from the
+     * The route records of the files of `activity` with a vertex of their line in `box`, edges included, in ascending `id` order, from the
      * cells of `from`. A long route is not one, but its stages are. Null, with no load, when `from` meets more than
      * `MAX_CELLS` cells.
      */
-    async inBox(box: Box, bike: BikeType, from = box): Promise<CatalogRecord[] | null> {
+    async inBox(box: Box, activity: Activity, from = box): Promise<CatalogRecord[] | null> {
         if (tooWide(from)) return null;
-        await Promise.all(boxCells(from).map(id => this.cell(id, bikeActivity(bike))));
-        return this.inBoxNow(box, bike, from)!;
+        await Promise.all(boxCells(from).map(id => this.cell(id, activity)));
+        return this.inBoxNow(box, activity, from)!;
     }
 
     /** The answer of `inBox` with no wait, or undefined while a cell of `from` is not loaded. */
-    inBoxNow(box: Box, bike: BikeType, from = box): CatalogRecord[] | null | undefined {
+    inBoxNow(box: Box, activity: Activity, from = box): CatalogRecord[] | null | undefined {
         if (tooWide(from)) return null;
-        const files = boxCells(from).map(id => `${bikeActivity(bike)}/${id}`);
+        const files = boxCells(from).map(id => `${activity}/${id}`);
         if (!files.every(file => this.loaded.has(file))) return undefined;
         const found = new Map<number, CatalogRecord>();
         for (const file of files) {

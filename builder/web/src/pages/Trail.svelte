@@ -11,7 +11,7 @@
     import { catalog, type Box } from '../lib/planner/route-catalog';
     import { routeColor } from '../lib/planner/route-colors';
     import { routeWebsite } from '../lib/planner/route-overlays';
-    import type { CatalogRecord } from '../lib/planner/signed-routes';
+    import { activityOf, type CatalogRecord } from '../lib/planner/signed-routes';
     import { router } from '../lib/router.svelte';
     import { ROUTES } from '../lib/routes';
     import { formatDistance } from '../lib/settings/format';
@@ -20,7 +20,7 @@
     import TrailFacts from './explore/TrailFacts.svelte';
     import { bikeOf, signedHref } from './explore/signed-page';
     import { stageCount } from './explore/strip';
-    import { borderPoints, lastEnd, loadStageRecords, stageBorders, stageNumbers, stageStretches, trailProfileLine, trailRows } from './explore/trail-page';
+    import { borderPoints, lastEnd, stageBorders, stageCells, stageNumbers, stageStretches, trailProfileLine, trailRows } from './explore/trail-page';
     import { signedItem } from './routes/filter';
     import RoutesMap from './routes/RoutesMap.svelte';
 
@@ -94,7 +94,7 @@
         if (!trail?.parts || trail.line_udeg) return;
         const recordOf = (one: number) => catalog.record(one);
         let live = true;
-        void loadStageRecords(trail.parts, trail.kind).catch(() => {}).then(() => {
+        void Promise.allSettled(stageCells(trail.parts, recordOf, config.areas).map(cell => catalog.cell(cell, activityOf(trail.kind)))).then(() => {
             if (!live) return;
             const records = trail.parts!.flatMap(part => {
                 const found = part.missing ? undefined : recordOf(part.id);
@@ -111,7 +111,7 @@
         if (router.from !== 'explore' && !record) return;
         event.preventDefault();
         if (router.from === 'explore') history.back();
-        else router.go(ROUTES.explore, { explore: { view: box, tab: 'long', trail: id } });
+        else router.go(ROUTES.explore, { explore: { view: box, tab: 'long', trail: id, activity: bike } });
     }
 
     function open(next: string | undefined) {

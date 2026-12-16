@@ -129,11 +129,7 @@ final class PlannerRouteFinder {
         let family = route.stages != nil ? route : route.parent.flatMap { records[$0] }
         guard let family, let ids = family.stages else { return }
         do {
-            // A stage can have another kind than its long route: the other folders load only while a stage is missing.
-            let own = family.kind.folder
-            for folder in [own] + RouteFolder.allCases.filter({ $0 != own }) where ids.contains(where: { records[$0] == nil }) {
-                for cell in family.cells { _ = try await self.cell(cell, folder, counting: nil) }
-            }
+            for cell in family.cells { _ = try await self.cell(cell, family.kind.folder, counting: nil) }
             let stages = ids.compactMap { records[$0] }
             guard detail == selected else { return }
             detail?.family = family

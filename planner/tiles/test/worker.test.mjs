@@ -175,6 +175,7 @@ test('grid archives share download objects and assets stream from their pointers
     [`${prefix}/public/maps/assets/fonts/Noto Sans Regular/0-255.pbf.json`, pointer('f'.repeat(64), packed, 'gzip', glyphs.length)],
     [`objects/${'f'.repeat(64)}`, packed],
     [`${prefix}/public/routes/tiles/hiking/5-16-11.json`, JSON.stringify({ '9-268-178.json': JSON.parse(pointer('b'.repeat(64), packedRoutes, 'gzip', routes.length)) })],
+    [`${prefix}/public/routes/tiles/5-16-11.json`, JSON.stringify({ '9-268-178.json': JSON.parse(pointer('b'.repeat(64), packedRoutes, 'gzip', routes.length)) })],
     [`objects/${'b'.repeat(64)}`, packedRoutes],
     [`${prefix}/public/routes/tiles/trails/3-4-2.json`, JSON.stringify({ '7-66-45.json': JSON.parse(pointer('b'.repeat(64), packedRoutes, 'gzip', routes.length)) })],
     [`${prefix}/public/routes/tiles/facts/5-16-11.json`, JSON.stringify({ '9-268-178.json': JSON.parse(pointer('b'.repeat(64), packedRoutes, 'gzip', routes.length)) })],
@@ -211,6 +212,8 @@ test('grid archives share download objects and assets stream from their pointers
     assert.deepEqual(await response.json(),{format:1,routes:[]});
   }
   assert.equal((await worker.fetch(new Request(`https://tiles.example/releases/${id}/routes/tiles/trails/9-268-178.json`),env,ctx)).status,404);
+  // The cell file of a release with one file for each cell.
+  assert.equal((await worker.fetch(new Request(`https://tiles.example/releases/${id}/routes/tiles/9-268-178.json`),env,ctx)).status,200);
   // A cell outside the grid has no file.
   assert.equal((await worker.fetch(new Request(`https://tiles.example/releases/${id}/routes/tiles/hiking/9-0-0.json`),env,ctx)).status,404);
   await Promise.all(pending); delete globalThis.caches;

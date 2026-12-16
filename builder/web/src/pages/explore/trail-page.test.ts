@@ -78,20 +78,12 @@ describe('the map', () => {
         expect(stageCells(parts, id => id < 3 ? {} as CatalogRecord : undefined, [bounds])).toEqual(['9-268-179']);
     });
 
-    it('loads the files of the other activities only for a stage that those of the trail do not hold', async () => {
-        const { areas } = config, held = new Map<number, CatalogRecord>();
+    it('loads the stages from the files of the activity of the trail', async () => {
+        const { areas } = config;
         config.areas = [bounds];
-        vi.spyOn(catalog, 'record').mockImplementation(id => held.get(id));
-        const cell = vi.spyOn(catalog, 'cell').mockImplementation(async (_, activity) => {
-            held.set(activity ? 1 : 2, {} as CatalogRecord);
-            return [];
-        });
-        const stage = (id: number): TrailPart => ({ id, end_m: id, cells: [CELL] });
-        await loadStageRecords([stage(1)], 'mtb');
-        expect(cell.mock.calls).toEqual([[CELL, 'mtb']]);
-        held.clear();
-        await loadStageRecords([stage(1), stage(2)], 'foot');
-        expect(cell.mock.calls.slice(1)).toEqual([[CELL, 'hiking'], [CELL, undefined]]);
+        const cell = vi.spyOn(catalog, 'cell').mockResolvedValue([]);
+        await loadStageRecords([{ id: 1, end_m: 1, cells: [CELL] }], 'foot');
+        expect(cell.mock.calls).toEqual([[CELL, 'hiking']]);
         config.areas = areas;
         vi.restoreAllMocks();
     });

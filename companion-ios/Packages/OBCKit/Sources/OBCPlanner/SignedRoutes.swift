@@ -97,7 +97,7 @@ extension RouteActivity {
 }
 
 /// The folders of the catalog cell files (`specs/route-catalog.md`, "Files").
-public enum RouteFolder: String, CaseIterable, Sendable { case hiking, bicycle, mtb }
+public enum RouteFolder: String, Sendable { case hiking, bicycle, mtb }
 
 extension CatalogRecord.Kind {
     public var folder: RouteFolder {

@@ -292,7 +292,17 @@ test('each activity loads its own routes: a fast change shows the last one, and 
   await expect(rows).toHaveText([/Schlossberg loop/]);
   expect(asked).toEqual([]);
   await pick('Cycling');
+  // A change of the search reads no file, so the failure stays until Retry.
+  await expect.poll(() => asked.length).toBeGreaterThan(0);
+  await expect(listOf(page).getByText('The routes could not load.')).toBeVisible();
+  asked.length = 0;
   failing = false;
+  await openSlot(page, 'hike');
+  await page.locator('#search-panel').getByRole('button', { name: /^Shape/ }).click();
+  for (let click = 0; click < 2; click++) await page.getByRole('button', { name: 'There and back', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  expect(asked).toEqual([]);
   await listOf(page).getByRole('button', { name: 'Retry' }).click();
   await expect(rows).toHaveText([/Dreisam path/]);
   expect(new Set(asked)).toEqual(new Set(['bicycle']));
@@ -521,14 +531,17 @@ test('the trail name on a stage page opens the page of the trail, whose rows ope
   await expect(rows).toHaveCount(2);
   // After a reload no page is before this one: the key "Explore" opens Explore on the trail, in the box of its stage lines. The
   // click writes that state at once; Explore writes its own state later.
+  await page.evaluate(() => localStorage.setItem('explore-day-query', 'activity=mtb'));
   await page.reload();
   await expect(page.locator('.routes-map')).toBeVisible();
   const state = await page.evaluate(() => {
     document.querySelector('.detail .back').click();
     return history.state.explore;
   });
-  expect(state).toEqual({ view: [7.88, 47.98, 7.91, 48].map(value => expect.closeTo(value, 6)), tab: 'long', trail: 300 });
+  expect(state).toEqual({ view: [7.88, 47.98, 7.91, 48].map(value => expect.closeTo(value, 6)), tab: 'long', trail: 300, activity: 'hiking' });
   await expect(page).toHaveURL(/#\/explore$/);
+  // The activity of the trail shows, not that of the last search.
+  await expect(page.getByRole('radiogroup', { name: 'Activity' }).getByRole('radio', { name: 'Hiking' })).toBeChecked();
 
   await page.goto('/planner.html#/trail/1');
   await expect(page.getByText('This trail is no longer in the map data.')).toBeVisible();

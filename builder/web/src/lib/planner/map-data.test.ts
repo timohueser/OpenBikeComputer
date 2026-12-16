@@ -198,9 +198,8 @@ describe('route catalog cells', () => {
         const url = 'https://planner.example/routes/freiburg.json';
         const long = { ...record(10, ['9-267-178', '9-268-178', '9-269-178']), stages: [21, 22] };
         const { fetch, loadRouteCell } = await catalog(url, { [url]: { format: 1, routes: [long, record(21, ['9-267-178']), record(22, ['9-268-178', '9-269-178']), { ...record(23, ['9-267-178']), kind: 'mtb' }] } });
-        expect((await loadRouteCell('9-267-178', 'hiking'))?.map((route) => route.id)).toEqual([10, 21]);
+        expect((await loadRouteCell('9-267-178', 'hiking'))?.map((route) => route.id)).toEqual([10, 21, 23]);
         expect((await loadRouteCell('9-268-178', 'hiking'))?.map((route) => route.id)).toEqual([10, 22]);
-        expect((await loadRouteCell('9-267-178', 'mtb'))?.map((route) => route.id)).toEqual([23]);
         expect(await loadRouteCell('9-269-178', 'hiking')).toBeNull();
         expect(fetch).toHaveBeenCalledTimes(1);
     });

@@ -8,7 +8,7 @@
     import { decodeCoordinates } from '../lib/planner/route-answer';
     import { routeColor } from '../lib/planner/route-colors';
     import { catalog, tooWide, trailsTooWide, type Box } from '../lib/planner/route-catalog';
-    import { bikeActivity, kinds, type Activity, recordCredits, routePlan, type CatalogRecord, type RouteRecord, type TrailEntry } from '../lib/planner/signed-routes';
+    import { bikeActivity, kinds, recordCredits, routePlan, type CatalogRecord, type Activity, type RouteRecord, type TrailEntry } from '../lib/planner/signed-routes';
     import { stretchPlan, type RoutePlan, type StageEnd } from '../lib/planner/signed-route-plan';
     import type { TrailPart } from '../lib/planner/signed-routes';
     import { loadStageRecords } from './explore/trail-page';
@@ -50,9 +50,9 @@
 
     /** What the page keeps in `history.state.explore`, so that Back and "Find another route" find it again. The page of a
      * signed route gives `show`, the id of the route record to show: the first answer decides its tab and its card. The page
-     * of a trail gives the long trails tab and the trail. `query` is the search of the day routes (`queryParams`), and `shape`
+     * of a trail gives the long trails tab and the trail. Both give `activity`, that of their record. `query` is the search of the day routes (`queryParams`), and `shape`
      * the shape of its selected row. */
-    interface Kept { collection?: string; all?: boolean; query?: string; view?: Box; tab?: Tab; selected?: string; shape?: Shape; trail?: number; stage?: string; show?: number }
+    interface Kept { collection?: string; all?: boolean; query?: string; view?: Box; tab?: Tab; selected?: string; shape?: Shape; trail?: number; stage?: string; show?: number; activity?: Query['activity'] }
     type Place = { lon: number; lat: number; box?: Box };
     type Tab = 'day' | 'long';
     /** The files of a view: the records of one activity and the trails of a near view, or the trails of a far view. `trails` is null when
@@ -77,9 +77,7 @@
     let view = $state.raw<Box | undefined>(firstView), selected = $state(kept?.selected);
     /** The place that the map shows: the kept view, a place of the search field, or the reach of the search. */
     let place = $state.raw<Place | undefined>(firstView && placeOf(firstView));
-    /** The route that its page hands back: its activity is the one that loads. */
-    const handed = kept?.show === undefined ? undefined : catalog.record(kept.show);
-    let query = $state.raw<Query>(handed && !kinds[first.query.activity].includes(handed.kind) ? { ...first.query, activity: bikeOf(handed) } : first.query), sort = $state<Sort>('match'), shape = $state(kept?.shape);
+    let query = $state.raw<Query>(kept?.activity ? { ...first.query, activity: kept.activity } : first.query), sort = $state<Sort>('match'), shape = $state(kept?.shape);
     const focused = (q: Query) => wishesOf(q).some(wish => !['official', 'snow', 'quiet'].includes(wish));
     let all = $state(kept?.all ?? focused(first.query)), collection = $state(kept?.collection);
     const hiking = $derived(query.activity === 'hiking');
@@ -126,7 +124,7 @@
         return item;
     }
     const split = $derived(answered?.records ? splitDay(answered.records, answered.all, recordOf) : { day: [], long: [] });
-    const dayItems = $derived(split.day.map(record => signedOf(record)));
+    const dayItems = $derived(split.day.filter(record => kinds[query.activity].includes(record.kind)).map(record => signedOf(record)));
     /** The stages and single routes of the trails of a near view, in the colour of their trail. */
     const stageItems = $derived(split.long.map(record => signedOf(record, String(farTrailId(record, answered!.all, recordOf)))));
     const trailItems = $derived((!answered?.trails ? [] : answered.far ? answered.trails : nearTrails(answered.trails, answered.all, split.long, recordOf))
@@ -227,14 +225,14 @@
     // routes never show a list that is not split yet. A failed file fails the answer of both tabs.
     let loads = 0;
     async function load(box: Box, from: Box | null, facts: boolean) {
-        const bike = query.activity, id = ++loads, far = tooWide(box);
+        const asked = activity, id = ++loads, far = tooWide(box);
         failed = false;
         try {
             const near = !!from && !tooWide(from);
-            const [records, trails] = await Promise.all([!from ? [] : near ? catalog.inBox(box, bike, from) : null, catalog.trailsInBox(box),
+            const [records, trails] = await Promise.all([!from ? [] : near ? catalog.inBox(box, asked, from) : null, catalog.trailsInBox(box),
                 near && from !== box ? catalog.trailsInBox(from) : undefined, facts && near ? catalog.factsInBox(from) : undefined]);
             // The far files of the cells have just loaded.
-            if (id === loads) answer = { activity: bikeActivity(bike), view: box, from, facts, far, records, trails, all: near ? catalog.trailsOfCellsNow(from) ?? new Map() : new Map() };
+            if (id === loads) answer = { activity: asked, view: box, from, facts, far, records, trails, all: near ? catalog.trailsOfCellsNow(from) ?? new Map() : new Map() };
         } catch {
             if (id === loads) failed = true;
         }
@@ -246,7 +244,7 @@
     function answerNow(box: Box, from: Box | null, facts: boolean): Answer | undefined {
         const far = tooWide(box), trails = catalog.trailsInBoxNow(box);
         const near = !!from && !tooWide(from);
-        const records = !from ? [] : near ? catalog.inBoxNow(box, query.activity, from) : null, all = near ? catalog.trailsOfCellsNow(from) : new Map();
+        const records = !from ? [] : near ? catalog.inBoxNow(box, activity, from) : null, all = near ? catalog.trailsOfCellsNow(from) : new Map();
         if (records === undefined || trails === undefined || all === undefined || (facts && from && !catalog.factsInBoxNow(from))) return undefined;
         return { activity, view: box, from, facts, far, records, trails, all };
     }
@@ -261,8 +259,7 @@
     // A view whose cell files or far files the catalog holds gets its answer before the page draws the view, so the list shows no
     // load. Another view loads its files `WAIT_MS` later, and another activity of the same view at once.
     $effect.pre(() => {
-        const box = view, cells = from, withFacts = facts;
-        void activity;
+        const box = view, cells = from, withFacts = facts, shown = activity;
         if (!box || cells === undefined) return;
         const held = answerNow(box, cells, withFacts);
         if (held) {
@@ -271,7 +268,7 @@
             answer = held;
             return;
         }
-        const timer = setTimeout(() => void load(box, cells, withFacts), untrack(() => answer?.view === box) ? 0 : WAIT_MS);
+        const timer = setTimeout(() => void load(box, cells, withFacts), untrack(() => answer?.view === box && answer.activity !== shown) ? 0 : WAIT_MS);
         return () => clearTimeout(timer);
     });
 

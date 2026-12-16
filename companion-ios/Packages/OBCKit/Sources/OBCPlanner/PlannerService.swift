@@ -279,7 +279,7 @@ public actor PlannerService: PlannerDataSource {
                   r.bounds[0] >= -180, r.bounds[2] <= 180, r.bounds[1] >= -90, r.bounds[3] <= 90,
                   r.basemap.scheme == scheme, r.places.scheme == scheme, r.routing.scheme == scheme, r.manifest.scheme == scheme, r.search.scheme == scheme,
                   r.overlays.scheme == scheme, r.downloads.map({ $0.scheme == scheme }) ?? true,
-                  r.routes.map({ $0.hasPrefix(scheme + "://") && $0.contains("{activity}") && $0.contains("{cell}") }) ?? true,
+                  r.routes.map({ $0.hasPrefix(scheme + "://") && $0.contains("{cell}") }) ?? true,
                   [r.glyphs, r.sprites, r.terrain].allSatisfy({ $0.hasPrefix(scheme + "://") })
             else { throw PlannerFailure.invalidData }
             return r

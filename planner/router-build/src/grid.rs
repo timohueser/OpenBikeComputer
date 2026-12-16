@@ -192,7 +192,8 @@ pub fn file_bytes(document: &Value) -> Vec<u8> {
 }
 
 /// The cell file `<activity>/<cell>` of each of [`ACTIVITIES`] and of `cells`: the records of
-/// `catalog` of the activity that name the cell, by `id`. A record can name a cell outside the
+/// `catalog` of the activity that name the cell, by `id`. A long route and a part of another
+/// activity are in the files of both, so a file that holds one holds the other. A record can name a cell outside the
 /// grid, which has no file. A long record repeats in each cell of its stages, so it goes there
 /// without its list of parts and its profile.
 pub fn route_tiles(catalog: &Value, cells: &[&str]) -> Result<BTreeMap<String, Value>, String> {
@@ -201,6 +202,27 @@ pub fn route_tiles(catalog: &Value, cells: &[&str]) -> Result<BTreeMap<String, V
     }
     let mut routes: Vec<Value> = catalog["routes"].as_array().ok_or("The route catalog has no routes")?.clone();
     routes.sort_by_key(|record| record["id"].as_i64());
+    let mut own: BTreeMap<i64, &str> = BTreeMap::new();
+    for record in &routes {
+        let (id, kind) =
+            (record["id"].as_i64().ok_or("A route has no id")?, record["kind"].as_str().unwrap_or_default());
+        let (activity, _) = ACTIVITIES
+            .iter()
+            .find(|(_, kinds)| kinds.contains(&kind))
+            .ok_or_else(|| format!("Route {id} has the kind `{kind}`, which no activity lists"))?;
+        own.insert(id, activity);
+    }
+    let mut activities: BTreeMap<i64, BTreeSet<&str>> =
+        own.iter().map(|(&id, &activity)| (id, BTreeSet::from([activity]))).collect();
+    for record in &routes {
+        let long = record["id"].as_i64().unwrap_or_default();
+        for part in record["parts"].as_array().into_iter().flatten().filter_map(|part| part["id"].as_i64()) {
+            if let Some(activity) = own.get(&part) {
+                activities.entry(long).or_default().insert(activity);
+                activities.entry(part).or_default().insert(own[&long]);
+            }
+        }
+    }
     for record in routes.iter_mut().filter_map(Value::as_object_mut) {
         record.remove("parts");
         record.remove("trail_profile_m");
@@ -210,14 +232,11 @@ pub fn route_tiles(catalog: &Value, cells: &[&str]) -> Result<BTreeMap<String, V
         .flat_map(|(activity, _)| cells.iter().map(move |cell| (format!("{activity}/{cell}"), Vec::new())))
         .collect();
     for record in &routes {
-        let kind = record["kind"].as_str().unwrap_or_default();
-        let (activity, _) = ACTIVITIES
-            .iter()
-            .find(|(_, kinds)| kinds.contains(&kind))
-            .ok_or_else(|| format!("Route {} has the kind `{kind}`, which no activity lists", record["id"]))?;
-        for cell in record["cells"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-            if let Some(tile) = tiles.get_mut(&format!("{activity}/{cell}")) {
-                tile.push(record);
+        for activity in &activities[&record["id"].as_i64().unwrap_or_default()] {
+            for cell in record["cells"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                if let Some(tile) = tiles.get_mut(&format!("{activity}/{cell}")) {
+                    tile.push(record);
+                }
             }
         }
     }
@@ -246,6 +265,8 @@ mod tests {
         let catalog = json!({"format": 1, "routes": [
             {"id": 2, "kind": "foot", "cells": ["9-267-178", "9-300-1"]},
             {"id": 3, "kind": "mtb", "cells": ["9-267-178"]},
+            {"id": 4, "kind": "bicycle", "cells": ["9-267-177"], "parts": [{"id": 5}, {"id": 99}], "stage_count": 2},
+            {"id": 5, "kind": "mtb", "cells": ["9-267-177"]},
             {"id": 1, "kind": "hiking", "cells": ["9-267-177", "9-267-178"], "parts": [{"id": 2}], "stage_count": 1, "trail_profile_m": [1]},
         ]});
         let tiles = route_tiles(&catalog, &ids).unwrap();
@@ -254,6 +275,9 @@ mod tests {
         assert_eq!(routes("hiking/9-267-177"), [json!(1)]);
         assert_eq!(routes("hiking/9-267-178"), [json!(1), json!(2)]);
         assert_eq!(routes("mtb/9-267-178"), [json!(3)]);
+        // A long route and its part of another activity are in the files of both.
+        assert_eq!(routes("bicycle/9-267-177"), [json!(4), json!(5)]);
+        assert_eq!(routes("mtb/9-267-177"), [json!(4), json!(5)]);
         // Each activity has a file for each cell, also with no routes.
         assert_eq!(tiles.len(), 6);
         assert_eq!(tiles["bicycle/9-267-178"], json!({"format": 1, "routes": []}));
