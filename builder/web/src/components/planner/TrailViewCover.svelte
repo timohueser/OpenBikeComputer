@@ -36,15 +36,23 @@
     // The needle's animation: its spin while the view loads, then its swing to the heading.
     let turning: Animation | undefined;
     let rest: ReturnType<typeof setTimeout> | undefined;
-    let setup = $state(false), leaving = $state(false);
+    const key = 'trailview-shaders', version = import.meta.env.VITE_TRAILVIEW_SHADERS;
+    function needsSetup() {
+        try { return localStorage.getItem(key) !== version; }
+        catch { return true; }
+    }
+
+    let setup = $state(needsSetup()), leaving = $state(false);
     const landscape = $derived(setup && !leaving && !failure);
     // The heading of the view once it has settled, which the caption names; then the cover goes.
     let settled = $state<number>();
     let shown = $state(false);
 
+    // A browser can evict its pipeline cache independently of local storage.
     // Time only pending pipeline batches. Tile downloads and the gap between batches can also take seconds.
     const timers = new Set<ReturnType<typeof setTimeout>>();
     export function compiling(batch: Promise<unknown>) {
+        if (setup) return;
         const timer = setTimeout(() => setup = true, 1000);
         timers.add(timer);
         const done = () => { clearTimeout(timer); timers.delete(timer); };
@@ -69,6 +77,7 @@
     /** The caption names the heading when the needle reaches it. With reduced motion that happens at once. */
     export async function swing(heading: number) {
         if (setup) {
+            try { localStorage.setItem(key, version); } catch { /* Storage is optional. */ }
             leaving = true;
             if (!still()) await wait(speed.unfold);
         }
@@ -94,7 +103,7 @@
         <svg class="rim" viewBox="-66 -66 132 132"><circle r="56" /><path d="M0-56v8M0 56v-8M-56 0h8M56 0h-8" /></svg>
         <div class="needle" bind:this={needle}><svg viewBox="-66 -66 132 132"><TrailViewNeedle length={42} width={10} hub={6} /></svg></div>
         {#if landscape}
-            <div class="landscape" transition:fade={{ duration: still() ? 0 : speed.unfold }}><TrailViewRidges /></div>
+            <div class="landscape" out:fade={{ duration: still() ? 0 : speed.unfold }}><TrailViewRidges /></div>
         {/if}
     </div>
     {#if failure}
@@ -102,7 +111,7 @@
     {:else}
         <div role="status">
             {#if landscape}
-                <div class="message" transition:fade={{ duration: still() ? 0 : speed.unfold }}>
+                <div class="message" out:fade={{ duration: still() ? 0 : speed.unfold }}>
                     <strong>Setting up TrailView</strong>
                     <p>This can take a few minutes the first time or after an update. Later visits are faster.</p>
                 </div>
