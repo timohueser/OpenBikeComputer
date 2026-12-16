@@ -898,13 +898,13 @@ The numbers, in metres over the floor of the opening unless named:
   `free` it is at most `free_max_m` and half the chain, and that limit where no metre is covered.
   Each hole has its own.
 - `face`: the highest ground on the frame line plus `coping_m`, at least `height` + `shell_m` +
-  `band_m`, at most `height` + `shell_m` + `face_over_crown_max_m`, and at most the underside of a
-  deck over the frame line or its wing walls less `coping_m`. In a head of holes, the least is over
-  the highest crown and the most over the lowest; where the least lies over the most, the least
-  holds. A deck is over them where that lies over the floor: a way that goes on from the opening on
-  a deck is not. A wall holds at least `frame_m` + `shell_m` + `coping_m` above every opening.
-  Under a lower deck the section lowers to fit, down to each lane's least height. If any hole still
-  needs more room, the head takes rims instead, with `free` in place of each `arch` or `box`.
+  `band_m`, or + `frame_m` + `coping_m` for a wall where that is more, at most `height` + `shell_m`
+  + `face_over_crown_max_m`, and at most the underside of a deck over the frame line or its wing
+  walls less `coping_m`. In a head of holes, the least is over the highest crown and the most over
+  the lowest; where the least lies over the most, the least holds. A deck is over them where that
+  lies over the floor: a way that goes on from the opening on a deck is not. Under a deck lower than
+  the least, the section lowers to fit, down to each lane's least height. If any hole still needs
+  more room, the head takes rims instead, with `free` in place of each `arch` or `box`.
 - `left`, `right`: a row of wall tops, one per metre out from the outer edge of the frame, the
   ground plus `coping_m`, from `coping_m` up to `face`. A row ends before the first metre whose
   ground lies under the floor + `wing_ground_m`, or that comes within `wall_m` of another room or
@@ -1161,9 +1161,9 @@ The rules:
    On the tile grid the two rings of a chord do not cross as far out as its faces draw: to the
    outside of the shell along the part of an end, else to `half`. Where they cross, the two vertices
    become one between them, nearer to the sharper bend. The openings, the seams and the joins of the
-   ways stay: next to one of them the other vertex goes, and between two of them a neighbour that
-   sets a bend. The line of the way stays within `half` of the new line. Where no vertex can go, the
-   vertices stay and the chord is counted (`folded_chords`).
+   ways stay: next to one of them the other vertex goes, and between two of them the neighbour that
+   sets the sharper bend, if it can. A vertex that goes lies within `half` of the new line. Where no
+   vertex can go, the vertices stay and the chord is counted (`folded_chords`).
 5. Rise: a chord may rise by the `grade` of the class of the widest way (`grade_default` for a class
    with none) times its length, or by the rise of the road solver's chord there, the larger.
 6. Cap: the cap at a vertex is the least underside of the ways on top there, less `shell_m` and

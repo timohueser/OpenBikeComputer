@@ -801,9 +801,9 @@ fn starts_in(mut lengths: impl Iterator<Item = f64>, part_m: f64) -> bool {
 /// Takes vertices out of `s` until the two rings of each chord lie apart, as far out as the builder draws them: to the
 /// outside of the shell along the part of an end, else to the inside half-width. The two vertices of a chord whose rings
 /// cross become one between them, nearer to the sharper bend, so a hairpin keeps its tip. A `fixed` vertex stays: the
-/// other one goes, and next to two fixed ones a neighbour that sets a bend. The line that `s` came with stays within the
-/// inside half-width of the new one. Where that leaves no way out, the vertices stay as they came and the chord stays
-/// crossed: the read-back of the records counts it.
+/// other one goes, and next to two fixed ones the neighbour that sets the sharper bend, if it can. A vertex that goes
+/// lies within the inside half-width of the new line. Where that leaves no way out, the vertices stay as they came and
+/// the chord stays crossed: the read-back of the records counts it.
 fn unfold(
     s: &mut Vec<f64>,
     fixed: &[f64],
@@ -816,12 +816,37 @@ fn unfold(
     let on_grid = |s: &[f64]| -> Vec<[f64; 2]> { s.iter().map(|&m| grid(at(m))).collect() };
     let mut points = on_grid(s);
     let came: Vec<(f64, [f64; 2])> = s.iter().map(|&m| (m, at(m))).collect();
-    // Whether the line as it came lies within the inside half-width of a run of vertices in its place.
+    // Whether the vertices as they came lie within the inside half-width of a run of vertices in their place.
     let holds = |run: &[f64]| {
         let line: Vec<[f64; 2]> = run.iter().map(|&m| at(m)).collect();
         (came.iter())
             .filter(|c| c.0 > run[0] && c.0 < run[run.len() - 1])
             .all(|c| line.windows(2).map(|w| super::segment_m(c.1, w[0], w[1])).fold(f64::INFINITY, f64::min) <= half)
+    };
+    // The heading and the metres of chord j.
+    let chord = |points: &[[f64; 2]], j: usize| {
+        let d = [points[j + 1][0] - points[j][0], points[j + 1][1] - points[j][1]];
+        let l = d[0].hypot(d[1]).max(f64::MIN_POSITIVE);
+        ([d[0] / l, d[1] / l], l * obc_trailview_parts::metres_per_unit(points[j][1]))
+    };
+    let crosses = |points: &[[f64; 2]], i: usize| {
+        let last = points.len() - 1;
+        let d = chord(points, i).0;
+        let ring = |j: usize| {
+            let [x, y] = points[j];
+            if j == 0 || j == last {
+                let end = ends[usize::from(j == last)];
+                let r = end.ring.unwrap_or_else(|| Station::across([x, y], 0.0, d, 1.0));
+                return (if r.ax * d[1] < r.ay * d[0] { r.turned() } else { r }, end.half);
+            }
+            (Station::mitre([x, y, 0.0], chord(points, j - 1).0, chord(points, j).0, d, limit), half)
+        };
+        let length = |j: usize| chord(points, j).1;
+        let shelled =
+            starts_in((0..i).map(length), ends[0].part_m) || starts_in((i + 1..last).rev().map(length), ends[1].part_m);
+        let out = if shelled { shell } else { 0.0 };
+        let ((a, wa), (b, wb)) = (ring(i), ring(i + 1));
+        points[i] == points[i + 1] || !a.precedes(&b, [wa + out, wb + out])
     };
     // The vertices before the first change for a crossed chord, with that chord; and the chords that stay crossed.
     let mut tried: Option<(Vec<f64>, [f64; 2])> = None;
@@ -830,27 +855,7 @@ fn unfold(
     while i + 1 < s.len() {
         let last = s.len() - 1;
         let here = [s[i], s[i + 1]];
-        let chord = |j: usize| {
-            let d = [points[j + 1][0] - points[j][0], points[j + 1][1] - points[j][1]];
-            let l = d[0].hypot(d[1]).max(f64::MIN_POSITIVE);
-            ([d[0] / l, d[1] / l], l * obc_trailview_parts::metres_per_unit(points[j][1]))
-        };
-        let (d, _) = chord(i);
-        let ring = |j: usize| {
-            let [x, y] = points[j];
-            if j == 0 || j == last {
-                let end = ends[usize::from(j == last)];
-                let r = end.ring.unwrap_or_else(|| Station::across([x, y], 0.0, d, 1.0));
-                return (if r.ax * d[1] < r.ay * d[0] { r.turned() } else { r }, end.half);
-            }
-            (Station::mitre([x, y, 0.0], chord(j - 1).0, chord(j).0, d, limit), half)
-        };
-        let length = |j: usize| chord(j).1;
-        let shelled =
-            starts_in((0..i).map(length), ends[0].part_m) || starts_in((i + 1..last).rev().map(length), ends[1].part_m);
-        let out = if shelled { shell } else { 0.0 };
-        let ((a, wa), (b, wb)) = (ring(i), ring(i + 1));
-        if crossed.contains(&here) || (points[i] != points[i + 1] && a.precedes(&b, [wa + out, wb + out])) {
+        if crossed.contains(&here) || !crosses(&points, i) {
             tried = tried.filter(|t| here[0] <= t.1[1]);
             i += 1;
             continue;
@@ -863,29 +868,41 @@ fn unfold(
                 && s[j + 1] - s[j - 1] < crate::tiles::BUFFER_M
         };
         let turn = |j: usize| {
-            let (u, v) = (chord(j - 1).0, chord(j).0);
+            if j == 0 || j == last {
+                return 0.0;
+            }
+            let (u, v) = (chord(&points, j - 1).0, chord(&points, j).0);
             (u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1]).abs()
         };
-        let (from, to, one) = match (movable(i), movable(i + 1)) {
+        let (u, v) = (turn(i), turn(i + 1));
+        let ways = match (movable(i), movable(i + 1)) {
             (true, true) => {
-                let (u, v) = (turn(i), turn(i + 1));
                 let share = if u + v > 1e-6 { v / (u + v) } else { 0.5 };
-                (i, i + 1, Some(s[i] + share * (s[i + 1] - s[i])))
+                vec![(i, i + 1, Some(s[i] + share * (s[i + 1] - s[i])))]
             }
-            (true, false) => (i, i, None),
-            (false, true) => (i + 1, i + 1, None),
-            (false, false) if i > 0 && movable(i - 1) => (i - 1, i - 1, None),
-            _ => (i + 2, i + 2, None),
+            (true, false) => vec![(i, i, None)],
+            (false, true) => vec![(i + 1, i + 1, None)],
+            (false, false) => {
+                let mut beside = [i.wrapping_sub(1), i + 2];
+                if v > u {
+                    beside.reverse();
+                }
+                beside.into_iter().filter(|&j| j <= last && movable(j)).map(|j| (j, j, None)).collect()
+            }
         };
-        let (before, chord) = tried.get_or_insert_with(|| (s.clone(), here));
-        let free = (from..=to).all(movable);
-        if free && holds(&[Some(s[from - 1]), one, Some(s[to + 1])].into_iter().flatten().collect::<Vec<_>>()) {
+        let way = ways.into_iter().find(|&(from, to, one)| {
+            holds(&[Some(s[from - 1]), one, Some(s[to + 1])].into_iter().flatten().collect::<Vec<_>>())
+        });
+        let (before, first) = tried.get_or_insert_with(|| (s.clone(), here));
+        if let Some((from, to, one)) = way {
             s.splice(from..=to, one);
             points.splice(from..=to, one.map(|m| grid(at(m))));
         } else {
-            crossed.push(*chord);
             s.clone_from(before);
             points = on_grid(s);
+            // A chord that crossed before the change has no part in it: the first one can still change.
+            let own = s.windows(2).position(|w| w == here).is_some_and(|j| crosses(&points, j));
+            crossed.push(if own { here } else { *first });
             tried = None;
         }
         i = i.saturating_sub(3);
@@ -920,17 +937,38 @@ pub(crate) fn line(tube: &Tube, [a, b]: [f64; 2]) -> Vec<Point> {
     out
 }
 
+/// `unfold` of a line in metres with its vertices at its corners: the metres of the corners, and what stays.
+#[cfg(test)]
+fn unfolded(line: &[[f64; 2]], fixed: &[usize], (half, part_m): (f64, f64)) -> (Vec<f64>, Vec<f64>) {
+    let mut m = vec![0.0];
+    for w in line.windows(2) {
+        m.push(m[m.len() - 1] + (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]));
+    }
+    let point = |x: f64| {
+        let j = m.partition_point(|&k| k < x).clamp(1, m.len() - 1);
+        let t = (x - m[j - 1]) / (m[j] - m[j - 1]);
+        super::tests::at([0, 1].map(|i| line[j - 1][i] + t * (line[j][i] - line[j - 1][i])))
+    };
+    let fixed: Vec<f64> = fixed.iter().map(|&j| m[j]).collect();
+    let mut s = m.clone();
+    let end = End { ring: None, half, part_m };
+    unfold(&mut s, &fixed, point, [end; 2], (half, 0.5), false);
+    (m, s)
+}
+
+/// Two joins of ways 1 m apart with a 60° bend at the second: only the vertex that sets the bend goes. Where that one
+/// is a join too, no other vertex helps, and each stays.
 #[test]
-fn two_fixed_stations_can_lose_a_bend_beside_them() {
-    use super::tests::at;
-    let mut s = vec![0.0, 5.0, 10.0, 11.0, 16.0, 21.0];
-    let point = |x| at([x, if x == 5.0 || x == 16.0 { 2.0 } else { 0.0 }]);
-    let end = End { ring: None, half: 3.6, part_m: f64::INFINITY };
-    let check = |s: &mut Vec<f64>| unfold(s, &[10.0, 11.0], point, [end; 2], (3.6, 0.5), false);
-    check(&mut s);
-    assert_eq!(s, [0.0, 10.0, 11.0, 16.0, 21.0]);
-    check(&mut s);
-    assert_eq!(s, [0.0, 10.0, 11.0, 16.0, 21.0]);
+fn between_two_fixed_stations_only_the_vertex_of_the_bend_goes() {
+    let mut line: Vec<[f64; 2]> = (0..=5).map(|j| [2.0 * f64::from(j), 0.0]).collect();
+    line.extend([[11.0, 0.0], [12.0, 3f64.sqrt()], [20.0, 3f64.sqrt()]]);
+    let (m, s) = unfolded(&line, &[5, 6], (3.6, f64::INFINITY));
+    assert_eq!(s, [&m[..7], &m[8..]].concat());
+    line.reverse();
+    let (m, s) = unfolded(&line, &[2, 3], (3.6, f64::INFINITY));
+    assert_eq!(s, [&m[..1], &m[2..]].concat());
+    let (m, s) = unfolded(&line, &[1, 2, 3], (3.6, f64::INFINITY));
+    assert_eq!(s, m);
 }
 
 #[test]
@@ -948,36 +986,53 @@ fn a_departure_steeper_than_pair_max_needs_more_room_behind_the_seam() {
     }
 }
 
+/// The one vertex of a room between a seam and its other end stays, crossed or not.
+#[test]
+fn a_room_at_a_seam_keeps_its_one_vertex() {
+    let seam = frame(super::tests::at([0.0, 0.0]), [1.0, 0.0], 0.0);
+    let (sin, cos) = 40f64.to_radians().sin_cos();
+    for (stop, kept) in [(true, vec![0.0, 2.0, 20.0]), (false, vec![0.0, 20.0])] {
+        let mut s = vec![0.0, 2.0, 20.0];
+        let ends = [Some(seam), None].map(|ring| End { ring, half: 3.6, part_m: 0.0 });
+        unfold(&mut s, &[], |x| super::tests::at([x * cos, x * sin]), ends, (3.6, 0.5), stop);
+        assert_eq!(s, kept);
+    }
+}
+
+/// Two bends of 60° that leave room for two bores and not for two shells: they merge where a part reaches them, and
+/// stay deeper in, as do two that a chord of `BUFFER_M` would have to replace.
+#[test]
+fn two_bends_merge_where_the_shell_draws_and_the_chords_fit_a_tile() {
+    let root = 3f64.sqrt();
+    for (leg, part_m, left) in [(10.0, 0.0, 4), (10.0, 9.0, 4), (10.0, 12.0, 3), (39.5, f64::INFINITY, 4)] {
+        let line = [[0.0, 0.0], [leg, 0.0], [leg + 1.0, root], [leg + 1.0 - leg / 2.0, root + leg * root / 2.0]];
+        let (_, s) = unfolded(&line, &[], (1.5, part_m));
+        assert_eq!(s.len(), left, "{leg} {part_m}: {s:?}");
+    }
+}
+
 /// A footway that turns back by 150° between two parts, with vertices close to its tip: the tip stays and its
 /// neighbours go. Two legs 2.4 m apart have room for the bores and not for two shells: in the hill each vertex stays,
-/// and under a part, where only a cut far off the way would clear the shells, the vertices stay as they came.
+/// and under a part, where only a cut far off the way would clear the shells, they stay too. Two close bends right
+/// before such legs merge all the same.
 #[test]
 fn a_hairpin_keeps_its_tip_and_no_vertex_leaves_the_way() {
-    use super::tests::at;
-    let run = |line: &[[f64; 2]], part_m: f64| {
-        let mut m = vec![0.0];
-        for w in line.windows(2) {
-            m.push(m[m.len() - 1] + (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]));
-        }
-        let point = |x: f64| {
-            let j = m.partition_point(|&k| k < x).clamp(1, m.len() - 1);
-            let t = (x - m[j - 1]) / (m[j] - m[j - 1]);
-            at([0, 1].map(|i| line[j - 1][i] + t * (line[j][i] - line[j - 1][i])))
-        };
-        let mut s = m.clone();
-        let end = End { ring: None, half: 0.9, part_m };
-        unfold(&mut s, &[0.0, m[m.len() - 1]], point, [end; 2], (0.9, 0.5), false);
-        (m, s)
-    };
     let (sin, cos) = 150f64.to_radians().sin_cos();
     let back = |m: f64| [7.0 + m * cos, m * sin];
-    let (m, s) = run(&[[0.0, 0.0], [4.3, 0.0], [5.5, 0.0], [7.0, 0.0], back(1.5), back(2.7), back(7.0)], f64::INFINITY);
+    let line = [[0.0, 0.0], [4.3, 0.0], [5.5, 0.0], [7.0, 0.0], back(1.5), back(2.7), back(7.0)];
+    let (m, s) = unfolded(&line, &[], (0.9, f64::INFINITY));
     assert_eq!(s.len(), 3, "{s:?}");
     // Within a tile unit: the grid turns the straight legs a little.
     assert!((s[1] - m[3]).abs() < 0.2, "{s:?}");
-    let legs = [[0.0, 0.0], [20.0, 0.0], [20.0, 2.4], [0.0, 2.4]];
+    let legs = [[0.0, 0.0], [10.0, 0.0], [10.0, 2.4], [0.0, 2.4]];
     for part_m in [0.0, f64::INFINITY] {
-        let (m, s) = run(&legs, part_m);
+        let (m, s) = unfolded(&legs, &[], (0.9, part_m));
         assert_eq!(s, m);
     }
+    let (sin, cos) = 30f64.to_radians().sin_cos();
+    let a = [-0.5 * cos, -0.5 * sin];
+    let kink = [[a[0] - 5.0, a[1] - 5.0 * 3f64.sqrt()], a];
+    let (m, s) = unfolded(&[&kink[..], &legs].concat(), &[], (0.9, f64::INFINITY));
+    assert_eq!(s.len(), m.len() - 1, "{s:?}");
+    assert_eq!(s[2..], m[3..]);
 }

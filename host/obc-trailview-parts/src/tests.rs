@@ -1190,7 +1190,8 @@ fn seamed(lanes: &[Before], (half, high): (f64, f64), turn: f64, behind: &[usize
         chords.push(c);
     }
     // A head's wall is the least that the spec gives a head with no deck over it.
-    let least = rules.ladder.bake.shell_m + rules.ladder.bake.band_m;
+    let (bake, design) = (&rules.ladder.bake, &rules.design);
+    let least = bake.shell_m + bake.band_m.max(design.frame_m + bake.coping_m);
     let head = |p: [f64; 2], z: f64, heading: f64, (half, ways, height): (f64, usize, f64)| {
         let t = tags(&[
             ("part", "arch".into()),

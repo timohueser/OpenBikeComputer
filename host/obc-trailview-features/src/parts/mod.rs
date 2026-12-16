@@ -633,8 +633,8 @@ pub(crate) fn ceil_cm(v: f64) -> f64 {
 type HoleOf = (usize, Option<usize>);
 
 /// The joints that the records would not hold whole: the rooms of lanes whose seam or inside is not whole; the room
-/// and the end of each opening whose head it shares with others; and how many records and chords the builder did not
-/// find whole.
+/// and the end of each opening whose head it shares with others; how many records and chords the builder did not find
+/// whole; and the places of the chords whose rings cross.
 #[derive(Default)]
 struct Faults {
     folded: Vec<[f64; 2]>,
