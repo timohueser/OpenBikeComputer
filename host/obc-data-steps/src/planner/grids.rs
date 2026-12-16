@@ -13,37 +13,48 @@ use crate::{functions, python};
 pub static PLANNER_INDEX: Layer =
     Layer { revision: 5, ..whole("planner/index", 5, &[&WEB_PLANNER, &IOS, &DOWNLOADS_SERVICE]) };
 
-/// How `tools/planner_grid_maps.py` packs, as an option of each step that packs with it. A change of the
-/// packing raises it, so the grids pack again without the producers of their layers. A step that reads a
-/// grid runs again: the TrailView features and materials read the terrain grid.
-pub(super) const PACKING: u32 = 1;
+/// How `tools/planner_grid_maps.py` and `tools/planner_grid_pack.py` pack and name their files, as an
+/// option of each step that they run. A change of either raises it, so the grids pack again without the
+/// producers of their layers. A step that reads a grid runs again: the TrailView features and materials
+/// read the terrain grid.
+pub(super) const PACKING: u32 = 2;
 
-/// A map's transport objects and its small index ship; the index is input to the offline catalog too.
+/// A grid step of a Python tool, which writes with `write_index` of `tools/planner_offline.py`: its
+/// transport objects and its small index ship, and below `named/` the files that a client finds by name.
+pub(super) fn grid(
+    layer: &'static Layer,
+    name: &str,
+    inputs: Vec<Input>,
+    options: serde_json::Value,
+    tool: (&str, Option<&str>),
+) -> Step {
+    const OUTPUTS: [&str; 3] = ["objects", "index.json", "named"];
+    let mut options = options;
+    if matches!(tool.0, "tools.planner_grid_maps" | "tools.planner_grid_pack") {
+        options["packing"] = PACKING.into();
+    }
+    Step {
+        client: Client::Paths(OUTPUTS.map(String::from).into()),
+        ..python(layer, name, inputs, options, tool, &OUTPUTS)
+    }
+}
+
+/// The grid of a map; its index is input to the offline catalog too.
 /// With `archive`, the grid reads only `<archive>.pmtiles` of a step that writes more than one.
 pub(super) fn map_grid(source: &Step, kind: &str, archive: Option<&str>, bounds: [f64; 4]) -> Step {
     let bounds = source.options.get("bounds").cloned().unwrap_or_else(|| json!(bounds));
     let (name, input, options) = match archive {
         None => {
-            let options = json!({"kind": kind, "bounds": bounds, "packing": PACKING});
+            let options = json!({"kind": kind, "bounds": bounds});
             (format!("{}/grid", source.name), Input::step(source.name.clone()), options)
         }
         Some(archive) => (
             format!("{}/{archive}/grid", source.name),
             layer_files(&source.name, &[&format!("{archive}.pmtiles")]),
-            json!({"kind": kind, "bounds": bounds, "step": source.name, "packing": PACKING}),
+            json!({"kind": kind, "bounds": bounds, "step": source.name}),
         ),
     };
-    Step {
-        client: Client::Paths(vec!["objects".into(), "index.json".into()]),
-        ..python(
-            source.layer,
-            &name,
-            vec![input],
-            options,
-            ("tools.planner_grid_maps", Some("planner-maps")),
-            &["objects", "index.json"],
-        )
-    }
+    grid(source.layer, &name, vec![input], options, ("tools.planner_grid_maps", Some("planner-maps")))
 }
 
 pub(super) fn finish(
@@ -92,17 +103,7 @@ pub(super) fn finish(
             Some(component) => json!({"kind": component, "component": component, "bounds": bounds, "areas": areas}),
             None => json!({"kind": kind}),
         };
-        steps.push(Step {
-            client: Client::Paths(vec!["objects".into(), "index.json".into()]),
-            ..python(
-                layer,
-                &format!("{source}/grid"),
-                vec![Input::step(source)],
-                options,
-                (module, group),
-                &["objects", "index.json"],
-            )
-        });
+        steps.push(grid(layer, &format!("{source}/grid"), vec![Input::step(source)], options, (module, group)));
     }
     steps.push(Step {
         layer: &PLANNER_ROUTING,
@@ -113,17 +114,13 @@ pub(super) fn finish(
         run: Run::Rust(&functions::ROUTING_CELLS),
         client: Client::Paths(vec!["objects".into(), "index.json".into()]),
     });
-    steps.push(Step {
-        client: Client::Paths(vec!["objects".into(), "index.json".into()]),
-        ..python(
-            &PLANNER_INDEX,
-            "planner/fonts/grid",
-            ["basemap", "places", "overlays", "assets"].map(|kind| Input::step(format!("planner/{kind}/grid"))).into(),
-            json!({"kind": "fonts"}),
-            ("tools.planner_grid_fonts", Some("planner-maps")),
-            &["objects", "index.json"],
-        )
-    });
+    steps.push(grid(
+        &PLANNER_INDEX,
+        "planner/fonts/grid",
+        ["basemap", "places", "overlays", "assets"].map(|kind| Input::step(format!("planner/{kind}/grid"))).into(),
+        json!({"kind": "fonts"}),
+        ("tools.planner_grid_fonts", Some("planner-maps")),
+    ));
     let overlays = steps.iter_mut().find(|step| step.name == "planner/overlays/grid").unwrap();
     overlays.inputs.push(layer_files("planner/routing/cells/grid", &["index.json"]));
     let grid_index = |grid: &str| layer_files(grid, &["index.json"]);
@@ -146,36 +143,30 @@ pub(super) fn finish(
         "planner/search/addresses/grid",
         "planner/fonts/grid",
     ];
-    steps.push(Step {
-        client: Client::Paths(vec!["objects".into(), "index.json".into()]),
-        ..python(
-            &PLANNER_INDEX,
-            "planner/offline/grid",
-            offline_grids.into_iter().map(grid_index).collect(),
-            release.clone(),
-            ("tools.planner_grid_offline", None),
-            &["objects", "index.json"],
-        )
-    });
+    steps.push(grid(
+        &PLANNER_INDEX,
+        "planner/offline/grid",
+        offline_grids.into_iter().map(grid_index).collect(),
+        release.clone(),
+        ("tools.planner_grid_offline", None),
+    ));
     let grids: Vec<String> =
         steps.iter().filter(|step| step.name.ends_with("/grid")).map(|step| step.name.clone()).collect();
-    steps.push(Step {
-        client: Client::Paths(["release.json", "public"].map(String::from).into()),
-        ..python(
-            &PLANNER_INDEX,
-            "planner/index",
-            grids.iter().map(String::as_str).map(grid_index).collect(),
-            release,
-            ("tools.planner_grid_index", None),
-            &["release.json", "public"],
-        )
-    });
+    // The pointer names the folder of each grid step by the digest of its named files.
+    let named = |step: &&Step| step.name.ends_with("/grid") && step.outputs.iter().any(|output| output == "named");
+    let folders: Vec<Input> = steps.iter().filter(named).map(|step| layer_files(&step.name, &["named/"])).collect();
+    steps.push(python(
+        &PLANNER_INDEX,
+        "planner/index",
+        grids.iter().map(String::as_str).map(grid_index).collect(),
+        release,
+        ("tools.planner_grid_index", None),
+        &["release.json"],
+    ));
     steps.push(Step {
         layer: &PLANNER_INDEX,
         name: catalog::STEP.into(),
-        inputs: std::iter::once(Input::step("planner/index"))
-            .chain(grids.iter().map(String::as_str).map(grid_index))
-            .collect(),
+        inputs: std::iter::once(Input::step("planner/index")).chain(folders).collect(),
         options: json!({"origins": origins}),
         outputs: vec!["catalog.json".into()],
         run: Run::Rust(&functions::PLANNER_CATALOG),

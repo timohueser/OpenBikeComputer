@@ -14,8 +14,9 @@ def routing(layers):
 
 def pack_index(request, kind, files, **extra):
     output = Path(request["output"])
-    packed = {name: offline.pack_file(Path(source), output / "objects") for name, source in sorted(files.items())}
-    (output / "index.json").write_bytes(runtime.encoded({"format": 1, "kind": kind, "files": packed, **extra}))
+    packed = {name: offline.pack_file(Path(source), output / "objects", not runtime.plain(name))
+              for name, source in sorted(files.items())}
+    offline.write_index(output, {"format": 1, "kind": kind, "files": packed, **extra})
     step_request.metrics(request, {"files": len(packed)})
 
 

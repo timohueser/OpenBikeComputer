@@ -51,13 +51,12 @@ pub(super) fn append(steps: &mut Vec<Step>, bounds: [f64; 4], areas: &[[f64; 4]]
             .map(|step| layer_files(&step.name, &[&format!("{kind}/")]))
             .chain([layer_files("planner/terrain/grid", &["index.json"])])
             .collect();
-        python(
+        super::grids::grid(
             &RELIEF,
             &format!("planner/relief/{kind}/grid"),
             inputs,
-            json!({"kind":kind, "bounds":bounds, "packing": super::grids::PACKING}),
+            json!({"kind":kind, "bounds":bounds}),
             ("tools.planner_grid_maps", Some("planner-maps")),
-            &["objects", "index.json"],
         )
     });
     steps.extend(blocks);

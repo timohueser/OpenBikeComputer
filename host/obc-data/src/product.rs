@@ -102,9 +102,9 @@ pub trait Product: Sync {
         Vec::new()
     }
 
-    /// The files that its clients find by name: each path in its folder, and the client file of an
-    /// output that has its bytes.
-    fn named(&self, _outputs: &[Output]) -> Result<Vec<(String, LayerFile)>, String> {
+    /// The files that its clients find by name, in folders: each path in its folder, and the client
+    /// file of an output that has its bytes. A folder whose files did not change keeps its key.
+    fn named(&self, _outputs: &[Output]) -> Result<Vec<Vec<(String, LayerFile)>>, String> {
         Ok(Vec::new())
     }
 

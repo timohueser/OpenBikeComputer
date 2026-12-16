@@ -468,7 +468,12 @@ pub(crate) fn upload_in(
 ) -> Result<(), String> {
     let (encoded, plain): (Vec<_>, Vec<_>) = files.iter().cloned().partition(|(_, key)| brotli.contains(key));
     bucket.put_brotli(&encoded)?;
-    bucket.put_many(&plain, &r2::Upload { cache_control: Some(r2::s3::IMMUTABLE), ..Default::default() })
+    // rclone gives a key the type of its extension, and knows none for a glyph range. Cloudflare
+    // compresses only a type that it knows.
+    let (glyphs, plain): (Vec<_>, Vec<_>) = plain.into_iter().partition(|(_, key)| key.ends_with(".pbf"));
+    let immutable = r2::Upload { cache_control: Some(r2::s3::IMMUTABLE), ..Default::default() };
+    bucket.put_many(&glyphs, &r2::Upload { content_type: Some("application/x-protobuf"), ..immutable })?;
+    bucket.put_many(&plain, &immutable)
 }
 
 /// The client of the reads of an R2 target: one for the process, so its connections stay open.

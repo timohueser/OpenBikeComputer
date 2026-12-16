@@ -2,8 +2,9 @@
 //! output, the client pointers, and the lists of the files of each output, of each fetch and of the
 //! files that a client finds by name. Each list is an object of its own, so the manifest grows with
 //! the steps and not with the files. Its id is the SHA-256 of its bytes, which give the SHA-256 of
-//! each list. `release.json` of the target names the release that it serves and one rollback: a
-//! switch writes it first, so it is the commit point.
+//! each list. `release.json` of the target names the release that it serves, one rollback and, while
+//! a publish waits for the follower, the next release: a switch writes it first, so it is the commit
+//! point.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -17,11 +18,8 @@ use crate::settings::Settings;
 use crate::store::{hash_file, sha256_hex, Store};
 use crate::target::{Condition, Tag, Target};
 
-/// The key that names the release that a target serves, and its rollback.
+/// The key that names the release that a target serves, its rollback and its next release.
 pub const SERVING: &str = "release.json";
-
-/// The key that names, as a [`Role`], the release whose planner services load before a switch to it.
-pub const NEXT: &str = "planner/next.json";
 
 /// The keys that clients read first, sorted. A release names both, or the planner catalogue alone on
 /// a target that needs no device catalogue. Clients that an older publisher served read them too, so
@@ -30,10 +28,10 @@ pub const POINTERS: [&str; 2] = ["cell-catalog/catalog.json", "planner/catalog.j
 
 /// The format of [`Release`] and [`Serving`], which a follower says at `/planner-api/version`. A change
 /// that a follower of the format before cannot read raises it; so does a stricter [`Release::check`],
-/// which the shape of the manifest does not show. A follower reads its own format and the one before,
-/// so a deploy of the services keeps the release that prod serves: `tests/manifests/` holds a
-/// manifest of each.
-pub const FORMAT: u32 = 3;
+/// which the shape of the manifest does not show. A follower reads the manifests of its own format
+/// and of each one before, so a deploy of the services keeps the release that prod serves:
+/// `tests/manifests/` holds a manifest of each.
+pub const FORMAT: u32 = 4;
 
 /// Two releases are equal when their manifests are.
 #[derive(Debug, Clone, Deserialize, Serialize, schemars::JsonSchema)]
@@ -201,6 +199,25 @@ pub struct Cost {
 pub struct Serving {
     pub serving: Role,
     pub rollback: Option<Role>,
+    /// A published release that the target does not serve yet, while a run waits until the follower
+    /// runs its planner release. A switch takes it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<Role>,
+}
+
+impl Serving {
+    /// What a review approves of the target: not `next`, which a run that stopped in its wait
+    /// leaves.
+    pub fn reviewed(&self) -> (&Role, &Option<Role>) {
+        (&self.serving, &self.rollback)
+    }
+
+    /// Write it as `release.json` of `target` when `condition` holds, and give the tag; `None` when
+    /// it does not hold.
+    pub fn write(&self, target: &Target, condition: &Condition) -> Result<Option<Tag>, String> {
+        let bytes = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        target.put(SERVING, &bytes, condition)
+    }
 }
 
 /// A release and the time it took its role, `YYYY-MM-DDTHH:MM:SSZ`.
@@ -509,8 +526,8 @@ impl Release {
     /// Whether `other` has the same settings, outputs, pointers, named files and fetches: what a
     /// target serves, whoever made it, when, and what its builds cost. An update keeps the entry of
     /// each file of a fetch that the serving release read, so where and when a machine retrieved it
-    /// changes no list. A manifest of an older format serves as none, so an update writes it again
-    /// in this format, which a publish needs.
+    /// changes no list. A manifest that this format writes with other bytes serves as none, so an
+    /// update writes it again in this format, which a publish needs.
     pub fn serves_as(&self, other: &Release) -> bool {
         let same = |a: &OutputEntry, b: &OutputEntry| OutputEntry { cost: a.cost, ..b.clone() } == *a;
         sha256_hex(&self.canonical()) == self.id()
@@ -672,7 +689,8 @@ pub fn serving(target: &Target) -> Result<Option<(Serving, Tag)>, String> {
     Ok(Some((serving, tag)))
 }
 
-/// A stale base leaves the target unchanged. Only direct R2 clients need mutable copies.
+/// A stale base leaves the target unchanged. Only direct R2 clients need mutable copies. The switch
+/// takes `next` out of `release.json`.
 pub fn switch(target: &Target, base: Option<&(Serving, Tag)>, id: &str) -> Result<bool, String> {
     switch_release(target, base, id, matches!(target, Target::R2(_)))
 }
@@ -702,10 +720,9 @@ fn switch_release(target: &Target, base: Option<&(Serving, Tag)>, id: &str, publ
             Some(Role { id: now.serving.id.clone(), since: since.clone() })
         }
     };
-    let next = Serving { serving: Role { id: id.into(), since }, rollback };
+    let next = Serving { serving: Role { id: id.into(), since }, rollback, next: None };
     let condition = base.map_or(Condition::Absent, |(_, tag)| Condition::Match(tag.clone()));
-    let bytes = serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?;
-    if target.put(SERVING, &bytes, &condition)?.is_none() {
+    if next.write(target, &condition)?.is_none() {
         return Ok(false);
     }
     if public {
@@ -772,7 +789,7 @@ pub(crate) mod tests {
         let digest = sha256_hex(shape(&schemas).as_bytes());
         assert_eq!(
             (FORMAT, &digest[..16]),
-            (3, "394607084c1ee15f"),
+            (4, "76c815f8ad5d6718"),
             "The manifest or a list changed its shape. When a follower of this FORMAT cannot read a manifest of the \
              new code, raise FORMAT and add a manifest of it to tests/manifests/. Then pin the new digest here."
         );
@@ -780,19 +797,21 @@ pub(crate) mod tests {
 
     #[test]
     fn the_follower_reads_the_manifests_of_its_format_and_the_ones_before() {
-        let manifests: [(u32, &[u8]); 3] = [
+        let manifests: [(u32, &[u8]); 4] = [
             (1, include_bytes!("../tests/manifests/format-1.json")),
             (2, include_bytes!("../tests/manifests/format-2.json")),
             (3, include_bytes!("../tests/manifests/format-3.json")),
+            (4, include_bytes!("../tests/manifests/format-4.json")),
         ];
         let formats: Vec<u32> = manifests.iter().map(|(format, _)| *format).collect();
         assert!(formats.ends_with(&[FORMAT - 1, FORMAT]), "a manifest of this format and of the one before");
-        // Each is the same release: format 2 names a refresh policy, and this format writes none.
+        // Each is the same release: format 2 names a refresh policy, and formats 3 and 4 differ in
+        // `release.json` alone.
         for (format, bytes) in manifests {
             let release = Release::parse(&sha256_hex(bytes), bytes).unwrap_or_else(|e| panic!("format {format}: {e}"));
             assert_eq!(release.id(), sha256_hex(bytes), "format {format}: the id that it was read under");
-            assert_eq!(release.canonical(), manifests[2].1, "format {format} in format {FORMAT}");
-            assert_eq!(release.serves_as(&release), format == FORMAT, "format {format}: an update writes it again");
+            assert_eq!(release.canonical(), manifests[3].1, "format {format} in format {FORMAT}");
+            assert_eq!(release.serves_as(&release), format >= 3, "format {format}: an update writes other bytes again");
         }
         // A manifest of format 1 holds its lists: they load without a read, and the target holds none.
         let inline = Release::parse(&sha256_hex(manifests[0].1), manifests[0].1).unwrap();

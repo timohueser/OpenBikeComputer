@@ -138,10 +138,6 @@ def step(request):
     files, release, _ = compose(indexes, request["options"])
     output = Path(request["output"])
     (output / "release.json").write_bytes(runtime.encoded(document(release, named)))
-    for name, data in runtime.public_metadata(files).items():
-        path = output / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
     step_request.metrics(request, {"files": len(files), "indexes": len(named)})
 
 

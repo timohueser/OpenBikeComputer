@@ -69,7 +69,7 @@ pub struct Version {
     /// before it said.
     #[serde(default)]
     pub manifest: u32,
-    /// The formats of `public/grid.json` that the tiles Worker reads; none from the follower.
+    /// The grid formats that the tiles Worker reads; none from the follower.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub grids: Vec<u32>,
 }
@@ -347,6 +347,9 @@ mod tests {
         }
         std::fs::create_dir_all(scratch.0.join("objects")).unwrap();
         std::fs::write(scratch.0.join("objects/abc"), b"0123456789").unwrap();
+        let folder = format!("releases/{}/maps", "f".repeat(64));
+        std::fs::create_dir_all(scratch.0.join(&folder)).unwrap();
+        std::fs::write(scratch.0.join(&folder).join("basemap.json"), b"{}").unwrap();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let upstream = listen(&runtime, Router::new().fallback(echo));
         let planner = "a".repeat(64);
@@ -404,6 +407,8 @@ mod tests {
 
         let range = agent.get(format!("{origin}/objects/abc")).header("Range", "bytes=2-4").call().unwrap();
         assert_eq!((range.status().as_u16(), text(range)), (206, "234".to_string()));
+        let named = agent.get(format!("{origin}/{folder}/basemap.json")).call().unwrap();
+        assert_eq!(text(named), "{}", "a named file of a folder is a file of the target");
         let tiles = text(agent.get(format!("{origin}/releases/{planner}/basemap.json")).call().unwrap());
         assert_eq!(tiles, format!("GET /releases/{planner}/basemap.json host=127.0.0.1:{port} origin=None"));
         assert_eq!(text(agent.get(format!("{origin}/cell-catalog/catalog.json")).call().unwrap()), "{}");

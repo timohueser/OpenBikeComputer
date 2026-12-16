@@ -221,8 +221,9 @@ impl Product for Planner {
         reads
     }
 
-    fn named(&self, outputs: &[Output]) -> Result<Vec<(String, LayerFile)>, String> {
-        catalog::named(outputs.iter().map(|output| (output.step.as_str(), output.files.as_slice())))
+    fn named(&self, outputs: &[Output]) -> Result<Vec<Vec<(String, LayerFile)>>, String> {
+        let folders = catalog::folders(outputs.iter().map(|output| (output.step.as_str(), output.files.as_slice())))?;
+        Ok(folders.into_values().collect())
     }
 
     fn verify(&self, root: &Path, previous: Option<&Release>, release: &Release, store: &Store) -> Result<(), String> {

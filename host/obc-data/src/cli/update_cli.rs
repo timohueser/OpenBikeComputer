@@ -769,9 +769,10 @@ fn changed(name: &str, again: &str) -> Error {
 }
 
 /// Switch `target` from `base` to the published release `id`. With `wait`, as for an R2 target:
-/// `planner/next.json` names the release first, and the switch waits until the follower of the
-/// target serves its planner release. A wait that ends without that deletes `planner/next.json`,
-/// and the target stays as it was.
+/// `release.json` names the release as `next` first, and the switch waits until the follower of the
+/// target serves its planner release. A wait that ends without that takes `next` out, and the
+/// target stays as it was. A target that serves nothing does not wait: no client has a release that
+/// the switch could break.
 pub(super) fn switch_to(
     (name, target, again): (&str, &Target, &str),
     base: Option<&(Serving, Tag)>,
@@ -780,33 +781,37 @@ pub(super) fn switch_to(
     wait: Option<Wait>,
     (run, held): (&mut Run, &Held),
 ) -> Result<(), Error> {
-    let next = match wait {
-        Some(wait) => Some(router_ready((name, target, again), id, http, wait, (run, held))?),
-        None => None,
+    let next = match (wait, base) {
+        (Some(wait), Some(base)) => Some(router_ready((name, target, again), (base, id), http, wait, (run, held))?),
+        _ => None,
     };
     enter_as((run, held), (&format!("target `{name}`"), again), Phase::Switch)?;
-    if !release::switch(target, base, id)? {
+    let switched = match next {
+        Some(next) => next.switch(id)?,
+        None => release::switch(target, base, id)?,
+    };
+    if !switched {
         return Err(changed(name, again));
     }
     run.record(&Event::Switched { release: id.into() })?;
     run.sync()?;
-    drop(next);
     Ok(())
 }
 
-/// Name the release `id` in `planner/next.json` of `target`, and ask the follower each
-/// `wait.every` until it serves the planner release of `id`. The status of the run carries each new
-/// answer. A stop of the run, a lost lock or `wait.give_up` ends the wait without a switch.
+/// Name the release `id` as `next` in `release.json` of `target`, which is the one of `base`, and
+/// ask the follower each `wait.every` until it serves the planner release of `id`. The status of the
+/// run carries each new answer. A stop of the run, a lost lock or `wait.give_up` ends the wait
+/// without a switch.
 fn router_ready<'a>(
     (name, target, again): (&str, &'a Target, &str),
-    id: &str,
+    (base, id): (&(Serving, Tag), &str),
     http: &Http,
     wait: Wait,
     (run, held): (&mut Run, &'a Held),
 ) -> Result<Next<'a>, Error> {
     enter_as((run, held), (&format!("target `{name}`"), again), Phase::RouterReady)?;
-    let url = ready::url(target, id).map_err(|e| Code::Failed.error(format!("the new release: {e}")))?;
-    let next = Next::name(target, held, id)?;
+    let url = ready::url(target, id).map_err(|e| Code::Failed.error(format!("release {}: {e}", &id[..12])))?;
+    let next = Next::name(target, held, base, id)?.ok_or_else(|| changed(name, again))?;
     let since = (wait.now)();
     let mut last = None;
     while let Some(reason) = ready::ask(http, &url) {
@@ -852,13 +857,14 @@ fn compose(
         let file = output.and_then(|output| output.files.iter().find(|file| file.path == pointer.path));
         let file = file.ok_or_else(|| bug(format!("no step makes the file {} of {}", pointer.path, pointer.step)))?;
         pointers.push(File { key: pointer.key.into(), size: file.size, sha256: file.sha256.clone() });
-        let files = product.named(&outputs).map_err(bug)?;
-        let folder = crate::engine::digest(files.iter().map(|(path, file)| (path.as_str(), file.sha256.as_str())));
-        named.extend(files.into_iter().map(|(path, file)| File {
-            key: format!("releases/{folder}/{path}"),
-            size: file.size,
-            sha256: file.sha256,
-        }));
+        for files in product.named(&outputs).map_err(bug)? {
+            let folder = crate::engine::digest(files.iter().map(|(path, file)| (path.as_str(), file.sha256.as_str())));
+            named.extend(files.into_iter().map(|(path, file)| File {
+                key: format!("releases/{folder}/{path}"),
+                size: file.size,
+                sha256: file.sha256,
+            }));
+        }
     }
     pointers.sort();
     named.sort();
@@ -1328,8 +1334,11 @@ pub(super) mod tests {
         let id = crate::store::sha256_hex(&bytes);
         let any = crate::target::Condition::Any;
         target.put(&release::manifest_key(&id), &bytes, &any).unwrap();
-        let named =
-            release::Serving { serving: release::Role { id, since: "2026-10-12T00:00:00Z".into() }, rollback: None };
+        let named = release::Serving {
+            serving: release::Role { id, since: "2026-10-12T00:00:00Z".into() },
+            rollback: None,
+            next: None,
+        };
         target.put(release::SERVING, &serde_json::to_vec(&named).unwrap(), &any).unwrap();
         let refused = update(&fixture, &target, |_| Ok(())).unwrap_err();
         assert_eq!(refused.code, Code::InvalidData, "{}", refused.message);
@@ -2314,7 +2323,12 @@ pub(super) mod tests {
         static CLOCK: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
     }
 
-    /// What `planner/next.json` and `release.json` named at each answer of a follower.
+    /// A wait for the follower on the clock of the test, which gives up after `give_up`.
+    pub(in crate::cli) fn clock(give_up: Duration) -> Wait {
+        Wait { give_up, now: || CLOCK.get(), sleep: |every| CLOCK.set(CLOCK.get() + every), ..Wait::RUN }
+    }
+
+    /// What `release.json` named, as `next` and as `serving`, at each answer of a follower.
     pub(in crate::cli) type Notes = std::sync::Arc<std::sync::Mutex<Vec<(Option<String>, String)>>>;
 
     /// A follower of `dir` at the origin that it gives, whose ready answers are `answers` in turn,
@@ -2327,11 +2341,9 @@ pub(super) mod tests {
         let (asked, answers, dir) = (Notes::default(), answers.to_vec(), dir.to_path_buf());
         let notes = asked.clone();
         let ready = move || {
-            let named = |key: &str| std::fs::read(dir.join(key)).ok();
-            let next = named(release::NEXT).map(|bytes| serde_json::from_slice::<release::Role>(&bytes).unwrap().id);
-            let serving = serde_json::from_slice::<Serving>(&named(release::SERVING).unwrap()).unwrap().serving.id;
+            let named: Serving = serde_json::from_slice(&std::fs::read(dir.join(release::SERVING)).unwrap()).unwrap();
             let mut notes = notes.lock().unwrap();
-            notes.push((next, serving));
+            notes.push((named.next.map(|next| next.id), named.serving.id));
             let (status, body) = answers[(notes.len() - 1).min(answers.len() - 1)];
             std::future::ready((axum::http::StatusCode::from_u16(status).unwrap(), body))
         };
@@ -2342,27 +2354,24 @@ pub(super) mod tests {
         (origin, asked)
     }
 
-    /// Switch `target` to the published release `id` as for an R2 target, on the clock of the
-    /// test, with a wait that gives up after `give_up`.
-    fn switch_after_ready(fixture: &Fixture, target: &Target, id: &str, give_up: Duration) -> Result<(), Error> {
-        let base = release::serving(target).unwrap();
-        let wait = Wait { give_up, now: || CLOCK.get(), sleep: |every| CLOCK.set(CLOCK.get() + every), ..Wait::RUN };
+    /// Switch `target` from `base` to the published release `id` as for an R2 target, on the clock
+    /// of the test, with a wait that gives up after `give_up`.
+    fn switch_after_ready(
+        fixture: &Fixture,
+        target: &Target,
+        (base, id): (Option<&(Serving, Tag)>, &str),
+        give_up: Duration,
+    ) -> Result<(), Error> {
+        let wait = clock(give_up);
         let mut run = Run::create(&fixture.store, ["update", "local"]).unwrap();
         let switched = locked(&fixture.store, ("local", target), &mut run, |run, held| {
-            switch_to(
-                ("local", target, "obc data update local"),
-                base.as_ref(),
-                id,
-                &Http::new(),
-                Some(wait),
-                (run, held),
-            )
+            switch_to(("local", target, "obc data update local"), base, id, &Http::new(), Some(wait), (run, held))
         });
         crate::cli::api::finish_run(run, switched)
     }
 
     #[test]
-    fn an_r2_switch_names_the_release_in_next_json_and_waits_until_the_follower_serves_it() {
+    fn an_r2_switch_names_the_release_as_next_and_waits_until_the_follower_serves_it() {
         let fixture = fixture("update-router-ready");
         let dir = fixture.scratch.0.join("local");
         let target = Target::Dir(dir.clone());
@@ -2373,14 +2382,22 @@ pub(super) mod tests {
         let answers = [(503, r#"{"state":"starting"}"#), (404, unknown), (200, page), (200, r#"{"state":"ready"}"#)];
         let (api, asked) = follower(&runtime, &dir, &answers);
         let (a, _) = crate::serve::tests::release_at(&target, "device a", b"routing a", 1, &api);
-        assert!(release::switch(&target, None, &a).unwrap());
+        switch_after_ready(&fixture, &target, (None, &a), ready::GIVE_UP).unwrap();
+        assert!(asked.lock().unwrap().is_empty(), "a target that serves nothing switches without the wait");
+        let base = release::serving(&target).unwrap().unwrap();
         let (b, _) = crate::serve::tests::release_at(&target, "device b", b"routing b", 1, &api);
 
-        switch_after_ready(&fixture, &target, &b, ready::GIVE_UP).unwrap();
+        let stale = (base.0.clone(), Tag("0".repeat(64)));
+        let refused = switch_after_ready(&fixture, &target, (Some(&stale), &b), ready::GIVE_UP).unwrap_err();
+        assert!(refused.message.ends_with("changed during the run; nothing switched"), "{}", refused.message);
+        assert_eq!(release::serving(&target).unwrap().unwrap(), base, "`next` is written on the tag of the base");
+
+        switch_after_ready(&fixture, &target, (Some(&base), &b), ready::GIVE_UP).unwrap();
         let waited = vec![(Some(b.clone()), a.clone()); 4];
-        assert_eq!(*asked.lock().unwrap(), waited, "next.json names b, and release.json serves a until it is ready");
-        assert_eq!(release::serving(&target).unwrap().unwrap().0.serving.id, b);
-        assert!(!dir.join(release::NEXT).exists(), "the switch deletes next.json");
+        assert_eq!(*asked.lock().unwrap(), waited, "release.json names b as next, and serves a until b is ready");
+        // The write of `next` changed the tag of the base, so the switch was on the tag of that write.
+        let now = release::serving(&target).unwrap().unwrap().0;
+        assert_eq!((now.serving.id, now.rollback.map(|role| role.id), now.next), (b, Some(a), None));
     }
 
     #[test]
@@ -2398,10 +2415,15 @@ pub(super) mod tests {
         let keys = [release::SERVING, POINTERS[0], POINTERS[1]];
         let before = keys.map(|key| target.get(key).unwrap());
 
-        let refused = switch_after_ready(&fixture, &target, &b, Duration::from_secs(60)).unwrap_err();
+        let base = release::serving(&target).unwrap();
+        let refused = switch_after_ready(&fixture, &target, (base.as_ref(), &b), Duration::from_secs(60)).unwrap_err();
         assert_eq!(refused.message, format!("local unchanged: {reason}"));
-        assert_eq!(asked.lock().unwrap().len(), 7, "an answer each 10 s, from 0 to 60 s");
-        assert_eq!(keys.map(|key| target.get(key).unwrap()), before, "release.json and the pointers");
-        assert!(!dir.join(release::NEXT).exists(), "the run deletes next.json");
+        let waited = vec![(Some(b.clone()), a.clone()); 7];
+        assert_eq!(*asked.lock().unwrap(), waited, "an answer each 10 s, from 0 to 60 s, while b is next");
+        assert_eq!(
+            keys.map(|key| target.get(key).unwrap()),
+            before,
+            "release.json, without next again, and the pointers"
+        );
     }
 }

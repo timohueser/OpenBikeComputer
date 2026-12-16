@@ -175,7 +175,8 @@ pub fn command(root: &Path, products: &[&dyn Product], args: PublishArgs, json: 
     super::api::start(&store, &review.args, Some(&review.id), json)
 }
 
-/// The conditional switch must use the exact target tag that went into the review ID.
+/// The conditional switch must use the tag of the `release.json` whose releases went into the review
+/// ID.
 #[derive(Debug)]
 struct Reviewed {
     review: PublishReview,
@@ -220,7 +221,8 @@ fn review(
             .error(format!("`{name}` serves release {} already; nothing to publish", &id[..12]))
             .fix(format!("Bake a new release on this computer first: `obc data update {FROM}`.")));
     }
-    let decisions = serde_json::json!({ "target": name, "base": base.as_ref().map(|(_, tag)| &tag.0), "release": id });
+    let reviewed = base.as_ref().map(|(base, _)| base.reviewed());
+    let decisions = serde_json::json!({ "target": name, "base": reviewed, "release": id });
     let canonical = serde_json::to_vec(&crate::engine::sorted(decisions)).expect("the decisions are JSON");
     let review_id = sha256_hex(&canonical)[..12].to_string();
     let upload = Upload { keys: lacks.len() as u64, bytes: lacks.values().sum() };
@@ -591,8 +593,15 @@ mod tests {
         assert_eq!(review.serving.as_deref(), Some(first.as_str()));
         assert_eq!(review.after.rollback.as_deref(), Some(first.as_str()));
         assert!(review.layers.iter().any(|layer| layer.change == Moved::Changed), "{:?}", review.layers);
-        let published = publish_to(&fixture, &copy, (None, false)).unwrap();
+
+        // A run that stopped in its wait left `next`: the approved review still starts the publish.
+        let (mut left, tag) = release::serving(&copy).unwrap().unwrap();
+        left.next = Some(release::Role { id: second.clone(), since: "2026-10-12T00:00:00Z".into() });
+        left.write(&copy, &crate::target::Condition::Match(tag)).unwrap().unwrap();
+        assert_eq!(review_of(&fixture, &copy).id, review.id);
+        let published = publish_to(&fixture, &copy, (Some(&review.id), false)).unwrap();
         assert_eq!((published.serving, published.rollback), (second, Some(first)));
+        assert_eq!(release::serving(&copy).unwrap().unwrap().0.next, None, "the switch takes it out");
     }
 
     #[test]

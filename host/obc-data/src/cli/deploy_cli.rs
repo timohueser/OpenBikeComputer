@@ -436,16 +436,17 @@ pub(super) fn problems(urls: &[String; 2], http: &Http, formats: &[(&str, u32)])
     [refusals, warnings]
 }
 
-/// The format of `public/grid.json` of a release: `GRID_FORMAT` of `tools/planner_runtime.py`.
-const GRID: u32 = 4;
+/// The grid format of a release, as the tiles Worker counts it: 5 has the block indexes in the
+/// folder of each grid step and no `public/`, which the Worker does not read.
+const GRID: u32 = 5;
 
 /// Why the follower that answered `follower` cannot read a release manifest of this checkout. A
-/// follower reads its own format and the one before.
+/// follower reads its own format and each one before.
 fn unreadable_manifest(follower: &Version) -> Option<String> {
     let format = crate::release::FORMAT;
-    (!(format..=format + 1).contains(&follower.manifest)).then(|| {
+    (follower.manifest < format).then(|| {
         format!(
-            "The follower reads release manifests of format {} and the one before, and this checkout writes \
+            "The follower reads release manifests up to format {}, and this checkout writes \
              format {format}: it cannot start the planner release",
             follower.manifest
         )
@@ -551,8 +552,8 @@ mod tests {
         let format = crate::release::FORMAT;
         let origin = services(&runtime, &[(TEST.name, TEST.format)], format, &[3, GRID]);
         assert_eq!(problems(&urls(&origin), &http, &steps), [Vec::<String>::new(), Vec::new()]);
-        // A follower of the next format reads this one too.
-        let origin = services(&runtime, &[(TEST.name, TEST.format)], format + 1, &[GRID]);
+        // A follower of a later format reads this one too.
+        let origin = services(&runtime, &[(TEST.name, TEST.format)], format + 2, &[GRID]);
         assert_eq!(problems(&urls(&origin), &http, &steps), [Vec::<String>::new(), Vec::new()]);
 
         // A Worker built before the grid format of the release: a publish refuses until it is deployed.
@@ -569,7 +570,7 @@ mod tests {
         let origin = services(&runtime, &[(TEST.name, TEST.format)], 0, &[GRID]);
         let [refusals, _] = problems(&urls(&origin), &http, &steps);
         assert!(
-            matches!(&refusals[..], [one] if one.starts_with("The follower reads release manifests of format 0")
+            matches!(&refusals[..], [one] if one.starts_with("The follower reads release manifests up to format 0")
                 && one.ends_with("`obc data deploy services`.")),
             "{refusals:?}"
         );

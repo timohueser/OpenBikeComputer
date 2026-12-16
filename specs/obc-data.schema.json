@@ -3338,7 +3338,7 @@
               "type": "null"
             }
           ],
-          "description": "The release that `planner/next.json` names while a run waits for it; `null` without one."
+          "description": "The release that `release.json` names as `next` while a run waits for it; `null` without one."
         },
         "rollback": {
           "anyOf": [
@@ -3706,6 +3706,17 @@
       "additionalProperties": false,
       "description": "`release.json`: the release that a target serves, and the one that a rollback switches to.",
       "properties": {
+        "next": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Role"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A published release that the target does not serve yet, while a run waits until the follower\nruns its planner release. A switch takes it out."
+        },
         "rollback": {
           "anyOf": [
             {

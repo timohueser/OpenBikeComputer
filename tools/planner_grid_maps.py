@@ -193,9 +193,9 @@ def join_relief(request, kind):
     with tempfile.TemporaryDirectory() as work:
         tilejson = Path(work) / f"{kind}.json"
         tilejson.write_bytes(runtime.encoded(metadata))
-        files[f"maps/{kind}.json"] = offline.pack_file(tilejson, objects)
+        files[f"maps/{kind}.json"] = offline.pack_file(tilejson, objects, False)
     index = {"format": 1, "kind": kind, "files": files, "metadata": metadata}
-    (output / "index.json").write_bytes(runtime.encoded(index))
+    offline.write_index(output, index)
     step_request.metrics(request, {"archives": len(files) - 1})
 
 
@@ -228,10 +228,10 @@ def join_terrain(request):
     with tempfile.TemporaryDirectory() as work:
         tilejson = Path(work) / "terrain.json"
         tilejson.write_bytes(runtime.encoded(metadata))
-        files["maps/terrain.json"] = offline.pack_file(tilejson, objects)
+        files["maps/terrain.json"] = offline.pack_file(tilejson, objects, False)
     index = {"format": 1, "kind": "terrain", "files": files, "source": sources, "metadata": metadata,
              "source_sha256": heights}
-    (output / "index.json").write_bytes(runtime.encoded(index))
+    offline.write_index(output, index)
     step_request.metrics(request, {"archives": len(files) - 1})
 
 
@@ -273,8 +273,8 @@ def step(request):
             metadata["source_sha256"] = hashlib.sha256(runtime.encoded(index["source_sha256"])).hexdigest()
         tilejson = work / f"{kind}.json"
         tilejson.write_bytes(runtime.encoded(metadata))
-        files[f"maps/{kind}.json"] = offline.pack_file(tilejson, objects)
-        (output / "index.json").write_bytes(runtime.encoded(index))
+        files[f"maps/{kind}.json"] = offline.pack_file(tilejson, objects, False)
+        offline.write_index(output, index)
         step_request.metrics(request, {"archives": len(files) - 1})
 
 

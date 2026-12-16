@@ -250,17 +250,13 @@ pub(super) fn route_facts(
         run: Run::Rust(&functions::ROUTE_FACTS),
         client: Client::None,
     };
-    let grid = Step {
-        client: Client::Paths(vec!["objects".into(), "index.json".into()]),
-        ..python(
-            &PLANNER_ROUTE_FACTS,
-            &format!("{}/grid", step::FACTS),
-            vec![Input::step(step::FACTS)],
-            json!({"kind": "facts"}),
-            ("tools.planner_grid_pack", None),
-            &["objects", "index.json"],
-        )
-    };
+    let grid = super::grids::grid(
+        &PLANNER_ROUTE_FACTS,
+        &format!("{}/grid", step::FACTS),
+        vec![Input::step(step::FACTS)],
+        json!({"kind": "facts"}),
+        ("tools.planner_grid_pack", None),
+    );
     [facts, grid]
 }
 

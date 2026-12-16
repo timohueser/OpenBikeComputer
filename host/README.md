@@ -72,8 +72,9 @@ Before you add a step or a product:
   change. Raise `format` when readers need new data. A step key holds no code, no `outputs` and
   no `client`, so a step that gains an output also needs the raise. A change of a step's
   options needs none: the layer is already stale ("options changed"). A change of how
-  `tools/planner_grid_maps.py` packs raises `PACKING` of `obc-data-steps/src/planner/grids.rs`,
-  an option of the steps that pack: the grids pack again without the producers of their layers.
+  `tools/planner_grid_maps.py` or `tools/planner_grid_pack.py` packs or names its files raises
+  `PACKING` of `obc-data-steps/src/planner/grids.rs`, an option of the steps that they run: the
+  grids pack again without the producers of their layers.
   A step that reads a grid runs again, as the TrailView features and materials read the terrain
   grid.
 - A test binary that runs a Rust step needs a `#[test] fn obc_data_step()` that calls

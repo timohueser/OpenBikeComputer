@@ -20,7 +20,7 @@ pub struct Router {
     pub serving: Option<Answer>,
     /// `null` without a rollback.
     pub rollback: Option<Answer>,
-    /// The release that `planner/next.json` names while a run waits for it; `null` without one.
+    /// The release that `release.json` names as `next` while a run waits for it; `null` without one.
     pub next: Option<Role>,
 }
 
@@ -62,14 +62,11 @@ fn router(name: &str, target: &Target, http: &Http) -> Result<Router, Error> {
         reason: crate::ready::url(target, &role.id).map_or_else(Some, |url| crate::ready::ask(http, &url)),
     };
     let serving = release::serving(target)?.map(|(serving, _)| serving);
-    let next = target.get(release::NEXT)?;
-    let next =
-        next.map(|bytes| serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", release::NEXT))).transpose()?;
     Ok(Router {
         target: name.into(),
         serving: serving.as_ref().map(|serving| ask(&serving.serving)),
         rollback: serving.as_ref().and_then(|serving| serving.rollback.as_ref().map(ask)),
-        next,
+        next: serving.and_then(|serving| serving.next),
     })
 }
 

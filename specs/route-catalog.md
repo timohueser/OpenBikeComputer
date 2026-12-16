@@ -45,8 +45,9 @@ holds the plan that reproduces the route.
 - A record is in the file of its activity, for each grid cell in its `cells`, with all of its fields. A
   long route is there without `parts` and `trail_profile_m`, which only the region file and the trail
   record files hold.
-- The tile API serves a cell file at `/releases/ID/routes/tiles/ACTIVITY/9-X-Y.json`. An offline
-  selection holds the files of each activity of its `offline.cells`.
+- A reader finds a cell file through the block index of its activity, see
+  [Canonical grid storage](planner-release.md#canonical-grid-storage). An offline selection holds
+  the files of each activity of its `offline.cells`.
 - A long route and a part of it can have different activities. Both are then in the files of both
   activities, so a file that holds a part also holds its long route, and the files of the activity of
   a long route hold all its parts. A client lists the routes of an activity by their `kind`.

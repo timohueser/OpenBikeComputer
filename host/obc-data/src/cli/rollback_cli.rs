@@ -9,13 +9,14 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use super::{print_json, update_cli, Code, Error};
-use crate::engine::runs::{Event, Phase, Run};
+use crate::engine::runs::{Phase, Run};
 use crate::fetch::http::Http;
 use crate::lock::Held;
 use crate::product::Product;
+use crate::ready::Wait;
+use crate::release;
 use crate::store::Store;
 use crate::target::Target;
-use crate::{ready, release};
 
 #[derive(Args)]
 pub struct RollbackArgs {
@@ -51,8 +52,8 @@ pub fn command(root: &Path, args: RollbackArgs, json: bool, products: &[&dyn Pro
     }
     let mut run = crate::engine::runs::Run::create(&store, ["rollback", args.target.as_str()])?;
     eprintln!("obc data: run {}; `obc data runs {0}` shows it", run.id());
-    let follower = matches!(target, Target::R2(_));
-    let result = rollback(&store, (&args.target, &target), args.expect.as_deref(), &mut run, follower, products);
+    let wait = matches!(target, Target::R2(_)).then_some(Wait::RUN);
+    let result = rollback(&store, (&args.target, &target), args.expect.as_deref(), &mut run, wait, products);
     let rolled = super::api::finish_run(run, result)?;
     if json {
         return print_json(&rolled);
@@ -61,19 +62,20 @@ pub fn command(root: &Path, args: RollbackArgs, json: bool, products: &[&dyn Pro
     Ok(())
 }
 
-/// Switch `target` to its rollback release, after a check that the target has each of its keys
-/// and, with `follower`, as for an R2 target, that the follower of the target serves its planner
-/// release, while the run holds the lock of the target.
+/// Switch `target` to its rollback release, after a check that the target has each of its keys,
+/// while the run holds the lock of the target. With `wait`, as for an R2 target, it switches as a
+/// publish does: `release.json` names the rollback as `next`, in place of one that a run left, and
+/// the switch waits until the follower serves its planner release.
 pub(super) fn rollback(
     store: &Store,
     (name, target): (&str, &Target),
     expect: Option<&str>,
     run: &mut Run,
-    follower: bool,
+    wait: Option<Wait>,
     products: &[&dyn Product],
 ) -> Result<RolledBack, Error> {
     update_cli::locked(store, (name, target), run, |run, held| {
-        let rolled = switch((name, target, store), expect, (run, held), follower, products)?;
+        let rolled = switch((name, target, store), expect, (run, held), wait, products)?;
         Ok(RolledBack { run: run.id().into(), target: name.into(), serving: rolled.0, rollback: rolled.1 })
     })
 }
@@ -83,7 +85,7 @@ fn switch(
     (name, target, store): (&str, &Target, &Store),
     expect: Option<&str>,
     (run, held): (&mut Run, &Held),
-    follower: bool,
+    wait: Option<Wait>,
     products: &[&dyn Product],
 ) -> Result<(String, String), Error> {
     let base = release::serving(target)?.ok_or_else(|| {
@@ -121,25 +123,10 @@ fn switch(
             ))
             .fix(format!("Run `obc data update {name}` to publish again.")));
     }
-    // The follower keeps the planner release of the rollback running, so one answer says enough.
-    if follower {
-        let url =
-            ready::url(target, &rollback.id).map_err(|e| Code::Failed.error(format!("the rollback release: {e}")))?;
-        if let Some(reason) = ready::ask(&Http::new(), &url) {
-            let short = &rollback.id[..12];
-            return Err(Code::Blocked
-                .error(format!("the follower of `{name}` does not serve release {short}: {reason}; nothing changed"))
-                .fix(format!("Read the log of `obc data serve {name}` where it runs, then run the rollback again.")));
-        }
-    }
-    update_cli::enter_as((run, held), (&label, &again), Phase::Switch)?;
-    if !release::switch(target, Some(&base), &rollback.id)? {
-        return Err(Code::Failed
-            .error(format!("release.json of `{name}` changed during the rollback; nothing switched"))
-            .fix(format!("Run `obc data` to see what `{name}` serves now.")));
-    }
-    run.record(&Event::Switched { release: rollback.id.clone() })?;
-    run.sync()?;
+    // The follower keeps the services of the rollback running, so it answers the first question,
+    // unless a `next` that a run left has an install: then it starts them again once `next` names
+    // the rollback.
+    update_cli::switch_to((name, target, &again), Some(&base), &rollback.id, &Http::new(), wait, (run, held))?;
     Ok((rollback.id, base.0.serving.id))
 }
 
@@ -156,7 +143,7 @@ mod tests {
         expect: Option<&str>,
     ) -> Result<RolledBack, Error> {
         let mut run = Run::create(&fixture.store, ["rollback", "local"]).unwrap();
-        let rolled = super::rollback(&fixture.store, ("local", target), expect, &mut run, false, &[]);
+        let rolled = super::rollback(&fixture.store, ("local", target), expect, &mut run, None, &[]);
         crate::cli::api::finish_run(run, rolled)
     }
 
@@ -205,27 +192,45 @@ mod tests {
     }
 
     #[test]
-    fn an_r2_rollback_whose_planner_release_the_follower_does_not_serve_is_refused() {
+    fn an_r2_rollback_waits_for_the_follower_and_replaces_a_next_that_a_run_left() {
         let fixture = fixture("rollback-ready");
         let dir = fixture.scratch.0.join("local");
         let target = Target::Dir(dir.clone());
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let failed = r#"{"state":"failed","reason":"not ready: the search service stopped: exit status 1"}"#;
-        let (api, asked) = crate::cli::update_cli::tests::follower(&runtime, &dir, &[(503, failed)]);
-        let (a, _) = crate::serve::tests::release_at(&target, "device a", b"routing a", 1, &api);
-        let (b, _) = crate::serve::tests::release_at(&target, "device b", b"routing b", 1, &api);
+        let answers = [(503, failed), (200, r#"{"state":"ready"}"#)];
+        let (api, asked) = crate::cli::update_cli::tests::follower(&runtime, &dir, &answers);
+        let [a, b, c] = ["a", "b", "c"].map(|name| {
+            let routing = format!("routing {name}");
+            crate::serve::tests::release_at(&target, &format!("device {name}"), routing.as_bytes(), 1, &api).0
+        });
         for id in [&a, &b] {
             assert!(release::switch(&target, release::serving(&target).unwrap().as_ref(), id).unwrap());
         }
-        let before = std::fs::read(dir.join(release::SERVING)).unwrap();
+        let rollback = |give_up| {
+            let mut run = Run::create(&fixture.store, ["rollback", "local"]).unwrap();
+            let wait = Some(crate::cli::update_cli::tests::clock(give_up));
+            let rolled = super::rollback(&fixture.store, ("local", &target), None, &mut run, wait, &[]);
+            crate::cli::api::finish_run(run, rolled)
+        };
 
-        let mut run = Run::create(&fixture.store, ["rollback", "local"]).unwrap();
-        let refused = super::rollback(&fixture.store, ("local", &target), None, &mut run, true, &[]);
-        let refused = crate::cli::api::finish_run(run, refused).unwrap_err();
-        assert_eq!(refused.code, Code::Blocked);
-        let reason = "not ready: the search service stopped: exit status 1; nothing changed";
-        assert!(refused.message.ends_with(reason), "{}", refused.message);
-        assert_eq!(asked.lock().unwrap().len(), 1, "one answer, for the rollback release {a}");
-        assert_eq!(std::fs::read(dir.join(release::SERVING)).unwrap(), before);
+        // The follower does not serve the rollback when the wait ends: nothing changed.
+        let before = release::serving(&target).unwrap().unwrap().0;
+        let refused = rollback(std::time::Duration::ZERO).unwrap_err();
+        assert_eq!(refused.code, Code::Failed);
+        assert_eq!(refused.message, "local unchanged: not ready: the search service stopped: exit status 1");
+        assert_eq!(release::serving(&target).unwrap().unwrap().0, before);
+
+        // A publish of c that was killed in its wait left `next`.
+        let (now, tag) = release::serving(&target).unwrap().unwrap();
+        let left = release::Role { id: c, since: now.serving.since.clone() };
+        let named = release::Serving { next: Some(left), ..now };
+        named.write(&target, &crate::target::Condition::Match(tag)).unwrap().unwrap();
+        let rolled = rollback(crate::ready::GIVE_UP).unwrap();
+        assert_eq!((&rolled.serving, &rolled.rollback), (&a, &b));
+        let asks = vec![(Some(a.clone()), b.clone()); 2];
+        assert_eq!(*asked.lock().unwrap(), asks, "at each answer, release.json named the rollback as next");
+        let now = release::serving(&target).unwrap().unwrap().0;
+        assert_eq!((now.serving.id, now.rollback.map(|role| role.id), now.next), (a, Some(b), None));
     }
 }
