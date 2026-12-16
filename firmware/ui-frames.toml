@@ -1408,7 +1408,7 @@ map = "{grimsel}"
 env = "eta-route"
 script = "p p p p f d p T f"
 expect = "Arrival"
-args = ["--gpx", "{gpx}", "--script-at", "5611", "--at", "5611"]
+args = ["--gpx", "{gpx}", "--script-at", "5426", "--at", "5426"]
 
 # On Day 2 of a trip with a Day 3, the view names the place and the day, and offers Ride on.
 [[frame]]
@@ -1417,7 +1417,7 @@ map = "{grimsel}"
 env = "arrival-trip"
 script = "p p p d p p f d p T f"
 expect = "Arrival"
-args = ["--gpx", "{gpx}", "--script-at", "5611", "--at", "5611"]
+args = ["--gpx", "{gpx}", "--script-at", "5426", "--at", "5426"]
 
 # The Map's chrome overlays land here: the floating top-centre clock digits (pinned time via
 # --clock; one font step up so the time reads at a glance), the bottom-left scale bar

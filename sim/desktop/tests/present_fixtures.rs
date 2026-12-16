@@ -207,7 +207,7 @@ fn tour_screens_dwell_with_no_present_miss() {
 
     let track = Track::load(Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../fixtures/sources/sim-grimsel/tracks/grimsel-climb-demo.gpx"
+        "/../../fixtures/sources/sim-grimsel/tracks/grimsel-climb.gpx"
     )))
     .expect("gpx");
     let mut player = GpxPlayer::new(track);
