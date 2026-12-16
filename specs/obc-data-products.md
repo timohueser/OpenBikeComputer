@@ -209,7 +209,7 @@ The square reads its local files, the GLO-30 squares in sampling range and the r
 in its reach, including the ring for blending across edges. `planner/terrain/packs/X-Y` and
 `planner/terrain/packs/overview` pack each result independently. `planner/terrain/grid` joins
 the current packs, rejects duplicate paths and publishes one TileJSON with combined credits
-and the overview's complete source hashes. Its `source` maps each packing step to its input
+and the digest of the overview's complete source hashes. Its `source` maps each packing step to its input
 MBTiles size and digest. A release within one square and a standalone TrailView bake use one
 MBTiles file and pack it directly.
 
@@ -228,7 +228,7 @@ Each map producer has a `planner/<kind>/grid` step, where `<kind>` is `basemap`,
 kind `snow`, `snow-levels` or `snow-seasons`. It reads terrain MBTiles row by row, with the header and
 metadata that the pinned Python PMTiles library gives them. It groups the tiles as
 [grid publication](planner-offline.md#grid-publication-and-selection) says: each tile goes into
-a map pack of the square of its base level, split where a pack is larger than 15 MiB, and zoom 13
+a map pack of the square of its base level, split where a pack is larger than its split size, and zoom 13
 terrain has archives of its own ([terrain tiles](planner-release.md#terrain-tiles)). Each
 archive is packed as `maps/tiles/<kind>/<z>-<x>-<y>.pmtiles`, with zoom 13 terrain packs under
 `maps/tiles/terrain/13/`, and its TileJSON
@@ -237,7 +237,11 @@ The step writes the packed bytes in `objects/<transport sha256>`, and selects `o
 `index.json` for clients. Its `index.json` has `format: 1`, `kind`, `files`,
 `source` and `metadata`. `files` maps logical names to source and transport hashes, sizes and
 encoding. `source` identifies the input archive or archives. `metadata`
-is the TileJSON. Empty terrain has TileJSON and no tile archives.
+is the TileJSON. The terrain index also has `source_sha256`, the list of the terrain input hashes
+whose digest the TileJSON has. Empty terrain has TileJSON and no tile archives. The option
+`packing` of a step that packs is the revision of the packing: a change of it packs the grids
+again without the producers of their layers. A step that reads a grid runs again: the TrailView
+features and materials read the terrain grid.
 
 Every release includes the planner catalog with `map`, `routing` and `search`. The update
 includes `device` automatically unless a folder has [`device = false`](obc-data-targets.md#datatargetstoml).

@@ -40,8 +40,9 @@ reads only the indexes whose `folders` hold the files that it needs, and checks 
 
 File paths stay inside the release directory. File hashes use lowercase 64-character hex. Maps,
 search, and routing have the same OSM hash and bounds. The terrain inputs cover every routing
-elevation input. Search metadata contains the OSM hash. Terrain TileJSON contains terrain input
-hashes. The [`obc data` release manifest](obc-data-targets.md#release-manifest) records source versions,
+elevation input. Search metadata contains the OSM hash. The terrain TileJSON has `source_sha256`:
+the SHA-256 of the list of the terrain input hashes, as compact JSON with a final line feed. The
+step index of the terrain grid holds the list itself, as `source_sha256`. The [`obc data` release manifest](obc-data-targets.md#release-manifest) records source versions,
 tool identities and layer receipts. These are not client files.
 
 ## Objects and services
@@ -303,10 +304,19 @@ block index, which holds 4 × 4 base squares. For a route catalog file, `B` is t
 and 0, so an index holds at most 16 × 16 cells. Each other asset, TileJSON and device catalog has
 its pointer at `public/LOGICAL_PATH.json`. The tile service reads the block index of the base square
 of a tile and finds the pack of the tile in it by the rule of map packs. A tile without a pack is
-absent. A block index holds at most 64
-KiB, which the tile service reads. A publish to prod
+absent. A publish to prod
 refuses while the tile service does not read the grid format of the release. No regional map archive
 is required beside the pool. Grid assets use the tile service origin.
+
+A block index holds at most 64 KiB, about 400 pointers. A reader fetches it whole before the first
+tile of its squares, and the tile service refuses a larger one. A larger block index fails the bake.
+A block index of base level 7 or 9 holds 16 base squares, so it fits while a base square has at most
+24 packs: a pointer takes at most 167 bytes. The size of the terrain tiles keeps the terrain under it. A terrain square has at most 21
+packs of zooms 9 to 12 while a tile of zoom 11 and its four tiles of zoom 12 fit in 15 MiB. It has at
+most 16 packs of zoom 13 while 16 of its tiles fit in 15 MiB, and they lie in a block index of their
+own under `maps/tiles/terrain/13/`. The block index of base level 0 holds the packs of zooms 0 to 6
+of the whole release, at most one for each tile, so the extent of the release bounds it: a release
+of all of Europe has 274 such tiles. No rule bounds the packs of a square of a vector layer.
 
 The VPS materializes routing, search, and offline selection metadata. It reads only the step
 indexes whose `folders` hold `routing`, `search` or `offline`. Search opens the two whole

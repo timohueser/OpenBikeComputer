@@ -60,12 +60,30 @@ zoom of the level range of `z`:
 | 9 and deeper | 9 |
 
 Each tile goes into the pack of its square at the base level of its zoom. When the PMTiles file of
-a pack is larger than 15 MiB, the pack keeps only its one tile at its own zoom. Its four squares one
-zoom deeper get packs for its deeper tiles, by the same rule. A pack with no tiles has no file. A
-pack that holds one tile cannot split: if it is larger than 15 MiB, the bake fails. Map packs are
-stored without compression, so the limit is the stored size. A cold range read straight from
-`maps.` waits until Cloudflare has read the pack from R2 up to the range, at about 17–25 MB/s. So the
-last tile of a cold 15 MiB pack waits about 1 s.
+a pack is larger than the split size of its base level, the pack keeps only its one tile at its own
+zoom. Its four squares one zoom deeper get packs for its deeper tiles, by the same rule. A pack with
+no tiles has no file.
+
+| Base level | Split size |
+| --- | --- |
+| 0, 7 | 2 MiB |
+| 9 | 15 MiB |
+
+A pack that holds one tile does not split. No pack file is larger than 15 MiB: one tile above that
+fails the bake. Map packs are stored without compression, so these are stored sizes. 15 MiB is the
+wait of a cold read: a cold range read straight from `maps.` waits until Cloudflare has read the
+pack from R2 up to the range, at about 17–25 MB/s, so the last tile of a cold 15 MiB pack waits
+about 1 s. 2 MiB keeps an offline area small: an area takes each low-zoom pack over its cells
+whole, and such a pack covers far more ground than the area.
+
+The bytes of a pack follow from its tiles alone, so a pack whose tiles did not change keeps its
+SHA-256 from one release to the next. Its PMTiles header has the tile type and the compression of
+its layer, the zooms of its own tiles, and the bounds of its square. Its metadata has only the
+format key of its layer: `snow_format`, `years`, `features_format`, `stamp_version`,
+`canopy_format`, `trailview_format`, `ways_format` or `relief_format`, and `seasons` too in a
+`snow-seasons` pack. A
+basemap, places, overlay or terrain pack has empty metadata. The TileJSON `maps/<kind>.json`
+describes the layer.
 
 The pack of a tile is the deepest pack that exists whose square holds the tile, at a zoom from the
 tile zoom back to the base level of the tile zoom. A tile that this pack does not hold is absent.
