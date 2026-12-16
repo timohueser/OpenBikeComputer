@@ -289,14 +289,9 @@ if [[ ! -s $GROUND/ground.pmtiles ]]; then
 fi
 
 # ---- page -------------------------------------------------------------------
-python3 - "$HERE/fixture/config.json" "$BOX" > "$OUT/config.json" <<'EOF'
-import json, sys
-config = json.load(open(sys.argv[1]))
-host = "https://tiles.test"
-names = ["trailview-features", "trailview-ground", "trailview-canopy", *(f"trailview-colour-q{q}" for q in range(1, 5)), "snow"]
-config.update(name="TrailView box", bounds=[float(v) for v in sys.argv[2].split(",")],
-              layers={name: f"{host}/{name}.json" for name in names}, trailview_rules=f"{host}/trailview/rules.json")
-print(json.dumps(config, indent=2))
+node --input-type=module - "$BOX" > "$OUT/config.json" <<'EOF'
+import { sceneConfig } from './builder/web/tests/browser/trailview/scene.mjs';
+console.log(JSON.stringify(sceneConfig(process.argv[2].split(',').map(Number)), null, 2));
 EOF
 [[ -d builder/web/node_modules ]] || _run npm ci --prefix builder/web
 [[ -d builder/web/tests/browser/node_modules ]] || _run npm ci --prefix builder/web/tests/browser

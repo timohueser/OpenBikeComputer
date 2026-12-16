@@ -2,7 +2,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, s
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { chromium } from 'playwright';
-import { readScene } from './scene.mjs';
+import { readScene, sceneConfig } from './scene.mjs';
 import { prefix, readRange } from '../../../test-support/planner/pack.ts';
 
 /** WebGPU on the CPU: SwiftShader draws the same picture as a GPU, slowly. Its times say nothing about a GPU. */
@@ -105,14 +105,12 @@ async function routeTiles(page, answer) {
 
 /** Serve only the files of an obc data bake. The page must be built without a fixed preview config. */
 export async function bakedView(dir, rules) {
-    const origin = 'https://tiles.test';
     const { bounds, layers: files } = readScene(dir, rules);
     const archives = Object.fromEntries(Object.entries(files).map(([name, file]) => [name, archiveFile(join(dir, file))]));
     const answer = await sceneFiles(join(dir, 'terrain.mbtiles'), dir, undefined, undefined, archives);
     const active = {
-        ...JSON.parse(readFileSync(new URL('./fixture/config.json', import.meta.url), 'utf8')),
-        bounds, name: 'Local bake', attribution: '© OpenStreetMap contributors', terrain_attribution: '',
-        layers: Object.fromEntries(Object.keys(files).map(name => [name, `${origin}/${name}.pmtiles`])),
+        ...sceneConfig(bounds, Object.keys(files)),
+        name: 'Local bake', attribution: '© OpenStreetMap contributors', terrain_attribution: '',
     };
     return async (page, url) => {
         const catalog = url => url.pathname.endsWith('/planner/catalog.json');
