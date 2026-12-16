@@ -1457,12 +1457,13 @@
             timer = setTimeout(function () { cls(true, 'held'); }, HOLD_MS);
           },
           up: function (cancelled) {
+            // Only a press of this control's own: a pointer that merely leaves it must not let go
+            // of a button, or clear the look of a key, that a staged part holds.
+            if (!isDown) return;
             if (timer) { clearTimeout(timer); timer = null; }
             cls(false, 'pressed');
             cls(false, 'held');
-            // Only a press of this control's own: a pointer that merely leaves it must not let go
-            // of a button a staged part holds.
-            if (isDown) cmd((cancelled ? 'cancel:' : 'up:') + button);
+            cmd((cancelled ? 'cancel:' : 'up:') + button);
             isDown = false;
           }
         };
@@ -1490,7 +1491,9 @@
         var dir = btn.getAttribute('data-step'), repeat = null;
         var pad = dir === '-1' ? sideUp : sideDown; // the physical twin on the left flank
         function stop() {
-          if (repeat) { clearInterval(repeat); repeat = null; }
+          if (!repeat) return; // not this control's press: a staged part may hold the key
+          clearInterval(repeat);
+          repeat = null;
           btn.classList.remove('pressed');
           if (pad) pad.classList.remove('pressed');
         }
