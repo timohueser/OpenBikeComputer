@@ -1246,6 +1246,41 @@ fn a_long_tunnel_runs_straight_between_its_portals_and_a_shaft_does_not_lift_it(
 }
 
 #[test]
+fn a_short_underpass_is_level_under_the_two_tracks_over_it() {
+    let place = bridges();
+    let line = |corners: &[(f64, f64)]| place.line(corners, None);
+    let features = [
+        way("footway", line(&[(-100.0, 0.0), (0.0, 0.0)]), plain),
+        way("footway", line(&[(0.0, 0.0), (40.0, 0.0)]), tunnel),
+        way("footway", line(&[(40.0, 0.0), (140.0, 0.0)]), plain),
+        way("rail", line(&[(8.0, -200.0), (8.0, 200.0)]), plain),
+        way("rail", line(&[(32.0, -200.0), (32.0, 200.0)]), plain),
+    ];
+    let (_, z) = place.profile(&run(&features, &flat, &[]).ways[1][0]);
+    let [low, high] = z.iter().fold([f64::MAX, f64::MIN], |[l, h], &z| [l.min(z), h.max(z)]);
+    assert!(high - low < 0.5, "{low} {high}");
+}
+
+#[test]
+fn a_way_over_one_end_of_a_long_tunnel_does_not_move_its_other_end() {
+    // The east end of the tunnel meets a bridge, so the ground does not hold it. The street crosses 60 m inside the
+    // west portal.
+    let place = bridges();
+    let line = |corners: &[(f64, f64)]| place.line(corners, None);
+    let street = way("residential", line(&[(60.0, -200.0), (60.0, 200.0)]), plain);
+    let main = [
+        way("motorway", line(&[(-300.0, 0.0), (0.0, 0.0)]), plain),
+        way("motorway", line(&[(0.0, 0.0), (1500.0, 0.0)]), tunnel),
+        way("motorway", line(&[(1500.0, 0.0), (1600.0, 0.0)]), bridge),
+        way("motorway", line(&[(1600.0, 0.0), (1900.0, 0.0)]), plain),
+    ];
+    let mouth = |features: &[Feature]| *run(features, &flat, &[]).ways[1][0].as_ref().unwrap().z.last().unwrap();
+    let alone = mouth(&main);
+    let crossed = mouth(&main.into_iter().chain([street]).collect::<Vec<_>>());
+    assert!((crossed - alone).abs() < 1.0, "{alone} {crossed}");
+}
+
+#[test]
 fn a_tunnel_sinks_under_the_whole_width_of_the_road_over_it_and_the_road_stays() {
     // The north portal lies just past the motorway's edge, its half-width from its centreline. The
     // motorway runs on a bank 3 m high, so its tunnel's portals lie within GROUND_M of the terrain.

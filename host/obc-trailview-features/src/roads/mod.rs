@@ -8,8 +8,8 @@
 //! grade of its class. Ways that share a vertex share its height, and a side road leaves a junction on the surface
 //! of the through road. A
 //! bridge or a tunnel ignores the terrain under it and runs between its ends, a tunnel in a straight
-//! line, and so does a short path between two decks on a cliff (`Network::between_decks`, CLIFF), from the
-//! terrain at its ends; a bridge never sags under the straight line between its ends, and rises where it would pass
+//! line that breaks where it must sink under a way, and so does a short path between two decks on a
+//! cliff (`Network::between_decks`, CLIFF), from the terrain at its ends; a bridge never sags under the straight line between its ends, and rises where it would pass
 //! too low over the river, the road, the path or the track that it crosses; a short bridge that lies
 //! on the terrain is a culvert and does not. A tunnel sinks under a road, a path or a track that
 //! crosses over it, which does not move. Of two bridges that cross, the one of the higher layer
@@ -126,7 +126,7 @@ const FREE: f64 = 1e-4;
 const PIN: f64 = 1e8;
 /// The weight of a row that holds a tunnel on the straight line between the ends of its chain. It is a value
 /// from a window, not from a rule: a lighter line lets a side tunnel lift the line out of the mountain, and a
-/// heavier one is a lever that carries a pass or a slope at one portal to the other.
+/// heavier one is a lever that carries a slope at one portal to the other.
 const BORE: f64 = 1e3;
 const LEVEL: f64 = 1e-3;
 /// The cost of a limit per square metre past its band: GROUND for the ground of a sample, LIMIT for a
@@ -193,6 +193,12 @@ impl Class {
     /// The length in which the class leaves the terrain by HARD_M at its grade, at least VERTEX_M.
     pub(crate) fn ramp_m(&self) -> f64 {
         (HARD_M / self.grade).max(VERTEX_M)
+    }
+
+    /// How far from its ends the straight line of a tunnel of the class may break: the length in which the class
+    /// leaves the terrain by HARD_M at its grade. None for a class that climbs as steeply as a ramp.
+    fn break_m(&self) -> Option<f64> {
+        (self.grade < RAMP_GRADE).then(|| HARD_M / self.grade)
     }
 }
 
@@ -656,26 +662,28 @@ pub fn solve(
         moves.push(under.moves[i]);
         pass_first.push(upper.0[0]);
     }
-    let mut p_rows = Rows::default();
-    let (mut values, mut counted, mut p_w) = (Vec::new(), Vec::new(), Vec::new());
-    for (k, pins) in [&approach, &fords, &bores, &beds.pins].into_iter().enumerate() {
-        let mut count = 0;
-        for i in 0..pins.values.len() {
-            let v = &pins.variables[i];
-            let follower = match k {
-                0 => beds.held[v[0]],
-                1 => touches(v),
-                _ => false,
-            };
-            if all_known(v) && !follower {
-                p_rows.push(pins.variables[i].into_iter().zip(pins.coefficients[i]));
-                values.push(pins.values[i]);
-                p_w.push(if k == 2 { BORE } else { PIN });
-                count += usize::from(var_mine[pins.variables[i][0]]);
+    // The rows of the pins, and how many of each kind this solve owns.
+    let pinned_rows = |bores: &rows::Pins<3>| {
+        let (mut rows, mut values, mut weights, mut counted) = (Rows::default(), Vec::new(), Vec::new(), [0; 4]);
+        for (k, pins) in [&approach, &fords, bores, &beds.pins].into_iter().enumerate() {
+            for i in 0..pins.values.len() {
+                let v = &pins.variables[i];
+                let follower = match k {
+                    0 => beds.held[v[0]],
+                    1 => touches(v),
+                    _ => false,
+                };
+                if all_known(v) && !follower {
+                    rows.push(pins.variables[i].into_iter().zip(pins.coefficients[i]));
+                    values.push(pins.values[i]);
+                    weights.push(if k == 2 { BORE } else { PIN });
+                    counted[k] += usize::from(var_mine[pins.variables[i][0]]);
+                }
             }
         }
-        counted.push(count);
-    }
+        ((rows, weights, values), counted)
+    };
+    let (held_rows, counted) = pinned_rows(&bores);
 
     // Smoothness: per vertex inside a way, the change of grade over the mean of its two segments. A
     // lower class never moves a higher one: no row ties a side to the vertex of its junction.
@@ -688,7 +696,10 @@ pub fn solve(
     let smooth = |rule: usize| classes.rows[rule].smooth_m.powi(4);
     let mut d2 = Rows::default();
     let mut lam = Vec::new();
+    // Per variable, whether a bend holds the grade across it.
+    let mut stiff = vec![false; n];
     let mut add_bend = |triple: [usize; 3], la: f64, lb: f64, smooth: f64| {
+        stiff[triple[1]] = true;
         d2.push(triple.into_iter().zip([1.0 / la, -1.0 / la - 1.0 / lb, 1.0 / lb]));
         lam.push(smooth / ((la + lb) / 2.0));
     };
@@ -877,11 +888,47 @@ pub fn solve(
     }
     let zeros = vec![0.0; unknown.len()];
     // The rows (A, w, c) of the least squares Σ w·(A·z − c)² that every solve holds.
-    let fixed = [level(d2, lam), level(level_rows, level_w), (p_rows, p_w, values), held_at(unknown, 1.0, zeros)];
+    let mut fixed = [level(d2, lam), level(level_rows, level_w), held_rows, held_at(unknown, 1.0, zeros)];
     let samples = Block::Samples { seg: &seg, t: &t, a, b };
     // The first solve, without limits, gives the Huber weights, the culverts and the covers.
     let (mut z, converged) = fit(&terms(&fixed, samples, (&weight, &h)), n, None);
     let mut unconverged = usize::from(!converged);
+    // The straight line of a tunnel breaks where it leaves too little room under a way: one line from end to end is
+    // a lever, and a pass near one portal would push the other one off its place. A break keeps `break_m` from both
+    // ends: over that length the line takes the floor and the portal down together. Without the grade of its class a
+    // tunnel would dive from a pass at its portal to the break, so a path or a lane has none, and its underpass is
+    // level under all of the ways over it. A vertex that no bend holds would be a hinge, and a dead end would follow
+    // a break down: there the line goes on.
+    let dead = |v: usize| !net.vertex_junction[v] && !stops[net.vertex_var[v]];
+    // Per piece, the variables along it and their places; per variable, its piece and its place on it.
+    let mut lines: Vec<Vec<(f64, usize)>> = Vec::new();
+    let mut place: HashMap<usize, (usize, f64)> = HashMap::new();
+    for piece in tunnels.iter().filter(|piece| !dead(piece[0]) && !dead(piece[piece.len() - 1])) {
+        let mut at = 0.0;
+        let mut line = vec![(at, net.vertex_var[piece[0]])];
+        for pair in piece.windows(2) {
+            at += span(pair[0], pair[1]);
+            line.push((at, net.vertex_var[pair[1]]));
+        }
+        place.extend(line.iter().map(|&(at, v)| (v, (lines.len(), at))));
+        lines.push(line);
+    }
+    let mut breaks = stops.clone();
+    for i in (0..pass_drop.len()).filter(|&i| pass_drop[i].is_none() && net.tunnel[under.lower_way[i]]) {
+        let height = |(v, c): ([usize; 2], [f64; 2])| z[v[0]] * c[0] + z[v[1]] * c[1];
+        let (v, c) = under.lower[i];
+        if height(under.upper[i]) - height(under.lower[i]) >= under.margin[i] {
+            continue;
+        }
+        let Some(&(line, at)) = place.get(&v[usize::from(c[1] > c[0])]) else { continue };
+        let Some(keep) = classes.rows[net.rule[under.lower_way[i]]].break_m() else { continue };
+        let free = keep..=lines[line][lines[line].len() - 1].0 - keep;
+        let inside = lines[line].iter().filter(|(m, v)| free.contains(m) && stiff[*v]);
+        if let Some(&(_, v)) = inside.min_by(|x, y| (x.0 - at).abs().total_cmp(&(y.0 - at).abs())) {
+            breaks[v] = true;
+        }
+    }
+    (fixed[2], _) = pinned_rows(&rows::chains(&net, &net.tunnel, &breaks).0);
     let w: Vec<f64> = (0..seg.len())
         .map(|i| {
             let residual = (z[a[seg[i]]] * (1.0 - t[i]) + z[b[seg[i]]] * t[i] - h[i]).abs();

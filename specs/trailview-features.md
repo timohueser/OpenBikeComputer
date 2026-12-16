@@ -293,7 +293,13 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
    bridge whose two ends stand on the terrain (rule 3); the beds, the openings, the clearances, the
    passes and the sidewalks take it as a way on the ground. A tunnel keeps to a straight line
    between the two ends of its chain of tunnel ways that meet end to end. The line weighs less than the
-   ground: the ground at a portal and the limits along the tunnel bend it. A way on the ground that
+   ground: the ground at a portal and the limits along the tunnel bend it. The line breaks at the
+   vertex nearest to a way that the line alone passes too close under (rule 12), so a crossing near
+   one portal does not move the other portal. A break keeps a distance from both ends: the length in
+   which the class leaves the terrain by the 8 m of rule 3 at its grade. A class with a grade limit of
+   25 % or more, or without one, has no break: the floor of an underpass is level under all of the
+   ways over it. The line does not break at a vertex beside a junction of a side way, where no bend
+   holds the grade, or on a chain with an end that meets no way. A way on the ground that
    meets a tunnel ends its chain there: a portal, on the ground. A tunnel chain with an end that
    meets no way runs level from its other end: a row as heavy as the line holds that end at the
    height of the other one. A bridge never sags under the straight line between the two ends of its
