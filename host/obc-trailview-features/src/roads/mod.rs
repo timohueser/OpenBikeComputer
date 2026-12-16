@@ -48,10 +48,12 @@ pub use area::{context, solve_by_area};
 pub use at_grade::{join, Joined};
 use fit::{fit, settle, Block, Graph, Limits, Rows, Term};
 use network::{hypot, sub, Network};
+pub(crate) use rows::crossing;
 use rows::union;
 use sidewalks::Town;
 pub use sidewalks::Walks;
 
+use crate::crossings::{Crossing, Rule, SHORT_M};
 use crate::geometry::{abreast, key, percentile};
 use crate::structures::{BORE_M, BORE_PATH_M, BORE_RAIL_M};
 use crate::{degrees, metres, Plan, Terrain};
@@ -301,10 +303,11 @@ pub struct Metrics {
     pub capped: [usize; SCALES.len()],
     pub capped_step_m: [f64; SCALES.len()],
     pub held: usize,
+    /// The rows of the decks and of the ways that pass over each other, and those that miss by more than 1 cm.
     pub clearances: usize,
-    pub clearances_low_cm: usize,
+    pub clearances_low_over_1cm: usize,
     pub passes: usize,
-    pub passes_near_cm: usize,
+    pub passes_low_over_1cm: usize,
     pub grade_excess_m: f64,
     /// Where the grade excess is largest: latitude, longitude.
     pub grade_excess_at: [f64; 2],
@@ -347,9 +350,9 @@ impl Metrics {
             (&mut self.culverts, other.culverts),
             (&mut self.held, other.held),
             (&mut self.clearances, other.clearances),
-            (&mut self.clearances_low_cm, other.clearances_low_cm),
+            (&mut self.clearances_low_over_1cm, other.clearances_low_over_1cm),
             (&mut self.passes, other.passes),
-            (&mut self.passes_near_cm, other.passes_near_cm),
+            (&mut self.passes_low_over_1cm, other.passes_low_over_1cm),
             (&mut self.grade_excess_over_1cm, other.grade_excess_over_1cm),
             (&mut self.grounded, other.grounded),
             (&mut self.beds_apart, other.beds_apart),
@@ -381,13 +384,14 @@ impl Metrics {
 }
 
 /// The ways of a solve; the ways that run on from each other as (feature, part, at its last vertex);
-/// the features that are culverts; the tunnels that pass under a road or a path; and the metrics.
+/// the features that are culverts; the tunnels that pass under a road or a path; the crossings; and the metrics.
 #[derive(Debug, Default)]
 pub struct Solved {
     pub ways: Ways,
     pub joins: Vec<[(usize, usize, bool); 2]>,
     pub culverts: BTreeSet<usize>,
     pub underpasses: BTreeSet<usize>,
+    pub crossings: Vec<Crossing>,
     pub metrics: Metrics,
 }
 
@@ -571,6 +575,16 @@ pub fn solve(
     let on_bed = |variables: &[usize]| variables.iter().all(|&v| beds.held[v]);
     let touches = |variables: &[usize]| variables.iter().any(|&v| beds.held[v]);
     let bedded = |s: usize| beds.held[a[s]] && beds.held[b[s]];
+    // Why the solve drops a row that holds two ways, or a way and water, apart: the variables are the ends of segments.
+    let dropped = |ends: &[usize]| -> Option<Rule> {
+        let leaves = ends.chunks(2).any(|s| beds.held[s[0]] != beds.held[s[1]]);
+        match () {
+            _ if !all_known(ends) => Some(Rule::Unknown),
+            _ if leaves => Some(Rule::BedEnd),
+            _ if touches(ends) => Some(Rule::Bed),
+            _ => None,
+        }
+    };
     for i in (0..seg.len()).filter(|&i| bedded(seg[i])) {
         weight[i] = 0.0;
     }
@@ -594,7 +608,7 @@ pub fn solve(
     let (bores, tunnels) = rows::chains(&net, &net.tunnel, &stops);
     let bridge: Vec<bool> = (0..net.free.len()).map(|w| net.free[w] && !net.tunnel[w]).collect();
     // The decks over what they cross and the bridges that do not sag: each ≥ its value.
-    let (above, deck_ways) = rows::clearances(&net, rivers, classes, terrain);
+    let (above, deck_ways, deck_crossings) = rows::clearances(&net, rivers, classes, terrain);
     let (sags, _) = rows::chains(&net, &bridge, &beds.held);
     // The covers over the culverts, tagged and untagged: each ≥ its value where its way lies on the ground.
     let (cover, cover_ways, cover_untagged) = rows::covers(&net, (&near.culverts, rivers), &untagged, classes, terrain);
@@ -609,9 +623,9 @@ pub fn solve(
     }
     let mut c_rows = Rows::default();
     let (mut least, mut deck_way, mut deck_first) = (Vec::new(), Vec::new(), Vec::new());
+    let deck_drop: Vec<Option<Rule>> = above.variables.iter().map(|v| dropped(v)).collect();
     for (i, &w) in deck_ways.iter().enumerate() {
-        let v = above.variables[i];
-        if all_known(&v) && !touches(&v) {
+        if deck_drop[i].is_none() {
             c_rows.push(above.variables[i].into_iter().zip(above.coefficients[i]));
             least.push(above.values[i]);
             deck_way.push(Some(w));
@@ -627,16 +641,12 @@ pub fn solve(
         }
     }
     let under = rows::passes(&net, classes);
-    let held_up: Vec<bool> = (0..under.margin.len())
-        .map(|i| {
-            let (upper, lower) = (&under.upper[i].0, &under.lower[i].0);
-            all_known(upper) && all_known(lower) && !touches(upper) && !touches(lower)
-        })
-        .collect();
+    let pass_drop: Vec<Option<Rule>> =
+        (0..under.margin.len()).map(|i| dropped(&[under.upper[i].0, under.lower[i].0].concat())).collect();
     let (mut u_rows, mut l_rows, mut apart) = (Rows::default(), Rows::default(), Rows::default());
     let (mut need, mut moves) = (Vec::new(), Vec::new());
     let mut pass_first = Vec::new();
-    for i in (0..held_up.len()).filter(|&i| held_up[i]) {
+    for i in (0..pass_drop.len()).filter(|&i| pass_drop[i].is_none()) {
         let (upper, lower) = (under.upper[i], under.lower[i]);
         u_rows.push(upper.0.into_iter().zip(upper.1));
         l_rows.push(lower.0.into_iter().zip(lower.1));
@@ -1014,9 +1024,9 @@ pub fn solve(
             &mut (limited.len()..hard).map(|i| held[i] && segment_mine[seg[ground_samples[i - limited.len()]]]),
         ),
         clearances: count(&mut deck_mine.iter().copied()),
-        clearances_low_cm: count(&mut (0..least.len()).map(|i| cz[i] < least[i] - 0.01 && deck_mine[i])),
+        clearances_low_over_1cm: count(&mut (0..least.len()).map(|i| cz[i] < least[i] - SHORT_M && deck_mine[i])),
         passes: count(&mut pass_mine.iter().copied()),
-        passes_near_cm: count(&mut (0..need.len()).map(|i| uz[i] - lz[i] < need[i] - 0.01 && pass_mine[i])),
+        passes_low_over_1cm: count(&mut (0..need.len()).map(|i| uz[i] - lz[i] < need[i] - SHORT_M && pass_mine[i])),
         grade_excess_m: worst.map_or(0.0, |(e, _)| e.max(0.0)),
         grade_excess_at: worst.map_or([0.0, 0.0], |(_, s)| degrees(net.vertex_xy[net.segment_start[s]])),
         grade_excess_over_1cm: excess.iter().filter(|e| e.0 > 0.01).count(),
@@ -1048,10 +1058,15 @@ pub fn solve(
             .fold(0.0, f64::max),
         sidewalks: walks,
     };
-    solved.underpasses = (0..held_up.len())
-        .filter(|&i| held_up[i] && under.underpass[i] && way_mine[under.lower_way[i]])
+    solved.underpasses = (0..pass_drop.len())
+        .filter(|&i| pass_drop[i].is_none() && under.underpass[i] && way_mine[under.lower_way[i]])
         .map(|i| net.way_feature[under.lower_way[i]].0)
         .collect();
+    let height = |v: usize| if known[v] { z[v] } else { f64::NAN };
+    let deck_idle = |i: usize| deck_drop[i].or(culvert[deck_ways[i]].then_some(Rule::Culvert));
+    let decks = deck_crossings.into_iter().filter(|c| mine[c.vertex]).map(|c| c.solved(&height, &deck_idle));
+    let passes = under.found.into_iter().filter(|c| mine[c.vertex]).map(|c| c.solved(&height, &|i| pass_drop[i]));
+    solved.crossings = decks.chain(passes).collect();
     solved
 }
 

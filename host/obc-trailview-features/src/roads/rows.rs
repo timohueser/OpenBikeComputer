@@ -10,6 +10,7 @@ use rstar::{RTree, AABB};
 use super::align::{joins, JOIN_COS};
 use super::network::{dot, hypot, sub, Network};
 use super::*;
+use crate::crossings::{Crossing, On, Rule};
 use crate::geometry::{key, percentile};
 use crate::{metres, Terrain};
 use obc_ground_plan::frame::GlobalPoint;
@@ -1007,27 +1008,25 @@ pub(crate) fn covers(
 /// CLEAR_RAIL_M + its deck; but a bridge whose end lies on that road, within its outer half-width, meets it
 /// there and has no row. Where a bridge lands at a height that it cannot move (`landings`), its deck
 /// climbs no steeper than it runs: a crossing that asks more lies where the bridge lands and has no row.
+/// Last every crossing, with its row or the rule that gives it none.
 pub(crate) fn clearances(
     net: &Network,
     rivers: &[&River],
     classes: &Classes,
     terrain: &dyn Terrain,
-) -> (Pins<4>, Vec<usize>) {
-    let deck = |w: usize| if net.rule[w] >= classes.path { DECK_PATH_M } else { DECK_M };
+) -> (Pins<4>, Vec<usize>, Vec<Found>) {
     let bridge: Vec<bool> = (0..net.free.len()).map(|w| net.free[w] && !net.tunnel[w]).collect();
     let bridges: Vec<usize> = (0..bridge.len()).filter(|&w| bridge[w]).collect();
-    // Waterway segments with a level at both ends, and the segments on the ground in the cells of the bridges.
+    // The waterway segments with the levels of their ends, and the segments on the ground in the cells of the bridges.
     enum Below {
-        Water(f64, f64),
+        Water(usize, f64, f64),
         Road(usize, usize),
     }
     let mut below: Vec<Segment<Below>> = Vec::new();
-    for river in rivers {
+    for (r, river) in rivers.iter().enumerate() {
         for k in 1..river.points.len() {
-            let (zp, zq) = (river.levels[k - 1], river.levels[k]);
-            if !zp.is_nan() && !zq.is_nan() {
-                below.push((river.points[k - 1], river.points[k], Below::Water(zp, zq)));
-            }
+            let water = Below::Water(r, river.levels[k - 1], river.levels[k]);
+            below.push((river.points[k - 1], river.points[k], water));
         }
     }
     let ground: Vec<bool> = net.free.iter().map(|&f| !f).collect();
@@ -1040,9 +1039,9 @@ pub(crate) fn clearances(
             continued[net.osm_var[o]] += 1;
         }
     }
-    let mut pins = Pins::default();
-    let mut ways = Vec::new();
+    let (mut pins, mut ways, mut found) = (Pins::default(), Vec::new(), Vec::new());
     for w in bridges {
+        let deck = deck(classes, net.rule[w]);
         let (first, last) = (net.way_first[w], net.way_last[w]);
         let mut along = vec![0.0];
         for length in &net.length[first - w..last - w] {
@@ -1056,11 +1055,15 @@ pub(crate) fn clearances(
             .map(|&v| (along[v - first], terrain.height(net.vertex_xy[v])))
             .collect();
         let mut add = |variables: [usize; 4], coefficients: [f64; 4], value: f64, top: f64, at: f64| {
-            if ends.iter().all(|&(place, ground)| top - ground <= (at - place).abs()) {
-                pins.push(variables, coefficients, value);
-                ways.push(w);
+            if !ends.iter().all(|&(place, ground)| top - ground <= (at - place).abs()) {
+                return Err(Rule::Landed);
             }
+            pins.push(variables, coefficients, value);
+            ways.push(w);
+            Ok(ways.len() - 1)
         };
+        // The water crossings by their metres along the bridge: one at a vertex of either line has several rows.
+        let mut wet: Vec<f64> = Vec::new();
         for v in first..last {
             let (p, q) = (net.vertex_xy[v], net.vertex_xy[v + 1]);
             for number in grid.near(p, q) {
@@ -1069,9 +1072,21 @@ pub(crate) fn clearances(
                 let at = along[v - first] + u * (along[v - first + 1] - along[v - first]);
                 let (va, vb) = (net.vertex_var[v], net.vertex_var[v + 1]);
                 let (other, k) = match *crossed {
-                    Below::Water(z0, z1) => {
-                        let value = z0 + (z1 - z0) * tr + CLEAR_WATER_M + deck(w);
-                        add([va, vb, va, va], [1.0 - u, u, 0.0, 0.0], value, value, at);
+                    Below::Water(river, z0, z1) => {
+                        let (variables, coefficients) = ([va, vb, va, va], [1.0 - u, u, 0.0, 0.0]);
+                        let level = z0 + (z1 - z0) * tr;
+                        let value = level + CLEAR_WATER_M + deck;
+                        let row = if level.is_nan() {
+                            Err(Rule::WaterLevel)
+                        } else {
+                            add(variables, coefficients, value, value, at)
+                        };
+                        if !wet.iter().any(|other| (at - other).abs() < SAME_M) {
+                            wet.push(at);
+                            let ask = ("bridge", CLEAR_WATER_M, deck);
+                            let sum = (variables, coefficients, level);
+                            found.push(Found::new(net, (w, v, u), On::River(river), ask, sum, row));
+                        }
                         continue;
                     }
                     Below::Road(other, k) => (other, k),
@@ -1080,27 +1095,83 @@ pub(crate) fn clearances(
                 if va == vk || va == vl || vb == vk || vb == vl {
                     continue;
                 }
-                if !((0.0..1.0).contains(&tr) && (0.0..1.0).contains(&u))
-                    || tips.iter().any(|&tip| (at - tip).abs() <= net.outer[other])
-                {
+                if !((0.0..1.0).contains(&tr) && (0.0..1.0).contains(&u)) {
                     continue;
                 }
-                let clear = clearance(net, classes, other) + deck(w);
-                let top = terrain.height([p[0] + u * (q[0] - p[0]), p[1] + u * (q[1] - p[1])]) + clear;
-                add([va, vb, vk, vl], [1.0 - u, u, -(1.0 - tr), -tr], clear, top, at);
+                let (variables, coefficients) = ([va, vb, vk, vl], [1.0 - u, u, -(1.0 - tr), -tr]);
+                let clear = clearance(classes, net.rule[other]);
+                let row = if tips.iter().any(|&tip| (at - tip).abs() <= net.outer[other]) {
+                    Err(Rule::Tip)
+                } else {
+                    let top = terrain.height([p[0] + u * (q[0] - p[0]), p[1] + u * (q[1] - p[1])]) + (clear + deck);
+                    add(variables, coefficients, clear + deck, top, at)
+                };
+                let lower = On::Way(net.way_feature[other].0);
+                found.push(Found::new(
+                    net,
+                    (w, v, u),
+                    lower,
+                    ("bridge", clear, deck),
+                    (variables, coefficients, 0.0),
+                    row,
+                ));
             }
         }
     }
-    (pins, ways)
+    (pins, ways, found)
 }
 
-fn clearance(net: &Network, classes: &Classes, lower: usize) -> f64 {
-    if classes.rows[net.rule[lower]].rail {
+/// A crossing as the rows find it: the first vertex of the upper way's segment, the sum of heights that is the upper
+/// height over the lower one, Σ coefficient × z_variable − level, and its row or the rule that gives it none.
+pub(crate) struct Found {
+    pub vertex: usize,
+    crossing: Crossing,
+    sum: ([usize; 4], [f64; 4], f64),
+    row: Result<usize, Rule>,
+}
+
+impl Found {
+    /// The crossing of the segment from vertex v of way w, at u, over `lower`; the rule asks `clear` and `deck`.
+    fn new(
+        net: &Network,
+        (w, v, u): (usize, usize, f64),
+        lower: On,
+        (by, clear, deck): (&'static str, f64, f64),
+        sum: ([usize; 4], [f64; 4], f64),
+        row: Result<usize, Rule>,
+    ) -> Found {
+        let (upper, place) = (On::Way(net.way_feature[w].0), lerp(net.vertex_xy[v], net.vertex_xy[v + 1], u));
+        let (asked, solved) = (clear + deck, f64::NAN);
+        let crossing = Crossing { place, upper, lower, by, asked, deck, rule: Rule::Unknown, solved };
+        Found { vertex: v, crossing, sum, row }
+    }
+
+    /// The crossing after the solve, with the `height` per variable; `idle` gives the rule of a row that does not act.
+    pub(crate) fn solved(self, height: &dyn Fn(usize) -> f64, idle: &dyn Fn(usize) -> Option<Rule>) -> Crossing {
+        let (variables, coefficients, level) = self.sum;
+        let solved = variables.iter().zip(coefficients).map(|(&v, c)| c * height(v)).sum::<f64>() - level;
+        let held = if solved < self.crossing.asked - SHORT_M { Rule::Short } else { Rule::Met };
+        let rule = self.row.map_or_else(|rule| rule, |row| idle(row).unwrap_or(held));
+        Crossing { rule, solved, ..self.crossing }
+    }
+}
+
+/// The room over a way of this class, and the depth of the deck of one.
+pub(super) fn clearance(classes: &Classes, rule: usize) -> f64 {
+    if classes.rows[rule].rail {
         CLEAR_RAIL_M
-    } else if net.rule[lower] >= classes.path {
+    } else if rule >= classes.path {
         CLEAR_PATH_M
     } else {
         CLEAR_ROAD_M
+    }
+}
+
+pub(super) fn deck(classes: &Classes, rule: usize) -> f64 {
+    if rule >= classes.path {
+        DECK_PATH_M
+    } else {
+        DECK_M
     }
 }
 
@@ -1144,6 +1215,7 @@ pub(crate) fn landings(net: &Network) -> HashSet<usize> {
 /// the clearance of the lower and the deck of the upper. A road on the ground over a tunnel keeps its
 /// height, and the tunnel keeps the margin under its centreline and both edges; any other pair moves
 /// apart, the stiffer less. (1 − u)·z_a + u·z_b ≷ (1 − r)·z_c + r·z_d ± the margin.
+#[derive(Default)]
 pub(crate) struct Passes {
     pub upper: Vec<([usize; 2], [f64; 2])>,
     pub lower: Vec<([usize; 2], [f64; 2])>,
@@ -1153,11 +1225,12 @@ pub(crate) struct Passes {
     pub moves: Vec<bool>,
     /// Whether the lower way is a tunnel under a road on the ground.
     pub underpass: Vec<bool>,
+    /// Every crossing, with the row of its point or the rule that gives it none.
+    pub found: Vec<Found>,
 }
 
 pub(crate) fn passes(net: &Network, classes: &Classes) -> Passes {
-    let mut out =
-        Passes { upper: vec![], lower: vec![], margin: vec![], lower_way: vec![], moves: vec![], underpass: vec![] };
+    let mut out = Passes::default();
     let mut grounded = vec![false; net.count];
     for s in 0..net.a.len() {
         if !net.free[net.segment_way[s]] {
@@ -1165,7 +1238,11 @@ pub(crate) fn passes(net: &Network, classes: &Classes) -> Passes {
             grounded[net.b[s]] = true;
         }
     }
-    let mut add = |upper: usize, v: usize, lower: usize, k: usize, margin: f64| {
+    // `none`, the rule that gives the crossing no row.
+    let mut add = |(upper, v): (usize, usize),
+                   (lower, k): (usize, usize),
+                   (by, clear, deck): (&'static str, f64, f64),
+                   none: Option<Rule>| {
         let (p, q) = (net.vertex_xy[v], net.vertex_xy[v + 1]);
         let Some((u, r)) = crossing(p, q, net.vertex_xy[k], net.vertex_xy[k + 1]) else { return };
         let (va, vb) = (net.vertex_var[v], net.vertex_var[v + 1]);
@@ -1174,6 +1251,13 @@ pub(crate) fn passes(net: &Network, classes: &Classes) -> Passes {
             return;
         }
         let above = ([va, vb], [1.0 - u, u]);
+        let (ask, on) = ((by, clear, deck), On::Way(net.way_feature[lower].0));
+        let sum = ([va, vb, under[0], under[1]], [1.0 - u, u, -(1.0 - r), -r], 0.0);
+        let row = none.map_or(Ok(out.margin.len()), Err);
+        out.found.push(Found::new(net, (upper, v, u), on, ask, sum, row));
+        if none.is_some() {
+            return;
+        }
         let mut places = vec![(k, r)];
         let tunnel_under_road = net.tunnel[lower] && !net.free[upper];
         if tunnel_under_road {
@@ -1209,7 +1293,7 @@ pub(crate) fn passes(net: &Network, classes: &Classes) -> Passes {
         for (j, x) in places {
             out.upper.push(above);
             out.lower.push(([net.vertex_var[j], net.vertex_var[j + 1]], [1.0 - x, x]));
-            out.margin.push(margin);
+            out.margin.push(clear + deck);
             out.lower_way.push(lower);
             out.moves.push(!tunnel_under_road);
             out.underpass.push(tunnel_under_road);
@@ -1226,31 +1310,47 @@ pub(crate) fn passes(net: &Network, classes: &Classes) -> Passes {
     };
     let ways = |mask: &dyn Fn(usize) -> bool| (0..net.free.len()).filter(|&w| mask(w)).collect::<Vec<_>>();
     let not_tunnel: Vec<bool> = net.tunnel.iter().map(|&t| !t).collect();
-    for (w, v, other, k) in crossed(net, &ways(&|w| net.tunnel[w]), &not_tunnel) {
-        add(other, k, w, v, bore(w) + COVER_M);
+    let tunnels = ways(&|w| net.tunnel[w]);
+    for (w, v, other, k) in crossed(net, &tunnels, &not_tunnel) {
+        add((other, k), (w, v), ("tunnel", bore(w) + COVER_M, 0.0), None);
+    }
+    let rank = |i: usize| (net.layer[i], -(net.rule[i] as i64), i);
+    let by = |upper: usize, lower: usize| match (rank(upper), rank(lower)) {
+        (a, b) if a.0 != b.0 => "layer",
+        (a, b) if a.1 != b.1 => "class",
+        _ => "order",
+    };
+    for (w, v, other, k) in crossed(net, &tunnels, &net.tunnel) {
+        if rank(w) > rank(other) {
+            add((w, v), (other, k), (by(w, other), bore(other) + COVER_M, 0.0), Some(Rule::Tunnels));
+        }
     }
     let bridge: Vec<bool> = (0..net.free.len()).map(|w| net.free[w] && !net.tunnel[w]).collect();
     // The bridges that bridge ways join are one structure, such as a spiral stair: its ways set their
     // heights, but where both tag different layers, as the ramps of an interchange. Of two of one layer
     // and class, the later one passes over.
     let structure = structures(net, &bridge);
-    let margin = |upper: usize, lower: usize| {
-        clearance(net, classes, lower) + if net.rule[upper] >= classes.path { DECK_PATH_M } else { DECK_M }
+    let ask = |upper: usize, lower: usize| {
+        (by(upper, lower), clearance(classes, net.rule[lower]), deck(classes, net.rule[upper]))
     };
-    let rank = |i: usize| (net.layer[i], -(net.rule[i] as i64), i);
     for (w, v, other, k) in crossed(net, &ways(&|w| bridge[w]), &bridge) {
         let layers = net.layered[w] && net.layered[other] && net.layer[w] != net.layer[other];
-        if rank(w) > rank(other) && (structure[w] != structure[other] || layers) {
-            add(w, v, other, k, margin(w, other));
+        if rank(w) > rank(other) {
+            let one = structure[w] == structure[other] && !layers;
+            add((w, v), (other, k), ask(w, other), one.then_some(Rule::Structure));
         }
     }
-    // A pair of ways on the ground of different layers has one of layer 0 at most; the other one finds it.
-    let ground: Vec<bool> = (0..net.free.len()).map(|w| !net.free[w] && !net.indoor[w]).collect();
+    // A pair of ways on the ground of different layers has one of layer 0 at most; the other one finds it. The at-grade
+    // pass has the pairs of one layer, but those of an `indoor` way.
+    let ground: Vec<bool> = net.free.iter().map(|&free| !free).collect();
     for (w, v, other, k) in crossed(net, &ways(&|w| ground[w] && net.layer[w] != 0), &ground) {
-        if net.layer[w] > net.layer[other] {
-            add(w, v, other, k, margin(w, other));
+        let indoor = (net.indoor[w] || net.indoor[other]).then_some(Rule::Indoor);
+        if net.layer[w] > net.layer[other]
+            || indoor.is_some() && net.layer[w] == net.layer[other] && rank(w) > rank(other)
+        {
+            add((w, v), (other, k), ask(w, other), indoor);
         } else if net.layer[w] < net.layer[other] && net.layer[other] == 0 {
-            add(other, k, w, v, margin(other, w));
+            add((other, k), (w, v), ask(other, w), indoor);
         }
     }
     out
@@ -1327,6 +1427,9 @@ fn near(net: &Network, ways: &[usize], among: &[bool]) -> Vec<Segment<(usize, us
     out
 }
 
+/// Two crossings of a bridge with water nearer than this along it are one.
+const SAME_M: f64 = 0.01;
+
 /// A segment of a waterway with its levels, its cover, the most that the cover lifts, and whether it is the last.
 type Water = Segment<(f64, f64, f64, f64, bool)>;
 
@@ -1374,6 +1477,6 @@ fn lines(p: [f64; 2], q: [f64; 2], r: [f64; 2], e: [f64; 2]) -> Option<(f64, f64
 }
 
 /// The parameters (along p-q, along r-s) where two segments cross.
-fn crossing(p: [f64; 2], q: [f64; 2], r: [f64; 2], s: [f64; 2]) -> Option<(f64, f64)> {
+pub(crate) fn crossing(p: [f64; 2], q: [f64; 2], r: [f64; 2], s: [f64; 2]) -> Option<(f64, f64)> {
     lines(p, q, r, sub(s, r)).filter(|&(u, t)| (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&t))
 }
