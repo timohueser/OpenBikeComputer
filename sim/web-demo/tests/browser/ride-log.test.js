@@ -47,8 +47,7 @@ test('Save, browse a ride, reset for route upload, Save again, and reload', asyn
 
   async function saveRide() {
     await page.getByRole('tab', { name: /Ride log/ }).click();
-    await screen('Map');
-    await screen('RideControl');
+    await screen('Arrival');
     await screen('Home');
   }
 
@@ -78,8 +77,7 @@ test('Save, browse a ride, reset for route upload, Save again, and reload', asyn
 
     await page.reload();
     await ready();
-    await screen('Map');
-    await screen('RideControl');
+    await screen('Arrival');
     await screen('Home');
     expect((await renderedCanvas()).colors).toBeGreaterThan(1);
   } finally {

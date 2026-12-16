@@ -29,7 +29,7 @@ pub const FRAME_H: u32 = obc_display::ls021::FRAME_H as u32;
 // registry, so other components never reach through this app's asset directory.
 pub(crate) const DEMO_MAP: &[u8] = include_bytes!("../../desktop/assets/grimsel-demo.obcm");
 const DEMO_ROUTE: &[u8] = include_bytes!("../../../fixtures/sources/sim-grimsel/routes/grimsel-climb.obcr");
-const DEMO_RIDE_GPX: &str = include_str!("../../../fixtures/sources/sim-grimsel/tracks/grimsel-climb-demo.gpx");
+const DEMO_RIDE_GPX: &str = include_str!("../../../fixtures/sources/sim-grimsel/tracks/grimsel-climb.gpx");
 
 /// The demo map's terrain region: the elevation the altimeter samples and the surface Peak View
 /// builds its panorama from.
@@ -45,11 +45,6 @@ const DEMO_SPEED: f32 = 3.0;
 
 /// Keep the opening map at riding scale even when a refreshed extract has distant boundary nodes.
 const DEMO_MPP: f32 = 6.4;
-
-/// The GPX playback time in seconds a guided-demo baseline rides to: mid the ride's first climb,
-/// so a climb is active and the map sits in the switchbacks. The ambient baseline starts from 0
-/// instead.
-const TOUR_BASELINE_S: f64 = 1500.0;
 
 /// Ceiling on the passes a reset spends giving up what Navigator holds, so a release that never
 /// comes fails the reset instead of hanging the frame. A reset at any frame of the demo's Add a stop
@@ -79,17 +74,17 @@ pub enum Cmd {
     Cancel(Button),
     Play,
     Pause,
-    /// Forward, the ride gets there through real replay passes, as a baseline does. A jump is
-    /// further than the route matcher looks, and would leave the device off its route for good.
-    Seek(f64),
     Heading(f32),
     /// Rebuild the idle device that waits underneath the phone-to-device handoff.
     StageUpload,
     /// Deliver the same typed upload event the BLE host posts after committing the embedded route.
     ReceiveRoute,
-    /// Enter guided-demo mode: reset to the staged mid-climb baseline. The tour engine drives
-    /// playback and gestures from here, and the ambient summit auto-restart is suspended.
-    Enter,
+    /// Enter guided-demo mode: reset to the tour baseline, then ride to this fraction of the
+    /// ride's time through real replay passes, so the matcher follows the route there. A jump is
+    /// further than the matcher looks, and would leave the device off its route for good. The
+    /// tour engine drives playback and gestures from here, and the ambient summit auto-restart is
+    /// suspended.
+    Enter(f64),
     /// Leave guided-demo mode: hand the device to the visitor where the demo left it, and restore
     /// the ambient auto-restart.
     Exit,
@@ -104,7 +99,7 @@ impl Cmd {
     fn baseline(&self) -> Option<Baseline> {
         match self {
             Self::StageUpload => Some(Baseline::Upload),
-            Self::Enter => Some(Baseline::Tour),
+            Self::Enter(_) => Some(Baseline::Tour),
             Self::Ambient => Some(Baseline::Ambient),
             _ => None,
         }
@@ -113,7 +108,7 @@ impl Cmd {
 
 /// Parse one command string. The page-facing vocabulary is exactly: `press`, `back`, `hold`,
 /// `backhold`, `quick`, `context`, `step:<n>`, `down:<button>`, `up:<button>` and `cancel:<button>`
-/// for `select` and `back`, `play`, `pause`, `seek:<secs>`, `enter`, `exit`, `ambient`, `upload`,
+/// for `select` and `back`, `play`, `pause`, `enter:<fraction>`, `exit`, `ambient`, `upload`,
 /// `receive` and `heading:<degrees>`. Unknown input is ignored.
 pub fn parse_cmd(cmd: &str) -> Option<Cmd> {
     match cmd {
@@ -125,7 +120,6 @@ pub fn parse_cmd(cmd: &str) -> Option<Cmd> {
         "backhold" => Some(Cmd::Gesture(Gesture::BackHold)),
         "play" => Some(Cmd::Play),
         "pause" => Some(Cmd::Pause),
-        "enter" => Some(Cmd::Enter),
         "exit" => Some(Cmd::Exit),
         "ambient" => Some(Cmd::Ambient),
         "upload" => Some(Cmd::StageUpload),
@@ -133,8 +127,8 @@ pub fn parse_cmd(cmd: &str) -> Option<Cmd> {
         other => {
             if let Some(n) = other.strip_prefix("step:") {
                 n.trim().parse::<i32>().ok().map(|n| Cmd::Gesture(Gesture::Step(n)))
-            } else if let Some(t) = other.strip_prefix("seek:") {
-                t.trim().parse::<f64>().ok().map(Cmd::Seek)
+            } else if let Some(at) = other.strip_prefix("enter:") {
+                at.trim().parse::<f64>().ok().filter(|at| (0.0..=1.0).contains(at)).map(Cmd::Enter)
             } else if let Some(heading) = other.strip_prefix("heading:") {
                 heading.trim().parse::<f32>().ok().filter(|n| n.is_finite()).map(Cmd::Heading)
             } else if let Some(button) = other.strip_prefix("down:") {
@@ -166,7 +160,8 @@ fn held_button(name: &str) -> Option<Button> {
 /// the conditional Back-cycle.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Baseline {
-    /// Guided-demo entry: the ride seeked mid-climb, page engine in control.
+    /// Guided-demo entry: the ride from the start, page engine in control. `Enter` rides on from
+    /// here to its place.
     Tour,
     /// The page-opening state: ride from the start, visitor in control.
     Ambient,
@@ -401,6 +396,9 @@ impl Demo {
                     reset_failed = true;
                     break;
                 }
+                if let Cmd::Enter(at) = cmd {
+                    self.ride_to(at * self.player.duration());
+                }
                 self.reset_status = if commands.as_slice().iter().any(|cmd| cmd.baseline().is_some()) {
                     ResetStatus::Pending
                 } else {
@@ -424,7 +422,13 @@ impl Demo {
             self.arm_baseline_ride();
         }
         let was_playing = self.player.is_playing();
+        let (was_map, zoom) = (self.state() == "Map", self.device.app.state.zoom);
         let plan = self.device_frame(self.ui_now(), dt, &gestures);
+        // Starting a ride zooms the device in to its riding view. The demo keeps the scale its map
+        // had, which only the map changes.
+        if !was_map && self.state() == "Map" {
+            self.device.app.state.zoom = zoom;
+        }
         // The app cancelled its own charging holds when the stack changed. A press that was aimed
         // at the screen that went must not tap the one that came.
         if self.device.app.take_hold_cancel() {
@@ -498,18 +502,11 @@ impl Demo {
                 self.resume_after_peaks = false;
                 self.player.pause();
             }
-            Cmd::Seek(t) => {
-                if self.player.is_playing() && t > self.player.time() {
-                    self.ride_to(t);
-                } else {
-                    self.player.seek(t);
-                }
-            }
             Cmd::Heading(degrees) => {
                 self.compass.0 = Some(degrees.rem_euclid(360.0));
                 self.player.pause();
             }
-            Cmd::StageUpload | Cmd::Enter | Cmd::Ambient => unreachable!("resets are queue barriers"),
+            Cmd::StageUpload | Cmd::Enter(_) | Cmd::Ambient => unreachable!("resets are queue barriers"),
             Cmd::ReceiveRoute => {
                 if let Some(&id) = self.device.routes.ids().first() {
                     self.device.host.facts().note_route_upload(RouteUpload { id, replaced: false, elevation: None });
@@ -692,10 +689,7 @@ impl Demo {
         }
 
         if baseline == Baseline::Tour {
-            // Arrive at the mid-climb camera by riding there, so the bookend saves believable
-            // totals. About 500 render-free passes, paid only when a guided chapter starts.
             self.baro = BaroSensor::new();
-            self.ride_to(TOUR_BASELINE_S);
         }
     }
 }
@@ -740,7 +734,7 @@ mod tests {
         assert_ne!(demo.frame(), light);
         assert_eq!(demo.state(), "Map");
 
-        for (index, command) in ["enter", "upload", "ambient"].into_iter().enumerate() {
+        for (index, command) in ["enter:0.7", "upload", "ambient"].into_iter().enumerate() {
             demo.cmd(command);
             demo.tick(60_032.0 + index as f64 * 16.0);
             assert_eq!(demo.reset_status(), ResetStatus::Ready);
@@ -838,7 +832,7 @@ mod tests {
         d.cmd("back");
         d.tick(250.0);
         assert_eq!(d.reset_status(), ResetStatus::Failed, "an unrelated input cannot erase failure");
-        d.cmd("enter");
+        d.cmd("enter:0.7");
         assert_eq!(d.reset_status(), ResetStatus::Pending, "an explicit retry remains possible");
         d.tick(250.0);
         assert_eq!(d.reset_status(), ResetStatus::Failed);
@@ -854,11 +848,11 @@ mod tests {
         drive(&mut d, &mut now, "quick", "Map");
         drive(&mut d, &mut now, "context", "ContextDrawer");
         drive(&mut d, &mut now, "back", "Map");
-        drive(&mut d, &mut now, "enter", "Map");
-        drive(&mut d, &mut now, "seek:3000", "Map");
-        assert!(!d.device.app.off_route(), "the ride to the pass follows the route");
-        assert!(d.device.app.progress_m() > 17_000, "and the matcher arrives with it");
-        drive(&mut d, &mut now, "heading:250", "Map");
+        drive(&mut d, &mut now, "enter:0.61", "Map");
+        assert!(!d.device.app.off_route(), "the ride up follows the route");
+        assert!(d.device.app.progress_m() > 10_500, "and the matcher arrives with it");
+        drive(&mut d, &mut now, "pause", "Map");
+        drive(&mut d, &mut now, "heading:88", "Map");
         drive(&mut d, &mut now, "backhold", "Menu");
         drive(&mut d, &mut now, "step:3", "Menu");
         drive(&mut d, &mut now, "press", "PeakView");
@@ -881,8 +875,15 @@ mod tests {
             .filter(|p| p.visible)
             .map(|p| (p.name.as_str(), p.azimuth_q4))
             .collect();
-        assert!(!visible.is_empty(), "the skyline has named visible summits");
         let observer = d.device.app.state.peak_view_profile.unwrap();
+        let in_view = visible
+            .iter()
+            .filter(|(_, azimuth)| {
+                let off = (*azimuth as i32 - 352).rem_euclid(1440);
+                off.min(1440 - off) * 2 <= observer.horizontal_fov_q4()
+            })
+            .count();
+        assert!(in_view >= 3, "the page's heading faces several named summits: {visible:?}");
         assert!(observer.observer_elevation_m > 1000, "ground height comes from the DEM");
         drive(&mut d, &mut now, "exit", "PeakView");
         assert!(!d.player.is_playing(), "looking around keeps the rider stopped");
@@ -928,7 +929,7 @@ mod tests {
         let mut d = Demo::new();
         d.tick(0.0);
         let opening = d.frame().to_vec();
-        d.cmd("enter");
+        d.cmd("enter:0.7");
         d.cmd("pause");
         assert!(d.tick(16.0), "the stopped mid-climb device is drawn in the tick that staged it");
         assert_ne!(d.frame(), opening);
@@ -964,7 +965,7 @@ mod tests {
         let mut d = Demo::new();
         let mut now = 0.0;
         d.tick(now);
-        drive(&mut d, &mut now, "enter", "Map");
+        drive(&mut d, &mut now, "enter:0.7", "Map");
         drive(&mut d, &mut now, "press", "RideControl");
         drive(&mut d, &mut now, "step:1", "RideControl");
         dwell(&mut d, &mut now, 600);
@@ -1051,21 +1052,20 @@ mod tests {
 
         let mut now = 16.0;
         drive(&mut d, &mut now, "press", "RouteOverview");
-        // The replay stands mid-climb, far from the route's first point, so the ride asks first.
-        drive(&mut d, &mut now, "press", "StartAway");
-        drive(&mut d, &mut now, "step:1", "StartAway");
+        // The replay stands at the route's first point, so the ride starts at once.
         drive(&mut d, &mut now, "press", "Map");
-        assert!(d.device.app.recording(), "Join nearest begins the session before the next chapter");
+        assert!(d.device.app.recording(), "Start begins the session before the next chapter");
+        assert_eq!(d.device.app.state.zoom, obc_render::zoom_for_mpp(DEMO_MPP), "the map keeps the demo's scale");
         d.cmd("play");
         for _ in 0..4 {
             now += 250.0;
             d.tick(now);
         }
-        assert!(d.device.app.progress_m() > 1_000, "the first riding fix joins the route mid-climb");
+        assert!(d.device.app.progress_m() < 100, "the ride starts at the bottom of the climb");
     }
 
     #[test]
-    fn ride_log_bookend_pauses_selects_finish_and_saves() {
+    fn ride_log_bookend_finishes_at_the_arrival_and_saves() {
         use obc_formats::io::ByteSource;
         use obc_storage::flat::{ObjectId, Revision};
         let owner = obc_host_core::flat_store::HostStore::memory().unwrap();
@@ -1074,13 +1074,11 @@ mod tests {
         d.tick(now);
         assert!(d.device.rides.catalog().is_empty(), "no fabricated ride or archive proof");
 
-        drive(&mut d, &mut now, "enter", "Map");
+        // The matcher has to follow the whole route for the Arrival to open at its end.
+        drive(&mut d, &mut now, "enter:1", "Arrival");
         let stats = d.device.app.ride_stats();
-        assert!(stats.distance_m > 1_000, "the visible Finish flow should contain a real partial ride");
-        assert!(stats.moving_time_s > 60);
-        assert!(stats.climb_m > 50);
-        drive(&mut d, &mut now, "press", "RideControl");
-        drive(&mut d, &mut now, "step:1", "RideControl");
+        assert!(stats.distance_m > 17_500, "the saved ride is the whole climb");
+        assert!(stats.climb_m > 1_000);
         drive(&mut d, &mut now, "hold", "Home");
         assert!(d.device.app.recording(), "the ride is open until the store answers for the close");
         for _ in 0..8 {
@@ -1137,7 +1135,7 @@ mod tests {
         let mut now = 0.0;
         d.tick(now);
 
-        drive(&mut d, &mut now, "enter", "Map");
+        drive(&mut d, &mut now, "enter:0.38", "Map");
         drive(&mut d, &mut now, "back", "Statistics");
         drive(&mut d, &mut now, "back", "Climb");
     }
@@ -1148,7 +1146,7 @@ mod tests {
         let mut now = 0.0;
         d.tick(now);
 
-        drive(&mut d, &mut now, "enter", "Map");
+        drive(&mut d, &mut now, "enter:0.76", "Map");
         drive(&mut d, &mut now, "context", "ContextDrawer");
         drive(&mut d, &mut now, "press", "Assistant");
         drive(&mut d, &mut now, "step:1", "Assistant");
@@ -1180,7 +1178,7 @@ mod tests {
     /// The Add a stop part up to its measured choice: the mapped station, ready to open.
     fn find_the_station(d: &mut Demo, now: &mut f64) {
         d.tick(*now);
-        drive(d, now, "enter", "Map");
+        drive(d, now, "enter:0.88", "Map");
         drive(d, now, "pause", "Map");
         dwell(d, now, 2600);
         drive(d, now, "context", "ContextDrawer");
@@ -1250,7 +1248,7 @@ mod tests {
         now += 16.0;
         d.tick(now);
         assert!(d.device.host.owns_navigation(), "the search for the detour is running");
-        drive(&mut d, &mut now, "enter", "Map");
+        drive(&mut d, &mut now, "enter:0.7", "Map");
         assert_eq!(d.reset_status(), ResetStatus::Ready);
         assert!(!d.device.host.owns_navigation());
 
@@ -1272,7 +1270,7 @@ mod tests {
         let mut d = Demo::new();
         let mut now = 0.0;
         d.tick(now);
-        drive(&mut d, &mut now, "enter", "Map");
+        drive(&mut d, &mut now, "enter:0.7", "Map");
         // Acquired and never run, so only a cancel can end it.
         d.device.host.set_plan_hold(obc_host_core::PlanHold::new(false, true));
         drive(&mut d, &mut now, "context", "ContextDrawer");
@@ -1293,7 +1291,7 @@ mod tests {
         let mut d = Demo::new();
         let mut now = 0.0;
         d.tick(now);
-        drive(&mut d, &mut now, "enter", "Map");
+        drive(&mut d, &mut now, "enter:0.7", "Map");
         drive(&mut d, &mut now, "context", "ContextDrawer");
         drive(&mut d, &mut now, "step:1", "ContextDrawer");
         drive(&mut d, &mut now, "press", "Detour");
