@@ -88,7 +88,7 @@ fn cut(line: &[[f64; 2]], m: f64) -> (usize, [f64; 2]) {
 }
 
 /// The ends of one bridge where every other way that holds the point is on the ground, ends there and goes on within
-/// `JOIN_COS` of straight on. The arm that a stroke takes there (`align::joins`) carries the line: it is of the bridge's
+/// `JOIN_COS` of straight on. The arm of the first class, then the straightest, carries the line: it is of the bridge's
 /// own class, as the deck takes its place.
 fn ends(all: &[&mut Feature]) -> Vec<End> {
     let parts = || (0..all.len()).flat_map(|f| (0..all[f].parts.len()).map(move |part| (f, part)));

@@ -6,12 +6,11 @@
 //! λ = smooth_m⁴ of its class. A way on the ground lies within GROUND_M of the terrain across its width, up to the
 //! rims of a pit whose sides rise faster than its grade (`pits::rims`), and no other segment is steeper than the
 //! grade of its class. Ways that share a vertex share its height, and a side road leaves a junction on the surface
-//! of the through road. A
-//! bridge or a tunnel ignores the terrain under it and runs between its ends, a tunnel in a straight
-//! line that breaks where it must sink under a way, and so does a short path between two decks on a
-//! cliff (`Network::between_decks`, CLIFF), from the terrain at its ends; a bridge never sags under the straight line between its ends, and rises where it would pass
-//! too low over the river, the road, the path or the track that it crosses; a short bridge that lies
-//! on the terrain is a culvert and does not. A tunnel sinks under a road, a path or a track that
+//! of the through road. A bridge or a tunnel ignores the terrain under it and runs between its ends, and so does a
+//! short path between two decks on a cliff (`Network::between_decks`, CLIFF), from the terrain at its ends. A tunnel
+//! keeps to a straight line that breaks where it must sink under a way. A bridge never sags under the straight line
+//! between its ends, and rises where it would pass too low over the river, the lake, the road, the path or the track
+//! that it crosses; a short bridge that lies on the terrain is a culvert and does not. A tunnel sinks under a road, a path or a track that
 //! crosses over it, which does not move. Of two bridges that cross, the one of the higher layer
 //! passes over the other, at one layer the better class, and of one class the later one. A path's ford,
 //! and a ford over water wider than a culvert's, lies FORD_M below the water it crosses, and a road, a

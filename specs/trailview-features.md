@@ -339,8 +339,8 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
     The way below may sink to give the room. Over a way the room holds where the middle lines cross
     and where the bridge passes each edge of the way's carriageway: along the bridge by that way's
     half-width over the sine of their angle, at most 16 m and to the end of the bridge. A bridge whose
-    end lies on the road that it crosses, within that road's outer half-width, meets it there and does
-    not rise.
+    end still lies on the road that it crosses after the ends have moved (Ends of bridges), within
+    that road's outer half-width, meets it there and does not rise.
 11. A bridge rises from where it lands at a height that it cannot move no more steeply than 1:1. An
     end that meets no other way or a tunnel stands on the terrain, and an end that leaves a
     junction as a side lies on the through road. A crossing that asks more lies where the bridge
