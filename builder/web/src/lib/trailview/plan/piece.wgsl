@@ -744,6 +744,8 @@ fn storey_vertex(@builtin(vertex_index) index: u32) -> PieceOut {
         }
         out = piece_out(v, word, CornerPlace(vec2f(height, half_of(word)), v.s.x + v.s.y), n);
     }
+    // Guard rails and delineators stand on the ground and share its tunnel cuts. The deck above keeps its surface.
+    corridor_tail(&out, u32(i >= params.rails));
     // A storey stands on no terrain vertex: a triangle with a corner of no height yet draws nothing.
     if (!known(a.h) || !known(b.h) || !known(c.h)) {
         out.clip = vec4f(0.0, 0.0, 2.0, 1.0);
