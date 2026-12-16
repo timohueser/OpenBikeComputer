@@ -53,7 +53,8 @@ export function reliefProtocol(config: Pick<PlannerConfig, 'shade' | 'contours'>
         });
         signal.throwIfAborted();
         tint(image.data, look);
-        const data = await createImageBitmap(image);
+        // MapLibre blends premultiplied colours. Firefox can keep straight RGB for an ImageData bitmap.
+        const data = await createImageBitmap(image, { premultiplyAlpha: 'premultiply' });
         if (signal.aborted) data.close();
         signal.throwIfAborted();
         return { data };

@@ -90,6 +90,23 @@ function fakeMap() {
     };
 }
 
+it('premultiplies the tinted hillshade for MapLibre even when the browser defaults to straight alpha', async () => {
+    const image = { data: new Uint8ClampedArray([120, 120, 120, 255]) } as ImageData;
+    const tile = vi.spyOn(await import('./layers/archive'), 'fetchTile').mockResolvedValueOnce(new ArrayBuffer(1));
+    const pixels = vi.spyOn(await import('./layers/terrain'), 'imagePixels').mockResolvedValueOnce(image);
+    const bitmap = vi.fn().mockResolvedValue({});
+    vi.stubGlobal('createImageBitmap', bitmap);
+    try {
+        const protocol = reliefProtocol({ shade: 'https://test/shade.json' });
+        await protocol({ url: 'relief://light/12/123/456' }, new AbortController());
+        expect(image.data[3]).toBe(15);
+        expect(bitmap).toHaveBeenCalledWith(image, { premultiplyAlpha: 'premultiply' });
+    } finally {
+        tile.mockRestore();
+        pixels.mockRestore();
+    }
+});
+
 it('keeps terrain errors off the map failure and reloads the tile with a growing wait', () => {
     const map = fakeMap();
     expect(map.fail('basemap')).toBe(false);
