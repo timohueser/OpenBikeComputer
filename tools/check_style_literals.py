@@ -32,7 +32,6 @@ EXCEPTIONS = {
     "docs/assets/blog.css": (("rgba(26, 34, 20, 0.93)", "rgba(36, 51, 28, 0.35)", "rgba(28, 27, 20, 0.8)"), "on a photograph"),
     "builder/web/src/pages/device/Drawing.svelte": (("#fff", "#b9bfae"), "the drawn device's screen"),
     "docs/assets/docs.css": (("#fff",), "the numbers on a diagram's dots"),
-    "docs/assets/parts.css": (("cubic-bezier(0.4, 0, 0.6, 1)",), "the sway of the busy bar"),
 }
 
 

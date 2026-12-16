@@ -132,22 +132,22 @@ test('a short map fits the route above the layer date and finishes zooming to a 
   }).toBe(true);
 });
 
-// The map fits a route clear of the pills, so a pill whose height follows the zoom would move the zoom across 12 again.
+// The map fits a route clear of the frames, so a frame whose height follows the zoom would move the zoom across 12 again.
 // A note at the name must not move the swatches to another line. Windows of 480 px and of 1092 px give the stack of
 // legends a width where the swatches of the slope angle, and those of the steepness, have room beside the name alone
 // and not beside the name with its note.
 for (const width of [480, 1092]) {
-  test(`the pills of the steepness and of the slope angle keep their height across zoom 12 in a window of ${width} px`, async ({ page }) => {
+  test(`the frames of the steepness and of the slope angle keep their height across zoom 12 in a window of ${width} px`, async ({ page }) => {
     const { popup } = await settings(page, width);
     await popup.getByRole('button', { name: 'Steepness', exact: true }).click();
     await popup.getByRole('button', { name: 'Slope angle', exact: true }).click();
     await page.keyboard.press('Escape');
-    const pills = ['Steepness', 'Slope angle'].map(name => page.getByRole('status').filter({ hasText: name }));
-    const heights = async () => (await Promise.all(pills.map(pill => pill.boundingBox()))).map(box => box.height);
-    for (const pill of pills) await expect(pill).toHaveText(/· zoom in/);
+    const frames = ['Steepness', 'Slope angle'].map(name => page.getByRole('status').filter({ hasText: name }));
+    const heights = async () => (await Promise.all(frames.map(frame => frame.boundingBox()))).map(box => box.height);
+    for (const frame of frames) await expect(frame).toHaveText(/· zoom in/);
     const far = await heights();
     await zoomTo12(page);
-    for (const pill of pills) await expect(pill).not.toHaveText(/zoom in/);
+    for (const frame of frames) await expect(frame).not.toHaveText(/zoom in/);
     expect(await heights()).toEqual(far);
   });
 }
