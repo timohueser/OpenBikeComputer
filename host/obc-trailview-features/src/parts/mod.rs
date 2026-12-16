@@ -507,7 +507,6 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
     // clears (`heads`): per arm opening the least metres along its way from its vertex.
     let mut lone = vec![false; tubes.len()];
     let mut apart = vec![false; openings.len()];
-    let mut rejected = BTreeMap::new();
     let mut pushed = vec![0.0f64; openings.len()];
     let (rooms, mut decided, placed, faults, stands, at_rooms) = loop {
         let moved: Vec<Opening> = (openings.iter().zip(&pushed))
@@ -518,26 +517,12 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
         // anywhere.
         let leaves =
             |r: usize| rooms.tubes[r].curve.stretches.iter().flat_map(|(_, ps)| ps).any(|q| !input.tiles.holds(q.p));
-        let out: Vec<bool> = (0..rooms.tubes.len())
-            .map(|r| if rooms.alone[r] { rejected.contains_key(&rooms.lanes[r][0].arm) } else { leaves(r) })
-            .collect();
+        let out: Vec<bool> = (0..rooms.tubes.len()).map(|r| !rooms.alone[r] && leaves(r)).collect();
         let own_head = |o: &Opening| rooms.lanes[o.tube].iter().any(|l| l.ends[o.end].is_some_and(|i| apart[i]));
         let apart_now: Vec<bool> = openings.iter().map(own_head).collect();
         let decided = ladder::decide(&rooms.tubes, &mut openings, input, measure, (&rooms, &out, &apart_now));
         let (placed, found) = records(&rooms, &openings, &decided, input);
-        let before = (lone.clone(), apart.clone(), rejected.len());
-        // A shared frame or a room can change on retry. Only a fixed fold remaining on a
-        // standalone arm rules out its entire part. Keep the way and report the location.
-        for &(r, p) in &found.folded {
-            if !found.ends.iter().any(|&(t, _)| t == r) {
-                for lane in &rooms.lanes[r] {
-                    lone[lane.arm] = true;
-                    if rooms.alone[r] {
-                        rejected.insert(lane.arm, p);
-                    }
-                }
-            }
-        }
+        let before = (lone.clone(), apart.clone());
         let kind = |t: usize, e: usize| decided.ends[openings.iter().position(|o| o.tube == t && o.end == e)?].kind;
         let own = rooms.own(&kind, &decided.out);
         for r in (0..rooms.tubes.len()).filter(|&r| !rooms.alone[r] && (!own[r] || found.rooms.contains(&r))) {
@@ -557,8 +542,7 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
                 }
             }
         }
-        if (&lone, &apart, rejected.len(), &pushed) == (&before.0, &before.1, before.2, &was) {
-            debug_assert!(found.folded.is_empty(), "crossing tunnel rings at {:?}", found.folded);
+        if (&lone, &apart, &pushed) == (&before.0, &before.1, &was) {
             break (rooms, decided, placed, found, stands, openings);
         }
     };
@@ -572,9 +556,8 @@ pub(crate) fn place_with(input: &Input, measure: &ladder::Measure) -> Placed {
         m.insert("rooms".into(), rooms.metrics.clone());
         m.insert("joints_not_whole".into(), faults.not_whole.into());
         m.insert("folded_chords".into(), faults.folded.len().into());
-        m.insert("arms_with_fixed_folds".into(), rejected.len().into());
-        let places = rejected.values().take(10).map(|&p| lat_lon(p));
-        m.insert("arms_with_fixed_folds_places".into(), places.collect::<Vec<_>>().join("; ").into());
+        let places = faults.folded.iter().take(10).map(|&p| lat_lon(p));
+        m.insert("folded_chords_places".into(), places.collect::<Vec<_>>().join("; ").into());
         m.insert("arms_alone".into(), lone.iter().filter(|&&l| l).count().into());
         m.insert("openings_apart".into(), apart.iter().filter(|&&a| a).count().into());
         let moved = (openings.iter().zip(&pushed)).filter(|(o, &p)| p > o.shift).map(|(o, &p)| p - o.shift);
@@ -654,7 +637,7 @@ type HoleOf = (usize, Option<usize>);
 /// find whole.
 #[derive(Default)]
 struct Faults {
-    folded: Vec<(usize, [f64; 2])>,
+    folded: Vec<[f64; 2]>,
     rooms: Vec<usize>,
     ends: Vec<(usize, usize)>,
     not_whole: usize,
@@ -877,19 +860,8 @@ fn records(rooms: &rooms::Rooms, openings: &[Opening], decided: &ladder::Decided
             }
         }
     }
-    for f in folded {
-        let r = of_feature[f][0].0;
-        if !draws[r] {
-            continue;
-        }
-        faults.folded.push((r, features[f].2.points[0]));
-        for e in of_feature[f].iter().filter_map(|h| h.1) {
-            // A seam can only be retried as separate arms. It has no opening to unpair.
-            if !rooms.seam_at(r, e) && in_head.get(&(r, e)).is_some_and(|&n| n > 1) {
-                faults.ends.push((r, e));
-            }
-        }
-    }
+    let drawn = folded.into_iter().filter(|&f| draws[of_feature[f][0].0]);
+    faults.folded = drawn.map(|f| features[f].2.points[0]).collect();
     faults.rooms.sort_unstable();
     faults.rooms.dedup();
     let placed = Placed {

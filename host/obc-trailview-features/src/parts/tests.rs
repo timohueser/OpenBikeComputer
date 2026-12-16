@@ -930,11 +930,7 @@ fn a_seams_record_is_whole() {
 /// head.
 fn not_whole_in_tiles(placed: &Placed, bounds: [f64; 4]) -> Vec<String> {
     let f = &placed.features;
-    let mut folded = Vec::new();
-    let faults = not_whole(f, &Tiles::new(bounds), &mut folded);
-    assert!(folded.is_empty(), "{folded:?}");
-    faults
-        .into_iter()
+    (not_whole(f, &Tiles::new(bounds), &mut Vec::new()).into_iter())
         .filter(|(i, found)| f[*i].0 == "tunnel-tube" || found.contains(&true))
         .map(|(i, found)| format!("{} at {:?} ({found:?})", f[i].0, back(f[i].2.points[0])))
         .collect()
@@ -1009,6 +1005,7 @@ fn the_builder_reads_each_joint_back_from_the_tiles() {
             let case = layouts().into_iter().find(|l| l.0 == name).unwrap().1;
             let placed = moved(case, shift).place(&site(&hill, &[], false), &mut Vec::new());
             assert!(!placed.features.is_empty(), "{name}: no parts: {}", placed.metrics);
+            assert_eq!(placed.metrics["folded_chords"], 0, "{name}, a tile edge {at} m east");
             let faults = not_whole_in_tiles(&placed, BOUNDS);
             assert!(faults.is_empty(), "{name}, a tile edge {at} m east: {faults:?}");
         }
@@ -1404,12 +1401,12 @@ fn short_bends_merge_before_the_floor_is_solved_and_fixed_joins_stay() {
         }
         assert!(not_whole_in_tiles(&placed, BOUNDS).is_empty());
         assert!(!faces(&placed).is_empty());
-        assert_eq!(placed.metrics["arms_with_fixed_folds"], 0);
+        assert_eq!(placed.metrics["folded_chords"], 0);
     }
-    // With every bend a way join, even the two adjacent stations are protected.
+    // With every bend a way join, no vertex can go: the tunnel keeps its part, and its crossed chords are counted.
     let fixed = place(&[0, 1, 2, 3, 4]);
-    assert_eq!(fixed.metrics["arms_with_fixed_folds"], 1);
-    assert!(fixed.tags.is_empty() && fixed.features.is_empty());
+    assert_eq!(fixed.metrics["folded_chords"], 2);
+    assert_eq!((records(&fixed, "tunnel-tube").len(), records(&fixed, "tunnel-end").len()), (4, 2));
 }
 
 #[test]
@@ -1432,7 +1429,7 @@ fn three_lanes_share_an_unfolded_room_through_a_short_bend() {
         "{}",
         placed.metrics
     );
-    assert_eq!(placed.metrics["arms_with_fixed_folds"], 0);
+    assert_eq!(placed.metrics["folded_chords"], 0);
     assert!(not_whole_in_tiles(&placed, BOUNDS).is_empty());
     assert!(!faces(&placed).is_empty());
 }

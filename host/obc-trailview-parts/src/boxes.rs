@@ -45,6 +45,15 @@ fn need_of(net: &Net, e: usize) -> f64 {
     need(end.part, end.collar, end.at[1], &net.rules.design)
 }
 
+/// Per chord, whether the part of an end runs over it, so that its shell draws.
+pub(crate) fn shelled(net: &Net) -> Vec<bool> {
+    let mut out = vec![false; net.chords.len()];
+    for e in (0..net.holes.len()).filter(|&e| net.holes[e].part != Part::Seam) {
+        net.walk(e, need_of(net, e)).iter().for_each(|w| out[w.0] = true);
+    }
+    out
+}
+
 /// The metres in from end e's opening of each vertex of its walk to the other end of its tube: 0, then the far vertex
 /// of each chord. Behind a seam a walk ends at the vertex before it (the bake writes one): the seam face lies in the
 /// seam's plane, and only the room before the line closes a shell there.

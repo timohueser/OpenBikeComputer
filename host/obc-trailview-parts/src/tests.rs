@@ -1418,12 +1418,12 @@ fn the_two_signed_bends_decide_whether_the_rings_cross() {
         c.half = 3.6;
     }
     let net = Net::new(&[], &chords, rules);
-    assert_eq!((0..4).filter(|&c| net.folds(c)).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!((0..4).filter(|&c| net.folds(c, true)).collect::<Vec<_>>(), [1, 2]);
     // The inside edge runs backwards by 1.74 m on the first short chord.
     let x = |k| net.ring(1, k).at([4.1, 0.0])[0];
     assert!(((x(1) - x(0)) * metres_per_unit(Y) + 1.744).abs() < 0.002);
     // Opposite turns give parallel rings, even one metre apart.
     let mut reverse = chords[..3].to_vec();
     reverse[2].b[1] = 2.0 * Y - reverse[2].b[1];
-    assert!(!Net::new(&[], &reverse, rules).folds(1));
+    assert!(!Net::new(&[], &reverse, rules).folds(1, true));
 }

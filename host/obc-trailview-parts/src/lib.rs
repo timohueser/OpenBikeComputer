@@ -472,10 +472,11 @@ pub type ChordCheck = ([bool; 2], bool);
 pub fn read_back(ends: &[End], chords: &[Chord], rules: &Rules) -> (Vec<Vec<bool>>, Vec<ChordCheck>) {
     let net = Net::new(ends, chords, rules);
     let records = net.of_record.iter().map(|list| list.iter().map(|&e| net.found[e].is_some()).collect()).collect();
+    let shelled = boxes::shelled(&net);
     let closed = (0..chords.len())
         .map(|c| {
             let ends = [0, 1].map(|k| !net.built_chord(c) || net.opening_at(c, k) || net.meets(c, k));
-            (ends, net.built_chord(c) && net.folds(c))
+            (ends, net.built_chord(c) && net.folds(c, shelled[c]))
         })
         .collect();
     (records, closed)

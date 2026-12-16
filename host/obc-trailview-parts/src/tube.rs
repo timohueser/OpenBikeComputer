@@ -51,8 +51,8 @@ impl Station {
         Station::across([v[0], v[1]], v[2], m, 1.0 / cos.max(1.0 / limit))
     }
 
-    /// Both outer edges of either ring must be inside the other plane. For uncapped mitres
-    /// this is L > width × |tan(turn_a / 2) + tan(turn_b / 2)|, with signed turns.
+    /// Whether both edges of either ring, `widths` to each side, lie inside the other's plane. For mitres under the limit
+    /// and one width this is length > width × |tan(turn_a / 2) + tan(turn_b / 2)|, with signed turns.
     pub fn precedes(&self, next: &Self, widths: [f64; 2]) -> bool {
         let (dx, dy) = (next.x - self.x, next.y - self.y);
         let cross = (self.ax * next.ay - self.ay * next.ax).abs();
@@ -289,9 +289,11 @@ impl<'a> Net<'a> {
         Station::mitre(v, din, dout, d, self.rules.design.mitre_max)
     }
 
-    pub fn folds(&self, c: usize) -> bool {
-        let half = |k| self.half_at(c, k) + self.rules.ladder.bake.shell_m;
-        !self.ring(c, 0).precedes(&self.ring(c, 1), [half(0), half(1)])
+    /// Whether the two rings of chord c cross as far out as its faces go: to the outside of the shell where it draws
+    /// (`shelled`), else to the inside half-width.
+    pub fn folds(&self, c: usize, shelled: bool) -> bool {
+        let out = if shelled { self.rules.ladder.bake.shell_m } else { 0.0 };
+        !self.ring(c, 0).precedes(&self.ring(c, 1), [0, 1].map(|k| self.half_at(c, k) + out))
     }
 
     /// The ring of chord c at vertex k across to the left of a walk that runs through c forward or back.

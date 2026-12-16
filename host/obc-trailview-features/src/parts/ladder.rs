@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde_json::{json, Value};
 
 use obc_ground_plan::graph::OpenEnd;
-use obc_trailview_parts::PAST_M;
+use obc_trailview_parts::{Bake, PAST_M};
 
 use super::checks;
 use super::floor::{self, Floor};
@@ -536,8 +536,7 @@ pub(crate) fn decide(
         let first = list[0];
         members[first] = list;
     }
-    let mut frames = vec![[None; 2]; tubes.len()];
-    let mut limits = vec![[f64::INFINITY; 2]; tubes.len()];
+    let mut fronts = vec![[floor::Front::NONE; 2]; tubes.len()];
     let mut face_limits = vec![f64::INFINITY; n];
     for (i, list) in members.iter().enumerate().filter(|(i, l)| !l.is_empty() && base[*i].is_some()) {
         let far = &openings[far_of[i]];
@@ -557,9 +556,10 @@ pub(crate) fn decide(
         let wall = list.iter().any(|&k| matches!(base[k], Some(Kind::Arch | Kind::Box)));
         for &k in list {
             let o = &openings[k];
-            frames[o.tube][o.end] = Some(floor::frame(openings[i].p, far.dir, cm(axis(k) - axis(i))));
+            let front = &mut fronts[o.tube][o.end];
+            front.frame = Some(floor::frame(openings[i].p, far.dir, cm(axis(k) - axis(i))));
             if wall {
-                limits[o.tube][o.end] = o.floor + face_limits[i] - cm(o.floor - floor) - design.frame_m - b.coping_m;
+                front.ceiling = o.floor + face_limits[i] - cm(o.floor - floor) - design.frame_m - b.coping_m;
             }
         }
     }
@@ -571,7 +571,13 @@ pub(crate) fn decide(
         let boxed: Vec<bool> =
             (at_end.iter()).map(|ends| ends.iter().flatten().any(|&i| kinds[i].first() == Some(&Kind::Box))).collect();
         let boxed = rooms.one_section(boxed);
-        let (floors, floor_metrics) = floor::floors(rooms, &frames, &limits, (&spans, &boxed), (&half, &height), input);
+        for (k, o) in openings.iter().enumerate() {
+            fronts[o.tube][o.end].part_m = base[k].map_or(0.0, |kind| {
+                let c = collar(kind, cover[k], moved[k], tubes[o.tube].curve.len / 2.0, b);
+                obc_trailview_parts::need(kind, c, o.p[1] * (1u64 << 30) as f64, design)
+            });
+        }
+        let (floors, floor_metrics) = floor::floors(rooms, &fronts, (&spans, &boxed), (&half, &height), input);
         let heights: Vec<_> = openings
             .iter()
             .map(|o| {
@@ -588,12 +594,12 @@ pub(crate) fn decide(
         for list in &members {
             let fits = |&k: &usize| {
                 let o = &openings[k];
-                o.floor + heights[k] + b.shell_m <= limits[o.tube][o.end] + 1e-6
+                o.floor + heights[k] + b.shell_m <= fronts[o.tube][o.end].ceiling + 1e-6
             };
             if !list.iter().all(fits) {
                 for &k in list {
                     let o = &openings[k];
-                    limits[o.tube][o.end] = f64::INFINITY;
+                    fronts[o.tube][o.end].ceiling = f64::INFINITY;
                     if matches!(base[k], Some(Kind::Arch | Kind::Box)) {
                         kinds[k].retain(|&kind| kind == Kind::Free);
                         base[k] = Some(Kind::Free);
@@ -692,6 +698,17 @@ struct Measured<'a> {
     moved: &'a [f64],
 }
 
+/// The collar of an opening of a kind, to the centimetre as its record holds it: the metres to its first covered metre
+/// (`cover`, less the metres that the opening `moved` in), within half its chain.
+fn collar(kind: Kind, cover: Option<f64>, moved: f64, half_chain: f64, b: &Bake) -> f64 {
+    let covered = cover.map(|d| (d - moved).max(0.0));
+    cm(match kind {
+        Kind::Arch | Kind::Rock => covered.expect("an arch is covered within its collar"),
+        Kind::Box => covered.unwrap_or(f64::INFINITY).min(half_chain),
+        Kind::Free | Kind::Seam => covered.unwrap_or(f64::INFINITY).min(b.free_max_m).min(half_chain),
+    })
+}
+
 /// The frame's edges on the line of the far opening.
 fn edges(members: &[usize], axis: &dyn Fn(usize) -> f64, openings: &[Opening], half: &[f64], shell: f64) -> (f64, f64) {
     let edge = |k: usize| half[openings[k].tube] + shell;
@@ -762,19 +779,10 @@ fn numbers(
         row
     };
     let (left, right) = (wing(hi, 1.0), wing(lo, -1.0));
-    let collar_of = |k: usize| cover[k].map(|d| (d - moved[k]).max(0.0));
-    // Each tube of a pair has its own collar, by the kind of its opening, to the centimetre: the builder reads the
-    // record's.
+    // Each tube of a pair has its own collar, by the kind of its opening.
     let own = |k: usize| base[k].unwrap_or(Kind::Arch);
     let collars: Vec<f64> = (members.iter())
-        .map(|&k| {
-            let half_chain = tubes[openings[k].tube].curve.len / 2.0;
-            cm(match own(k) {
-                Kind::Arch | Kind::Rock => collar_of(k).expect("an arch is covered within its collar"),
-                Kind::Box => collar_of(k).unwrap_or(f64::INFINITY).min(half_chain),
-                Kind::Free | Kind::Seam => collar_of(k).unwrap_or(f64::INFINITY).min(b.free_max_m).min(half_chain),
-            })
-        })
+        .map(|&k| collar(own(k), cover[k], moved[k], tubes[openings[k].tube].curve.len / 2.0, b))
         .collect();
     // The record holds the wall's numbers but on a free end and on a pair of two rims.
     let walls = wall || (members.len() == 1 && own(i) == Kind::Rock);
