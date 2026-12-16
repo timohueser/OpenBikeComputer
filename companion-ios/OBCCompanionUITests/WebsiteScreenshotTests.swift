@@ -222,7 +222,7 @@ final class WebsiteScreenshotTests: XCTestCase {
             app.descendants(matching: .any)["detail.screen"].firstMatch.waitForExistence(timeout: 5),
             "the downloaded ride detail did not open"
         )
-        XCTAssertEqual(app.otherElements["summary.Distance"].value as? String, "4.9 km")
+        XCTAssertEqual(app.otherElements["summary.Distance"].value as? String, "18.0 km")
         XCTAssertTrue(
             app.descendants(matching: .any)["trackPreview.grid"].firstMatch.exists,
             "the real Grimsel geometry should be visible in the ride hero"

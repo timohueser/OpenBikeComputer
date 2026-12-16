@@ -1,8 +1,9 @@
 # Web demo
 
 The shared firmware application and renderer in the landing page. The page owns the frame loop
-and the controls. The host embeds the tracked Grimsel map, route and ride inputs from
-`sim/desktop/assets/`.
+and the controls. The host embeds the Grimsel map from `sim/desktop/assets/` and the route and
+ride from `fixtures/sources/sim-grimsel/`. The ride is the route's own track, cleaned by
+`fixtures/clean_track.py`, and each guided part rides to its place on the page's profile.
 
 ## Build and test
 

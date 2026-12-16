@@ -52,8 +52,8 @@ if [[ "$mode" == "boot" ]]; then
   exit 0
 fi
 
-# One Grimsel fixture family owns all three surfaces: full planned route on upload, then the shorter
-# browser replay as the finished ride. Update mode refreshes the derived SwiftPM resources; CI
+# One Grimsel track owns all three surfaces: the planned route on upload, and the same climb as the
+# finished ride the browser demo saves. Update mode refreshes the derived SwiftPM resources; CI
 # check mode reports drift without touching the tree.
 if [[ "$mode" == "check" ]]; then
   python3 "$script_dir/generate-website-fixture.py" --check
