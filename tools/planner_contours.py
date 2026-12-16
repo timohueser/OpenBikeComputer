@@ -25,7 +25,10 @@ def doubled(grid):
     a, b, c, d = grid[:-3], grid[1:-2], grid[2:-1], grid[3:]
     result = np.empty((2 * len(grid) - 5, *grid.shape[1:]), grid.dtype)
     result[::2] = grid[1:-1]
-    result[1::2] = np.clip((9 * (b + c) - a - d) / 16, np.minimum(b, c), np.maximum(b, c))
+    middle = (9 * (b + c) - a - d) / 16
+    # Next to missing data the midpoint is linear, so lines reach as far as the samples do.
+    middle = np.where(np.isnan(middle), (b + c) / 2, middle)
+    result[1::2] = np.clip(middle, np.minimum(b, c), np.maximum(b, c))
     return result
 
 
@@ -82,7 +85,7 @@ def protect(paths, elevations, tolerance):
         change = set(bad) - restored
         if not change:
             raise ContourPrecisionError(f"Contour elevations touch at full precision: {np.unique(elevations[bad])}")
-        for i in change: lines[i] = traced[i]
+        for i in change: lines[i] = shapely.LineString() if folded(traced[i]) else traced[i]
         restored.update(change)
     return lines
 

@@ -30,6 +30,7 @@ class Relief(unittest.TestCase):
         levels, width, left = tile(0, 12)
         _, _, right = tile(1, 12)
         self.assertEqual(levels, list(range(-220, 300, 20)))
+        self.assertEqual({y for _, y in left[0]}, {8}, "-220 m runs through the centres of the first pixel row")
         edge = [y for line in left for x, y in line if x == width]
         self.assertEqual(len(edge), len(levels))
         self.assertEqual(edge, [y for line in right for x, y in line if x == 0])
@@ -43,6 +44,12 @@ class Relief(unittest.TestCase):
         buffer = [np.array([(-20.4, 200), (-20.4, 300)]), np.array([(-19.6, 200), (-19.6, 300)])]
         with self.assertRaises(lines.ContourPrecisionError):
             lines.protect(buffer, np.array([20, 40]), 5)
+
+    def test_midpoints_add_no_summit_or_hollow_and_reach_missing_data(self):
+        fine = lines.doubled(np.array([0, 100, 0, 0, 100, 0], float))
+        self.assertEqual(fine[::2].tolist(), [100, 0, 0, 100])
+        self.assertEqual(fine.min(), 0)
+        self.assertEqual(lines.doubled(np.array([np.nan, 0, 100, 100]))[1], 50)
 
     def test_keep_rings_open_and_lines_apart_from_themselves(self):
         ring = np.array([(100, 400), (130, 403), (160, 400), (130, 397), (100, 400)], float)
