@@ -118,8 +118,8 @@ fn overflow_keeps_largest_never_panics() {
     }
 }
 
-/// Detect climbs on the committed `grimsel-climb.obcr` fixture, a real ~18.7 km Alpine pass
-/// (1063 to 2151 m, header ascent 1085 m), through the full reader path: chunk decode, cumulative
+/// Detect climbs on the committed `grimsel-climb.obcr` fixture, a real ~18.0 km Alpine pass
+/// (1063 to 2151 m, header ascent 1086 m), through the full reader path: chunk decode, cumulative
 /// distance and dead-band smoothing. The detector runs on the exact decimated points on the card,
 /// so the assertions pin the shape, not exact metres.
 #[test]

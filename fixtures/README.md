@@ -19,6 +19,7 @@ map the apps ship (`sim/desktop/assets/`), and the production map-baker cache.
 | `tools/check_fixture_policy.py` | The guard: the archive budget, and no large blob in Git. |
 | `build-map-package.sh`, `build-assistant-package.py` | Build the registered map packages. |
 | `generate_peak_view.py` | Bakes the `sim-peak-view` terrain (needs NumPy and Pillow). |
+| `clean_track.py` | Cleans a recorded GPX ride of its stops and out-and-backs. The Grimsel track is its output, and `obc-sim`'s `committed_route_asset_matches_the_gpx_conversion` holds the Grimsel route to that track. |
 | `verify-*.py` | Offline checks of captured sources; manual suites. |
 | [`sources/`](sources/README.md) | Small authored inputs that stay in Git, one directory per package family. |
 
