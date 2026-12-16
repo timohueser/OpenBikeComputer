@@ -1008,6 +1008,8 @@ pub(crate) fn covers(
 /// CLEAR_RAIL_M + its deck; but a bridge whose end lies on that road, within its outer half-width, meets it
 /// there and has no row. Where a bridge lands at a height that it cannot move (`landings`), its deck
 /// climbs no steeper than it runs: a crossing that asks more lies where the bridge lands and has no row.
+/// The room over a way holds over its edges too (`edges`), but for an edge that asks a deck steeper than it runs
+/// from an end of the bridge: there the bridge comes down beside the way.
 /// Last every crossing, with its row or the rule that gives it none.
 pub(crate) fn clearances(
     net: &Network,
@@ -1049,6 +1051,11 @@ pub(crate) fn clearances(
         }
         let tips: Vec<f64> =
             [first, last].iter().filter(|&&v| continued[net.vertex_var[v]] < 2).map(|&v| along[v - first]).collect();
+        let feet: Vec<(f64, f64)> = [first, last]
+            .iter()
+            .filter(|&&v| continued[net.vertex_var[v]] < 2)
+            .map(|&v| (along[v - first], terrain.height(net.vertex_xy[v])))
+            .collect();
         let ends: Vec<(f64, f64)> = [first, last]
             .iter()
             .filter(|&&v| landed.contains(&net.vertex_var[v]))
@@ -1104,7 +1111,18 @@ pub(crate) fn clearances(
                     Err(Rule::Tip)
                 } else {
                     let top = terrain.height([p[0] + u * (q[0] - p[0]), p[1] + u * (q[1] - p[1])]) + (clear + deck);
-                    add(variables, coefficients, clear + deck, top, at)
+                    let row = add(variables, coefficients, clear + deck, top, at);
+                    if row.is_ok() {
+                        for (i, y) in edges(net, (w, v, u), (other, k, tr)) {
+                            let at = along[i - first] + y * net.length[i - w];
+                            if feet.iter().all(|&(foot, ground)| top - ground <= (at - foot).abs()) {
+                                let variables = [net.vertex_var[i], net.vertex_var[i + 1], variables[2], variables[3]];
+                                let coefficients = [1.0 - y, y, coefficients[2], coefficients[3]];
+                                let _ = add(variables, coefficients, clear + deck, top, at);
+                            }
+                        }
+                    }
+                    row
                 };
                 let lower = On::Way(net.way_feature[other].0);
                 found.push(Found::new(
@@ -1119,6 +1137,40 @@ pub(crate) fn clearances(
         }
     }
     (pins, ways, found)
+}
+
+/// A place on a way: the first vertex of its segment and the fraction along it.
+type Place = (usize, f64);
+
+/// The places on an upper way at the two edges of the way under it, each way (way, first vertex, fraction) where the
+/// middle lines cross: the half-width under it over the sine of their angle, at most OVERLAP_M and to the end of the
+/// upper way. An edge on a segment that meets the lower way has no room to hold.
+fn edges(
+    net: &Network,
+    upper: (usize, usize, f64),
+    (lower, k, _): (usize, usize, f64),
+) -> impl Iterator<Item = Place> + '_ {
+    let way = |v: usize| sub(net.vertex_xy[v + 1], net.vertex_xy[v]);
+    let (d, e) = (way(upper.1), way(k));
+    let sin = (d[0] * e[1] - d[1] * e[0]).abs() / (hypot(d) * hypot(e)).max(1e-300);
+    let reach = (net.half[lower] / sin.max(1e-9)).min(OVERLAP_M);
+    let ends = |v: usize| [net.vertex_var[v], net.vertex_var[v + 1]];
+    let apart = move |place: &Place| ends(place.0).iter().all(|v| !ends(k).contains(v));
+    [-reach, reach].map(|run| on_from(net, upper, run)).into_iter().filter(apart)
+}
+
+/// The place `run` metres along a way from a place on it, at most to the end of the way.
+fn on_from(net: &Network, (w, mut v, u): (usize, usize, f64), run: f64) -> Place {
+    let mut at = u * net.length[v - w] + run;
+    while at < 0.0 && v > net.way_first[w] {
+        v -= 1;
+        at += net.length[v - w];
+    }
+    while at > net.length[v - w] && v + 1 < net.way_last[w] {
+        at -= net.length[v - w];
+        v += 1;
+    }
+    (v, (at / net.length[v - w]).clamp(0.0, 1.0))
 }
 
 /// A crossing as the rows find it: the first vertex of the upper way's segment, the sum of heights that is the upper
@@ -1255,7 +1307,6 @@ pub(crate) fn passes(net: &Network, classes: &Classes) -> Passes {
         if under.contains(&va) || under.contains(&vb) || !((0.0..1.0).contains(&u) && (0.0..1.0).contains(&r)) {
             return;
         }
-        let above = ([va, vb], [1.0 - u, u]);
         let (ask, on) = ((by, clear, deck), On::Way(net.way_feature[lower].0));
         let sum = ([va, vb, under[0], under[1]], [1.0 - u, u, -(1.0 - r), -r], 0.0);
         let row = none.map_or(Ok(out.margin.len()), Err);
@@ -1263,7 +1314,7 @@ pub(crate) fn passes(net: &Network, classes: &Classes) -> Passes {
         if none.is_some() {
             return;
         }
-        let mut places = vec![(k, r)];
+        let mut places = vec![((v, u), (k, r))];
         let tunnel_under_road = net.tunnel[lower] && !net.free[upper];
         if tunnel_under_road {
             // Where the tunnel's line meets each edge of the road, on the segment of the tunnel nearest to it.
@@ -1292,11 +1343,13 @@ pub(crate) fn passes(net: &Network, classes: &Classes) -> Passes {
                 if x != foot(j) && grounded[net.vertex_var[j + x as usize]] {
                     continue;
                 }
-                places.push((j, x));
+                places.push(((v, u), (j, x)));
             }
+        } else if net.free[upper] {
+            places.extend(edges(net, (upper, v, u), (lower, k, r)).map(|place| (place, (k, r))));
         }
-        for (j, x) in places {
-            out.upper.push(above);
+        for ((i, y), (j, x)) in places {
+            out.upper.push(([net.vertex_var[i], net.vertex_var[i + 1]], [1.0 - y, y]));
             out.lower.push(([net.vertex_var[j], net.vertex_var[j + 1]], [1.0 - x, x]));
             out.margin.push(clear + deck);
             out.lower_way.push(lower);
@@ -1431,6 +1484,10 @@ fn near(net: &Network, ways: &[usize], among: &[bool]) -> Vec<Segment<(usize, us
     }
     out
 }
+
+/// An edge of the way below lies at most this far along the upper way, as far as the crossing check of the ground
+/// plan reads.
+const OVERLAP_M: f64 = 16.0;
 
 /// Two crossings of a bridge with water nearer than this along it are one.
 const SAME_M: f64 = 0.01;

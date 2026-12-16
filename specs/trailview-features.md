@@ -334,12 +334,15 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
     | Path | 2.5 m |
     | Track | 6 m |
 
-    The way below may sink to give the room. A bridge whose end lies on the road that it crosses,
-    within that road's outer half-width, meets it there and does not rise.
+    The way below may sink to give the room. Over a way the room holds where the middle lines cross
+    and where the bridge passes each edge of the way's carriageway: along the bridge by that way's
+    half-width over the sine of their angle, at most 16 m and to the end of the bridge. A bridge whose
+    end lies on the road that it crosses, within that road's outer half-width, meets it there and does
+    not rise.
 11. A bridge rises from where it lands at a height that it cannot move no more steeply than 1:1. An
     end that meets no other way or a tunnel stands on the terrain, and an end that leaves a
     junction as a side lies on the through road. A crossing that asks more lies where the bridge
-    lands and does not raise it.
+    lands and does not raise it, and so does an edge that asks more from any end of the bridge.
 12. A tunnel sinks where a road, a path or a track crosses over it without meeting it: the tunnel's
     road lies at least its bore + 1 m under that road's middle and both its edges, each on the
     segment of the tunnel under it. A road on the ground over a tunnel does not move.
@@ -347,7 +350,8 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
     tag a different `layer`, and where two ways on the ground with a different `layer` cross,
     without meeting. The upper way is the one of the higher `layer`; at an equal layer, of the first
     class of the table; of one class, the later one in the OSM data. It lies over the other by the
-    clearance and the deck of rule 10. Both ways may move to give the room. No way on the ground
+    clearance and the deck of rule 10, a bridge at the edges of the other way too. Both ways may move
+    to give the room. No way on the ground
     passes over or under a way on the ground of a negative `layer` without a `tunnel` tag.
 14. Fords: these vertices lie 0.2 m below the water:
     - A vertex that a road or a path shares with a river or a stream, where each passes through it

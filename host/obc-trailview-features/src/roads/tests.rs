@@ -1052,13 +1052,39 @@ fn a_deck_rises_over_the_water_and_the_road_that_it_crosses() {
         untagged_culvert: true,
     };
     let solved = run(&features, &flat, &[river]);
-    assert_eq!((solved.metrics.clearances, solved.metrics.clearances_low_over_1cm), (2, 0));
+    // The water has one row, the road one at its middle and at each edge.
+    assert_eq!((solved.metrics.clearances, solved.metrics.clearances_low_over_1cm), (1 + 3, 0));
     let (along, z) = place.profile(&solved.ways[1][0]);
     assert!(interp(20.0, &along, &z) >= 499.0 + CLEAR_WATER_M + DECK_M - KEEP_M);
     let (below_along, below_z) = place.profile(&solved.ways[3][0]);
     // The row holds the deck and the road at the crossing; the tiles keep their curves within KEEP_M of it.
     let below = interp(80.0, &below_along, &below_z);
     assert!(interp(45.0, &along, &z) - below >= CLEAR_ROAD_M + DECK_M - 2.0 * KEEP_M);
+}
+
+#[test]
+fn a_steep_deck_clears_both_edges_of_the_road_under_it_but_not_an_edge_that_it_comes_down_beside() {
+    let place = bridges();
+    let line = |corners: &[(f64, f64)]| place.line(corners, None);
+    let terrain = place.terrain(|e, _| 500.0 + 0.15 * e);
+    let features = |end: f64| {
+        [
+            way("residential", line(&[(-150.0, 0.0), (-40.0, 0.0)]), plain),
+            way("residential", line(&[(-40.0, 0.0), (end, 0.0)]), bridge),
+            way("residential", line(&[(end, 0.0), (150.0, 0.0)]), plain),
+            way("residential", place.line(&[(0.0, -80.0), (0.0, 80.0)], Some(10.0)), plain),
+        ]
+    };
+    let solved = run_solved(&features(40.0), &terrain);
+    let [(da, dz), (ra, rz)] = [1, 3].map(|f| place.profile(&solved.ways[f][0]));
+    for edge in [37.0, 43.0] {
+        assert!(interp(edge, &da, &dz) - interp(80.0, &ra, &rz) >= CLEAR_ROAD_M + DECK_M - 0.02);
+    }
+    assert_eq!(solved.metrics.clearances, 3);
+    // A bridge that ends 6.5 m past the road, on the terrain, has no row at the edge on that side.
+    let mut short = features(6.5).to_vec();
+    short.remove(2);
+    assert_eq!(run(&short, &terrain, &[]).metrics.clearances, 2);
 }
 
 #[test]
@@ -1268,7 +1294,7 @@ fn of_two_bridges_at_one_layer_the_better_class_passes_over_and_moves_less() {
     let (over, under) = (interp(50.0, &oa, &oz), interp(30.0, &ua, &uz));
     assert!(over - under >= CLEAR_ROAD_M + DECK_M - KEEP_M);
     assert!((over - 500.0).abs() < (under - 500.0).abs());
-    assert_eq!((solved.metrics.passes, solved.metrics.passes_low_over_1cm), (1, 0));
+    assert_eq!((solved.metrics.passes, solved.metrics.passes_low_over_1cm), (3, 0));
 }
 
 #[test]
