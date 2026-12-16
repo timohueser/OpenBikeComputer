@@ -3,8 +3,8 @@
 	(generator "pcbnew")
 	(generator_version "10.0")
 	(layer "F.Cu")
-	(descr "ublox MAX 6/7/8, (https://www.u-blox.com/sites/default/files/MAX-8-M8-FW3_HardwareIntegrationManual_%28UBX-15030059%29.pdf)")
-	(tags "GPS ublox MAX 6/7/8")
+	(descr "u-blox MAX-F11N provisional MAX-family lands, 1:1 paste. Confirm copper, mask and stencil with u-blox before fabrication.")
+	(tags "GNSS u-blox MAX-F11N L1 L5")
 	(property "Reference" "REF**"
 		(at 0 -6 0)
 		(layer "F.SilkS")
@@ -16,7 +16,7 @@
 			)
 		)
 	)
-	(property "Value" "ublox_MAX"
+	(property "Value" "ublox_MAX_F11N_Provisional"
 		(at 0 6.25 0)
 		(layer "F.Fab")
 		(uuid "80c21aff-06cb-413d-b3f3-9ec3c3f9eb62")

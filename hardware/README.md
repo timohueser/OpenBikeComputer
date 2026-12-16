@@ -20,7 +20,7 @@ export of the device model.
 | `projects/USB_Flex/` | The USB flex cable. It is not in the parts list. |
 | `projects/OBC_Fit_Test/` | A fit-test schematic with no layout. |
 | `libraries/` | `obc.kicad_sym`, `obc.pretty/` and `3dmodels/` ([README](libraries/3dmodels/README.md): units, origin, source of each model). |
-| `bom.py` | The combined parts list of the main board and the USB board. |
+| `bom.py` | Combines both board exports with the separately purchased parts in `offboard.csv`. |
 | `rf/` | Field simulations of antennas: the main board, and a reference case for each of its two antennas. See [Simulate the antennas](#simulate-the-antennas). |
 | `enclosure/export/` | The device model out of Fusion: housing, display, battery, mount and USB flex as STEP and STL. Its [README](enclosure/export/README.md) has the coordinate system and the open points. Fusion is the master; nobody edits the files. |
 
@@ -32,8 +32,8 @@ project, for readers without KiCad; after a schematic change, re-export it with
 
 Open the `.kicad_pro` of `OBC_PCB` or `USB_Baseboard` in KiCad 10. In the Schematic Editor, open
 **Edit Symbol Fields** and select **OBC specifications**. Edit ratings, part numbers, supplier
-links and prices there. The fields are hidden on the drawing to keep it readable. The schematic
-fields are the source of truth; every exported file is generated.
+links and prices there. The fields are hidden on the drawing to keep it readable. Edit board
+parts in the schematics and the Sharp panel in `offboard.csv`. Each quantity is per device.
 
 | Field | Format |
 | --- | --- |
@@ -56,13 +56,14 @@ materials**. It includes shield lids: board exclusion and BOM exclusion are sepa
 ```sh
 python3 hardware/bom.py            # writes target/bom/index.html, purchasing.csv and the board CSVs
 python3 hardware/bom.py --schematics   # also one PDF per board with all sheets
+python3 hardware/bom.py --order 3      # prepare local supplier lists for three devices
 python3 -m unittest tools.tests.test_hardware_bom
 python3 -m unittest tools.tests.test_enclosure_export   # the manifest of enclosure/export/ against its files
 python3 docs/build_docs.py --hardware --check-links   # the site page, as published
 ```
 
-`bom.py` uses the Python standard library and KiCad 10's `kicad-cli`, from PATH or the macOS
-application; `--kicad-cli PATH` and `--output PATH` override the defaults. The tests mock
+`bom.py` uses the Python standard library and KiCad 10's `kicad-cli` from PATH, the macOS
+application or Flatpak. `--kicad-cli PATH` and `--output PATH` override the defaults. The tests mock
 `kicad-cli`, so they run without KiCad. No `obc` task covers hardware, and no CI job runs ERC
 or DRC: run them by hand from the main board README.
 
@@ -89,17 +90,24 @@ hardware/rf/run main_board.py --antenna gnss
 hardware/rf/run gnss_copper.py                     # a GNSS antenna of plain copper on a plain board of our size
 ```
 
-The first two models are reference cases: each compares the simulated tuning curve with the
-published one. The Taoglas model treats the chip as a black box. It simulates the board with
-a port in each place where the part touches it, and adds the part afterwards by calculation, using
-a fit between the pads. `--board-length` and `--antenna-at` pick one of the data
-sheet's test boards, `--reuse` tries the part on the saved board of an earlier run, and `--fit`
-fits the part's values. A board with a part whose inside is unknown can be modelled the same
-way.
+The TI and Taoglas reference cases compare tuning with published curves. Taoglas uses
+a fitted black box at the chip pads. Select the test board with `--board-length` and
+`--antenna-at`, reuse a saved board with `--reuse`, and fit the chip with `--fit`.
 
-`main_board.py` reads the outline, slots, saved copper fills and pads from KiCad through
-`board.py`. It needs no KiCad and no export step, so a
-saved change of the board is in the next run. Refill the zones in KiCad before you save.
+`main_board.py` reads the main board outline, slots, non-plated drills, F.Cu and In1
+ground fills and the active antenna from KiCad through `board.py`. Refill before saving.
+It models the ground as a block and four large components as metal boxes. It omits
+the other radiator and the routed signals. The USB board and tab come from the Fusion
+export. Check the folded flex, J3 and L102 against `device.py` after a board change.
+
+`bluetooth_match.py` screens the antenna-side network from a saved Bluetooth run.
+Supply the estimated 50 Ω line lengths from AE2 to C48/R35 and from R35 via J7 to C47.
+It ranks by the lowest radiated power fraction at five frequencies. Repeat with the
+routed lengths. Check the radio-side filter separately against Nordic's QGAA layout.
+
+`obc exec python3 hardware/rf/layout_comparison.py` compares two gaps to the display supply
+using the In5 stack and NumPy. It assumes parallel lines and ideal returns. Check the actual
+route, vias, slots and shared supply impedance separately.
 
 For GNSS, `main_board.py` feeds the printed ANT1 pad over In1. The model omits the feed
 line, matching pad parasitics and receiver. Keep `GNSS_TUNING` in sync with L7, C27, C32
@@ -117,15 +125,15 @@ tries other wires without a field run: `--usb-link coil coil choke` is a coil in
 wire, one in the ground wire and a choke on the data pair.
 
 `--device` of both models puts the device around the board (`device.py`), from the bodies of the
-Fusion export (`enclosure/export/`, a snapshot of the Fusion design). The
-export sets no material, so `device.py` says what each body is made of and what it is tied to, and
-gives each unknown a range: `--device none` is the bare board on the grid of the device, `--device
-all` the device with its defaults, `--device all,housing=high` one end of one range.
+Fusion export (`enclosure/export/`, a snapshot of the Fusion design).
+`device.py` estimates electrical properties and connections. Use `--device none`
+for the bare board on the device grid, `--device all` for the assembled device and
+`--device all,housing=high` to try a higher housing permittivity.
 
-Both GNSS models default to the S-fold at the lower left
+Both antennas default to the S-fold at the lower left
 (`path=corner`), a ground jumper at L102 (`link=metal`), and the provisional battery service
 loop approximated by a single conductor (`battery=loop`). Use `battery=leads` for the straight harness.
-H1 and H2 are absent from the export. The GNSS enclosure model assumes floating metal
+H1 and H2 fasteners are absent from the export. The enclosure model assumes floating metal
 fasteners on the display side, with 1.6 mm shafts and heads 4.4 mm across and 1 mm tall.
 Compare `board_screws=off` and `board_screws=back` until the hardware is confirmed.
 Use `cable=on` to include a long USB cable. In the copper study, `patch`
@@ -134,6 +142,7 @@ The board model takes its ground from the fills.
 
 ```sh
 hardware/rf/run main_board.py --antenna bluetooth --device all
+hardware/rf/run bluetooth_match.py main_board_bluetooth.json --feed-mm 2.5 --test-mm 7.5
 hardware/rf/run main_board.py --antenna gnss --device all --out closed
 hardware/rf/run main_board.py --antenna gnss --device all,cable=on --out plugged
 hardware/rf/run main_board.py --antenna gnss --device all,mount=metal,hand=on --out mounted
@@ -171,17 +180,27 @@ hardware/rf/run main_board.py --antenna gnss --device all,mount=metal,hand=on --
 
 ## How prices are computed
 
-The two build sizes are 10 and 1,000 devices. Each device has one main board and one USB board.
+The estimates cover 3, 10, 100 and 1,000 devices without spares, each with both boards and a display.
+Price breaks use the combined MPN quantity across boards. Reel prices apply to whole reels.
+Use the last eligible break for larger quantities. Missing prices give a known-price subtotal.
+The report excludes bare PCBs, flex, battery, SD card, enclosure, assembly, shipping and VAT.
 
-- A price break uses the total quantity of a part number over both boards, because one purchase
-  buys the total.
-- A reel price applies only when that quantity is a multiple of the reel size.
-- Where no higher break exists, the last eligible break gives a conservative estimate.
-- A part with no price stays blank. The sum is then a "known-price subtotal", never a total.
-- The report covers schematic components. It leaves out bare PCBs, the USB flex, the display,
-  the battery, the SD card, the enclosure, assembly, shipping and VAT.
+## Prepare an order
 
-`tools/tests/test_hardware_bom.py` holds these rules.
+1. Run `python3 hardware/bom.py --order 3`. Open `target/bom/order-3/review.csv`.
+   Check **Unassigned** first. Those parts are missing from both supplier lists.
+   Mouser gets first choice when both suppliers are linked. `--prefer DigiKey` reverses it.
+2. For changes, save a copy as `prototype.csv` outside the output folder. Keep part numbers
+   as text. Edit only **Spares** (extra pieces for the entire order) and **Supplier**.
+   Run `python3 hardware/bom.py --order 3 --overrides prototype.csv`. KiCad quantities
+   and prices are recalculated. A short CSV with just `MPN,Spares,Supplier` also works.
+3. Upload `Mouser.csv` to [Mouser](https://www.mouser.com/bom/) and `DigiKey.csv` to
+   [DigiKey](https://www.digikey.com/en/mylists/). Map manufacturer part number and quantity.
+   Use a multiplier of one. Check matches, stock, packaging, minimums and prices before checkout.
+   J1 buys the connector. The DigiKey list includes the [panel](https://www.digikey.de/en/products/detail/sharp-microelectronics/LS021B7DD02/23347701) separately.
+
+Recorded prices can come from the other supplier. Use `quote-all.csv` only to request
+a single-supplier quote. It includes every selected MPN. The script uploads nothing.
 
 ## Gotchas
 

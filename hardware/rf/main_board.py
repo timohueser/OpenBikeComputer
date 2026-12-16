@@ -20,6 +20,7 @@ radiation.
 """
 
 import argparse
+import hashlib
 import os
 
 import numpy as np
@@ -37,9 +38,8 @@ FRONT, BACK = -3.850, -5.354
 LAYER_2 = FRONT - 0.0994
 Z_LINES = [LAYER_2 - 0.3, LAYER_2 - 0.1, LAYER_2, FRONT, FRONT + 0.1, FRONT + 0.3]
 FR4_EPS, FR4_LOSS = 4.2, 0.02            # the layer stack gives 4.1 to 4.4 by layer
-# Metal parts as blocks, with their height over the board: the two shield cans, the GNSS
-# module and the SD card socket.
-BLOCKS = {"SH1": 2.15, "SH2": 2.15, "U1": 2.5, "J2": 1.9}
+# Grounded envelopes measured from the laminate faces in KiCad's populated 3-D export.
+BLOCKS = {"SH1": 2.235, "SH2": 2.235, "U1": 2.551, "J2": 2.015}
 
 GNSS_BANDS = {"L5": (1.164e9, 1.189e9), "L1": (1.559e9, 1.606e9)}
 # Values a tuning part can have: capacitors in farad, coils in henry (E12 steps).
@@ -83,6 +83,12 @@ def bare_board(csx, pcb, f_ref, no_ground=(), fr4=(FR4_EPS, FR4_LOSS), plain=Non
         lines[0] += [bx0, bx1]
         lines[1] += [by0, by1]
         lines[2] += [z0, z1]
+        if ref in ("SH1", "SH2"):
+            # F.Fab is the frame. The lid overhangs it by 0.2 mm, towards AE2 on SH1.
+            ground.AddBox([bx0 - 0.2, by0 - 0.2, z1 - 1.75], [bx1 + 0.2, by1 + 0.2, z1], priority=10)
+            lines[0] += [bx0 - 0.2, bx1 + 0.2]
+            lines[1] += [by0 - 0.2, by1 + 0.2]
+            lines[2].append(z1 - 1.75)
     for shape in pcb.openings:
         ox0, oy0, ox1, oy1 = bounds(shape)
         lines[0] += [ox0, ox1]
@@ -289,8 +295,8 @@ def main():
     if args.reuse and (args.antenna == "bluetooth" or args.fine or args.no_ground or args.device):
         raise SystemExit("--reuse reads the gnss board of an earlier run: it takes no --fine, --no-ground or --device")
     if args.device:
-        args.device = (device.gnss_options if args.antenna == "gnss" else device.options)(args.device)
-        if args.antenna == "gnss" and args.device["patch"] != "off":
+        args.device = device.options(args.device)
+        if args.device["patch"] != "off":
             raise SystemExit("The ground comes from KiCad. Use gnss_copper.py to vary the patch.")
     if args.device and args.device["link"] == "port":
         raise SystemExit("link=port is a port of gnss_copper.py; here the link is coils, metal or loose")
@@ -300,7 +306,17 @@ def main():
         args.device = common.load_json(args.out + ".json").get("device")
     args.where = "bare" if args.device is None else "in the device: " + device.describe(args.device)
     print(args.where)
+    if not args.reuse:
+        inputs = {"board": args.board}
+        if args.device:
+            inputs["manifest"] = os.path.join(device.EXPORT, "manifest.json")
+        hashes = {}
+        for name, path in inputs.items():
+            with open(path, "rb") as f:
+                hashes[name] = hashlib.file_digest(f, "sha256").hexdigest()
     result = (bluetooth if args.antenna == "bluetooth" else gnss)(Board(args.board), args)
+    if not args.reuse:
+        result.update(sha256=hashes, fine_mm=args.fine, no_ground=args.no_ground)
     if args.device is not None:
         result["device"] = args.device
     common.save_json(args.out + ".json", result)

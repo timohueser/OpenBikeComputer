@@ -58,6 +58,20 @@ def _area(loop):
     return abs(sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(loop, loop[1:] + loop[:1]))) / 2
 
 
+def _drill(pad):
+    drill = _one(pad, "drill")
+    if drill[1] == "oval":
+        w, h = map(float, drill[2:4])
+    else:
+        w = h = float(drill[1])
+    r, d = min(w, h) / 2, abs(w - h) / 2
+    right = _arc((d, -r), (d + r, 0), (d, r))
+    if d:
+        right.append((d, r))
+    shape = right + [(-x, -y) for x, y in right]
+    return shape if w >= h else [(-y, x) for x, y in shape]
+
+
 class Board:
     def __init__(self, path):
         self._pcb = _parse(open(path).read())
@@ -81,6 +95,8 @@ class Board:
         for fp in _all(self._pcb, "footprint"):
             ref = next(p[2] for p in _all(fp, "property") if p[1] == "Reference")
             self._parts[ref] = fp
+            if any(pad[2] == "np_thru_hole" for pad in _all(fp, "pad")):
+                self.openings.extend(self.part(ref)["holes"])
 
     def _point(self, p):
         return p[0] - self._origin[0], self._origin[1] - p[1]
@@ -122,12 +138,13 @@ class Board:
             return self._point((x, y))
 
         at_x, at_y = _xy(at)
-        pads, nets = {}, {}
+        pads, nets, holes = {}, {}, []
         for pad in _all(fp, "pad"):
             if not any(layer.endswith(".Cu") for layer in _one(pad, "layers")[1:]):
                 continue
             pad_at = _one(pad, "at")
             centre = _xy(pad_at)
+            hole = pad[2] == "np_thru_hole"
             if pad[3] == "custom":
                 if len(pad_at) > 3 and abs(math.radians(float(pad_at[3])) - turn) > 1e-9:
                     raise ValueError(f"{ref}: a custom pad turned within its part; this reader does not turn its copper")
@@ -137,8 +154,12 @@ class Board:
                 # The pad's own angle includes the part's; within the part it is the difference.
                 own = math.radians(float(pad_at[3])) - turn if len(pad_at) > 3 else 0.0
                 w, h = (v / 2 for v in _xy(_one(pad, "size")))
+                outline = _drill(pad) if hole else ((-w, -h), (w, -h), (w, h), (-w, h))
                 shapes = [[(centre[0] + x * math.cos(own) + y * math.sin(own), centre[1] - x * math.sin(own) + y * math.cos(own))
-                           for x, y in ((-w, -h), (w, -h), (w, h), (-w, h))]]
+                           for x, y in outline]]
+            if hole:
+                holes.append([place(p) for p in shapes[0]])
+                continue
             pads.setdefault(pad[1], []).extend([place(p) for p in shape] for shape in shapes)
             if _one(pad, "net"):
                 nets[pad[1]] = _one(pad, "net")[-1]
@@ -151,7 +172,7 @@ class Board:
                     fab += [place(_xy(_one(shape, "start"))), place(_xy(_one(shape, "end")))]
         body = (min(x for x, _ in fab), min(y for _, y in fab), max(x for x, _ in fab), max(y for _, y in fab)) if fab else None
         return {"pads": pads, "nets": nets, "copper": copper, "body": body, "front": _one(fp, "layer")[1] == "F.Cu",
-                "at": self._point((at_x, at_y))}
+                "at": self._point((at_x, at_y)), "holes": holes}
 
 
 def _chain(pieces, tolerance=1e-3):

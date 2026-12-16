@@ -3,7 +3,7 @@
 	(generator "pcbnew")
 	(generator_version "10.0")
 	(layer "F.Cu")
-	(descr "Nordic nRF54LM20A PAAA reference 0.6 0201 lands: 0.30 x 0.27 mm, 0.57 mm pitch; reflow assembly. https://www.nordicsemi.com/Products/nRF54LM20A/Reference-layout")
+	(descr "Nordic nRF54LM20 QGAA 0201 lands, 0.30 x 0.27 mm, 0.57 mm pitch; reflow assembly. https://www.nordicsemi.com/Products/nRF54LM20A/Reference-layout")
 	(tags "inductor")
 	(property "Reference" "REF**"
 		(at 0 -0.8 0)
@@ -60,25 +60,29 @@
 			)
 		)
 	)
-	(pad "" smd rect
+	(pad "" smd roundrect
 		(at -0.285 0)
 		(size 0.3 0.27)
 		(layers "F.Paste")
+		(roundrect_rratio 0.125)
 	)
-	(pad "" smd rect
+	(pad "" smd roundrect
 		(at 0.285 0)
 		(size 0.3 0.27)
 		(layers "F.Paste")
+		(roundrect_rratio 0.125)
 	)
-	(pad "1" smd rect
+	(pad "1" smd roundrect
 		(at -0.285 0)
 		(size 0.3 0.27)
 		(layers "F.Cu" "F.Mask")
+		(roundrect_rratio 0.125)
 	)
-	(pad "2" smd rect
+	(pad "2" smd roundrect
 		(at 0.285 0)
 		(size 0.3 0.27)
 		(layers "F.Cu" "F.Mask")
+		(roundrect_rratio 0.125)
 	)
 	(embedded_fonts no)
 	(model "${KICAD10_3DMODEL_DIR}/Inductor_SMD.3dshapes/L_0201_0603Metric.step"
