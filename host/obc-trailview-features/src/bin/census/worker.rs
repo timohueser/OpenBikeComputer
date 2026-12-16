@@ -13,12 +13,15 @@ use obc_ground_plan::faces::check::{artefacts, feature_names, neighbours, partit
 use obc_ground_plan::faces::heights::check::caps;
 use obc_ground_plan::faces::records::check::{border as records_border, outline_border};
 use obc_ground_plan::faces::{window, Rules};
-use obc_ground_plan::frame::CellKey;
+use obc_ground_plan::frame::{metres_per_unit_at, CellKey, GlobalPoint};
+use obc_ground_plan::graph::{Family, Level, Step, Way, WayGraph};
 use obc_ground_plan::mesh::{check as mesh_check, mesh_cell, CellMesh, Reads, Rim};
 use obc_ground_plan::probe::{self, Probe, FIELDS};
+use obc_ground_plan::sections::Sections;
 use obc_ground_plan::terrain::Terrain;
 use obc_ground_plan::tile::TileCache;
 use obc_ground_plan::transport::Flat;
+use obc_ground_plan::CellInput;
 use serde_json::{json, Map, Value};
 
 use crate::heap;
@@ -122,6 +125,87 @@ fn rss_kb() -> u64 {
     line.split_whitespace().nth(1).and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
+/// A way on the ground this much higher walls off the way that its stroke lies on.
+const WALL_M: f64 = 1.5;
+/// The farthest along a way from its crossing that `passages` reads, and the step.
+const PASSAGE_M: f64 = 16.0;
+const PASSAGE_STEP_M: f64 = 0.5;
+/// The points across a way that `passages` reads.
+const ACROSS: usize = 21;
+
+/// Per crossing of the cell of a deck over a way on the ground with room for it: the paved width of the lower way, and
+/// the widest stretch of it that no higher way on the ground covers, at the narrowest place under the deck.
+fn passages(g: &WayGraph, input: &CellInput, sections: &Sections) -> Vec<Value> {
+    let o = g.cell.origin();
+    let feature = |w: &Way| &input.features[g.parts[w.part as usize].feature.0 as usize];
+    let half = |w: &Way| sections.way(&feature(w).kind, &feature(w).tags, false).half_m;
+    let samples = |w: &Way| &g.samples[w.samples.start as usize..w.samples.end as usize];
+    let ground: Vec<&Way> = g
+        .ways
+        .iter()
+        .filter(|w| w.level == Level::Ground && w.family != Family::Water && w.samples.len() > 1)
+        .collect();
+    let mut out = Vec::new();
+    for c in g.crossings.iter().filter(|c| c.owned) {
+        let Some(l) = c.ladder.as_ref().filter(|l| matches!(l.step, Step::Full | Step::Thin)) else { continue };
+        let (upper, lower) = (&g.ways[l.upper as usize], &g.ways[l.lower as usize]);
+        if upper.level != Level::Deck || lower.level != Level::Ground || lower.family == Family::Water {
+            continue;
+        }
+        let mpu = metres_per_unit_at((o.y + i64::from(c.pos[1])) as f64);
+        let at = |p: [i32; 2]| [f64::from(p[0] - c.pos[0]) * mpu, f64::from(p[1] - c.pos[1]) * mpu];
+        let (hu, hl) = (half(upper), half(lower));
+        let reach = ((hu + hl * c.angle_rad.cos()) / c.angle_rad.sin().max(1e-9)).min(PASSAGE_M);
+        // The height of a way at a point, where its stroke covers it.
+        let over = |w: &Way, p: [f64; 2]| {
+            let h = half(w);
+            samples(w).windows(2).find_map(|s| {
+                let (a, b) = (at(s[0].pos), at(s[1].pos));
+                let (d, e) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+                let m = d[0].hypot(d[1]).max(1e-9);
+                let (t, off) = ((d[0] * e[0] + d[1] * e[1]) / (m * m), (d[0] * e[1] - d[1] * e[0]) / m);
+                ((0.0..=1.0).contains(&t) && off.abs() <= h + s[0].widen_m)
+                    .then(|| s[0].z_m + t * (s[1].z_m - s[0].z_m))
+            })
+        };
+        let near: Vec<&&Way> = (ground.iter())
+            .filter(|w| w.part != lower.part && samples(w).iter().any(|s| at(s.pos)[0].hypot(at(s.pos)[1]) < 100.0))
+            .collect();
+        let (mut free, mut by) = (2.0 * hl, BTreeSet::new());
+        for s in samples(lower).windows(2) {
+            let (a, b) = (at(s[0].pos), at(s[1].pos));
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let m = d[0].hypot(d[1]);
+            let n = (m / PASSAGE_STEP_M).ceil() as usize;
+            for k in 0..n {
+                let t = (k as f64 + 0.5) / n as f64;
+                let p = [a[0] + t * d[0], a[1] + t * d[1]];
+                if p[0].hypot(p[1]) > reach {
+                    continue;
+                }
+                let z = s[0].z_m + t * (s[1].z_m - s[0].z_m);
+                let (mut run, mut most) = (0, 0);
+                for i in 0..ACROSS {
+                    let off = ((i as f64 + 0.5) / ACROSS as f64 * 2.0 - 1.0) * hl / m;
+                    let q = [p[0] - off * d[1], p[1] + off * d[0]];
+                    let wall = near.iter().find(|w| over(w, q).is_some_and(|zw| zw > z + WALL_M));
+                    by.extend(wall.map(|w| w.class));
+                    let walled = wall.is_some();
+                    run = if walled { 0 } else { run + 1 };
+                    most = most.max(run);
+                }
+                free = f64::min(free, 2.0 * hl * most as f64 / ACROSS as f64);
+            }
+        }
+        let p = GlobalPoint { x: o.x + i64::from(c.pos[0]), y: o.y + i64::from(c.pos[1]) };
+        let place = crate::fixture::lon_lat(p.x as f64, p.y as f64);
+        let round = |v: f64| (v * 100.0).round() / 100.0;
+        out.push(json!({"at": place, "upper": upper.class, "lower": lower.class, "room_m": round(l.room_m),
+            "paved_m": round(2.0 * hl), "free_m": round(free), "by": by}));
+    }
+    out
+}
+
 struct Worker<'a> {
     options: &'a Options,
     source: Source,
@@ -164,7 +248,8 @@ impl Worker<'_> {
                 let names = feature_names(&input);
                 let mut graph = build.graph.clone();
                 obc_ground_plan::graph::levels(&mut graph, &input, &self.rules.sections, &self.rules.structures);
-                let levels = crate::fixture::levels_detail(&graph, &input.terrain);
+                let mut levels = crate::fixture::levels_detail(&graph, &input.terrain);
+                levels["passages"] = json!(passages(&graph, &input, &self.rules.sections));
                 let rail_m = obc_ground_plan::mesh::edges::place(&build.graph, &input, self.rules).rail_m();
                 Slot::Built(Box::new(Built {
                     build,
