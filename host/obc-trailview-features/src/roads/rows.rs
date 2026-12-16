@@ -1285,14 +1285,14 @@ pub(crate) fn landings(net: &Network) -> HashSet<usize> {
     loose.chain(sides).map(|&o| net.osm_var[o]).collect()
 }
 
-/// The ways that cross without meeting, one over the other: a tunnel under the way that it crosses,
-/// by its bore and COVER_M, under another tunnel only where both tag different layers: tunnels that tag none or
-/// the same lie in one space, such as the passages of a station; of two bridges that no bridge joins or that both tag different layers,
-/// and of two ways on the ground of different layers that are not `indoor`, the one of the higher
-/// layer, at an equal layer of the better class, and of one class the later one, over the other, by
-/// the clearance of the lower and the deck of the upper. A road on the ground over a tunnel keeps its
-/// height, and the tunnel keeps the margin under its centreline and both edges; any other pair moves
-/// apart, the stiffer less. (1 − u)·z_a + u·z_b ≷ (1 − r)·z_c + r·z_d ± the margin.
+/// The ways that cross without meeting, one over the other: a tunnel under the way that it crosses, by its bore and
+/// COVER_M, under another tunnel only where both tag different layers: tunnels that tag none or the same lie in one
+/// space, such as the passages of a station; of two bridges that no bridge joins or that both tag different layers, and
+/// of two ways on the ground of different layers that are not `indoor`, the one of the higher layer, at an equal layer
+/// of the better class, and of one class the later one, over the other, by the clearance of the lower and the deck of
+/// the upper. A road on the ground over a tunnel keeps its height, and the tunnel keeps the margin under its centreline
+/// and both edges; any other pair moves apart, the stiffer less. (1 − u)·z_a + u·z_b ≷ (1 − r)·z_c + r·z_d ± the
+/// margin.
 #[derive(Default)]
 pub(crate) struct Passes {
     pub upper: Vec<([usize; 2], [f64; 2])>,
