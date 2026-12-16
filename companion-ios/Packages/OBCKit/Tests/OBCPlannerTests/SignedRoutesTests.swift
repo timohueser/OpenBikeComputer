@@ -55,7 +55,7 @@ struct SignedRoutesTests {
                                hardest: input.hardest.map { $0[0]...$0[1] },
                                sort: try #require(RouteSort(rawValue: input.sort)), covered: input.covered.map(Set.init))
         let asked = Asked()
-        let matches = try await SignedRoutes.search(query) { cell in
+        let matches = try await SignedRoutes.search(query) { cell, _ in
             await asked.add(cell)
             return vector.grid.contains(cell) ? vector.routes.filter { $0.cells.contains(cell) } : nil
         }
