@@ -848,11 +848,11 @@ mod tests {
         drive(&mut d, &mut now, "quick", "Map");
         drive(&mut d, &mut now, "context", "ContextDrawer");
         drive(&mut d, &mut now, "back", "Map");
-        drive(&mut d, &mut now, "enter:0.61", "Map");
+        drive(&mut d, &mut now, "enter:0.76", "Map");
         assert!(!d.device.app.off_route(), "the ride up follows the route");
-        assert!(d.device.app.progress_m() > 10_500, "and the matcher arrives with it");
+        assert!(d.device.app.progress_m() > 13_000, "and the matcher arrives with it");
         drive(&mut d, &mut now, "pause", "Map");
-        drive(&mut d, &mut now, "heading:88", "Map");
+        drive(&mut d, &mut now, "heading:260", "Map");
         drive(&mut d, &mut now, "backhold", "Menu");
         drive(&mut d, &mut now, "step:3", "Menu");
         drive(&mut d, &mut now, "press", "PeakView");
@@ -879,11 +879,11 @@ mod tests {
         let in_view = visible
             .iter()
             .filter(|(_, azimuth)| {
-                let off = (*azimuth as i32 - 352).rem_euclid(1440);
+                let off = (*azimuth as i32 - 1040).rem_euclid(1440);
                 off.min(1440 - off) * 2 <= observer.horizontal_fov_q4()
             })
             .count();
-        assert!(in_view >= 3, "the page's heading faces several named summits: {visible:?}");
+        assert!(in_view >= 4, "the page's heading faces several named summits: {visible:?}");
         assert!(observer.observer_elevation_m > 1000, "ground height comes from the DEM");
         drive(&mut d, &mut now, "exit", "PeakView");
         assert!(!d.player.is_playing(), "looking around keeps the rider stopped");
@@ -1146,7 +1146,7 @@ mod tests {
         let mut now = 0.0;
         d.tick(now);
 
-        drive(&mut d, &mut now, "enter:0.76", "Map");
+        drive(&mut d, &mut now, "enter:0.61", "Map");
         drive(&mut d, &mut now, "context", "ContextDrawer");
         drive(&mut d, &mut now, "press", "Assistant");
         drive(&mut d, &mut now, "step:1", "Assistant");
