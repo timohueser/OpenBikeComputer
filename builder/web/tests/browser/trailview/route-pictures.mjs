@@ -159,9 +159,12 @@ async function pool(items, count, work) {
     }));
 }
 
-/** The route records of a release: its one region file when `routes` names no cell, else the file of each grid cell. */
+/** The folders of the cell files (specs/route-catalog.md, "Files"). */
+const ACTIVITIES = ['hiking', 'bicycle', 'mtb'];
+
+/** The route records of a release: its one region file when `routes` names no cell, else the files of each grid cell. */
 export async function releaseRoutes(release, fetch, wait) {
-    const urls = release.routes.includes('{cell}') ? gridCells(release.bounds).map(cell => release.routes.replace('{cell}', cell)) : [release.routes];
+    const urls = release.routes.includes('{cell}') ? gridCells(release.bounds).flatMap(cell => ACTIVITIES.map(activity => release.routes.replace('{activity}', activity).replace('{cell}', cell))) : [release.routes];
     const files = [];
     await pool(urls, AT_ONCE, url => patiently(url, async () => {
         const response = await fetch(url);

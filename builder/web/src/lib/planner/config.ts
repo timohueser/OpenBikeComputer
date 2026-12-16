@@ -38,7 +38,7 @@ export interface PlannerConfig {
     sprites: string;
     routing: string;
     search: string;
-    /** The route catalog of specs/route-catalog.md: a cell template with `{cell}`, or the region file. */
+    /** The route catalog of specs/route-catalog.md: a cell template with `{activity}` and `{cell}`, or the region file. */
     routes?: string;
     /** The far file template with `{cell}` of specs/route-catalog.md#trail-files; a release with no trail files has none. */
     trails?: string;

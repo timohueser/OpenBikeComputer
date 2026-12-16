@@ -44,7 +44,8 @@ function stub(page, asked, held) {
       if (!held) return answer({ contentType: 'image/webp', body: IMAGE });
       return void held.push({ path, release: () => answer({ contentType: 'image/webp', body: IMAGE }), fail: () => answer({ status: 500 }) });
     }
-    if (pathname === `/routes/tiles/${CELL}.json`) return json({ format: 1, routes: HIKES.map(({ key, ...hike }) => hike) });
+    const activity = /^\/routes\/tiles\/(hiking|bicycle|mtb)\//.exec(pathname)?.[1];
+    if (activity) return json({ format: 1, routes: pathname.endsWith(`/hiking/${CELL}.json`) ? HIKES.map(({ key, ...hike }) => hike) : [] });
     if (pathname === `/routes/tiles/facts/${CELL}.json`) return json(FACTS);
     const response = respond(request);
     return response ? route.fulfill(response) : route.abort();

@@ -32,7 +32,8 @@ class PlannerGridOffline(unittest.TestCase):
                          indexes["basemap"]["files"]["maps/tiles/basemap/9-267-177.pmtiles"])
         self.assertEqual(set(west), {"format", "id", "bounds", "files", "packs"})
         self.assertEqual(set(west["files"]), {"search/tiles/pois/9-267-177.sqlite",
-                                              "search/tiles/addresses/9-267-177.sqlite", "routes/tiles/9-267-177.json"})
+                                              "search/tiles/addresses/9-267-177.sqlite", "routes/tiles/hiking/9-267-177.json",
+                                              "routes/tiles/bicycle/9-267-177.json", "routes/tiles/mtb/9-267-177.json"})
 
     def test_the_packs_of_a_box_are_those_that_the_selection_rule_takes(self):
         every = [(z, x, y) for z in range(5) for x in range(1 << z) for y in range(1 << z)]

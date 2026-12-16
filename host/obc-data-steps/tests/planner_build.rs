@@ -261,7 +261,9 @@ time_zone = "Europe/Berlin"
 
     let routing = &built.iter().find(|built| built.receipt.step == "planner/routing").unwrap().receipt;
     let paths: Vec<&str> = routing.files.iter().map(|file| file.path.as_str()).collect();
-    for path in ["cells/directory.bin", "cells/package.json", "routes/9-267-177.json", "routing/route-catalog.json"] {
+    for path in
+        ["cells/directory.bin", "cells/package.json", "routes/hiking/9-267-177.json", "routing/route-catalog.json"]
+    {
         assert!(paths.contains(&path), "{path} is not in the layer");
     }
     let stages = routing.metrics["stages"].as_array().unwrap();
@@ -470,6 +472,7 @@ for entries in [catalog['assets'], *(cell[key] for cell in cells for key in ('fi
     assert_eq!(pointer["active"]["shade"], format!("{tiles}/shade/{{z}}/{{x}}/{{y}}.webp"));
     assert_eq!(pointer["active"]["contours"], format!("{tiles}/contours/{{z}}/{{x}}/{{y}}.mvt"));
     let tiles = format!("{tiles}/routes/tiles");
+    assert_eq!(pointer["active"]["routes"], format!("{tiles}/{{activity}}/{{cell}}.json"));
     assert_eq!(pointer["active"]["trails"], format!("{tiles}/trails/{{cell}}.json"));
     assert_eq!(pointer["active"]["trail"], format!("{tiles}/long/{{id}}.json"));
     let ways = format!("https://tiles.openbikecomputer.com/releases/{id}/ways.json");

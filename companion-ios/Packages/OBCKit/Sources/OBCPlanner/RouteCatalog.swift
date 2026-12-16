@@ -1,6 +1,6 @@
 import Foundation
 
-/// The route catalog of one release: a file for each covered zoom 9 cell.
+/// The route catalog of one release: a file in each folder for each covered zoom 9 cell.
 /// Online the areas of the release give the grid cells; an offline grid selection lists its cells.
 public actor RouteCatalog {
     public typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
@@ -25,12 +25,15 @@ public actor RouteCatalog {
     /// A cell file answered 404.
     private struct Gone: Error {}
 
-    /// The records of the cell `9-X-Y`, or nil for a cell that the release does not cover.
+    /// The records of `folder` in the cell `9-X-Y`, or nil for a cell that the release does not cover.
     /// A covered cell without a file is an error, not a cell with no routes.
-    public func loadCell(_ id: String) async throws -> [CatalogRecord]? {
+    public func loadCell(_ id: String, _ folder: RouteFolder) async throws -> [CatalogRecord]? {
         guard covered?.contains(id) ?? Self.covers(areas, id) else { return nil }
         let tried = source
-        do { return try await file(tried.replacingOccurrences(of: "{cell}", with: id)) } catch is Gone {
+        func address(_ template: String) -> String {
+            template.replacingOccurrences(of: "{activity}", with: folder.rawValue).replacingOccurrences(of: "{cell}", with: id)
+        }
+        do { return try await file(address(tried)) } catch is Gone {
             // Release objects are immutable, so a 404 means that a catalogue switch removed the release:
             // the catalogue is read again, once, and the cell loads from the new active release.
             // Cells load in parallel, so another cell can have moved to the new release already.
@@ -44,7 +47,7 @@ public actor RouteCatalog {
                 if source == tried { source = routes; areas = release.areas ?? [release.bounds] }
             }
             guard Self.covers(areas, id) else { return nil }
-            do { return try await file(source.replacingOccurrences(of: "{cell}", with: id)) } catch is Gone { throw PlannerFailure.unavailable }
+            do { return try await file(address(source)) } catch is Gone { throw PlannerFailure.unavailable }
         }
     }
 

@@ -4,7 +4,7 @@
   "basemap": "https://tiles.test/basemap.json",
   "places": "https://tiles.test/places.json",
   "overlays": "https://tiles.test/overlays.json",
-  "routes": "https://tiles.test/routes/tiles/{cell}.json",
+  "routes": "https://tiles.test/routes/tiles/{activity}/{cell}.json",
   "trails": "https://tiles.test/routes/tiles/trails/{cell}.json",
   "trail": "https://tiles.test/routes/tiles/long/{id}.json",
   "facts": "https://tiles.test/routes/tiles/facts/{cell}.json",
