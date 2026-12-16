@@ -18,7 +18,9 @@ target/release/trailview-features --osm OSM.pbf --terrain TERRAIN.mbtiles --boun
   --sea water-polygons-split-3857.zip
 ```
 
-`builder/web/tests/browser/trailview/box.sh` and the engine fixture recipe use it.
+`builder/web/tests/browser/trailview/box.sh` and the engine fixture recipe use it. With
+`--crossings CROSSINGS.jsonl` it also writes a JSON line per crossing of the road solver: the OSM
+IDs of both ways, the room that the rule asks and gets, and what became of the rule.
 
 | Variable | Effect |
 | --- | --- |
@@ -85,7 +87,7 @@ Limits:
 Up to 1.2 GB of input (`RENUMBER_MAX_BYTES`), Osmium renumbers the objects of the OSM from 1 before
 it cuts them: its extract and its filter keep a bit for each ID up to the largest ID of the file,
 about 4 GiB with the IDs of OSM. A larger input keeps its IDs: there the map of the renumber can
-take more than the bit sets.
+take more than the bit sets. So does a bake with `--crossings`, which reports the IDs.
 
 The bake reads the cut two times. The first read keeps only what the water and road solvers need,
 and the solvers run before the bake places a feature. The second read places the features.
