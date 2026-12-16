@@ -10,6 +10,7 @@ KiCad.
 | `MAX_F11N_provisional_envelope.step` | [u-blox MAX CAD](https://github.com/u-blox/3D-Step-Models-Library) | Nominal MAX-family appearance. The filename matches the provisional footprint. This is not a MAX-F11N-specific model. |
 | `MAX_F11N_max_envelope.step` | [MAX-F11/M11 data sheet](https://content.u-blox.com/sites/default/files/documents/MAX-F11-M11-series_DataSheet_UBXDOC-304424225-21561.pdf) | Maximum-size clearance envelope. |
 | `FH34SRJ-6S-0.5SH_drawing_model.step` | [Hirose dimensioned drawing](https://www.hirose.com/en/product/p/CL0580-1236-1-50) | Independent OBC model with a closed actuator. |
+| `Wurth_744233900.step` | [WE-CNSW HF drawing](https://www.we-online.com/components/products/datasheet/744233900.pdf) | Independent nominal 2.0 × 1.2 × 1.2 mm model with approximate terminations. Allow 1.4 mm maximum height. |
 
 For GNSS clearance checks, select `MAX_F11N_max_envelope.step` in the footprint's
 3D Models tab. The nominal family model does not include maximum dimensions.
