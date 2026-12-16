@@ -73,9 +73,9 @@ The legal basis in each case is Art. 6(1)(f) GDPR.
 
 ### 6.1 Map tiles
 
-The area page of the route planner loads tiles from `tiles.openbikecomputer.com`. This is
-the Cloudflare Worker of section 7.1. Cloudflare receives
-your IP address and the requested tile. From this, Cloudflare can see the map area. The route data itself is not transmitted.
+The area page of the route planner loads parts of map files from `maps.openbikecomputer.com`.
+Cloudflare receives your IP address, the requested file and the byte range. These can reveal
+the map area. The route data itself stays on your device.
 The map's fonts and symbols come from the same host. The route planner reads the active
 release from the catalog on `maps.openbikecomputer.com` (section 6.3).
 The tiles load when you open a map. The legitimate interest is to show the map needed to
@@ -127,8 +127,8 @@ large to include in the website.
 ## 7. Route planner
 
 The route planner at `/plan/` is a separate application. For route planning it connects to
-three servers: `tiles.openbikecomputer.com` and `releases.openbikecomputer.com` (section 7.1),
-and `maps.openbikecomputer.com` for the catalogs and the pictures (section 6.3). The legal
+`releases.openbikecomputer.com` (section 7.1) and
+`maps.openbikecomputer.com` for the maps, catalogs and pictures (section 6.3). The legal
 basis is Art. 6(1)(f) GDPR. The legitimate interest is to provide the planner that you
 requested. Section 7.2 applies to your location. The planner connects to
 `commons.wikimedia.org` and `upload.wikimedia.org` only after you ask for a photo (section 7.3).
@@ -137,8 +137,8 @@ requested. Section 7.2 applies to your location. The planner connects to
 
 **Map tiles.** Map and terrain tiles, the map's fonts and symbols, the map layers, the files of
 the 3-D view TrailView and the files of the signed routes come from
-`tiles.openbikecomputer.com`. This is a Cloudflare Worker of Cloudflare, Inc. (section 4). It
-reads the files from Cloudflare R2. Cloudflare receives your IP address and the requested file.
+`maps.openbikecomputer.com` through Cloudflare R2 (section 4). Cloudflare receives your IP
+address, the requested file and, for partial downloads, the byte range.
 From this, Cloudflare can see the map area. To name a point after the nearest town, the route
 planner also loads the map tiles within 3 km of the point and reads the names of the towns from
 them.
@@ -146,9 +146,8 @@ It does this for the top of each climb of a route or a ride that you open, for t
 ride, and for a start or a finish that you set on the map. Such a tile covers an area of 10 to
 20 km.
 
-The Worker writes no access data: its logs and traces at Cloudflare are switched off. The
-controller does not analyze Cloudflare access logs. To limit misuse, Cloudflare counts the
-requests of each IP address to `tiles.openbikecomputer.com` and `maps.openbikecomputer.com`
+The controller does not analyze Cloudflare access logs. To limit misuse, Cloudflare counts the
+requests of each IP address to `maps.openbikecomputer.com`
 for up to 60 seconds. For a request that it blocks, Cloudflare keeps the IP address, the
 requested address, the browser identifier, the country and the network of the IP address for
 31 days in a security log that the controller can see.
@@ -207,7 +206,7 @@ in section 7.1, to sort results near you or to route from your position. It is n
 
 On the Explore page, the location becomes the start point of the search. It is not sent to the
 server in section 7.1. The route files around the start point load from
-`tiles.openbikecomputer.com` (section 7.1), so Cloudflare can see the approximate area. The
+`maps.openbikecomputer.com` (section 7.1), so Cloudflare can see the approximate area. The
 start point stays in this browser with the last searches (section 8) and in the address of the
 page, until you remove it.
 
