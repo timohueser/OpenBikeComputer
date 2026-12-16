@@ -931,12 +931,18 @@ pub fn solve(
     let mut breaks = stops.clone();
     for i in (0..pass_drop.len()).filter(|&i| pass_drop[i].is_none() && net.tunnel[under.lower_way[i]]) {
         let height = |(v, c): ([usize; 2], [f64; 2])| z[v[0]] * c[0] + z[v[1]] * c[1];
-        let (v, c) = under.lower[i];
         if height(under.upper[i]) - height(under.lower[i]) >= under.margin[i] {
             continue;
         }
+        // Of two tunnels, the line of the lesser class that has a break breaks, up or down.
+        let mut pair = [(under.lower_way[i], under.lower[i]), (under.upper_way[i], under.upper[i])];
+        pair.sort_by_key(|&(w, _)| std::cmp::Reverse((net.rule[w], w)));
+        let found = pair.iter().filter(|&&(w, _)| net.tunnel[w]).find_map(|&(w, at)| {
+            let keep = classes.rows[net.rule[w]].break_m()?;
+            Some((keep, at))
+        });
+        let Some((keep, (v, c))) = found else { continue };
         let Some(&(line, at)) = place.get(&v[usize::from(c[1] > c[0])]) else { continue };
-        let Some(keep) = classes.rows[net.rule[under.lower_way[i]]].break_m() else { continue };
         let free = keep..=lines[line][lines[line].len() - 1].0 - keep;
         let inside = lines[line].iter().filter(|(m, v)| free.contains(m) && stiff[*v]);
         if let Some(&(_, v)) = inside.min_by(|x, y| (x.0 - at).abs().total_cmp(&(y.0 - at).abs())) {

@@ -1286,7 +1286,8 @@ pub(crate) fn landings(net: &Network) -> HashSet<usize> {
 }
 
 /// The ways that cross without meeting, one over the other: a tunnel under the way that it crosses,
-/// by its bore and COVER_M; of two bridges that no bridge joins or that both tag different layers,
+/// by its bore and COVER_M, under another tunnel only where both tag different layers: tunnels that tag none or
+/// the same lie in one space, such as the passages of a station; of two bridges that no bridge joins or that both tag different layers,
 /// and of two ways on the ground of different layers that are not `indoor`, the one of the higher
 /// layer, at an equal layer of the better class, and of one class the later one, over the other, by
 /// the clearance of the lower and the deck of the upper. A road on the ground over a tunnel keeps its
@@ -1297,6 +1298,7 @@ pub(crate) struct Passes {
     pub upper: Vec<([usize; 2], [f64; 2])>,
     pub lower: Vec<([usize; 2], [f64; 2])>,
     pub margin: Vec<f64>,
+    pub upper_way: Vec<usize>,
     pub lower_way: Vec<usize>,
     /// Whether the upper way moves too.
     pub moves: Vec<bool>,
@@ -1372,6 +1374,7 @@ pub(crate) fn passes(net: &Network, classes: &Classes) -> Passes {
             out.upper.push(([net.vertex_var[i], net.vertex_var[i + 1]], [1.0 - y, y]));
             out.lower.push(([net.vertex_var[j], net.vertex_var[j + 1]], [1.0 - x, x]));
             out.margin.push(clear + deck);
+            out.upper_way.push(upper);
             out.lower_way.push(lower);
             out.moves.push(!tunnel_under_road);
             out.underpass.push(tunnel_under_road);
@@ -1398,9 +1401,11 @@ pub(crate) fn passes(net: &Network, classes: &Classes) -> Passes {
         (a, b) if a.1 != b.1 => "class",
         _ => "order",
     };
+    let layers = |w: usize, other: usize| net.layered[w] && net.layered[other] && net.layer[w] != net.layer[other];
     for (w, v, other, k) in crossed(net, &tunnels, &net.tunnel) {
         if rank(w) > rank(other) {
-            add((w, v), (other, k), (by(w, other), bore(other) + COVER_M, 0.0), Some(Rule::Tunnels));
+            let none = (!layers(w, other)).then_some(Rule::Tunnels);
+            add((w, v), (other, k), (by(w, other), bore(other) + COVER_M, 0.0), none);
         }
     }
     let bridge: Vec<bool> = (0..net.free.len()).map(|w| net.free[w] && !net.tunnel[w]).collect();
@@ -1412,9 +1417,8 @@ pub(crate) fn passes(net: &Network, classes: &Classes) -> Passes {
         (by(upper, lower), clearance(classes, net.rule[lower]), deck(classes, net.rule[upper]))
     };
     for (w, v, other, k) in crossed(net, &ways(&|w| bridge[w]), &bridge) {
-        let layers = net.layered[w] && net.layered[other] && net.layer[w] != net.layer[other];
         if rank(w) > rank(other) {
-            let one = structure[w] == structure[other] && !layers;
+            let one = structure[w] == structure[other] && !layers(w, other);
             add((w, v), (other, k), ask(w, other), one.then_some(Rule::Structure));
         }
     }

@@ -1293,7 +1293,7 @@ fn two_tunnels_two_bridges_of_one_structure_and_water_without_a_level_cross_with
     let line = |corners: &[(f64, f64)]| place.line(corners, Some(20.0));
     let bore = |layer: i64| move |f: &mut Feature| (f.free, f.tunnel, f.layer, f.layered) = (true, true, layer, true);
     let tunnels = [
-        way("primary", line(&[(-85.0, 0.0), (95.0, 0.0)]), bore(-2)),
+        way("primary", line(&[(-85.0, 0.0), (95.0, 0.0)]), bore(-1)),
         way("primary", line(&[(0.0, -85.0), (0.0, 95.0)]), bore(-1)),
     ];
     let solved = run(&tunnels, &flat, &[]);
@@ -1316,6 +1316,41 @@ fn two_tunnels_two_bridges_of_one_structure_and_water_without_a_level_cross_with
     // A vertex of both lines has a row for each pair of their segments, and is one crossing.
     let solved = run(&deck, &flat, &[river(499.0)]);
     assert_eq!((solved.metrics.clearances, rules(&solved)), (4, vec![Rule::Met]));
+}
+
+#[test]
+fn of_two_tunnels_on_two_layers_the_lesser_class_with_a_break_gives_way_and_the_portals_stay() {
+    let place = bridges();
+    let terrain = place.terrain(|e, n| 500.0 + (200.0 - 0.5 * e.abs().max(n.abs())).max(0.0));
+    let bore = |layer: i64| move |f: &mut Feature| (f.free, f.tunnel, f.layer, f.layered) = (true, true, layer, true);
+    // A trunk and a lesser road, each with a tunnel of 800 m, that cross in the middle.
+    let heights = |lesser: &'static str, layers: (i64, i64)| {
+        let mut features = Vec::new();
+        for (class, layer, at) in [("trunk", layers.0, [1.0, 0.0]), (lesser, layers.1, [0.0, 1.0])] {
+            // No vertex lies in the middle, where the two would share it.
+            let line = |from: f64, to: f64| place.line(&[from, to].map(|m| (m * at[0], m * at[1])), Some(32.0));
+            features.extend([
+                way(class, line(-600.0, -400.0), plain),
+                way(class, line(-400.0, 400.0), bore(layer)),
+                way(class, line(400.0, 600.0), plain),
+            ]);
+        }
+        let solved = run(&features, &terrain, &[]);
+        assert_eq!(rules(&solved), [Rule::Met]);
+        [1, 4].map(|f| {
+            let (along, z) = place.profile(&solved.ways[f][0]);
+            assert!([z[0], z[z.len() - 1]].iter().all(|z| (z - 500.0).abs() < 1.0), "{z:?}");
+            interp(400.0, &along, &z)
+        })
+    };
+    // The line of a service road has no break, so there the trunk gives way.
+    for (class, stays) in [("tertiary", 0), ("service", 1)] {
+        for (layers, upper) in [((-1, -2), 1.0), ((-2, -1), -1.0)] {
+            let z = heights(class, layers);
+            assert!((z[0] - z[1]) * upper >= BORE_M + COVER_M - 0.01, "{class} {z:?}");
+            assert!((z[stays] - 500.0).abs() < 1.0, "{class} {z:?}");
+        }
+    }
 }
 
 #[test]

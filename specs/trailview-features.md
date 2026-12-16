@@ -316,7 +316,8 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
    between the two ends of its chain of tunnel ways that meet end to end. The line weighs less than the
    ground: the ground at a portal and the limits along the tunnel bend it. The line breaks at the
    vertex nearest to a way that the line alone passes too close under (rule 12), so a crossing near
-   one portal does not move the other portal. A break keeps a distance from both ends: the length in
+   one portal does not move the other portal. Of two tunnels that pass too close, the line of the
+   lesser class that has a break breaks. A break keeps a distance from both ends: the length in
    which the class leaves the terrain by the 8 m of rule 3 at its grade. A class with a grade limit of
    25 % or more, or without one, has no break: the floor of an underpass is level under all of the
    ways over it. The line does not break at a vertex beside a junction of a side way, where no bend
@@ -349,7 +350,10 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
     lands and does not raise it, and so does an edge that asks more from any end of the bridge.
 12. A tunnel sinks where a road, a path or a track crosses over it without meeting it: the tunnel's
     road lies at least its bore + 1 m under that road's middle and both its edges, each on the
-    segment of the tunnel under it. A road on the ground over a tunnel does not move.
+    segment of the tunnel under it. A road on the ground over a tunnel does not move. Of two tunnels
+    that cross without meeting and both tag a different `layer`, the one of the lower `layer` lies at
+    least its bore + 1 m under the middle of the other. Both may move. Two other tunnels that cross
+    have no such limit: they lie in one space, such as the passages of a station.
 13. Passes: one way passes over the other where two bridges cross that no bridge joins or that both
     tag a different `layer`, and where two ways on the ground with a different `layer` cross,
     without meeting. The upper way is the one of the higher `layer`; at an equal layer, of the first

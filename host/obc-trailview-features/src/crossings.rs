@@ -31,7 +31,7 @@ pub enum Rule {
     Landed,
     /// A height is unknown.
     Unknown,
-    /// Both ways are tunnels.
+    /// Two tunnels, not on two tagged layers.
     Tunnels,
     /// A way is `indoor`.
     Indoor,
