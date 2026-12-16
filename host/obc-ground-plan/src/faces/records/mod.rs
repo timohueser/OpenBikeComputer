@@ -30,7 +30,7 @@ use crate::sections::{Finish, Material, WaySection};
 use crate::CellInput;
 
 /// "OBR" and the layout's version.
-pub const MAGIC: u32 = 0x4f42_5219;
+pub const MAGIC: u32 = 0x4f42_521a;
 
 /// Whether a junction's guest `g` stops at its best host `h`: a way with round corners whose pair's
 /// mouth in `plan.json` is `stop`, and whose look (finish and material) is not the host's or whose
@@ -1539,7 +1539,10 @@ fn encode(
         for side in [-1.0, 1.0] {
             for e in walk.get(super::walk::side_of(l, side)).into_iter().flatten() {
                 let dir = e.dir.map(|v| u32::from(libm::round(v * 32767.0) as i16 as u16));
-                let side = cm(e.target) | u32::from(e.left) << 16 | cm(e.across).min(0x7fff) << 17;
+                let side = cm(e.target).min(0x7fff)
+                    | u32::from(e.rise_only) << 15
+                    | u32::from(e.left) << 16
+                    | cm(e.across).min(0x7fff) << 17;
                 walk_w.extend([e.at[0] as u32, e.at[1] as u32, dir[0] | dir[1] << 16, side]);
             }
         }

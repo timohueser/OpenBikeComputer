@@ -168,6 +168,8 @@ pub struct Part {
     /// The level of the feature. A way of the part can lie on another: read `Way::level`.
     pub level: Level,
     pub backward: bool,
+    /// Path ends already joined to a deck sidewalk, in part order.
+    pub landed: [bool; 2],
     pub vertices: Vec<Vertex>,
     pub spans: Vec<Span>,
 }

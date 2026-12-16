@@ -1,7 +1,5 @@
-// The decks of road bridges: the sidewalks that a deck takes from the road that runs on from it, and what gives way to
-// a road that leaves its end, a pure function of the tile's lines. The bridges (structures/bridges.ts) and the point
-// placement (cores.ts) read it.
-import { BRIDGE, isPath, junctionWays, metresPerUnit, PATH, PAVED_CODES, ringsBox, ROAD, walkOf, type Line } from '../terrain/bins';
+// The early bridge spans, their baked walks and the room each side leaves for a road that turns off.
+import { BRIDGE, EDGE_BAND_M, isPath, junctionWays, metresPerUnit, PATH, PAVED_CODES, ringsBox, ROAD, vertexKey, walkOf, type Line } from '../terrain/bins';
 import { deckMaterial } from '../structures/parts';
 import { PARAPET_M } from '../structures/clearance';
 import { LEFT, RIGHT } from '../terrain/town';
@@ -22,14 +20,16 @@ const LEAVES_M = 20, SLACK_M = 0.5;
 /** A side gives way over at most this share of the deck, and this far past the leaving road's core. */
 const GIVE_SHARE = 0.45, GIVE_CLEAR_M = 0.3;
 
-/** The half-width of a deck to the outer face of a road's parapets; a step past a path's railing still stands on it. */
-export const deckHalf = (line: Line) => line.h + PARAPET_M;
+/** The parapet sits on the outside of the slab's edge band. */
+export const bandOf = (line: Line) => line.deckWalk ? EDGE_BAND_M : PARAPET_M;
+export const deckHalf = (line: Line, side = LEFT | RIGHT) => line.h + ((line.deckWalk ?? 0) & side ? walkOf(line) : 0) + bandOf(line);
 
 /** A paved road bridge at least NARROW_M wide, whose deck takes sidewalks and gives way (decksOf). */
 export const isDeck = (line: Line) => line.kind === BRIDGE && !isPath(line) && PAVED_CODES.includes(line.code) && line.h >= NARROW_M;
 
 /** A deck's plan. `walks`: its sidewalks' widths, left and right of its line. `yields`: at its start and at its end, the metres that its left and its right give to a road that leaves there. */
 export interface DeckPlan {
+    runs: [from: number, to: number, approach?: boolean][];
     material: ReturnType<typeof deckMaterial>;
     planned: boolean;
     walks: [number, number];
@@ -45,30 +45,29 @@ export function decksOf(lines: Line[]): Map<Line, DeckPlan> {
     const plan = new Map<Line, DeckPlan>(), stationsFor = new Map<Line, Station[]>();
     const bridges = lines.filter(line => line.kind === BRIDGE);
     if (!bridges.length) return plan;
-    const ways = junctionWays(lines), tees = teesOf(lines);
+    const ways = junctionWays(lines);
+    let tees: ReturnType<typeof teesOf> | undefined;
     const stations = (line: Line) => stationsFor.get(line) ?? stationsFor.set(line, stationsOf(line, () => line.h)).get(line)!;
     for (const line of bridges) {
         const material = deckMaterial(line), planned = isDeck(line);
+        const list = stations(line), total = list[list.length - 1].along;
+        const baked = deckRuns(line, total, planned && material.parapets && !!line.deckWalk);
+        const runs = baked ?? [(tees ??= teesOf(lines))(line, total)];
         // Only a beam bridge has the parapets that a walk lies behind and that give way.
         if (!planned || !material.parapets) {
-            plan.set(line, { material, planned, walks: [0, 0], yields: [[0, 0], [0, 0]] });
+            plan.set(line, { runs, material, planned, walks: [0, 0], yields: [[0, 0], [0, 0]] });
             continue;
         }
-        const list = stations(line), total = list[list.length - 1].along, cut = tees(line, total), walks: DeckPlan['walks'] = [0, 0], here = [0, line.z.length - 1].map(v => ways.get(`${line.xy[2 * v]},${line.xy[2 * v + 1]}`) ?? []);
-        here.forEach((at, end) => {
-            // The way that runs on from the deck is the road that it carries.
-            for (const { line: road, v, step, side } of at) {
-                if (side || road.kind !== ROAD || !road.sidewalks) continue;
-                const flags = road.sidewalks[step > 0 ? v : v - 1] ?? 0, same = step < 0 === (end === 0), width = walkOf(road);
-                if (flags & (same ? LEFT : RIGHT)) walks[0] = Math.max(walks[0], width);
-                if (flags & (same ? RIGHT : LEFT)) walks[1] = Math.max(walks[1], width);
-            }
-        });
-        const outer = [line.h + walks[0] + PARAPET_M, line.h + walks[1] + PARAPET_M], frame = frameOf(list);
+        const walks: DeckPlan['walks'] = [0, 0], here = [0, line.z.length - 1].map(v => ways.get(vertexKey(line, v)) ?? []);
+        if (line.deckWalk) {
+            if (line.deckWalk & LEFT) walks[0] = walkOf(line);
+            if (line.deckWalk & RIGHT) walks[1] = walkOf(line);
+        }
+        const outer = [deckHalf(line, LEFT), deckHalf(line, RIGHT)], frame = frameOf(list);
         const yields = here.map((at, end): [number, number] => {
             const out: [number, number] = [0, 0];
             // Where the deck itself starts at a road's edge, nothing stands to give way.
-            if (end ? cut[1] < total : cut[0] > 0) return out;
+            if (!baked && (end ? runs[0][1] < total : runs[0][0] > 0)) return out;
             for (const { line: road, v, step, side } of at) {
                 if (!side || road.kind !== ROAD) continue;
                 const along = stations(road), from = along.findIndex(s => s.x === road.xy[2 * v] && s.y === road.xy[2 * v + 1]), core = road.h + CORE_M;
@@ -83,7 +82,7 @@ export function decksOf(lines: Line[]): Map<Line, DeckPlan> {
             }
             return out.map(d => (d > 0 ? Math.min(GIVE_SHARE * total, d + GIVE_CLEAR_M) : 0)) as [number, number];
         }) as DeckPlan['yields'];
-        plan.set(line, { material, planned, walks, yields });
+        plan.set(line, { runs, material, planned, walks, yields });
     }
     plans.set(lines, plan);
     return plan;
@@ -100,42 +99,60 @@ const frameOf = (list: Station[]) => (x: number, y: number): [number, number] =>
     return best;
 };
 
-const pointKey = (line: Line, v: number) => `${line.xy[2 * v]},${line.xy[2 * v + 1]}`;
+/** A pier needs a slab above it, including on a way split by a hidden stretch. */
+export function supports(line: Line, plan: DeckPlan, x: number, y: number): boolean {
+    const [at] = frameOf(stationsOf(line, () => line.h))(x, y);
+    return plan.runs.some(([from, to, approach]) => !approach && from <= at && at <= to);
+}
 
-const tees = new TileMap<Line[], (line: Line, total: number) => [number, number]>();
+/** Levels run in rising stroke metres across tile cuts. Only a state change splits a run:
+ * an A line can have D on both sides. A walked road keeps its kerbs on the open approaches. */
+function deckRuns({ stroke, bridge }: Line, total: number, walked: boolean): DeckPlan['runs'] | undefined {
+    if (!stroke || !bridge?.levels || bridge.tunnel === 'yes') return;
+    const words = bridge.levels.split(' '), runs: DeckPlan['runs'] = [];
+    if (words.length % 3 !== 1) return;
+    const { at, sign } = stroke;
+    let start = sign > 0 ? 0 : total, state = words[0];
+    for (let i = 1; i <= words.length; i += 3) {
+        if (state !== 'D' && state !== 'O' && state !== 'H') return;
+        if (i < words.length && words[i + 1] !== 'A' && words[i + 1] !== 'C') return;
+        const next = words[i + 2];
+        if (state === next) continue;
+        const end = i === words.length ? (sign > 0 ? total : 0) : Math.max(0, Math.min(total, (+words[i] - at) * sign));
+        if (!Number.isFinite(end)) return;
+        if (start !== end && (state === 'D' || (state === 'O' && walked))) {
+            runs.push([Math.min(start, end), Math.max(start, end), state === 'O']);
+        }
+        start = end;
+        state = next;
+    }
+    return runs;
+}
 
-/**
- * Given a bridge line of `total` metres, the metres from its start where its deck starts and ends: short of an end that
- * leaves a road or a deck at a T. Made once for a tile's lines.
- */
-export function teesOf(all: Line[]): (line: Line, total: number) => [number, number] {
-    const known = tees.get(all);
-    if (known) return known;
-    // The bridges' ends, with the widest half-width of a road on the ground or a deck that runs through them: a deck
-    // leaving there starts past it. The map stays with the tile, so it holds only the keys that `made` reads.
+/** Without baked levels, estimate the ends from through roads at T junctions. */
+function teesOf(all: Line[]): (line: Line, total: number) => [number, number] {
+    // Only keep widths where a bridge ends.
     const through = new Map<string, number>();
-    for (const line of all) if (line.kind === BRIDGE) for (const v of [0, line.z.length - 1]) through.set(pointKey(line, v), 0);
+    for (const line of all) if (line.kind === BRIDGE) for (const v of [0, line.z.length - 1]) through.set(vertexKey(line, v), 0);
     for (const line of all) {
         const half = line.kind === BRIDGE ? deckHalf(line) : line.kind === ROAD || line.kind === PATH ? line.h : 0;
         for (let v = 1; half && v + 1 < line.z.length; v++) {
-            const most = through.get(pointKey(line, v));
-            if (most !== undefined) through.set(pointKey(line, v), Math.max(most, half));
+            const most = through.get(vertexKey(line, v));
+            if (most !== undefined) through.set(vertexKey(line, v), Math.max(most, half));
         }
     }
-    const made = (line: Line, total: number): [number, number] => {
-        const cuts = [through.get(pointKey(line, 0)) ?? 0, through.get(pointKey(line, line.z.length - 1)) ?? 0];
+    return (line: Line, total: number): [number, number] => {
+        const cuts = [through.get(vertexKey(line, 0)) ?? 0, through.get(vertexKey(line, line.z.length - 1)) ?? 0];
         return cuts[0] + cuts[1] < TEE_SHARE * total ? [cuts[0], total - cuts[1]] : [0, total];
     };
-    tees.set(all, made);
-    return made;
 }
 
 /** The decks wider than `line` that it may run on: not those that it runs on into at a joint, and only those whose road comes within its box. */
 export function wider(line: Line, lines: Line[]): Line[] {
-    const joints = new Set([pointKey(line, 0), pointKey(line, line.z.length - 1)]), [x0, y0, x1, y1] = ringsBox([line.xy]);
+    const joints = new Set([vertexKey(line, 0), vertexKey(line, line.z.length - 1)]), [x0, y0, x1, y1] = ringsBox([line.xy]);
     const unit = Math.min(metresPerUnit(y0), metresPerUnit(y1));
     return lines.filter(other => {
-        if (other.kind !== BRIDGE || other.h <= line.h || joints.has(pointKey(other, 0)) || joints.has(pointKey(other, other.z.length - 1))) return false;
+        if (other.kind !== BRIDGE || other.h <= line.h || joints.has(vertexKey(other, 0)) || joints.has(vertexKey(other, other.z.length - 1))) return false;
         const [a0, b0, a1, b1] = ringsBox([other.xy]), grow = other.h / unit;
         return a0 - grow <= x1 && a1 + grow >= x0 && b0 - grow <= y1 && b1 + grow >= y0;
     });

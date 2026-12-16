@@ -1325,13 +1325,15 @@ fn h_walk_width(block: u32, row: u32, q: vec2f, mpu: f32, tips: bool) -> f32 {
     var w = full;
     for (var i = 0u; i < (mw(row) >> 20u); i++) {
         let e = rules + H_WALK_RULE * i;
-        let low = f32(mw(e + 3u) & 0xffffu) / 100.0;
+        let rule = mw(e + 3u);
+        if (!tips && (rule & 0x8000u) != 0u) { continue; }
+        let low = f32(rule & 0x7fffu) / 100.0;
         let dir = unpack2x16snorm(mw(e + 2u));
         let v = q - vec2f(mi(e), mi(e + 1u));
         let x = dot(v, dir);
-        let across = m_cross(dir, v) * select(-mpu, mpu, ((mw(e + 3u) >> 16u) & 1u) != 0u);
+        let across = m_cross(dir, v) * select(-mpu, mpu, ((rule >> 16u) & 1u) != 0u);
         let along = max(x, 0.0) * mpu;
-        if ((tips && low != 0.0) || x < -1.0 || across <= 0.0 || across > f32(mw(e + 3u) >> 17u) / 100.0 + along) {
+        if ((tips && low != 0.0) || x < -1.0 || across <= 0.0 || across > f32(rule >> 17u) / 100.0 + along) {
             continue;
         }
         w = min(w, h_ramp(along, low, full, k, r));

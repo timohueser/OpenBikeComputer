@@ -294,9 +294,9 @@ fn lines<'a>(
     let g = ctx.graph;
     // The round ends: free ends. A way ends square at a junction or a joint, whose face fills the
     // gaps between its arms; and at a level change.
-    let mut ends: BTreeMap<(u32, i8, u32, u64), bool> = BTreeMap::new();
+    let mut ends = std::collections::BTreeSet::new();
     for e in &g.ends {
-        ends.insert(station_key(e.arm.way, e.arm.dir, &e.arm.at), true);
+        ends.insert(station_key(e.arm.way, e.arm.dir, &e.arm.at));
     }
     // The deck ends: the ground arms of a joint or junction with an arm on a deck.
     let mut decks = std::collections::BTreeSet::new();
@@ -332,10 +332,7 @@ fn lines<'a>(
             key: Vec::with_capacity(samples.len()),
             walk: samples.iter().map(|s| s.walk).collect(),
             level: samples.iter().map(|s| s.level).collect(),
-            round: [
-                ends.get(&station_key(way.id, 1, &way.from)).copied().unwrap_or(false),
-                ends.get(&station_key(way.id, -1, &way.to)).copied().unwrap_or(false),
-            ],
+            round: [!part.landed[0] && ends.contains(&ends_at[0]), !part.landed[1] && ends.contains(&ends_at[1])],
             deck: ends_at.map(|k| decks.contains(&k)),
             bbox: [i32::MAX, i32::MAX, i32::MIN, i32::MIN],
             chunks: Vec::new(),
@@ -1179,10 +1176,10 @@ impl Sliced {
 
 /// A face edge lies on a line's end line where its ends lie within this many units of it: the slice rounds
 /// the stroke's whole-unit corners.
-const END_UNITS: f64 = 2.0;
+pub(crate) const END_UNITS: f64 = 2.0;
 /// The same for a deck's end on its end line, whose corners are those of each layer of its stroke, each rounded on its
 /// own: they lie a few units apart.
-const DECK_END_UNITS: f64 = 4.0;
+pub(crate) const DECK_END_UNITS: f64 = 4.0;
 
 fn on_end(v: P, e: &[f64; 5], tol: f64) -> bool {
     let r = [f64::from(v[0]) - e[0], f64::from(v[1]) - e[1]];
@@ -1513,7 +1510,21 @@ fn candidates<'a>(
                 if k == SLOPE {
                     ends = [ends[0] || (line.deck[0] && first == 0), ends[1] || (line.deck[1] && last == line.p.len())];
                 }
-                pieces_along(p, &d, &[], cuts, ends, false, layer);
+                // Stroke normals point right in the south-positive frame.
+                if decks.is_some() && matches!(line.walk[0], 1 | 2) && k >= SHOULDER {
+                    let bare = usize::from(line.walk[0] == 2);
+                    let widths: Vec<_> = (first..last)
+                        .zip(d)
+                        .map(|(i, width)| {
+                            let mut pair = [width; 2];
+                            pair[bare] -= ctx.units(line.sec.sidewalk_m, line.p[i]);
+                            pair
+                        })
+                        .collect();
+                    stroke::along(p, &widths, &[], cuts, ends, false, layer);
+                } else {
+                    pieces_along(p, &d, &[], cuts, ends, false, layer);
+                }
             }
         }
     }

@@ -41,6 +41,7 @@ use rstar::primitives::Rectangle;
 use rstar::RTree;
 
 pub use align::polyline;
+pub(crate) use align::turned;
 #[cfg(test)]
 pub(crate) use align::CHORD_M;
 pub use area::{context, solve_by_area};

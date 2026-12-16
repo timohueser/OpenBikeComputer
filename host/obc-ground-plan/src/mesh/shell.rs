@@ -552,7 +552,7 @@ fn align_walks(plan: &FacePlan, storeys: &Storeys, words: &[u32], moved: &mut BT
             if face.surface != Surface::Sidewalk {
                 return None;
             }
-            storeys.way(face.material?)?.walk_stubs
+            Some(storeys.way(face.material?)?.walk_stubs)
         }) else {
             continue;
         };
@@ -569,7 +569,7 @@ fn align_walks(plan: &FacePlan, storeys: &Storeys, words: &[u32], moved: &mut BT
                 .filter_map(|(&[a, b], &l)| {
                     let l = l?;
                     let label = records::label(words, l);
-                    if label[0] & 0xff != Surface::Sidewalk as u32 || !stubs.contains(&lines.way(l)?) {
+                    if label[0] & 0xff != Surface::Sidewalk as u32 || !stubs.contains(&Some(lines.way(l)?)) {
                         return None;
                     }
                     let q = if distance(a) < distance(b) { a } else { b };

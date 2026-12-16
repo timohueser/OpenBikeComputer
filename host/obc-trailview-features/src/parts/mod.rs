@@ -28,12 +28,11 @@ use floor::Floor;
 pub use ladder::Kind;
 
 /// What the pass reads: the ways of kind `tunnel` that the zoom-13 tiles hold with an id (their tags and parts as
-/// placed), every way of the road solver (kind, tags, parts) and the deck depth of each bridge way by its place, the
-/// tiles and their tags of the levels, the terrain, the rules and the road classes.
+/// placed), every way of the road solver (kind, tags, parts), the tiles and their tags of the levels,
+/// the terrain, the rules and the road classes.
 pub(crate) struct Input<'a> {
     pub tunnels: &'a HashMap<u32, (Tags, Vec<Part>)>,
     pub ways: Vec<(&'a str, &'a Tags, &'a [Part])>,
-    pub decks: &'a HashMap<usize, f64>,
     /// The ways that the tiles hold as the kind `tunnel`, with an id or none, by their place in `ways`.
     pub tunnel_ways: &'a HashSet<usize>,
     pub tiles: &'a Tiles,

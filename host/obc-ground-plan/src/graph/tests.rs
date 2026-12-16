@@ -76,6 +76,7 @@ fn feature(l: &Line, tile: (u32, u32), index: u32) -> Feature {
     });
     let water = matches!(l.kind, "river" | "stream");
     let plan = (!water).then(|| Alignment {
+        landed: [false; 2],
         along_m: 0.0,
         backward: false,
         tangent,
@@ -312,6 +313,7 @@ fn a_way_across_a_tile_line_is_one_part_with_each_spans_along_from_its_owner() {
         let n = points.len();
         let own = tile::own(Geometry::Line, &points, &tiles, tiles.iter().position(|&t| t == tile).unwrap());
         let plan = Alignment {
+            landed: [false; 2],
             along_m,
             backward: false,
             tangent: vec![0.0; n],
@@ -912,6 +914,26 @@ fn a_deck_over_another_deck_lies_on_storey_2() {
     let tags = super::level_tags::merge(&cells, &[], &[(1, 0)]);
     let storey = |id: u32| tags.get(&id).and_then(|t| t.get(super::level_tags::STOREY)).cloned();
     assert_eq!((storey(0), storey(1)), (Some("2".to_string()), None));
+}
+
+#[test]
+fn a_thin_crossing_only_reduces_the_deck_when_clearance_needs_it() {
+    // The road below needs 3 m. Both crossings are on the thin step of the ladder.
+    for (room, expected) in [(3.75, Some(0.75)), (4.25, None)] {
+        let bridge = [("highway", "residential"), ("bridge", "yes"), ("deck", "1.0")];
+        let upper = line("road", &bridge, &[[-15.0, 0.0], [15.0, 0.0]], room);
+        let lines = [upper, road(&[[0.0, -40.0], [0.0, 40.0]], 0.0)];
+        let g = graph(&lines);
+        assert_eq!(g.crossings[0].ladder.as_ref().unwrap().step, Step::Thin);
+        let cell = level_tags::found(&g, &input_of(cell(), &lines), Sections::embedded());
+        let cells = cell.found.into_iter().map(|(key, f)| (key[2], vec![f])).collect();
+        let tags = level_tags::merge(&cells, &[], &[]);
+        let depth = tags[&0].get("deck").map(|s| s.parse::<f64>().unwrap());
+        assert_eq!(depth.is_some(), expected.is_some());
+        if let Some(cap) = expected {
+            assert!((depth.unwrap() - cap).abs() < 1e-9);
+        }
+    }
 }
 
 #[test]

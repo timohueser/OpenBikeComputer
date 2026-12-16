@@ -187,8 +187,11 @@ pub(crate) fn clear(input: &Input, (at, dir): ([f64; 2], [f64; 2]), (half, top):
     let reach = half + obc_trailview_parts::Rules::embedded().design.frame_m;
     let l = left_of(dir);
     let (a, b) = (offset(at, l, -reach), offset(at, l, reach));
-    let ways =
-        input.ways.iter().enumerate().filter(|(w, _)| !input.decks.contains_key(w) && !input.tunnel_ways.contains(w));
+    let ways = input
+        .ways
+        .iter()
+        .enumerate()
+        .filter(|(w, (_, tags, _))| !tags.contains_key("deck") && !input.tunnel_ways.contains(w));
     !ways.into_iter().any(|(_, &(kind, tags, parts))| {
         let core = input.widths.way(kind, tags, false).outer_m();
         // A segment that lies farther than this from the hole's axis in either axis keeps off the frame line.
