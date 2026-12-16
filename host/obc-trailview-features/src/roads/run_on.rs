@@ -201,10 +201,13 @@ mod tests {
     use super::super::tests::{way, Place};
     use super::*;
 
+    /// The (east, north) corners of a line.
+    type Corners<'a> = &'a [(f64, f64)];
+
     /// The metres east of a bridge's end after `run_on`, and whether the footways that go on start there. The bridge runs
     /// 40 m east from the origin over the ways `below`; `on` are the lines that go on from its end.
-    fn end(place: &Place, on: &[&[(f64, f64)]], below: &[&[(f64, f64)]]) -> (f64, bool) {
-        let line = |corners: &[(f64, f64)]| place.line(corners, None);
+    fn end(place: &Place, on: &[Corners], below: &[Corners]) -> (f64, bool) {
+        let line = |corners: Corners| place.line(corners, None);
         let footway = |points| way("footway", points, |f| (f.half, f.outer) = (1.0, 1.0));
         let mut deck = footway(line(&[(0.0, 0.0), (40.0, 0.0)]));
         deck.free = true;
@@ -220,7 +223,7 @@ mod tests {
     #[test]
     fn a_bridge_that_ends_over_a_road_runs_on_past_it_with_every_way_that_goes_on_from_it() {
         let place = super::super::tests::engelberg();
-        let road: &[(f64, f64)] = &[(39.0, -50.0), (39.0, 50.0)];
+        let road: Corners = &[(39.0, -50.0), (39.0, 50.0)];
         let near = |(e, joined): (f64, bool), want: f64| joined && (e - want).abs() < 2.0 * STEP_M;
         // Clear of the road at 42 m, and 1 m more for its abutment.
         assert!(near(end(&place, &[&[(90.0, 0.0)]], &[road]), 43.0));
@@ -234,10 +237,10 @@ mod tests {
     #[test]
     fn a_bridge_that_lands_keeps_its_end() {
         let place = super::super::tests::engelberg();
-        let road: &[(f64, f64)] = &[(39.0, -50.0), (39.0, 50.0)];
+        let road: Corners = &[(39.0, -50.0), (39.0, 50.0)];
         // Nothing goes on; the way turns onto the road; a side way leaves there; the way meets the road past its end; the
         // road lies clear of the end.
-        let kept: [(&[&[(f64, f64)]], &[(f64, f64)]); 5] = [
+        let kept: [(&[Corners], Corners); 5] = [
             (&[], road),
             (&[&[(40.0, 40.0)]], road),
             (&[&[(90.0, 0.0)], &[(40.0, 40.0)]], road),
