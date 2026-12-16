@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export KiCad BOMs and cost one main board plus one USB board per device."""
+"""Combine both KiCad BOMs with separately purchased parts for each device."""
 
 import argparse
 from collections import defaultdict
@@ -76,11 +76,11 @@ def report_html(rows, schematics=False):
              '<p><a href="purchasing.csv" download>Download combined purchasing CSV</a> · ',
              '<a href="OBC_PCB.csv" download>Main board CSV</a> · ',
              '<a href="USB_Baseboard.csv" download>USB daughterboard CSV</a></p>',
-             '<p>One main board and one USB daughterboard per device. Bare PCBs, flex, display,',
+             '<p>Each device includes the parts for both boards and one Sharp display. Bare PCBs, flex,',
              'battery, SD card, enclosure, assembly, shipping and VAT are excluded. DNP parts are excluded.</p>',
              '<p>Prices are recorded estimates, not live quotes. Recheck stock and delivery before ordering.',
              'Price breaks use the combined MPN quantity across both boards. Reel prices apply only to whole reels.',
-             'The last recorded cut-tape break is used when no higher eligible price is recorded.',
+             'Larger orders use the last eligible price break.',
              'No extra parts, reel fees or assembly losses are included. Blank prices are unknown.</p>'])
     for count in TIERS:
         field = f"Line EUR / {count} devices"
@@ -239,7 +239,10 @@ def write_order(lines, output):
 
 
 def export(output, kicad_cli=KICAD_CLI, schematics=False, order=None, prefer="Mouser", overrides=None):
-    rows = cost_rows(export_boards(output, kicad_cli, schematics))
+    rows = export_boards(output, kicad_cli, schematics)
+    with (ROOT / "offboard.csv").open(encoding="utf-8-sig", newline="") as stream:
+        rows.extend(csv.DictReader(stream))
+    cost_rows(rows)
     if order:
         write_order(order_lines(rows, order, prefer, overrides), output / f"order-{order}")
     return write_report(rows, output, schematics)

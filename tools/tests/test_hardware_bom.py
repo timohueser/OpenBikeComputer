@@ -44,7 +44,16 @@ class HardwareBomTests(unittest.TestCase):
             self.assertIn('href="purchasing.csv"', content)
             with (output / "purchasing.csv").open(encoding="utf-8-sig") as stream:
                 rows = list(csv.DictReader(stream))
-            self.assertEqual({row["Board"] for row in rows}, set(bom.BOARDS))
+            self.assertEqual({row["Board"] for row in rows}, {*bom.BOARDS, "Off-board"})
+            for board in bom.BOARDS:
+                with (output / f"{board}.csv").open(encoding="utf-8-sig") as stream:
+                    self.assertNotIn("LS021B7DD02", [r["MPN"] for r in csv.DictReader(stream)])
+            panel, = [r for r in rows if r["MPN"] == "LS021B7DD02"]
+            self.assertEqual(panel["Qty / 3 devices"], "3")
+            self.assertTrue(panel["Line EUR / 3 devices"])
+            order, = [r for r in bom.order_lines(rows, 3, "Mouser")
+                      if r["Manufacturer Part Number"] == panel["MPN"]]
+            self.assertEqual((order["Supplier"], order["Quantity"]), ("DigiKey", 3))
 
     def test_shared_parts_reach_break_with_combined_board_quantity(self):
         main, usb = bom.cost_rows([part("main", 2), part("usb", 3)])

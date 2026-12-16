@@ -20,7 +20,7 @@ export of the device model.
 | `projects/USB_Flex/` | The USB flex cable. It is not in the parts list. |
 | `projects/OBC_Fit_Test/` | A fit-test schematic with no layout. |
 | `libraries/` | `obc.kicad_sym`, `obc.pretty/` and `3dmodels/` ([README](libraries/3dmodels/README.md): units, origin, source of each model). |
-| `bom.py` | The combined parts list of the main board and the USB board. |
+| `bom.py` | Combines both board exports with the separately purchased parts in `offboard.csv`. |
 | `rf/` | Field simulations of antennas: the main board, and a reference case for each of its two antennas. See [Simulate the antennas](#simulate-the-antennas). |
 | `enclosure/export/` | The device model out of Fusion: housing, display, battery, mount and USB flex as STEP and STL. Its [README](enclosure/export/README.md) has the coordinate system and the open points. Fusion is the master; nobody edits the files. |
 
@@ -32,8 +32,8 @@ project, for readers without KiCad; after a schematic change, re-export it with
 
 Open the `.kicad_pro` of `OBC_PCB` or `USB_Baseboard` in KiCad 10. In the Schematic Editor, open
 **Edit Symbol Fields** and select **OBC specifications**. Edit ratings, part numbers, supplier
-links and prices there. The fields are hidden on the drawing to keep it readable. The schematic
-fields are the source of truth; every exported file is generated.
+links and prices there. The fields are hidden on the drawing to keep it readable. Edit board
+parts in the schematics and the Sharp panel in `offboard.csv`. Each quantity is per device.
 
 | Field | Format |
 | --- | --- |
@@ -180,10 +180,10 @@ hardware/rf/run main_board.py --antenna gnss --device all,mount=metal,hand=on --
 
 ## How prices are computed
 
-The estimates cover 3, 10, 100 and 1,000 devices without spares, one main and USB board each.
+The estimates cover 3, 10, 100 and 1,000 devices without spares, each with both boards and a display.
 Price breaks use the combined MPN quantity across boards. Reel prices apply to whole reels.
 Use the last eligible break for larger quantities. Missing prices give a known-price subtotal.
-The report excludes bare PCBs, flex, display, battery, SD card, enclosure, assembly, shipping and VAT.
+The report excludes bare PCBs, flex, battery, SD card, enclosure, assembly, shipping and VAT.
 
 ## Prepare an order
 
@@ -197,7 +197,7 @@ The report excludes bare PCBs, flex, display, battery, SD card, enclosure, assem
 3. Upload `Mouser.csv` to [Mouser](https://www.mouser.com/bom/) and `DigiKey.csv` to
    [DigiKey](https://www.digikey.com/en/mylists/). Map manufacturer part number and quantity.
    Use a multiplier of one. Check matches, stock, packaging, minimums and prices before checkout.
-   J1 buys only the connector. Add the [display](https://www.digikey.de/en/products/detail/sharp-microelectronics/LS021B7DD02/23347701) separately.
+   J1 buys the connector. The DigiKey list includes the [panel](https://www.digikey.de/en/products/detail/sharp-microelectronics/LS021B7DD02/23347701) separately.
 
 Recorded prices can come from the other supplier. Use `quote-all.csv` only to request
 a single-supplier quote. It includes every selected MPN. The script uploads nothing.
