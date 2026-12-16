@@ -574,9 +574,9 @@ pub fn solve(
     for (&i, &rim) in centre.iter().zip(&rims).filter(|(&i, _)| t[i] == 0.0 || t[i] == 1.0) {
         pit[at_end(i)] |= rim > h[i] + GROUND_M;
     }
-    // A follower on a bed has the height of its leader and nothing of its own: no row whose variables all lie
-    // on a bed, and no row that pins or bounds a variable on a bed against what it crosses: such a row, on a
-    // segment that leaves a bed, would lever its other end.
+    // A follower on a bed has the height of its leader and nothing of its own: no row of its own whose variables
+    // all lie on a bed, and no row that pins a variable on a bed to water. A row that holds it apart from what it
+    // crosses acts through its pins on the leader, but on a segment that leaves a bed it would lever the other end.
     let beds = rows::beds(&net, classes, terrain, &pit);
     let on_bed = |variables: &[usize]| variables.iter().all(|&v| beds.held[v]);
     let touches = |variables: &[usize]| variables.iter().any(|&v| beds.held[v]);
@@ -587,7 +587,6 @@ pub fn solve(
         match () {
             _ if !all_known(ends) => Some(Rule::Unknown),
             _ if leaves => Some(Rule::BedEnd),
-            _ if touches(ends) => Some(Rule::Bed),
             _ => None,
         }
     };

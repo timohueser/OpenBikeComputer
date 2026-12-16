@@ -1189,7 +1189,33 @@ fn a_deck_that_leaves_a_bed_names_the_rules_that_the_bed_drops() {
         rules.dedup();
         rules
     };
-    assert_eq!((of(0), of(1)), (vec![Rule::Met], vec![Rule::Bed, Rule::BedEnd, Rule::Met]));
+    assert_eq!((of(0), of(1)), (vec![Rule::Met], vec![Rule::Met, Rule::BedEnd, Rule::Met]));
+}
+
+#[test]
+fn each_of_two_decks_on_one_bed_clears_the_road_under_it() {
+    // Two decks 5 m apart over one road that climbs 12 % under them: the second one lies at the height of the first,
+    // and the road lies higher under it.
+    let place = bridges();
+    let terrain = place.terrain(|e, n| if (e - 43.0).abs() < 25.0 { 500.0 + 0.12 * n } else { 500.0 });
+    let mut features = vec![way("residential", place.line(&[(43.0, -83.0), (43.0, 87.0)], Some(10.0)), plain)];
+    for north in [0.0, 5.0] {
+        let road = |from: f64, to: f64, edit: fn(&mut Feature)| {
+            way("primary", place.line(&[(from, north), (to, north)], Some(10.0)), edit)
+        };
+        features.extend([road(-100.0, 0.0, plain), road(0.0, 90.0, bridge), road(90.0, 190.0, plain)]);
+    }
+    let solved = run_solved(&features, &terrain);
+    let decks = [2, 5].map(|f| {
+        let (e, z) = along_east(&place, &solved.ways[f][0]);
+        interp(43.0, &e, &z)
+    });
+    let road = solved.ways[0][0].as_ref().unwrap();
+    let (n, z): (Vec<f64>, Vec<f64>) =
+        road.points.iter().zip(&road.z).map(|(&p, &z)| (place.east_north(p).1, z)).unzip();
+    let rooms = [decks[0] - interp(0.0, &n, &z), decks[1] - interp(5.0, &n, &z)];
+    assert!((decks[0] - decks[1]).abs() < APART_M && rooms[1] < rooms[0], "{decks:?} {rooms:?}");
+    assert!(rooms.iter().all(|&room| room >= CLEAR_ROAD_M + DECK_M - 0.02), "{rooms:?}");
 }
 
 #[test]

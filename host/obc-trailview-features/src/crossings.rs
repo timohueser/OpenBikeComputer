@@ -23,8 +23,6 @@ pub enum Rule {
     Short,
     /// The bridge is a culvert, where the rule costs nothing.
     Culvert,
-    /// A segment lies on a bed, and none leaves it.
-    Bed,
     /// A segment leaves a bed.
     BedEnd,
     /// The bridge ends within the outer half-width of the way under it.
@@ -46,11 +44,10 @@ pub enum Rule {
 }
 
 impl Rule {
-    const ALL: [Rule; 13] = [
+    const ALL: [Rule; 12] = [
         Rule::Met,
         Rule::Short,
         Rule::Culvert,
-        Rule::Bed,
         Rule::BedEnd,
         Rule::Tip,
         Rule::Landed,
@@ -68,7 +65,6 @@ impl Rule {
             Rule::Met => ("met", None),
             Rule::Short => ("short", None),
             Rule::Culvert => ("inactive", Some("culvert")),
-            Rule::Bed => ("dropped", Some("bed")),
             Rule::BedEnd => ("dropped", Some("bed_end")),
             Rule::Tip => ("dropped", Some("tip")),
             Rule::Landed => ("dropped", Some("landed")),

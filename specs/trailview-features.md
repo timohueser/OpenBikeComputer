@@ -282,8 +282,9 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
    stretch of 30 m or more that has a run on the ground is a bed. On a bed the way has the height
    of its leader at its foot and no forces of its own: no terrain sample, no ground bound, no grade
    and no smoothness between vertices of the bed, no line of its tunnel chain (a chain stops at
-   each vertex of a bed), no approach, and no ford, cover, deck or pass that holds a vertex of the
-   bed. Where a way leaves a bed, its first 15 m are a ramp (rule 5), also on the ways that it runs
+   each vertex of a bed), no approach, and no ford or cover that holds a vertex of the bed. A deck
+   and a pass hold it, and through it its leader, but not on a segment with one end on the bed.
+   Where a way leaves a bed, its first 15 m are a ramp (rule 5), also on the ways that it runs
    on into.
 9. The solver ignores the terrain under a bridge and in a tunnel, and under a ledge between decks:
    a way on the ground of a class without a grade, shorter than 30 m (two ramps, rule 5), whose two
