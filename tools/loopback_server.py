@@ -6,8 +6,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 
 class Server(ThreadingHTTPServer):
-    # The default listen queue is 5. On macOS, a page that loads many modules at once overflows it
-    # and the browser gets ERR_CONNECTION_RESET.
+    # The default listen queue is 5. On macOS, a page that opens more connections at once, as a
+    # module burst or a reload does, overflows it and the browser gets ERR_CONNECTION_RESET.
     request_queue_size = 128
 
 
