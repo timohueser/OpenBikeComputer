@@ -74,7 +74,7 @@ def render(job):
         for z, x, y in keys:
             heights = padded(read, z, x, y)
             try:
-                lines = contours(heights[2:-2, 2:-2], z)
+                lines = contours(heights[1:-1, 1:-1], z)
             except ContourPrecisionError as error:
                 warnings.warn(f"Omitting contours at {z}/{x}/{y}: {error}")
                 lines = None
