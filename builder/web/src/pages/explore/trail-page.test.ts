@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cumulative } from '../../lib/planner/geo';
+import { config } from '../../lib/planner/map-data';
+import { catalog } from '../../lib/planner/route-catalog';
 import type { CatalogRecord, TrailPart } from '../../lib/planner/signed-routes';
-import { borderPoints, stageBorders, stageCells, stageNumbers, stageStretches, trailProfileLine, trailRows } from './trail-page';
+import { borderPoints, loadStageRecords, stageBorders, stageCells, stageNumbers, stageStretches, trailProfileLine, trailRows } from './trail-page';
 
 // A release of one zoom 9 cell, 9-268-180; 9-267-180 is outside it.
 const bounds: [number, number, number, number] = [8.4375, 46.8, 9.1, 47.2];
@@ -74,5 +76,15 @@ describe('the map', () => {
         ];
         expect(stageCells(parts, () => undefined, [bounds])).toEqual([CELL]);
         expect(stageCells(parts, id => id < 3 ? {} as CatalogRecord : undefined, [bounds])).toEqual(['9-268-179']);
+    });
+
+    it('loads the stages from the files of the activity of the trail', async () => {
+        const { areas } = config;
+        config.areas = [bounds];
+        const cell = vi.spyOn(catalog, 'cell').mockResolvedValue([]);
+        await loadStageRecords([{ id: 1, end_m: 1, cells: [CELL] }], 'foot');
+        expect(cell.mock.calls).toEqual([[CELL, 'hiking']]);
+        config.areas = areas;
+        vi.restoreAllMocks();
     });
 });

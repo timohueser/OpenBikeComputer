@@ -225,7 +225,7 @@ test('the name on the card of a hike opens the page of the route, and Back and t
   await page.goForward();
   await expect(page).toHaveURL(/#\/signed\/9-267-177\/202$/);
 
-  // After a reload, the key "Explore" opens the search of the browser on the route; the test build has no far files, so it is a day route.
+  // After a reload, the key "Explore" opens the search of the browser on the route; the far files of `stubs.js` hold no trail, so it is a day route.
   for (const [name, address] of [['Westweg 2', '9-267-177/202'], ['Schlossberg loop', '9-267-177/101']]) {
     await page.goto(`/planner.html#/signed/${address}`);
     await page.reload();
@@ -258,6 +258,59 @@ test('the name on the card of a hike opens the page of the route, and Back and t
   await page.goto('/planner.html#/signed/9-267-177/999');
   await expect(page.getByText('This route is no longer in the map data.')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('each activity loads its own routes: a fast change shows the last one, and a failed file leaves the others', async ({ page }) => {
+  await stub(page);
+  const asked = [], held = [];
+  let failing = false;
+  await page.route(/\/routes\/tiles\/(hiking|bicycle|mtb)\//, async route => {
+    const activity = new URL(route.request().url()).pathname.split('/')[3];
+    asked.push(activity);
+    if (activity === 'mtb') await new Promise(resolve => held.push(resolve));
+    return activity === 'bicycle' && failing ? route.fulfill({ ...CORS_PREFLIGHT, status: 500 }) : route.fallback();
+  });
+  await page.goto('/planner.html#/explore');
+  await page.getByRole('combobox', { name: 'Say what you want' }).fill('Freiburg');
+  await page.getByRole('option', { name: /^Freiburg/ }).click();
+  const rows = rowsOf(page), pick = name => page.getByRole('radiogroup', { name: 'Activity' }).getByRole('radio', { name }).click();
+  await expect(rows).toHaveText([/Schlossberg loop/]);
+  expect(new Set(asked)).toEqual(new Set(['hiking']));
+
+  // The files of MTB come after the rider has gone on to Cycling, whose file fails.
+  failing = true;
+  await pick('MTB');
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await pick('Cycling');
+  await expect(listOf(page).getByText('The routes could not load.')).toBeVisible();
+  for (const release of held.splice(0)) release();
+  await expect(listOf(page).getByText('The routes could not load.')).toBeVisible();
+  await expect(rows).toHaveCount(0);
+  // The hikes are there with no request.
+  asked.length = 0;
+  await pick('Hiking');
+  await expect(rows).toHaveText([/Schlossberg loop/]);
+  expect(asked).toEqual([]);
+  await pick('Cycling');
+  // A change of the search reads no file, so the failure stays until Retry.
+  await expect.poll(() => asked.length).toBeGreaterThan(0);
+  await expect(listOf(page).getByText('The routes could not load.')).toBeVisible();
+  asked.length = 0;
+  failing = false;
+  await openSlot(page, 'hike');
+  await page.locator('#search-panel').getByRole('button', { name: /^Shape/ }).click();
+  for (let click = 0; click < 2; click++) await page.getByRole('button', { name: 'There and back', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  expect(asked).toEqual([]);
+  await listOf(page).getByRole('button', { name: 'Retry' }).click();
+  await expect(rows).toHaveText([/Dreisam path/]);
+  expect(new Set(asked)).toEqual(new Set(['bicycle']));
+  // The held files have loaded, so MTB needs none.
+  asked.length = 0;
+  await pick('MTB');
+  await expect(rows).toHaveText([/Schlossberg trail/, /Rosskopf trail/]);
+  expect(asked).toEqual([]);
 });
 
 test('with a start point, a view of more than 12 cells searches the cells in reach, with the drive of its cap', async ({ page }) => {
@@ -478,14 +531,17 @@ test('the trail name on a stage page opens the page of the trail, whose rows ope
   await expect(rows).toHaveCount(2);
   // After a reload no page is before this one: the key "Explore" opens Explore on the trail, in the box of its stage lines. The
   // click writes that state at once; Explore writes its own state later.
+  await page.evaluate(() => localStorage.setItem('explore-day-query', 'activity=mtb'));
   await page.reload();
   await expect(page.locator('.routes-map')).toBeVisible();
   const state = await page.evaluate(() => {
     document.querySelector('.detail .back').click();
     return history.state.explore;
   });
-  expect(state).toEqual({ view: [7.88, 47.98, 7.91, 48].map(value => expect.closeTo(value, 6)), tab: 'long', trail: 300 });
+  expect(state).toEqual({ view: [7.88, 47.98, 7.91, 48].map(value => expect.closeTo(value, 6)), tab: 'long', trail: 300, activity: 'hiking' });
   await expect(page).toHaveURL(/#\/explore$/);
+  // The activity of the trail shows, not that of the last search.
+  await expect(page.getByRole('radiogroup', { name: 'Activity' }).getByRole('radio', { name: 'Hiking' })).toBeChecked();
 
   await page.goto('/planner.html#/trail/1');
   await expect(page.getByText('This trail is no longer in the map data.')).toBeVisible();

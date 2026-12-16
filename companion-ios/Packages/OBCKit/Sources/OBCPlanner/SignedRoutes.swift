@@ -91,6 +91,18 @@ extension RouteActivity {
     var kinds: Set<CatalogRecord.Kind> {
         switch self { case .hiking: [.hiking, .foot]; case .mtb: [.mtb]; case .road, .gravel, .touring: [.bicycle] }
     }
+    var folder: RouteFolder {
+        switch self { case .hiking: .hiking; case .mtb: .mtb; case .road, .gravel, .touring: .bicycle }
+    }
+}
+
+/// The folders of the catalog cell files (`specs/route-catalog.md`, "Files").
+public enum RouteFolder: String, Sendable { case hiking, bicycle, mtb }
+
+extension CatalogRecord.Kind {
+    public var folder: RouteFolder {
+        switch self { case .hiking, .foot: .hiking; case .bicycle: .bicycle; case .mtb: .mtb }
+    }
 }
 
 public enum RouteShape: String, Sendable { case any, loop, oneWay = "one-way" }
@@ -140,8 +152,8 @@ public struct RouteMatch: Equatable, Sendable {
     public let distanceM: Double
 }
 
-/// The records of one cell, or nil when the cell is not covered.
-public typealias RouteCellLoader = @Sendable (String) async throws -> [CatalogRecord]?
+/// The records of one folder in one cell, or nil when the cell is not covered.
+public typealias RouteCellLoader = @Sendable (String, RouteFolder) async throws -> [CatalogRecord]?
 
 public enum SignedRoutes {
     private static let kmPerDegree = 6371 * Double.pi / 180
@@ -152,7 +164,7 @@ public enum SignedRoutes {
     public static func search(_ query: RouteQuery, loadCell: @escaping RouteCellLoader) async throws -> [RouteMatch] {
         let cells = cells(around: query.start, radiusKm: query.radiusKm).filter { query.covered?.contains($0) ?? true }
         let records = try await withThrowingTaskGroup(of: [CatalogRecord]?.self) { group in
-            for cell in cells { group.addTask { try await loadCell(cell) } }
+            for cell in cells { group.addTask { try await loadCell(cell, query.activity.folder) } }
             var records: [Int: CatalogRecord] = [:]
             for try await file in group { file?.forEach { records[$0.id] = $0 } }
             return records

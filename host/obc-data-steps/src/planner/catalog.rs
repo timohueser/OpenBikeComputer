@@ -95,6 +95,8 @@ pub fn pointer(request: &Request) -> Result<(), String> {
         let folder = folder(&|held| held.rsplit_once('/').is_some_and(|(parent, _)| parent == directory))?;
         Some(format!("{folder}/{directory}/{{cell}}.json"))
     };
+    // Each activity has its route files, and their block indexes, in a folder of its own.
+    let routes = cells("routes/tiles/hiking").map(|hiking| hiking.replace("/hiking/", "/{activity}/"));
     let required = |url: Option<String>, what: &str| url.ok_or_else(|| format!("no grid step has {what}"));
     let tilejson = |kind: &str| required(file(&format!("maps/{kind}.json")), &format!("maps/{kind}.json"));
     let assets = required(folder(&|held| held.starts_with("maps/assets/")), "maps/assets/")?;
@@ -112,11 +114,13 @@ pub fn pointer(request: &Request) -> Result<(), String> {
         "overlays": tilejson("overlays")?, "terrain": tilejson("terrain")?,
         "glyphs": format!("{assets}/maps/assets/fonts/{{fontstack}}/{{range}}.pbf"),
         "sprites": format!("{assets}/maps/assets/sprites/v4"),
-        "routes": required(cells("routes/tiles"), "routes/tiles/")?,
+        "routes": required(routes, "routes/tiles/hiking/")?,
         "attribution": document["attribution"], "landcover_attribution": document["landcover_attribution"],
         "terrain_attribution": document["terrain_attribution"], "layers": layers,
     });
     for (key, url) in [
+        ("shade", file("maps/shade.json")),
+        ("contours", file("maps/contours.json")),
         ("trailview_rules", file("trailview/rules.json")),
         ("facts", cells("routes/tiles/facts")),
         ("trails", cells("routes/tiles/trails")),

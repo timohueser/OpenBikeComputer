@@ -25,7 +25,7 @@ public struct PlannerRelease: Decodable, Equatable, Sendable {
     public let manifest: URL
     /// The route network TileJSON.
     public let overlays: URL
-    /// The route catalog: a cell file URL with `{cell}`. Nil when the release has none.
+    /// The route catalog: a cell file URL with `{activity}` and `{cell}`. Nil when the release has none.
     public let routes: String?
     /// The cell IDs of an offline grid selection. Only routes wholly inside them are listed.
     public let offlineCells: [String]?

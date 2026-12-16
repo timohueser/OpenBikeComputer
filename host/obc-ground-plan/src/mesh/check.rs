@@ -8,7 +8,7 @@ use super::region::grid_of;
 use super::{CellMesh, NO_LABEL};
 use crate::faces::heights::height_at;
 use crate::faces::records::{find, label};
-use crate::faces::HeightRule;
+use crate::faces::{HeightRule, Surface, DECK_END_UNITS, END_UNITS};
 use crate::frame::{CellKey, GlobalPoint, CELL_UNITS};
 use crate::terrain::Terrain;
 
@@ -194,8 +194,6 @@ pub fn border(a: &Cell, b: &Cell, east: bool) -> (Vec<String>, u32) {
 /// GP6 joins two sides whose heights differ by at most `heights.step_m` (1 mm).
 const SUB_MM: f64 = 0.001;
 
-/// Within this many units of a deck end line, a slot's ends lie on it (`faces` rounds the stroke's corners).
-const END_UNITS: f64 = 2.0;
 /// The ground near a deck end line that `deck_ends` reads: within this many metres of it.
 pub const NEAR_END_M: f64 = 3.0;
 
@@ -220,15 +218,20 @@ pub fn deck_ends(
         return (stray, missed, steep);
     }
     let at = |c: u32| mesh.corner(c as usize).0.map(f64::from);
-    let on = |q: [f64; 2]| {
-        ends.iter().any(|e| {
-            let [along, across] = e.place(q);
-            along.abs() <= END_UNITS && across.abs() <= e.half + END_UNITS
-        })
-    };
     let first = mesh.steps.len() - mesh.end_faces as usize;
     for (k, s) in mesh.steps.iter().enumerate() {
-        match (on(at(s[0])) && on(at(s[1])), k >= first) {
+        let walk = s.iter().any(|&c| {
+            let l = mesh.corner(c as usize).1;
+            l != NO_LABEL && label(words, l)[0] & 0xff == Surface::Sidewalk as u32
+        });
+        let tol = if walk { DECK_END_UNITS } else { END_UNITS };
+        let on = ends.iter().any(|e| {
+            s[..2].iter().all(|&c| {
+                let [along, across] = e.place(at(c));
+                along.abs() <= tol && across.abs() <= e.half + tol
+            })
+        });
+        match (on, k >= first) {
             (false, true) => stray.push(format!("end face {k} at {:?} on no end line", at(s[0]))),
             (true, false) => missed.push(format!("slot {k} at {:?} on an end line", at(s[0]))),
             _ => {}

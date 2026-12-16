@@ -1,10 +1,11 @@
 /** Renders the covers of routes and rides in the background, one at a time in the whole browser, and stores them in the
  * library, with a map picture for a card whose record gets no cover. */
-import type { CoverRecord, MapPicture, RideRecord, RouteRecord } from '../library/records';
+import type { CoverRecord, MapPicture, CoverItem } from '../library/records';
 import type { Library } from '../library/store';
 import { lineKey } from '../library/summary';
 import { loadTrailView } from '../planner/trailview';
 import { appearance } from '../theme.svelte';
+import { canRenderStills } from '../trailview/gpu/adapter';
 import type { Still, StillJob } from '../trailview/still';
 import { TIME_ZONE, type View } from '../trailview/view';
 import { pack } from './line';
@@ -23,8 +24,6 @@ const LOCK = 'obc-cover';
 
 /** What the job uses of TrailView. A test gives fakes. */
 export interface Renderer {
-    /** False with no WebGPU or with a software renderer (`canRenderStills`). */
-    canRender(): Promise<boolean>;
     /** The cover view of a line (`coverView`), or undefined when no view holds it or TrailView has no data there. */
     view(line: [number, number][], when: Pick<View, 'date' | 'time' | 'weather'>): Promise<View | undefined>;
     /** A still on the page's GPU device; it rejects with the named errors of `still`. */
@@ -38,11 +37,11 @@ export interface Renderer {
 const COVER_VERSION = 3;
 
 /** The key that a cover keeps in its field `lineKey`: the line of the record and COVER_VERSION. */
-export const coverKey = (item: RouteRecord | RideRecord) => `${lineKey(item)}/${COVER_VERSION}`;
+export const coverKey = (item: CoverItem) => `${lineKey(item)}/${COVER_VERSION}`;
 
 /** Whether the job has nothing left to do for the record: its cover is made, impossible or failed for its line. A page
  * asks for the cover of a record that is not settled, also when it shows the cover of an earlier line. */
-export const settled = (item: RouteRecord | RideRecord, cover: CoverRecord | undefined) => cover?.lineKey === coverKey(item) && cover.state !== 'waiting';
+export const settled = (item: CoverItem, cover: CoverRecord | undefined) => cover?.lineKey === coverKey(item) && cover.state !== 'waiting';
 
 /** Where a cover part shows: a row of a list and a page ask for the cover, a card for the cover and else for the map
  * picture. Only the ROWS newest asks of rows wait, because a row asks again when it comes into view. */
@@ -50,7 +49,7 @@ export type Place = 'row' | 'card' | 'page';
 
 /** Whether the job can still make the map picture of the theme for the line of the record: it has no cover image, and
  * the picture of its line has no image of the theme, no `none` and fewer than MAX_TRIES tries. */
-export function wantsPicture(item: RouteRecord | RideRecord, cover: CoverRecord | undefined, dark: boolean): boolean {
+export function wantsPicture(item: CoverItem, cover: CoverRecord | undefined, dark: boolean): boolean {
     const map = cover?.map?.lineKey === lineKey(item) ? cover.map : undefined;
     return !cover?.image && !map?.none && (map?.tries ?? 0) < MAX_TRIES && !map?.[dark ? 'dark' : 'light'];
 }
@@ -73,7 +72,7 @@ export function wantCover(id: string, place: Place): void {
  * picture does not. Covers are off with no WebGPU or a coarse pointer and, once the job learns it, with a software renderer or after a still
  * that reached its time limit. Returns the function that stops the job.
  */
-export function startCoverJob(library: Library, renderer: () => Promise<Renderer> = trailView, picture: () => Promise<MapPictureMaker> = mapPicture): () => void {
+export function startCoverJob(library: Library, renderer: () => Promise<Renderer | undefined> = trailView, picture: () => Promise<MapPictureMaker> = mapPicture): () => void {
     if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) {
         asked = () => {};
         early.length = 0;
@@ -125,8 +124,8 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
     };
 
     // The renderer loads at the first cover, so a page that asks for none does not load the engine.
-    const load = () => engine ??= renderer().then(async loaded => {
-        if (!await loaded.canRender()) return undefined;
+    const load = () => engine ??= renderer().then(loaded => {
+        if (!loaded) return undefined;
         stops.push(loaded.onTrailViewOpen(() => {
             if (loaded.trailViewOpen()) return rendering?.abort();
             for (const id of parked) requeue(id, false);
@@ -165,7 +164,7 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
     /** The work for one record, inside the lock. `stay` puts the record first in the queue again; `park` keeps it until
      * the planner closes TrailView. */
     async function work(id: string): Promise<'next' | 'stay' | 'park'> {
-        const item = await library.item(id);
+        const item = await library.coverItem(id);
         let cover = await library.cover(id);
         // A record that is gone.
         if (!item?.summary) return 'next';
@@ -184,7 +183,7 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
     }
 
     /** One cover. */
-    async function render(loaded: Renderer, id: string, item: RouteRecord | RideRecord, old: CoverRecord | undefined): Promise<'next' | 'stay'> {
+    async function render(loaded: Renderer, id: string, item: CoverItem, old: CoverRecord | undefined): Promise<'next' | 'stay'> {
         const key = coverKey(item), tries = old?.lineKey === key ? old.tries : 0, controller = rendering = new AbortController();
         const line = Array.from({ length: item.summary!.line.length / 2 }, (_, i) => [item.summary!.line[2 * i], item.summary!.line[2 * i + 1]] as [number, number]);
         try {
@@ -212,7 +211,7 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
     }
 
     /** The map picture of the theme. */
-    async function draw(id: string, item: RouteRecord | RideRecord, old: CoverRecord | undefined): Promise<'next' | 'stay'> {
+    async function draw(id: string, item: CoverItem, old: CoverRecord | undefined): Promise<'next' | 'stay'> {
         const key = lineKey(item), dark = appearance.dark, controller = drawing = new AbortController();
         const map: MapPicture = old?.map?.lineKey === key ? old.map : { lineKey: key, tries: 0 };
         // A record with a picture and no cover waits for a cover.
@@ -244,7 +243,7 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
             settling.delete(id);
             // Only the planner's route: a restored backup changes many routes.
             if (await library.state('active') !== id) return;
-            const [item, cover] = await Promise.all([library.item(id), library.cover(id)]);
+            const [item, cover] = await Promise.all([library.coverItem(id), library.cover(id)]);
             if (item?.summary && !settled(item, cover)) want(id, 'page');
         }, SETTLE_MS));
     }));
@@ -258,19 +257,20 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
 }
 
 /** The time of a cover: the middle of a ride, or the day of the last change of a route at 10:00, sunny. */
-function when(item: RouteRecord | RideRecord): Pick<View, 'date' | 'time' | 'weather'> {
+function when(item: CoverItem): Pick<View, 'date' | 'time' | 'weather'> {
     const ride = 'key' in item, at = ride ? new Date((item.summary.start + item.summary.seconds / 2) * 1000) : new Date(item.updatedAt);
     // Swedish writes a date and a time as YYYY-MM-DD HH:MM.
     const [date, time] = new Intl.DateTimeFormat('sv-SE', { timeZone: TIME_ZONE, dateStyle: 'short', timeStyle: 'short' }).format(at).split(' ');
     return { date, time: ride ? time : '10:00', weather: 'sunny' };
 }
 
-async function trailView(): Promise<Renderer> {
-    const [start, { canRenderStills, still }, { coverView }, { config }] = await Promise.all([
+/** Undefined with no WebGPU or a software renderer, which loads no engine. */
+async function trailView(): Promise<Renderer | undefined> {
+    if (!await canRenderStills()) return undefined;
+    const [start, { still }, { coverView }, { config }] = await Promise.all([
         loadTrailView(), import('../trailview/still'), import('../trailview/still-view'), import('../planner/map-data'),
     ]);
     return {
-        canRender: () => canRenderStills(),
         view: (line, conditions) => coverView([line], config, { width: WIDTH, height: HEIGHT, ...conditions }),
         async still(job, signal) {
             const gpu = await start.requestGpu();

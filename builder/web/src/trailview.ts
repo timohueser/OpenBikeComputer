@@ -1,4 +1,7 @@
 import '../../../docs/assets/theme.css';
+import { mount, unmount } from 'svelte';
+import TrailViewCover from './components/planner/TrailViewCover.svelte';
+import { viewSettled } from './lib/planner/trailview-start';
 import { plannerConfig, type PlannerConfig } from './lib/planner/config';
 import { activeRelease, pageRelease } from './lib/planner/release';
 import { TrailView } from './lib/trailview/engine';
@@ -7,7 +10,8 @@ import { hud } from './lib/trailview/hud';
 import { landmarkNames } from './lib/trailview/names';
 import { preload } from './lib/trailview/plan/bridge';
 import { scaleOf } from './lib/trailview/resolve/targets';
-import { canRenderStills, still, type StillJob } from './lib/trailview/still';
+import { canRenderStills } from './lib/trailview/gpu/adapter';
+import { still, type StillJob } from './lib/trailview/still';
 import { coverView } from './lib/trailview/still-view';
 import { BUDGETS } from './lib/trailview/budget';
 import { defaultView, finestOf, formatView, parseView, tierOf } from './lib/trailview/view';
@@ -70,7 +74,25 @@ async function main(): Promise<void> {
     const { gpu, release } = opened;
     const view = parseView(location.search, defaultView(release.bounds));
     const canvas = document.querySelector('canvas')!, names = landmarkNames(canvas, release);
-    const engine = await TrailView.start(canvas, gpu, release, view, scaleOf(location.search), { finest: finestOf(location.search), tier: tierOf(location.search), readDepth: true, ...names.controls });
+    const panel = document.querySelector<HTMLElement>('#hud')!;
+    const cover = mount(TrailViewCover, { target: panel, props: { standalone: true } });
+    const abort = new AbortController();
+    try {
+        const engine = await TrailView.start(canvas, gpu, release, view, scaleOf(location.search), {
+            finest: finestOf(location.search), tier: tierOf(location.search), readDepth: true, ...names.controls,
+            signal: abort.signal, onCompile: cover.compiling,
+        });
+        connect(engine, panel, names);
+        if (!await viewSettled(engine, abort.signal)) throw new Error('TrailView could not load this place. Reload the page to try again.');
+        await cover.swing(engine.view.heading);
+    } catch (error) {
+        abort.abort();
+        await unmount(cover);
+        throw error;
+    }
+}
+
+function connect(engine: TrailView, panel: HTMLElement, names: ReturnType<typeof landmarkNames>): void {
     names.start(engine);
 
     const address = () => `${location.origin}${location.pathname}${formatView(engine.view, location.search)}`;
@@ -82,7 +104,7 @@ async function main(): Promise<void> {
             history.replaceState(null, '', address());
         }, ADDRESS_MS);
     };
-    engine.onView(view);
+    engine.onView(engine.view);
     // Ctrl+C copies the view as an address, and Ctrl+V shows a pasted address or query string.
     addEventListener('copy', event => {
         if (getSelection()?.toString()) return;
@@ -95,7 +117,6 @@ async function main(): Promise<void> {
         engine.view = parseView(text.includes('?') ? text.slice(text.indexOf('?')) : text, engine.view);
         event.preventDefault();
     });
-    const panel = document.querySelector<HTMLElement>('#hud')!;
     hud(panel, engine);
     const query = new URLSearchParams(location.search);
     function selector(title: string, key: string, modes: string[], fallback: string) {

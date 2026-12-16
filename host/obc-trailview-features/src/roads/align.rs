@@ -169,9 +169,24 @@ fn marks(net: &Network, links: &[[Option<(usize, bool)>; 2]], classes: &Classes)
         let j = net.osm_position[o];
         let next = (j as i64 + net.sides.step[i]) as usize;
         let span = hypot(sub(net.vertex_xy[next], net.vertex_xy[j])) * metres(net.vertex_xy[j][1]);
-        if span <= net.sides.distance[i] + APPROACH_SLACK_M {
-            pin[next] = true;
-            calm[next] |= calm[j];
+        let mut end = next;
+        let mut along = span;
+        let reach =
+            net.sides.fork[i].map_or(net.sides.distance[i] + APPROACH_SLACK_M, |f| f.length + super::PRECISION_M);
+        if net.sides.fork[i].is_some() {
+            let w = net.osm_way[o];
+            while !net.vertex_junction[end] && end > net.way_first[w] && end < net.way_last[w] {
+                let v = (end as i64 + net.sides.step[i]) as usize;
+                along += hypot(sub(net.vertex_xy[v], net.vertex_xy[end])) * metres(net.vertex_xy[j][1]);
+                if along > reach {
+                    break;
+                }
+                end = v;
+            }
+        }
+        if span <= reach {
+            pin[end] = true;
+            calm[end] |= calm[j];
         }
     }
     Marks { pin, calm }
@@ -615,6 +630,7 @@ fn place(net: &Network, classes: &Classes, stroke: &Stroke, ways: &mut [Way]) {
                     whole: samples.water[i],
                     side,
                     walk: walk(k),
+                    landed: false,
                     level: samples.level[i],
                 });
                 way.osm.push(osm);
@@ -627,7 +643,7 @@ fn place(net: &Network, classes: &Classes, stroke: &Stroke, ways: &mut [Way]) {
 }
 
 /// The sides of a sidewalk seen the other way along its line.
-fn turned(walk: u8) -> u8 {
+pub(crate) fn turned(walk: u8) -> u8 {
     (walk & WALK_LEFT) << 1 | (walk & WALK_RIGHT) >> 1
 }
 

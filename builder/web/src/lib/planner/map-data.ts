@@ -1,6 +1,6 @@
 import { plannerConfig, type Bounds } from "./config";
 import { activeRelease, pageRelease, releaseFetch } from "./release";
-import type { CatalogRecord, FactsFile, TrailEntry } from "./signed-routes";
+import type { Activity, CatalogRecord, FactsFile, TrailEntry } from "./signed-routes";
 
 const preview: string | undefined = import.meta.env.VITE_PLANNER_CONFIG;
 
@@ -44,13 +44,14 @@ function regionFile(url: string): Promise<CatalogRecord[]> {
 }
 
 /**
- * The catalog records of the zoom 9 cell `9-X-Y`. A covered cell with no routes gives an empty list.
+ * The catalog records of the file of one activity of the zoom 9 cell `9-X-Y`: the routes of the activity, and those of
+ * others that share a long route with them. A region file gives every record of the cell. A covered cell with no routes gives an empty list.
  * A cell outside the areas of the release gives null and is not fetched.
  */
-export async function loadRouteCell(id: string): Promise<CatalogRecord[] | null> {
+export async function loadRouteCell(id: string, activity: Activity): Promise<CatalogRecord[] | null> {
     const url = config.routes;
     if (!url || !coversCell(config.areas, id)) return null;
-    if (url.includes("{cell}")) return routeFile(url.replace("{cell}", id));
+    if (url.includes("{cell}")) return routeFile(url.replace("{activity}", activity).replace("{cell}", id));
     return (await regionFile(url)).filter((record) => record.cells.includes(id));
 }
 

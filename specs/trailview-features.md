@@ -4,8 +4,8 @@ The archive of the layer `planner/trailview-features`: the OSM features that Tra
 their heights. The kind table [`data/trailview/kinds.json`](../data/trailview/kinds.json) selects
 the features and the tags that the tiles keep.
 
-- Version: `features_format` 5. A reader reads only the format that it knows; a reader of format 5 also reads format 4,
-  whose words have no `level`.
+- Version: `features_format` 6. The viewer also reads format 5, whose vertex words have the same layout
+  with no deck sidewalk decisions or `landed` bits.
 - Writers: the bake `host/obc-trailview-features`. Its step reads the OSM of `planner/osm` and the
   master terrain of `planner/terrain/grid` in the same release, and the water polygons of
   the source `water-polygons`.
@@ -24,7 +24,7 @@ packs](planner-offline.md#grid-publication-and-selection).
 
 | Metadata | Value |
 | --- | --- |
-| `features_format` | 5 |
+| `features_format` | 6 |
 | `extent` | 16384: tile units across a tile |
 | `buffer_m` | 40: the buffer on the ground, in metres |
 | `attribution` | The credit of OpenStreetMap |
@@ -136,8 +136,8 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
   `highway`. The class of a track is its `railway`, or `rack` when it has a `rack` tag other than
   `no`. The class of another way is its `highway`.
 - The options of the step hold, in the order of the table, the grade, smoothing length, half-width,
-  shoulder, sidewalk width and margin, snap distance (`snap_m`) and alignment fields of each class. They also hold the
-  half-width and shoulder caps of each finish in
+  shoulder, sidewalk width and margin, snap distance (`snap_m`), corner radius and alignment fields
+  of each class. They also hold the half-width and shoulder caps of each finish in
   [`data/trailview/finishes.json`](../data/trailview/finishes.json) and the fields used by Levels.
 - The carriageway half-width of a non-track way with a numeric `width` prefix is half that
   number, clamped to 0.4–15 m. Otherwise the half-width is `half_m` of its class, capped by
@@ -171,6 +171,15 @@ region included, on the ground (no bridge, tunnel or indoor way, see Levels), of
 The junction rules of the solver then give each such vertex one height (rule 6 of the Road solver). The metrics
 count the crossings (`at_grade.crossings`), the ends of rule 4 (`at_grade.ends`) and of rule 5 (`at_grade.feet`), and
 the bake's log lists the first 100 vertices with their rule and place.
+
+#### Beside
+
+Two segments of other ways are a pair where both lie on a bed (their four vertices have `level`, see Alignment), their
+carriageways overlap, their ways are on one `layer`, and the two ways do not connect within 20 m along them through
+shared vertices (`obc_ground_plan::beside`). The ground plan blends every pair but a rail's, where a platform stands.
+After the solve, the bake runs the same test on its own vertices: a pair where an end of one segment beside the other lies more than `APART_M` (5 cm) off it
+(with no end beside, the nearest ends), or reads an unknown height, loses the bits of its four vertices
+(`beside_apart`).
 
 #### Road solver
 
@@ -219,6 +228,22 @@ the bake's log lists the first 100 vertices with their rule and place.
    to vertices at least 1 m nearer to that junction than to the next, and exclude side tunnels.
    The through road is the first class of the table at the junction; of two ways of that class,
    the pair that runs most nearly straight on.
+
+   A side road or path on the ground extends the approach while its carriageway overlaps the outer
+   band of a through arm on the same layer, including shoulders and sidewalks; of the two arms, the
+   one it overlaps longer. The carriageway is the side's cross-section, and the band ends flat at
+   the junction: a side square to the road leaves the band where its centre line does, and a side
+   straight on from the end of a through road keeps its approach. The angle at the junction does not
+   matter: OSM often draws a side's first metres across the road before it runs on beside it. At a
+   fork of two paths the approach ends at separation. Where the through arm is a road, the
+   side also extends the approach while the ground plan's corner round reaches it: a
+   circle of the lesser `corner_radius_m` of their classes that touches the side's carriageway edge
+   overlaps the arm's carriageway, within the first 20 m of the side, where the ground plan fits its
+   rounds (`extent_m` of `plan.json`). The approach ends at the first gap, the next junction, the
+   vertex before one that a bridge or a tunnel shares, the middle of a link that is a side road at
+   its next junction too, or 30 m, where the bed rule takes over if applicable. The side takes the
+   height at its foot on that arm. The end stays in the alignment. On leaving the overlap the grade
+   limit applies, or the ramp of rule 5 runs from the end of the extended approach.
 7. Beds: ways side by side lie on one bed (rule 8).
 8. A vertex of a way is beside the nearest way that meets each of these conditions:
    1. That way runs within 26° of the way, it is not of the way's stroke (see Alignment), and the
@@ -461,11 +486,12 @@ The fields follow the direction of the part:
 | `tangent` | The difference from the vertex before, 0 before the first vertex of a part, in 1/1024 of a turn from +x to +y, wrapped to −512 to 511. A reader takes the sum modulo 1024 |
 | `grade` | The difference from the vertex before, 0 before the first vertex of a part, in 1/250. The rise per metre: from the solved heights, not fitted a second time |
 | `bank` | In 1/1000. The rise per metre to the left of the direction |
-| `word` | 16 × `widen` + 4 × `walk` + `side` + 2^20 × `level` |
+| `word` | 16 × `widen` + 4 × `walk` + `side` + 2^20 × `level` + 2^21 × `landed` |
 | `widen` | In centimetres. What the half-width of the road gains at the vertex |
 | `walk` | The sides of the segment from the vertex on that have a sidewalk: 1 for the left of the direction, 2 for the right, 3 for both. At the last vertex of a part no segment starts: a reader ignores its `walk`, which the cut of a tile can leave set |
 | `side` | The ways out of the vertex that leave its junction as a side: 1 for the way back along the part, 2 for the way on, 3 for both |
-| `level` | 1 for a vertex of a way on the ground on a bed (Road solver, rules 7–8): of two neighbouring vertices of a follower's run whose heights lie within `APART_M` (5 cm) of their leader, both, and the leader's own vertices from the segment under the one's foot to the segment under the other's, on one leader way. A vertex that the way shares with another way is the way's own: a way that crosses a bed takes none. A segment whose two ends have it lies at grade with the way beside it. The widening stays under 2^16 cm, so the bit lies over it |
+| `landed` | 1 at a ground path end placed on a deck sidewalk. Keep that end in place through snapping and corner rounding. A tile cut does not create a landing |
+| `level` | 1 for a vertex of a way on the ground on a bed (Road solver, rules 7–8): of two neighbouring vertices of a follower's run whose heights lie within `APART_M` (5 cm) of their leader, both, and the leader's own vertices from the segment under the one's foot to the segment under the other's, on one leader way. A vertex that the way shares with another way is the way's own: a way that crosses a bed takes none. A segment whose two ends have it lies at grade with the way beside it, and the bake clears it at a pair of segments it did not level (Beside). The widening stays under 2^16 cm, so the bit lies over it |
 
 The metres along run on through a stroke across tiles and ways.
 
@@ -527,7 +553,18 @@ A way is paved when it has no `surface` tag or one other than `gravel`, `compact
    of their headings: the right side of one way out and the left side of the next face one corner,
    and a sidewalk on each carries the other on.
 
-The tiles hold no `sidewalk` tags. Each vertex takes its `walk` from the solve of its area.
+After the solve, a paved beam road on a bridge carries a sidewalk where the two ground
+approaches of its class agree on the side and no span rules it out. Follow a split bridge end
+to end, turning left and right with the direction of each way. The whole span takes the same
+`walk`, including its ground ends. The tiles hold no `sidewalk` tags.
+
+A separate `footway=sidewalk` bridge can describe that same sidewalk. Require the road to
+declare it on that side, a single short straight concrete crossing on the same layer, unique
+approaches on both banks and a unique match. The path must fit the walk width, overlap the
+same kerb throughout, follow it within 15°, stay within 1 m of road height and end within
+a road half-width of each end. The road then carries the walk in place of that path span.
+The ground paths end 10 cm onto the walk at its middle, at the height of the banked kerb.
+The `landed` bit keeps those ends in place.
 
 ### Structures
 
@@ -535,7 +572,7 @@ The bake adds these to the features of the road solver:
 
 | Added | On | Value |
 | --- | --- | --- |
-| tag `deck` | each way of a bridge | The depth of its deck in metres, one decimal: 1/30 of its longest span within 0.5 to 2.5 m, for a path 1/40 within 0.3 to 1 m |
+| tag `deck` | each way of a bridge | The final slab depth in metres, the same at every zoom (see Levels) |
 | tag `bridge:structure` | each way of a bridge that hangs | `simple-suspension`, where OSM does not tag a cable bridge: a path bridge longer than 40 m that runs more than 25 m over the terrain |
 | tag `uphill` | each `gallery` | `left` or `right` of its way: the side where the terrain 10 m from it lies higher on average |
 | point `bridge-pier` | each pier of a bridge | Its height is the bridge's road there, on the curve of its deck (see Alignment). Its kind has the `min_zoom` of its bridge |
@@ -543,14 +580,13 @@ The bake adds these to the features of the road solver:
 | point `catenary-mast` | each mast of the contact wire of a `railway` tagged `electrified` `contact_line` or `yes`, but not a funicular | Its height is its track's rail there. Tag `on` `deck` on a bridge |
 | tag `levels` | each way of the road solver with a state (see below), at zoom 13 | `S` then `m K S` per end line: the state where the way's metres along begin, then per end line in rising metres its metres along, its kind (`A` a deck's end, `C` a closed end) and the state past it. A state is `D` on a deck, `O` on the ground, `H` not drawn |
 | tag `storey` | each way of a deck that lies over another deck, at zoom 13 | Its storey over the ground, 2 or more. A deck without the tag lies on storey 1 |
-| tag `slab` | each way of a deck whose room gives less than its full depth (ladder step 2), at zoom 13 | The depth of its slab in metres |
 | line `tunnel-tube` | each chord of the curve of a chain of tunnel ways with a part, at zoom 13 | Two vertices; the heights are the floor. See Tunnel parts |
 | point `tunnel-end` | each head or seam, at zoom 13 | On the axis of the head's first hole or of the room before the seam. Its height is the floor there. See Tunnel parts |
 | tag `parts` | each tunnel way of a room that draws, at zoom 13 | The parts of the two ends of its chain, as `ends` of a `tunnel-tube`: of the head that its opening enters |
 
 #### Levels
 
-1. The bake decides `levels`, `storey` and `slab` by the levels of the ground plan (`graph::levels`
+1. The bake decides `levels`, `storey` and the depth of `deck` by the levels of the ground plan (`graph::levels`
    of `host/obc-ground-plan`, and `graph::level_tags` for the tags) with the rule tables of its own
    build. The options of the step hold the rule values that the levels read (`level_rows` of
    `kinds.rs`: the graph's fields of each class and waterway kind, `fill` and `reach` of each
@@ -577,7 +613,12 @@ The bake adds these to the features of the road solver:
    from there, in the tile that owns the span.
 8. Every zoom-13 copy of a way holds the lines of the whole way. Two lines at one metre come in the
    order A, closed. A number is the shortest decimal that gives the same 64-bit float.
-9. A way with a part that has no alignment has none of these tags.
+9. The nominal deck depth is 1/30 of the longest span, limited to 0.5–2.5 m, or 1/40 within
+   0.3–1 m for paths, rounded to decimetres. A hanging bridge takes the minimum. At a thin
+   crossing the depth may use the upper class’s minimum plus the room above the ladder’s
+   minimum. The smallest such allowance across the way caps the nominal depth. Keep the
+   full precision of a binding cap for the deck, its piers and the clearance below it.
+10. A way with a part that has no alignment has none of these tags.
 
 #### Masts and platforms
 

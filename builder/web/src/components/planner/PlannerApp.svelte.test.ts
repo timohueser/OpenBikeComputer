@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyTrip, type Place } from '../../lib/planner/editor';
 import { coordinateAt, cumulative, type Coordinate } from '../../lib/planner/geo';
 import PlannerApp from './PlannerApp.svelte';
+import { listing } from '../../lib/library/route-list';
 import { Library } from '../../lib/library/store';
 import * as routing from '../../lib/planner/routing';
 import { newPlan, type Plan } from '../../lib/planner/library';
@@ -29,8 +30,10 @@ vi.mock('../../lib/library/store', () => ({
     Library: class {
         async state() { return stored.has('trip') ? 'stored' : null; }
         async route() { return storedPlan(); }
-        async routes() { return [...savedPlan ? [savedPlan] : stored.has('trip') ? [storedPlan()] : []]; }
-        async unreadableRoutes() { return []; }
+        async routeList() {
+            const plan = savedPlan ?? (stored.has('trip') ? storedPlan() : undefined);
+            return { routes: plan ? [listing(plan)] : [], unreadable: [] };
+        }
         async saveRoute(plan: Plan) {
             stored.set('trip', JSON.stringify(plan.trip));
             stored.delete('draft');

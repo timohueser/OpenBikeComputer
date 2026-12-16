@@ -261,7 +261,9 @@ time_zone = "Europe/Berlin"
 
     let routing = &built.iter().find(|built| built.receipt.step == "planner/routing").unwrap().receipt;
     let paths: Vec<&str> = routing.files.iter().map(|file| file.path.as_str()).collect();
-    for path in ["cells/directory.bin", "cells/package.json", "routes/9-267-177.json", "routing/route-catalog.json"] {
+    for path in
+        ["cells/directory.bin", "cells/package.json", "routes/hiking/9-267-177.json", "routing/route-catalog.json"]
+    {
         assert!(paths.contains(&path), "{path} is not in the layer");
     }
     let stages = routing.metrics["stages"].as_array().unwrap();
@@ -285,7 +287,7 @@ time_zone = "Europe/Berlin"
     }
     // Machine setup, which a set-up machine has done: the step itself runs offline.
     let sync = Command::new("uv")
-        .args(["sync", "--locked", "--inexact", "--group", "planner-maps", "--group", "planner-search"])
+        .args(["sync", "--locked", "--inexact", "--group", "planner-relief", "--group", "planner-search"])
         .current_dir(&root)
         .status();
     assert!(sync.unwrap().success(), "uv sync of the planner groups");
@@ -314,8 +316,9 @@ time_zone = "Europe/Berlin"
     let archive = std::fs::read(store.object(&overlays.files[0].sha256)).unwrap();
     assert_eq!((&archive[..7], archive[7]), (&b"PMTiles"[..], 3), "overlays.pmtiles is a PMTiles v3 archive");
     assert!(overlays.metrics["tiles"].as_u64().unwrap() > 0, "the cycle route draws tiles");
-    for kind in ["places", "overlays", "terrain", "ways"] {
-        let name = format!("planner/{kind}/grid");
+    for kind in ["places", "overlays", "terrain", "ways", "shade", "contours"] {
+        let prefix = if matches!(kind, "shade" | "contours") { "planner/relief" } else { "planner" };
+        let name = format!("{prefix}/{kind}/grid");
         let receipt = &built.iter().find(|built| built.receipt.step == name).unwrap().receipt;
         let index = receipt.files.iter().find(|file| file.path == "index.json").unwrap();
         let index: serde_json::Value =
@@ -482,10 +485,14 @@ for entries in [catalog['assets'], *(cell[key] for cell in cells for key in ('fi
     let assets = folder("maps/assets/").0;
     assert_eq!(pointer["active"]["glyphs"], format!("{assets}/maps/assets/fonts/{{fontstack}}/{{range}}.pbf"));
     let routes = folder("routes/tiles/trails/").0;
-    assert_eq!(pointer["active"]["routes"], format!("{routes}/routes/tiles/{{cell}}.json"));
+    assert_eq!(pointer["active"]["routes"], format!("{routes}/routes/tiles/{{activity}}/{{cell}}.json"));
     assert_eq!(pointer["active"]["trails"], format!("{routes}/routes/tiles/trails/{{cell}}.json"));
     assert_eq!(pointer["active"]["trail"], format!("{routes}/routes/tiles/long/{{id}}.json"));
     let ways = format!("{}/maps/ways.json", folder("maps/ways.json").0);
+    for kind in ["shade", "contours"] {
+        let relief = folder(&format!("maps/{kind}.json")).0;
+        assert_eq!(pointer["active"][kind], format!("{relief}/maps/{kind}.json"));
+    }
     assert_eq!(pointer["active"]["layers"], serde_json::json!({"ways": ways}), "the roads draw a ways archive");
     let settings = Settings { region: AREA.into(), ..Settings::default() };
     let files = Files { outputs, ..Files::default() };

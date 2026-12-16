@@ -5,6 +5,7 @@
 //! one face.
 
 mod approach;
+mod beside;
 pub mod check;
 mod cover;
 pub mod culverts;
@@ -55,6 +56,8 @@ pub(crate) struct WayLine<'a> {
     pub key: Vec<Glob>,
     /// Per sample, the sides of the segment from it on with a sidewalk: 1 left, 2 right.
     pub walk: Vec<u8>,
+    /// Per sample, whether the segment from it on lies at grade with the way beside it (`graph::Sample::level`).
+    pub level: Vec<bool>,
     pub round: [bool; 2],
     /// Whether each end is a deck end: a ground way's end at a joint or junction with a deck arm.
     pub deck: [bool; 2],
@@ -291,9 +294,9 @@ fn lines<'a>(
     let g = ctx.graph;
     // The round ends: free ends. A way ends square at a junction or a joint, whose face fills the
     // gaps between its arms; and at a level change.
-    let mut ends: BTreeMap<(u32, i8, u32, u64), bool> = BTreeMap::new();
+    let mut ends = std::collections::BTreeSet::new();
     for e in &g.ends {
-        ends.insert(station_key(e.arm.way, e.arm.dir, &e.arm.at), true);
+        ends.insert(station_key(e.arm.way, e.arm.dir, &e.arm.at));
     }
     // The deck ends: the ground arms of a joint or junction with an arm on a deck.
     let mut decks = std::collections::BTreeSet::new();
@@ -328,10 +331,8 @@ fn lines<'a>(
             bands: Vec::with_capacity(samples.len()),
             key: Vec::with_capacity(samples.len()),
             walk: samples.iter().map(|s| s.walk).collect(),
-            round: [
-                ends.get(&station_key(way.id, 1, &way.from)).copied().unwrap_or(false),
-                ends.get(&station_key(way.id, -1, &way.to)).copied().unwrap_or(false),
-            ],
+            level: samples.iter().map(|s| s.level).collect(),
+            round: [!part.landed[0] && ends.contains(&ends_at[0]), !part.landed[1] && ends.contains(&ends_at[1])],
             deck: ends_at.map(|k| decks.contains(&k)),
             bbox: [i32::MAX, i32::MAX, i32::MIN, i32::MIN],
             chunks: Vec::new(),
@@ -484,13 +485,13 @@ fn taper(ctx: &Ctx, lines: &mut [WayLine], of_way: &BTreeMap<u32, usize>) {
             }
             r
         };
-        // The vertices: position, offsets, key, walk.
-        let mut rows: Vec<(P, [f64; LAYERS + 1], Glob, u8)> = Vec::with_capacity(n);
+        // The vertices: position, offsets, key, walk, level.
+        let mut rows: Vec<(P, [f64; LAYERS + 1], Glob, u8, bool)> = Vec::with_capacity(n);
         let mut index = Vec::with_capacity(n);
         for i in 0..n {
             index.push(rows.len());
             let s: Vec<f64> = (0..list.len()).map(|k| along[k][i]).collect();
-            rows.push((line.p[i], narrowed(own[i], &s), line.key[i], line.walk[i]));
+            rows.push((line.p[i], narrowed(own[i], &s), line.key[i], line.walk[i], line.level[i]));
             if i + 1 == n {
                 break;
             }
@@ -527,7 +528,7 @@ fn taper(ctx: &Ctx, lines: &mut [WayLine], of_way: &BTreeMap<u32, usize>) {
                 last = q;
                 let o: [f64; LAYERS + 1] = std::array::from_fn(|m| own[i][m] + x * (own[i + 1][m] - own[i][m]));
                 let s: Vec<f64> = (0..list.len()).map(|k| along[k][i] + x * (along[k][i + 1] - along[k][i])).collect();
-                rows.push((q, narrowed(o, &s), line.key[i], line.walk[i]));
+                rows.push((q, narrowed(o, &s), line.key[i], line.walk[i], line.level[i]));
             }
         }
         line.p = rows.iter().map(|r| r.0).collect();
@@ -535,6 +536,7 @@ fn taper(ctx: &Ctx, lines: &mut [WayLine], of_way: &BTreeMap<u32, usize>) {
         line.bands = rows.iter().map(|r| std::array::from_fn(|k| r.1[k + 1])).collect();
         line.key = rows.iter().map(|r| r.2).collect();
         line.walk = rows.iter().map(|r| r.3).collect();
+        line.level = rows.iter().map(|r| r.4).collect();
         line.index = index;
     }
 }
@@ -602,6 +604,8 @@ fn in_areas(ctx: &Ctx, input: &CellInput, lines: &mut [WayLine]) {
         line.bands = rows.iter().map(|r| r.2).collect();
         line.key = rows.iter().map(|r| r.3).collect();
         line.walk = rows.iter().map(|r| r.4).collect();
+        // Water lies on no bed.
+        line.level = vec![false; rows.len()];
         line.index = line.index.iter().map(|&k| moved[k]).collect();
         line.cuts = line.cuts.iter().map(|&k| moved[k]).collect();
         line.spans = line.spans.iter().map(|&(a, b)| (moved[a], moved[b])).collect();
@@ -643,6 +647,15 @@ struct Point {
 /// The key of a way's carriageway or rail bed candidate.
 fn way_key(rules: &Rules, line: &WayLine) -> (u8, u8, u8) {
     (way_label(rules, line, 0).1, line.sec.rank as u8, 3)
+}
+
+/// The key of a way's own band, as the far block holds it: a forecourt's lane (`approach`) wins against every face.
+pub(crate) fn band_key(rules: &Rules, line: &WayLine) -> (u8, u8, u8) {
+    if line.approach {
+        (0, 0, 0)
+    } else {
+        way_key(rules, line)
+    }
 }
 
 fn way_label(rules: &Rules, line: &WayLine, leg: u8) -> (Label, u8) {
@@ -1163,10 +1176,10 @@ impl Sliced {
 
 /// A face edge lies on a line's end line where its ends lie within this many units of it: the slice rounds
 /// the stroke's whole-unit corners.
-const END_UNITS: f64 = 2.0;
+pub(crate) const END_UNITS: f64 = 2.0;
 /// The same for a deck's end on its end line, whose corners are those of each layer of its stroke, each rounded on its
 /// own: they lie a few units apart.
-const DECK_END_UNITS: f64 = 4.0;
+pub(crate) const DECK_END_UNITS: f64 = 4.0;
 
 fn on_end(v: P, e: &[f64; 5], tol: f64) -> bool {
     let r = [f64::from(v[0]) - e[0], f64::from(v[1]) - e[1]];
@@ -1497,13 +1510,28 @@ fn candidates<'a>(
                 if k == SLOPE {
                     ends = [ends[0] || (line.deck[0] && first == 0), ends[1] || (line.deck[1] && last == line.p.len())];
                 }
-                pieces_along(p, &d, &[], cuts, ends, false, layer);
+                // Stroke normals point right in the south-positive frame.
+                if decks.is_some() && matches!(line.walk[0], 1 | 2) && k >= SHOULDER {
+                    let bare = usize::from(line.walk[0] == 2);
+                    let widths: Vec<_> = (first..last)
+                        .zip(d)
+                        .map(|(i, width)| {
+                            let mut pair = [width; 2];
+                            pair[bare] -= ctx.units(line.sec.sidewalk_m, line.p[i]);
+                            pair
+                        })
+                        .collect();
+                    stroke::along(p, &widths, &[], cuts, ends, false, layer);
+                } else {
+                    pieces_along(p, &d, &[], cuts, ends, false, layer);
+                }
             }
         }
     }
     stats.ways = lines.len() as u32;
     if level == 0 {
-        cands.extend(platform::candidates(&ctx, input, bx, &mut stats));
+        cands.extend(beside::regions(&ctx, input, &lines, bx));
+        cands.extend(platform::candidates(&ctx, input, &lines, bx, &mut stats));
         // A culvert's zone lies within `REACH_M` of its crossing.
         let (zones, found) = culverts::candidates(&ctx, &lines, reach(culverts::REACH_M));
         cands.extend(zones);
@@ -1574,8 +1602,8 @@ fn candidates<'a>(
     // takes its heights from its own line.
     for c in cands.iter_mut().filter(|c| c.relabel.is_none() && c.glob.is_none()) {
         let Some(line) = lines.get(c.line) else { continue };
-        if c.key == way_key(rules, line) && line.approach {
-            c.key = (0, 0, 0);
+        if c.key == way_key(rules, line) {
+            c.key = band_key(rules, line);
         }
     }
     // The rounds at the corners of the paved outline that no point's round shapes. Their key loses
@@ -1731,8 +1759,8 @@ fn band_cand(plan: &PlanRules, lines: &[WayLine], line: Option<usize>, k: usize,
 /// Splits every candidate that gives the label of a way with legs (`legs`) but a forecourt's carriageway, or that is
 /// one of its own band layers: the medial lines between its legs cut it, each piece goes to its nearest leg, whose line
 /// is its host, and each leg's part is the union of its pieces, which share their vertices. Where two
-/// legs overlap, the nearest one owns the ground, and the step between them stands on the medial line
-/// (blended where they agree). A cell that sees no cut names the same way (a label names a way, not its
+/// legs overlap, the nearest one owns the ground, and the step between them stands on the medial line.
+/// A cell that sees no cut names the same way (a label names a way, not its
 /// leg). A candidate keeps its place with its first leg's part; the others go to the end. Returns per
 /// candidate the places of its parts.
 fn split_legs(ctx: &Ctx, lines: &[WayLine], of_way: &BTreeMap<u32, usize>, cands: &mut Vec<Cand>) -> Vec<Vec<usize>> {
@@ -2242,9 +2270,12 @@ fn decide(cands: &[Cand], lines: &[WayLine], mut at: Vec<u32>, q: [i64; 2]) -> L
             label = region.label;
         }
     }
-    if label.surface == Surface::Carriageway {
+    // A beside face's crossing line is the other way: it stays a carriageway over a rail. A crossing blends the way
+    // and the rail, so the rail stands on its own surface across the way.
+    if label.surface == Surface::Carriageway && label.crossing.is_none() {
         if let Some(rail) = at.iter().map(|&c| &cands[c as usize]).find(|c| c.label.surface == Surface::RailBed) {
             label.surface = Surface::Crossing;
+            label.rule = HeightRule::Blend;
             label.crossing = rail.label.material;
             label.legs[1] = rail.label.legs[0];
         }

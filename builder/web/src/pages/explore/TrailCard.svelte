@@ -54,7 +54,7 @@
     $effect(() => {
         if (Number.isFinite(ascent)) return;
         let current = true;
-        void loadStageRecords(selected.filter(p => !!p.backwards !== reverse)).then(() => {
+        void loadStageRecords(selected.filter(p => !!p.backwards !== reverse), trail.kind).then(() => {
             const value = gain();
             if (current && Number.isFinite(value)) ascent = value;
         }).catch(() => { /* Keep the distance visible if the climb is unavailable. */ });

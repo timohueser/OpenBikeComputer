@@ -80,7 +80,8 @@ The bytes of a pack follow from its tiles alone, so a pack whose tiles did not c
 SHA-256 from one release to the next. Its PMTiles header has the tile type and the compression of
 its layer, the zooms of its own tiles, and the bounds of its square. Its metadata has only the
 format key of its layer: `snow_format`, `years`, `features_format`, `stamp_version`,
-`canopy_format`, `trailview_format` or `ways_format`, and `seasons` too in a `snow-seasons` pack. A
+`canopy_format`, `trailview_format`, `ways_format` or `relief_format`, and `seasons` too in a
+`snow-seasons` pack. A
 basemap, places, overlay or terrain pack has empty metadata. The TileJSON `maps/<kind>.json`
 describes the layer.
 
@@ -121,8 +122,8 @@ step index entry: the decoded `bytes` and `sha256`, and the `transport` above.
 | `packs` | The map packs that an area of the cell takes, each mapped to its entry |
 
 The `packs` of a cell are the basemap, places, overlay and terrain packs of its `bounds`. They omit
-the zoom 13 terrain packs. Terrain takes no ring of neighbour tiles, so shading and contours end at
-the edge of an area with a seam of one tile. The service selects these objects and writes only the
+the zoom 13 terrain packs and the web display products `shade` and `contours`. Terrain takes no
+ring of neighbour tiles. The service selects these objects and writes only the
 selection manifests. It does not rebuild routing, SQLite databases, or map payloads.
 
 A selection keeps every glyph range path, `maps/assets/fonts/STACK/RANGE.pbf`. All range paths of

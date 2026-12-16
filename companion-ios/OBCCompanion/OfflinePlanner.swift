@@ -35,7 +35,7 @@ actor OfflinePlanner {
             search: directory.appending(path: "search"), routing: directory.appending(path: "routing"),
             manifest: directory.appending(path: "release.json"),
             overlays: directory.appending(path: "maps/overlays.json"),
-            routes: directory.appending(path: "routes/tiles").absoluteString + "/{cell}.json",
+            routes: directory.appending(path: "routes/tiles").absoluteString + "/{activity}/{cell}.json",
             offlineCells: blocks.cells.map(\.id), attribution: manifest.attribution,
             landcover_attribution: manifest.landcover_attribution)
         let runtime = OfflinePlanner(directory: directory, routing: routing, scripts: scripts, blocks: blocks)

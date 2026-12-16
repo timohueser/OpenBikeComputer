@@ -59,7 +59,7 @@ it('loads the archive when an overlay is first shown, then draws the network and
 
 it('puts the bands over the water and its structures and under the lines of the planner style, the lines farther out over the casings of the main roads and under their fill, the access lines under the lines of the planner, and the blazes over them', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => tilejson }));
-    const style = mapStyle('light', testConfig, { dem: '' }).layers;
+    const style = mapStyle('light', testConfig).layers;
     style.splice(style.findIndex(layer => layer.type === 'symbol'), 0, { id: PLANNER_LINES, type: 'fill', source: 'towns' });
     const view = overlays(style);
     view.layer.set({ network: 'cycling', access: false });
@@ -82,7 +82,7 @@ it('shows a network at least a pixel beside each side of the road under it, at e
     view.layer.set({ network: 'cycling', access: false });
     await view.layer.install('light');
     const network = (view.definitions.get('network-cycling') as unknown as LineLayerSpecification).paint!['line-width'];
-    const lines = mapStyle('light', testConfig, { dem: '' }).layers.filter((layer): layer is LineLayerSpecification => layer.type === 'line');
+    const lines = mapStyle('light', testConfig).layers.filter((layer): layer is LineLayerSpecification => layer.type === 'line');
     const width = (value: unknown, zoom: number, properties: Record<string, string> = {}): number => {
         if (value === undefined) return 0;
         const expression = createPropertyExpression(value, 'line-width', v8.paint_line['line-width'] as StylePropertySpecification);

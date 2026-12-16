@@ -10,6 +10,7 @@ dependencies = []
 
 [dependency-groups]
 planner-maps = ["pmtiles==3.8.1", "pillow==12.3.0"]
+planner-relief = [{ include-group = "planner-maps" }, "numpy==2.5.3", "contourpy==1.3.3", "shapely==2.1.2"]
 # Zarr chunks are Blosc and the orography is HDF5.
 planner-climate = [{ include-group = "planner-maps" }, "numpy==2.5.3", "numcodecs==0.17.0", "h5py==3.16.0"]
 # rasterio brings its own GDAL wheel, without HDF4: pyhdf reads the NSIDC granules.
@@ -28,7 +29,7 @@ route-sources = ["pyogrio==0.13.0", "pyproj==3.8.0", "shapely==2.1.2"]
 # The search databases, and the country policy that PyYAML reads from the Nominatim archive.
 planner-search = ["orjson==3.12.0", "pyyaml==6.0.2", "zstandard==0.25.0"]
 
-dev = ["unittest-xml-reporting==4.0.0", "PyYAML==6.0.2"]
+dev = [{ include-group = "planner-relief" }, "unittest-xml-reporting==4.0.0", "PyYAML==6.0.2"]
 # The routing-profile test of `obc-pack` (host/obc-bake/tests/test_routing_profiles.py).
 packer-test = ["pytest>=8.0.0"]
 search-runtime = [

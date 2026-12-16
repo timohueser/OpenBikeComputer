@@ -18,7 +18,7 @@ const tileKinds = [
 
 async function landLayers(theme: 'light' | 'dark') {
     const { mapStyle } = await import('./map-style');
-    const layers = mapStyle(theme, testConfig, { dem: 'dem://tiles', contours: 'contours://tiles' }).layers;
+    const layers = mapStyle(theme, testConfig, 'contours').layers;
     const kinds = (layer: LayerSpecification) => ('filter' in layer ? (layer.filter as [string, unknown, [string, string[]]])[2][1] : []);
     return { layers, land: layers.filter((layer) => layer.id.startsWith('land-')), kinds };
 }
@@ -115,7 +115,7 @@ describe('planner label fonts', () => {
 describe('waterway labels', () => {
     it.each(['light', 'dark'] as const)('labels canals, rivers and streams in both map styles (%s)', async (theme) => {
         const { basemapStyle, mapStyle } = await import('./map-style');
-        for (const style of [basemapStyle(theme, testConfig), mapStyle(theme, testConfig, { dem: 'dem://tiles', contours: 'contours://tiles' })]) {
+        for (const style of [basemapStyle(theme, testConfig), mapStyle(theme, testConfig, 'contours')]) {
             const label = style.layers.find((layer) => layer.id === 'water_waterway_label');
             if (label?.type !== 'symbol') throw new Error('Missing waterway label layer');
             expect(label).toMatchObject({ type: 'symbol', source: 'basemap', 'source-layer': 'water', minzoom: 13, layout: { 'symbol-placement': 'line' } });
@@ -127,3 +127,29 @@ describe('waterway labels', () => {
     });
 });
 
+
+describe('baked relief', () => {
+    it('never substitutes the precise DEM for a missing display source', async () => {
+        const { mapStyle } = await import('./map-style');
+        const style = mapStyle('dark', { ...testConfig, shade: undefined, contours: undefined });
+        expect(Object.keys(style.sources)).toEqual(['basemap']);
+    });
+
+    it('overzooms the same tile and selects intervals by view zoom, including the 50 m lines between 20 m steps', async () => {
+        const { mapStyle } = await import('./map-style');
+        const { layers, sources } = mapStyle('light', testConfig);
+        expect(sources.shade).toMatchObject({ type: 'raster', minzoom: 10, maxzoom: 12, tileSize: 512 });
+        expect(sources.contours).toMatchObject({ type: 'vector', minzoom: 10, maxzoom: 12 });
+        for (const [id, min, steps] of [['contour-lines', 10, [200, 100, 100, 50, 20, 20]], ['contour-labels', 12, [500, 250, 100, 100]]] as const) {
+            const layer = layers.find(layer => layer.id === id);
+            if (!layer || !('filter' in layer)) throw new Error(id);
+            expect(layer).toMatchObject({ minzoom: min, layout: { visibility: 'none' } });
+            const { filter } = featureFilter(layer.filter, id);
+            steps.forEach((step, i) => {
+                for (let ele = -500; ele <= 500; ele += 10) {
+                    expect(filter({ zoom: min + i }, { type: 'LineString', properties: { ele } })).toBe(ele % step === 0);
+                }
+            });
+        }
+    });
+});

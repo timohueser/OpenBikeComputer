@@ -125,6 +125,7 @@ pub(crate) fn classify<'a>(
 struct Raw {
     v: Vertex,
     z: Option<f64>,
+    landed: bool,
     /// The spans at this vertex are chords: a spike, or a corner of water.
     corner: bool,
 }
@@ -162,15 +163,27 @@ fn tile_vertices(part: &tile::Part) -> Vec<Raw> {
                     widen_m: p.widen[i],
                     walk: p.walk[i],
                     side: p.side[i],
+                    level: p.level[i],
                 },
                 None => {
                     let (a, b) = if i + 1 < n { (i, i + 1) } else { (i - 1, i) };
                     let (pa, pb) = (part.points[a], part.points[b]);
                     let tangent = libm::atan2((pb.y - pa.y) as f64, (pb.x - pa.x) as f64);
-                    Vertex { pos, z_m: 0.0, tangent, grade: 0.0, bank: 0.0, widen_m: 0.0, walk: 0, side: 0 }
+                    Vertex {
+                        pos,
+                        z_m: 0.0,
+                        tangent,
+                        grade: 0.0,
+                        bank: 0.0,
+                        widen_m: 0.0,
+                        walk: 0,
+                        side: 0,
+                        level: false,
+                    }
                 }
             };
-            Raw { v, z, corner: false }
+            let landed = part.plan.as_ref().is_some_and(|p| (i == 0 && p.landed[0]) || (i + 1 == n && p.landed[1]));
+            Raw { v, z, landed, corner: false }
         })
         .collect()
 }
@@ -451,6 +464,7 @@ fn repeated(chain: &mut Chain, stats: &mut GraphStats) -> bool {
         if chain.vertices[i].v.pos == chain.vertices[i - 1].v.pos {
             let side = chain.vertices[i].v.side;
             chain.vertices[i - 1].v.side |= side;
+            chain.vertices[i - 1].landed |= chain.vertices[i].landed;
             chain.vertices.remove(i);
             // The zero-length span goes; the span after it starts at the vertex that stays.
             chain.spans.remove(i - 1);
@@ -533,6 +547,7 @@ pub(crate) fn parts<'a>(
                     class,
                     level,
                     backward: chain.backward,
+                    landed: [piece[0].landed, piece[piece.len() - 1].landed],
                     vertices,
                     spans,
                 };
@@ -569,7 +584,7 @@ pub(crate) fn parts<'a>(
         a.cmp(b).then((p.family, p.class).cmp(&(q.family, q.class)))
     });
     if !shallow {
-        bridge_walks(&mut out, input);
+        paired_ground_walks(&mut out, input);
     }
     out.into_iter().unzip()
 }
@@ -577,7 +592,7 @@ pub(crate) fn parts<'a>(
 /// A pair of separately traced sidewalks can follow the two kerbs of one straight
 /// bridge exactly, yet have ground heights. Carry them on the road before the
 /// crossing pass can give each sidewalk its own series of footbridges.
-fn bridge_walks(parts: &mut Vec<(Part, Rule)>, input: &CellInput) {
+fn paired_ground_walks(parts: &mut Vec<(Part, Rule)>, input: &CellInput) {
     let sidewalk = |p: &Part| {
         let tags = &input.features[p.feature.0 as usize].tags;
         p.family == Family::Path

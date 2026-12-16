@@ -26,17 +26,27 @@ for (const name of ['poi-kinds', 'map-style']) {
 // OBCNativeMapView replaces these placeholders and sets the terrain bounds of the release.
 const config = { basemap: '__BASEMAP__', places: '__PLACES__.json', glyphs: '__GLYPHS__', sprites: '__SPRITES__', terrain_attribution: '__TERRAIN_ATTRIBUTION__',
   attribution: '__ATTRIBUTION__', landcover_attribution: '__LANDCOVER_ATTRIBUTION__' };
-const { mapStyle } = await import(new URL('map-style.mjs', cache).href);
+const { mapStyle, DEM_TILE, DEM_MAX_ZOOM } = await import(new URL('map-style.mjs', cache).href);
 const { categoryIds, placeCategories, poiKinds } = await import(new URL('poi-kinds.mjs', cache).href);
 const maps = new URL('../Packages/OBCKit/Sources/OBCUI/Resources/Map/', import.meta.url);
 await mkdir(maps, { recursive: true });
 await writeFile(new URL('poi-kinds.json', maps), JSON.stringify(poiKinds));
 await cp(new URL('../../planner/search/query/contract.json', import.meta.url), new URL('contract.json', maps));
 for (const theme of ['light', 'dark']) {
-  const style = mapStyle(theme, config, '__TERRAIN__', '__CONTOURS__');
-  // The web renderer generates contours from DEM tiles; native uses the DEM hillshade.
-  style.layers = style.layers.filter(layer => layer.source !== 'contours');
-  delete style.sources.contours;
+  const style = mapStyle(theme, config);
+  // Native hillshade uses the same precise heights online and in downloaded maps.
+  const dark = theme === 'dark';
+  style.sources.terrain = { type: 'raster-dem', tileSize: DEM_TILE, encoding: 'mapbox', maxzoom: DEM_MAX_ZOOM };
+  style.layers.splice(style.layers.findIndex(layer => layer.id === 'land-detail') + 1, 0, {
+    id: 'relief', type: 'hillshade', source: 'terrain',
+    paint: {
+      'hillshade-illumination-direction': 315, 'hillshade-illumination-anchor': 'map',
+      'hillshade-exaggeration': dark ? 0.31 : 0.2,
+      'hillshade-shadow-color': dark ? '#0c120f' : '#657363',
+      'hillshade-highlight-color': dark ? '#6c7d68' : '#fffdf5',
+      'hillshade-accent-color': dark ? '#26392f' : '#99a58c',
+    },
+  });
   // The web planner draws its places as HTML marks; the native map draws them with these two layers.
   const panel = theme === 'dark' ? '#201f17' : '#ffffff';
   const placeFilter = ['in', ['get','kind'], ['literal', Object.keys(poiKinds)]];

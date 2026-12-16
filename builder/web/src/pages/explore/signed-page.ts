@@ -29,11 +29,11 @@ export function readAddress(address: string): { cell: string; zoom: number; box:
 export const bikeOf = (record: Pick<CatalogRecord, 'kind'>): Query['activity'] => record.kind === 'mtb' ? 'mtb' : record.kind === 'bicycle' ? 'touring' : 'hiking';
 
 /** Explore decides the tab and the card from the route id. */
-export function exploreAt(record: CatalogRecord): { view?: Box; show?: number } {
+export function exploreAt(record: CatalogRecord): { view?: Box; show: number; activity: Query['activity'] } {
     const points = decodeCoordinates(record.line_udeg ?? []);
     const lons = points.map(point => point[0]), lats = points.map(point => point[1]);
     const view: Box | undefined = points.length ? [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)] : undefined;
-    return { ...view ? { view } : {}, show: record.id };
+    return { ...view ? { view } : {}, show: record.id, activity: bikeOf(record) };
 }
 
 /** Words that name a part of a route, in the languages of the catalog. */

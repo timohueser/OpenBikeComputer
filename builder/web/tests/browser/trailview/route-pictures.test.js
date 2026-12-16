@@ -18,7 +18,7 @@ const LONG = { id: 1003, kind: 'hiking', name: 'Long', cells: ['9-267-180'], sta
 const OFFICIAL = { ...VALLEY, id: -1000000000001 };
 /** The ends of the names of the full and the row image of July, the one month of a set, at 10:00. */
 const IMAGE = '-0715-1000.webp', ROW = '-0715-1000-row.webp';
-const RELEASE = { id: 'release-1', bounds: CONFIG.bounds, routes: 'https://tiles.test/releases/release-1/routes/tiles/{cell}.json' };
+const RELEASE = { id: 'release-1', bounds: CONFIG.bounds, routes: 'https://tiles.test/releases/release-1/routes/tiles/{activity}/{cell}.json' };
 
 /** The cover of each of `covered` and the mark of NO_VIEW in `out`, with a few bytes as each image. */
 function rendered(out, covered = [VALLEY]) {
@@ -52,9 +52,9 @@ function bucket(records = [VALLEY, NO_VIEW, LONG]) {
         objects.set(key, body);
     };
     const fetch = async url => {
-        const cell = /routes\/tiles\/(.+)\.json$/.exec(url)?.[1];
+        const [, activity, cell] = /routes\/tiles\/(.+)\/(.+)\.json$/.exec(url) ?? [];
         const body = url === CATALOG ? JSON.stringify({ format: 1, active: RELEASE })
-            : cell ? JSON.stringify({ format: 1, routes: records.filter(record => record.cells.includes(cell)) })
+            : cell ? JSON.stringify({ format: 1, routes: records.filter(record => record.kind === activity && record.cells.includes(cell)) })
                 : objects.get(url.slice(`${HOST}/`.length));
         return { status: body === undefined ? 404 : 200, text: async () => body };
     };

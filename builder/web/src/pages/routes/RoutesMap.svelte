@@ -29,9 +29,9 @@
     import * as maplibregl from 'maplibre-gl';
     import 'maplibre-gl/dist/maplibre-gl.css';
     import type { Feature, FeatureCollection, LineString, MultiLineString, Point } from 'geojson';
-    import { basemapStyle, type Relief } from '../../lib/planner/map-style';
-    import { ClosedAttribution, styleConfig, terrain, useMapProtocols } from '../../lib/planner/map-setup';
-    import { terrainRetry } from '../../lib/planner/map-terrain';
+    import { basemapStyle } from '../../lib/planner/map-style';
+    import { ClosedAttribution, styleConfig, useMapProtocols } from '../../lib/planner/map-setup';
+    import { showRelief, terrainRetry } from '../../lib/planner/map-terrain';
     import { SIGNED_GROUND } from '../../lib/planner/route-colors';
     import type { Coordinate } from '../../lib/planner/geo';
     import { speed, still as reducedMotion, travel } from '../../lib/ui/motion';
@@ -90,7 +90,7 @@
     let tip = $state.raw<{ x: number; y: number; title: string; text?: string }>();
     let popup = $state.raw<{ x: number; y: number; choice: Choice; overlay: MapOverlay; route?: { title: string; open(): void } }>();
     const theme = $derived(appearance.dark ? 'dark' : 'light');
-    let styled: typeof theme, styledLook: typeof look, fitted = 0, relief: Relief;
+    let styled: typeof theme, styledLook: typeof look, fitted = 0;
     /** The credits of the terrain and `credits`, which open with the credit of the map. */
     let moreCredits: HTMLElement;
     const more = $derived([...new Set([styleConfig.terrain_attribution, ...credits].filter(Boolean))]);
@@ -246,11 +246,9 @@
     onMount(() => {
         useMapProtocols();
         styledLook = look;
-        const lease = terrain.acquire(maplibregl);
-        relief = lease.relief();
         const created = new maplibregl.Map({
-            container, style: basemapStyle(styled = theme, styleConfig, relief), bounds: styleConfig.bounds,
-            attributionControl: false, maxPitch: 0, renderWorldCopies: false,
+            container, style: basemapStyle(styled = theme, styleConfig, 'contours'), bounds: styleConfig.bounds,
+            attributionControl: false, maxPitch: 0, renderWorldCopies: false, zoomLevelsToOverscale: undefined,
         });
         // The selected card covers the bottom of the map.
         created.addControl(new ClosedAttribution(), 'top-left');
@@ -258,6 +256,7 @@
         created.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
         created.dragRotate.disable();
         created.touchZoomRotate.disableRotation();
+        created.on('style.load', () => created.once('idle', () => showRelief(created, true)));
         created.on('style.load', addLayers);
         // The page gets its first view with the style: the load of the map waits for each tile of the view.
         created.once('style.load', () => onview(view()));
@@ -357,14 +356,14 @@
         map = created;
         const resize = new ResizeObserver(() => created.resize());
         resize.observe(container);
-        return () => { clearTimeout(still); resize.disconnect(); created.remove(); lease.release(); };
+        return () => { clearTimeout(still); resize.disconnect(); created.remove(); };
     });
 
     $effect(() => {
         if (map && (theme !== styled || look !== styledLook)) {
             styledLook = look;
             ready = false;
-            map.setStyle(basemapStyle(styled = theme, styleConfig, relief), { diff: false });
+            map.setStyle(basemapStyle(styled = theme, styleConfig, 'contours'), { diff: false });
         }
     });
     $effect(() => {

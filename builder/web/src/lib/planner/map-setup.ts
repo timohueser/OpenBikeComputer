@@ -4,7 +4,7 @@ import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { ICON_PATHS } from '../ui/Icon.svelte';
 import { Protocol } from 'pmtiles';
 import { config } from './map-data';
-import { terrainSource } from './map-terrain';
+import { reliefProtocol } from './map-terrain';
 import { releaseProtocol, releaseUrl } from './release';
 
 // MapLibre loads the release objects of the style through `releaseProtocol`.
@@ -13,9 +13,6 @@ export const styleConfig = { ...config, basemap: releaseUrl(config.basemap), gly
 /** The credits of a view of the map: the basemap (OSM data, its land cover, Protomaps), the terrain and `layers`. */
 export const creditsWith = (layers: string[]) =>
     [...new Set([config.attribution, config.landcover_attribution ?? '', 'Protomaps', config.terrain_attribution, ...layers].filter(Boolean))];
-
-/** The one terrain source of the app: each map with the relief shares its cache of terrain tiles. */
-export const terrain = terrainSource(config.terrain);
 
 export function markerIcon(path: string) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -61,11 +58,12 @@ export class ClosedAttribution extends maplibregl.AttributionControl {
 
 let registered = false;
 
-/** Sets the worker of MapLibre and its protocols `pmtiles` and `release`, once for the page. */
+/** Sets the worker of MapLibre and its tile protocols, once for the page. */
 export function useMapProtocols(): void {
     if (registered) return;
     registered = true;
     maplibregl.setWorkerUrl(mapWorkerUrl);
     maplibregl.addProtocol('pmtiles', new Protocol().tile);
     maplibregl.addProtocol('release', releaseProtocol);
+    maplibregl.addProtocol('relief', reliefProtocol(config));
 }

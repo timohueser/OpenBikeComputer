@@ -39,7 +39,7 @@ export function hud(element: HTMLElement, engine: TrailView): void {
         engine.view = { ...engine.view, plan: plan.value as PlanView };
         plan.blur();
     });
-    element.replaceChildren(text, date.parentElement!, time.parentElement!, debug, plan);
+    element.append(text, date.parentElement!, time.parentElement!, debug, plan);
     addEventListener('keydown', event => {
         if (event.key.toLowerCase() === 'h' && !event.ctrlKey && !event.metaKey) element.hidden = !element.hidden;
     });

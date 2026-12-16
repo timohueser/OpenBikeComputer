@@ -96,9 +96,13 @@ class Layer:
         self.features += encode(2, encode(1, identity) + encode(2, b"".join(map(varint, tags)))
                                 + encode(3, kind) + encode(4, b"".join(map(varint, geometry))))
 
-    def encode(self):
-        # Strings are field 1, non-negative integers field 5 and booleans field 7 of a tile value.
-        values = (encode(4, encode(1, v.encode()) if t is str else encode(7 if t is bool else 5, int(v)))
-                  for t, v in self.values)
+    def encode(self, extent=EXTENT):
+        # Strings are field 1, unsigned integers field 5, signed field 6 and booleans field 7 of a tile value.
+        def value(t, v):
+            if t is str: return encode(1, v.encode())
+            if v < 0: return encode(6, zigzag(v))
+            return encode(7 if t is bool else 5, int(v))
+
+        values = (encode(4, value(t, v)) for t, v in self.values)
         return encode(3, encode(15, 2) + encode(1, self.name.encode()) + bytes(self.features)
-                      + b"".join(encode(3, key.encode()) for key in self.keys) + b"".join(values) + encode(5, EXTENT))
+                      + b"".join(encode(3, key.encode()) for key in self.keys) + b"".join(values) + encode(5, extent))

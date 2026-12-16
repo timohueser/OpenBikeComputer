@@ -139,6 +139,9 @@ fn a_geofabrik_region_reads_its_newest_extract_and_the_tiles_of_its_bounds() {
         "places/grid",
         "basemap/grid",
         "ways/grid",
+        "relief/packs/whole",
+        "relief/shade/grid",
+        "relief/contours/grid",
         "routing/grid",
         "assets/grid",
         "model/grid",
@@ -179,7 +182,8 @@ fn a_geofabrik_region_reads_its_newest_extract_and_the_tiles_of_its_bounds() {
             "planner/places",
             "planner/basemap",
             "planner/routing-ways",
-            "planner/ways"
+            "planner/ways",
+            "planner/relief/packs/whole"
         ]
     );
     let get = |name: &str| steps.iter().find(|step| step.name == name).unwrap();
@@ -331,6 +335,7 @@ fn each_step_belongs_to_the_layer_of_its_producer() {
             }
             ["device", "catalog"] => "device/catalog",
             ["planner", "basemap" | "assets", ..] => "planner/basemap",
+            ["planner", "relief", ..] => "planner/relief",
             ["planner", "terrain", ..] => "planner/terrain",
             ["planner", "routing-source"] => "planner/routing-source",
             ["planner", "routing-roads"] => "planner/routing-roads",
@@ -359,8 +364,8 @@ fn each_step_belongs_to_the_layer_of_its_producer() {
     let named: BTreeSet<&str> = steps.iter().map(|step| step.layer.name).collect();
     assert_eq!(
         named.len(),
-        23,
-        "eighteen operator layers, the OSM of the region and the work layers of the routing: {named:?}"
+        24,
+        "nineteen operator layers, the OSM of the region and the work layers of the routing: {named:?}"
     );
 
     // A target holds only client files: a step reads only those of a step of another layer that
@@ -400,6 +405,8 @@ fn each_step_belongs_to_the_layer_of_its_producer() {
         ("planner/trailview-region", "planner/trailview-rules"),
         ("planner/route-facts", "planner/routing"),
         ("planner/route-facts", "planner/snow"),
+        // Relief reads the local terrain blocks before their lossless repack.
+        ("planner/relief/packs/whole", "planner/terrain"),
         ("device/landmarks/0037-0032", "device/map/0037-0032"),
     ];
     assert_eq!(unheld, exempt, "a step reads files of another layer that no client reads");
@@ -443,7 +450,7 @@ fn each_step_of_a_packing_tool_has_the_packing_in_its_key() {
     let inputs = resolved(inputs(AREA, &OPTIONAL), &regions(), &store);
     crate::device::tests::with_model_areas(&store);
     let steps = Planner.steps(&root(), &inputs, &regions(), &store).unwrap().steps;
-    let tools = ["tools.planner_grid_maps", "tools.planner_grid_pack"];
+    let tools = ["tools.planner_grid_maps", "tools.planner_grid_pack", "tools.planner_relief"];
     let packs =
         |step: &&Step| matches!(&step.run, Run::Python(argv) if argv.iter().any(|arg| tools.contains(&arg.as_str())));
     let packing: Vec<_> = steps.iter().filter(packs).collect();

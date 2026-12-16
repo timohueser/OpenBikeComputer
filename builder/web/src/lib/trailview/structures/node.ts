@@ -9,6 +9,7 @@ import { AnchoredBuilder, anchorBytes, type AnchoredMesh } from './anchored';
 import { BRIDGE, features, insideRings, LIFT_M, metresPerUnit, TUNNEL, type Node } from '../terrain/bins';
 import { OWNER } from '../terrain/lod';
 import { cornerAt } from '../terrain/corners';
+import { LEFT, RIGHT } from '../terrain/town';
 import { deckHalf } from '../roads/decks';
 import { bridges } from './bridges';
 import { galleries } from './galleries';
@@ -41,7 +42,10 @@ export function floorsOf(list: Feature[], tile: Node, node: Node): Float64Array<
         for (let v = 0; v + 1 < line.z.length; v++) {
             const [ax, ay, bx, by] = line.xy.slice(2 * v, 2 * v + 4);
             if (Math.max(ax, bx) < x0 - m || Math.min(ax, bx) > x0 + side + m || Math.max(ay, by) < y0 - m || Math.min(ay, by) > y0 + side + m) continue;
-            out.push(ax, ay, bx, by, line.z[v] + lift, line.z[v + 1] + lift, line.kind === BRIDGE ? deckHalf(line) : boreHalf(line));
+            const left = line.kind === BRIDGE ? deckHalf(line, LEFT) : boreHalf(line), right = line.deckWalk ? deckHalf(line, RIGHT) : left;
+            const shift = left === right ? 0 : (left - right) / (2 * metresPerUnit(ay) * (Math.hypot(bx - ax, by - ay) || 1));
+            const dx = (by - ay) * shift, dy = (ax - bx) * shift;
+            out.push(ax + dx, ay + dy, bx + dx, by + dy, line.z[v] + lift, line.z[v + 1] + lift, (left + right) / 2);
         }
     }
     if (volumes) out.push(...volumes.floors);

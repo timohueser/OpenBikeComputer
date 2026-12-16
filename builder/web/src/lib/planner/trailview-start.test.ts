@@ -7,7 +7,7 @@ import * as terrain from '../trailview/stream/terrain';
 import type { View } from '../trailview/view';
 import type { PlannerConfig } from './config';
 import * as drop from './trailview-first';
-import { startTrailView, trailViewOpen } from './trailview-start';
+import { startTrailView, trailViewOpen, viewSettled } from './trailview-start';
 
 const canvas = {} as HTMLCanvasElement, config = { layers: {} } as PlannerConfig, view = { lon: 8, lat: 46 } as View;
 
@@ -65,4 +65,46 @@ it('reuses the pending device on immediate reopen and ignores a late first view'
     expect(trailViewOpen()).toBe(true);
     last.abort();
     expect(trailViewOpen()).toBe(false);
+});
+
+it('waits through a long compile, then for a frame with the final ground under the eye', async () => {
+    vi.useFakeTimers();
+    try {
+        const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+        const stats = vi.fn(() => ({ drawn: 1 })), eyeReady = vi.fn(() => wait(3000));
+        const engine = { passesReady: wait(61_000), stats, eyeReady } as unknown as TrailView;
+        const finished = vi.fn();
+        const result = viewSettled(engine, new AbortController().signal).then(finished);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(stats).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(eyeReady).toHaveBeenCalledOnce();
+        expect(finished).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1000);
+        await result;
+        expect(finished).toHaveBeenCalledWith(true);
+    } finally {
+        vi.useRealTimers();
+    }
+});
+
+it('stops waiting for passes on close and reports a failed attach', async () => {
+    const engine = { passesReady: new Promise(() => {}) } as TrailView;
+    const closed = new AbortController(), result = viewSettled(engine, closed.signal);
+    closed.abort();
+    expect(await result).toBe(false);
+    const failed = { passesReady: Promise.reject(new Error('attach failed')) } as unknown as TrailView;
+    await expect(viewSettled(failed, new AbortController().signal)).rejects.toThrow('attach failed');
+});
+
+it('still gives up on missing terrain after the passes attach', async () => {
+    vi.useFakeTimers();
+    try {
+        const engine = { passesReady: Promise.resolve(), stats: () => ({ drawn: 0, failed: 0 }) } as unknown as TrailView;
+        const result = viewSettled(engine, new AbortController().signal);
+        await vi.advanceTimersByTimeAsync(31_000);
+        expect(await result).toBe(false);
+    } finally {
+        vi.useRealTimers();
+    }
 });

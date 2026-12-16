@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 # builder/web/src/lib/planner/layers/registry.ts, and TrailView reads `snow` and the `trailview-*` archives of
 # specs/trailview-features.md and specs/trailview-tiles.md.
 TRAILVIEW = ("ground", "colour-q1", "colour-q2", "colour-q3", "colour-q4")
+RELIEF = ("shade", "contours")
 DATA_LAYERS = {
     "snow": "snow_format", "snow-levels": "snow_format", "snow-seasons": "snow_format", "climate": "years",
     "trailview-features": "features_format", "trailview-stamps": "stamp_version", "trailview-canopy": "canopy_format",

@@ -45,7 +45,7 @@ update also needs Osmium, uv, Java 21 with Maven, and Node; `obc data setup` lis
 machine has.
 
 Some tests need tools that a fresh container lacks. `obc test -p obc-bake` needs `rclone` on the
-path. The planner tests of `obc-data-steps` need the uv groups `planner-maps`, `planner-search`,
+path. The planner tests of `obc-data-steps` need the uv groups `planner-relief`, `planner-search`,
 `planner-snow` and `dev` synced, and `npm ci --prefix builder/web`; without them they fail and
 name the missing tool.
 

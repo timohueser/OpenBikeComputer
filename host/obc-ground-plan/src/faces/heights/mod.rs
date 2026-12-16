@@ -3,10 +3,9 @@
 //!
 //! Per point, each line near it gives its own surface (its curve's height on the mitre-quad frame plus
 //! bank times the metres across), its distance past its core and a presence that falls from 1 at the
-//! core's edge to 0 at its feather. The paved field is a normalized painter of these surfaces in which
-//! each pair of records blends as far as they agree: inside the core of the first record present it is
-//! that record's surface exactly; a compatible lesser record ramps to it; an incompatible one keeps its
-//! own surface and meets it in a step on the greater record's core edge. Slopes start from the face
+//! core's edge to 0 at its feather. A face that a line owns stands on that line's surface; a blend face (a
+//! junction's region or band, a joint's face, a beside face, a level crossing) is a normalized painter of its arms'
+//! surfaces. Two lines that no face relates meet in a step on the edge between their faces. Slopes start from the face
 //! plan's paved outline, at the paved field's height there (the records' outline edges): per host line
 //! a fill and a cut over its edges, released at the reach, and a smooth `min(cut, max(T, fill))`, where
 //! a line's cut rises to the bank of the other lines' fills (`slope`), so one wall stands at the lower
@@ -19,8 +18,8 @@ mod tests;
 
 use super::records::{
     blend_edge, edge_ends, edge_line, junction, label as label_words, skip_item, BAND, BINS, BIN_UNITS, CAND, CEILING,
-    DECK, DISC, EDGE, FILL, GRADE_STEPS, HEAD, HEADER, JR, JR_ARM, LABEL, LEG_SHIFT, LEVEL, LINE, MARGIN_M, RAIL,
-    SAMPLE, STOREY, TURN_STEPS, WALL, WATER,
+    DECK, EDGE, GRADE_STEPS, HEAD, HEADER, JR, JR_ARM, LABEL, LEG_SHIFT, LEVEL, LINE, MARGIN_M, RAIL, SAMPLE, STOREY,
+    TURN_STEPS, WALL, WATER,
 };
 use super::Surface;
 use crate::frame::{metres_per_unit_at, CELL_UNITS};
@@ -42,7 +41,8 @@ pub enum Step {
     /// A slope side that another line's cone holds, against a paved side: the bank of a higher line
     /// at the edge of a lower one (the bank budget), or a cut.
     Held,
-    /// Two paved sides whose hosts do not agree: by their records' heights, or of the two kinds (water and a way).
+    /// Two paved sides of two lines that no face relates: within the rise between their lines, or of the two kinds
+    /// (water and a way).
     Unrelated,
     /// The end line of a line at a level change to a tunnel or a gallery.
     StructureEnd,
@@ -101,9 +101,6 @@ pub struct HeightRules {
     pub toe_max_m: f64,
     pub toe_span_m: f64,
     pub toe_gap_min: f64,
-    /// A fan's relation of its arms, and a third line's relation of two lines that meet it, fade over
-    /// this before the feather.
-    pub via_fade_m: f64,
     /// Within this of the slope band's outer edge the slope fades into the terrain.
     pub band_fade_m: f64,
     /// The greatest half-width of the band about a mitre line over which neighbour quads blend.
@@ -139,7 +136,7 @@ pub enum Legs {
 }
 
 /// The number fields of `HeightRules` in the order of the block's words; then `legs` (0 ramp, 1 wall).
-pub const RULE_FIELDS: [&str; 23] = [
+pub const RULE_FIELDS: [&str; 22] = [
     "feather_min_m",
     "blend_steep",
     "leg_reach_m",
@@ -153,7 +150,6 @@ pub const RULE_FIELDS: [&str; 23] = [
     "toe_max_m",
     "toe_span_m",
     "toe_gap_min",
-    "via_fade_m",
     "band_fade_m",
     "mitre_band_m",
     "budget_round_m",
@@ -168,7 +164,7 @@ pub const RULES: usize = RULE_FIELDS.len() + 1;
 
 impl HeightRules {
     pub fn new(v: [f64; RULE_FIELDS.len()], legs: Legs) -> Self {
-        let [feather_min_m, blend_steep, leg_reach_m, health_margin_m, health_width_m, frame_tilt_deg, round_m, fade_share, fade_gap_m, toe_per_m, toe_max_m, toe_span_m, toe_gap_min, via_fade_m, band_fade_m, mitre_band_m, budget_round_m, wall_max_m, face_max, step_m, region_fade_m, ceiling_gap_m, ceiling_release_m] =
+        let [feather_min_m, blend_steep, leg_reach_m, health_margin_m, health_width_m, frame_tilt_deg, round_m, fade_share, fade_gap_m, toe_per_m, toe_max_m, toe_span_m, toe_gap_min, band_fade_m, mitre_band_m, budget_round_m, wall_max_m, face_max, step_m, region_fade_m, ceiling_gap_m, ceiling_release_m] =
             v;
         HeightRules {
             feather_min_m,
@@ -184,7 +180,6 @@ impl HeightRules {
             toe_max_m,
             toe_span_m,
             toe_gap_min,
-            via_fade_m,
             band_fade_m,
             mitre_band_m,
             budget_round_m,
@@ -213,7 +208,6 @@ impl HeightRules {
             self.toe_max_m,
             self.toe_span_m,
             self.toe_gap_min,
-            self.via_fade_m,
             self.band_fade_m,
             self.mitre_band_m,
             self.budget_round_m,
@@ -466,11 +460,6 @@ impl Block<'_> {
         }
     }
 
-    /// The way of line l.
-    fn way(&self, l: u32) -> u32 {
-        self.w[self.w[6] as usize + LINE * l as usize]
-    }
-
     /// Whether line l is water; false for none (`u32::MAX`).
     fn water(&self, l: u32) -> bool {
         l != u32::MAX && self.w[self.w[6] as usize + LINE * l as usize + 1] & WATER != 0
@@ -665,11 +654,8 @@ struct Rec {
     /// Metres past its core, 0 inside.
     d: f64,
     feather: f64,
-    ret: f64,
     rail: bool,
     water: bool,
-    /// Per other record (by its index after sorting), how much a fan relates the two at q.
-    rel: [f64; SLOTS],
 }
 
 /// The bin of q (closed cell square, as `find`): its header's word, or None outside the cell or for
@@ -684,17 +670,16 @@ fn bin_head(w: &[u32], q: [f64; 2]) -> Option<usize> {
     (w[head] != 0).then_some(head)
 }
 
-/// The items that the paved field reads about a point: its height segments (`line | sample << 16`),
-/// its discs (`candidate | disc << 16`) and its blend edges (by index). A bin's lists at a point of the
-/// cell; the build's window bins at an outline end past it, which list the same items.
+/// The items that the paved field reads about a point: its height segments (`line | sample << 16`) and its blend
+/// edges (by index). A bin's lists at a point of the cell; the build's window bins at an outline end past it, which
+/// list the same items.
 pub(crate) struct Items<'a> {
     pub segs: &'a [u32],
-    pub discs: &'a [u32],
     pub blend: &'a [u32],
 }
 
 /// No items: a point outside the cell or in an empty bin.
-const NO_ITEMS: Items<'static> = Items { segs: &[], discs: &[], blend: &[] };
+const NO_ITEMS: Items<'static> = Items { segs: &[], blend: &[] };
 
 /// The first word of the height segments of the bin at `head`.
 fn heights_start(w: &[u32], head: usize) -> usize {
@@ -706,9 +691,8 @@ fn bin_items<'a>(b: &Block<'a>, q: [f64; 2]) -> Option<Items<'a>> {
     let w = b.w;
     let head = bin_head(w, q)?;
     let at = heights_start(w, head);
-    let (n_h, n_d, n_b) =
-        ((w[head + 2] >> 16) as usize, (w[head + 2] & 0xffff) as usize, (w[head + 3] & 0xffff) as usize);
-    Some(Items { segs: &w[at..at + n_h], discs: &w[at + n_h..at + n_h + n_d], blend: &w[at + n_h + n_d..][..n_b] })
+    let (n_h, n_b) = (w[head + 2] as usize, (w[head + 3] & 0xffff) as usize);
+    Some(Items { segs: &w[at..at + n_h], blend: &w[at + n_h..][..n_b] })
 }
 
 /// The outline edges that q's bin lists, by host line: half words after their count, the first low. A
@@ -717,7 +701,7 @@ fn outline_items<'a>(b: &Block<'a>, q: [f64; 2]) -> impl Iterator<Item = u32> + 
     let w = b.w;
     let (at, n) = match bin_head(w, q).filter(|_| w[14] < w[9]) {
         Some(head) => {
-            let at = heights_start(w, head) + (w[head + 2] >> 16) as usize + (w[head + 2] & 0xffff) as usize;
+            let at = heights_start(w, head) + w[head + 2] as usize;
             let at = at + (w[head + 3] & 0xffff) as usize;
             (at, (w[at] & 0xffff) as usize)
         }
@@ -762,8 +746,8 @@ fn slope_edge(b: &Block, q: [f64; 2]) -> f64 {
 /// line; a storey over the ground reads only its own, which come last.
 fn present(b: &Block, q: [f64; 2], p: &HeightRules, keep: [u32; 2], items: &Items) -> Present {
     let storey = if keep[0] == u32::MAX { 0 } else { b.line(keep[0] as usize).storey };
-    let (hs, ds) = (items.segs, items.discs);
-    let (nh, nd) = (hs.len(), ds.len());
+    let hs = items.segs;
+    let nh = hs.len();
     let mut out: Vec<Rec> = Vec::with_capacity(SLOTS);
     let mut full = false;
     let mut k = 0;
@@ -889,10 +873,8 @@ fn present(b: &Block, q: [f64; 2], p: &HeightRules, keep: [u32; 2], items: &Item
             z: (z + fb * zf) / (sa_w + fb),
             d: core_d,
             feather,
-            ret: ln.ret,
             rail: ln.rail,
             water: ln.water,
-            rel: [0.0; SLOTS],
         });
     }
     // The order of the painter: class rank (rails first), then the global key. Past `SLOTS` records
@@ -906,56 +888,7 @@ fn present(b: &Block, q: [f64; 2], p: &HeightRules, keep: [u32; 2], items: &Item
         let Some(k) = out.iter().rposition(|r| !keep.contains(&r.line)) else { break };
         out.remove(k);
     }
-    // A point's fan relates its two arms' ways near it, past its pair's corner round; a round of the paved
-    // outline does not, as no graph point joins its ways, and two legs of one way relate by their heights only.
-    let mut pairs: Vec<(u32, u32, f64)> = Vec::new();
-    let extras = b.w[8] as usize;
-    for &item in &ds[..nd] {
-        let cand = &b.w[b.w[4] as usize + CAND * (item & 0xffff) as usize..][..CAND];
-        let e = &b.w[extras + cand[5] as usize + DISC * (item >> 16) as usize..][..DISC];
-        let c = [f64::from(e[5] as i32), f64::from(e[6] as i32)];
-        let (l0, l1) = (e[3], e[4]);
-        let past = norm(sub(q, c)) * b.mpu - f32w(e[7]) * b.mpu;
-        if cand[0] != FILL && l0 != u32::MAX && l1 != u32::MAX && b.way(l0) != b.way(l1) {
-            pairs.push((l0, l1, past));
-        }
-    }
-    // A fan relates its two arms out to the greater feather past its circle. Two lines that each meet
-    // a third at a corner near q are related through it as far as that third line's own feather
-    // reaches past both corners: the arms of two junctions on a short link meet. Both fade over
-    // `via_fade_m` before the feather.
-    let n = out.len();
-    let mut past = [[f64::INFINITY; SLOTS]; SLOTS];
-    for &(l0, l1, d) in &pairs {
-        let (Some(i), Some(j)) = (out.iter().position(|r| r.line == l0), out.iter().position(|r| r.line == l1)) else {
-            continue;
-        };
-        past[i][j] = past[i][j].min(d);
-        past[j][i] = past[i][j];
-    }
-    for i in 0..n {
-        for j in 0..n {
-            if i == j {
-                continue;
-            }
-            let fade = |past: f64, feather: f64| phi((past - feather + p.via_fade_m) / p.via_fade_m);
-            let mut w = fade(past[i][j], out[i].feather.max(out[j].feather));
-            // Through a third line only as far as it is present: it leaves the records a feather
-            // from its core, so the relation goes with its presence.
-            for (k, via) in out.iter().enumerate() {
-                if k != i && k != j {
-                    w = w.max(fade(past[i][k].max(past[k][j]), via.feather) * fade(via.d, via.feather));
-                }
-            }
-            out[i].rel[j] = w;
-        }
-    }
     Present { recs: out, full }
-}
-
-/// The paved field for host o (an index into `recs`).
-fn paved(recs: &[Rec], o: usize, p: &HeightRules) -> f64 {
-    paved_as(recs, o, 0, recs[o].water, p)
 }
 
 /// The rise from which two lines step instead of blending: the one that the lesser line's return
@@ -964,88 +897,29 @@ pub fn step_limit(ret: f64, feather: f64, p: &HeightRules) -> f64 {
     ret * feather / p.blend_steep
 }
 
-/// The agreement of records i and j: a fan relates them, the face relates them as arms (a bit per
-/// record in `arms`), or the rise between them is one that the lesser one's return grade climbs over
-/// the greater one's feather. A return grade of 0 (water's) climbs no rise.
-fn agree(recs: &[Rec], i: usize, j: usize, arms: u32, p: &HeightRules) -> f64 {
-    let (upper, lower) = if i < j { (&recs[i], &recs[j]) } else { (&recs[j], &recs[i]) };
-    let wall = step_limit(lower.ret, upper.feather, p);
-    let ok = wall / 2.0;
-    let dz = (recs[i].z - recs[j].z).abs();
-    let face = f64::from(u8::from((arms >> i) & (arms >> j) & 1 != 0));
-    let rise = if wall > 0.0 { phi((dz - ok) / (wall - ok)) } else { 0.0 };
-    rise.max(recs[i].rel[j]).max(face)
-}
-
-/// The paved field for host o (`usize::MAX` for none: a blend face). Each other record weighs as far
-/// as it agrees with the host, so a face takes no part of a way it disagrees with and two disagreeing
-/// ways meet in a step where the host changes: on a face edge. `arms`: a bit per record that the face
-/// relates to every other such record (a junction's arms in its region). The painter reads only the
-/// records of its kind (`water`, the host's), as if no other were present: water meets a way only in
-/// the slopes.
-fn paved_as(recs: &[Rec], o: usize, arms: u32, water: bool, p: &HeightRules) -> f64 {
-    let n = recs.len();
-    let mut beta = [0.0; SLOTS];
-    for (b, r) in beta.iter_mut().zip(recs) {
-        *b = phi(r.d / r.feather);
-    }
-    let agree = |i: usize, j: usize| agree(recs, i, j, arms, p);
-    // Among them, a greater record i rules a lesser j as far as it is present: fully inside its core,
-    // so a host's core is exact, and by (1 − β) toward it, so the weight goes to 0 at that core's edge
-    // with no step. The host is ruled only as far as they agree and keeps its share (1 − c) there:
-    // disagreeing ways meet in a step where the host changes, on a face edge. A lesser record keeps a
-    // greater one off its ground as far as they disagree, but the host is never kept off. A blend face's
-    // arms are its hosts, and another record weighs as far as it agrees with an arm present: no line that the
-    // face does not relate (another leg of an arm's way, a way beside it at another level) gives it its height, and
-    // where two disagreeing lines' cores overlap the face keeps a height of its own.
-    let (mut sw, mut swz) = (0.0, 0.0);
-    let kind = |k: usize| recs[k].water == water;
-    let arm = |k: usize| o >= n && arms >> k & 1 != 0;
-    let related = |j: usize| (0..n).filter(|&k| arm(k)).map(|k| beta[k] * agree(k, j)).fold(0.0, f64::max);
-    for j in (0..n).filter(|&j| kind(j)) {
-        let host = j == o || arm(j);
-        let mut w = match (host, o < n) {
-            (false, true) => beta[j] * agree(o, j),
-            (false, false) if arms != 0 => beta[j] * related(j),
-            _ => beta[j],
-        };
-        for (i, &bi) in beta[..n].iter().enumerate().filter(|&(i, _)| kind(i)) {
-            if i < j {
-                w *= if host { 1.0 - bi * agree(i, j) } else { 1.0 - bi };
-            } else if i > j && !host {
-                // The host is never kept off, so its face always has a height of its own.
-                w *= 1.0 - bi * (1.0 - agree(i, j));
-            }
-        }
-        sw += w;
-        swz += w * recs[j].z;
+/// The field of a blend face: its arms (a bit per record in `arms`) of its kind (`water`), in the painter's order. A
+/// greater arm rules a lesser one as far as it is present: fully inside its core, so an arm's core is exact, and by
+/// (1 − β) toward it, so the weight goes to 0 at that core's edge with no step. No other line weighs: the face relates
+/// only its arms. With no arm present, the nearest arm's own surface, else the nearest record's.
+fn painter(recs: &[Rec], arms: u32, water: bool) -> f64 {
+    let arm = |k: usize| arms >> k & 1 != 0 && recs[k].water == water;
+    let (mut sw, mut swz, mut free) = (0.0, 0.0, 1.0);
+    for r in recs.iter().enumerate().filter(|&(j, _)| arm(j)).map(|(_, r)| r) {
+        let beta = phi(r.d / r.feather);
+        sw += free * beta;
+        swz += free * beta * r.z;
+        free *= 1.0 - beta;
     }
     if sw > 0.0 {
-        swz / sw
-    } else if o < n {
-        recs[o].z
-    } else {
-        // No host and every record ruled out: the nearest arm's own surface, else the nearest record's.
-        let nearest = |of: &dyn Fn(usize) -> bool| {
-            (0..n).filter(|&k| kind(k) && of(k)).min_by(|&a, &c| recs[a].d.total_cmp(&recs[c].d))
-        };
-        nearest(&arm).or_else(|| nearest(&|_| true)).map_or(f64::NAN, |k| recs[k].z)
+        return swz / sw;
     }
+    let nearest = |of: &dyn Fn(usize) -> bool| {
+        (0..recs.len()).filter(|&k| recs[k].water == water && of(k)).min_by(|&a, &c| recs[a].d.total_cmp(&recs[c].d))
+    };
+    nearest(&arm).or_else(|| nearest(&|_| true)).map_or(f64::NAN, |k| recs[k].z)
 }
 
-/// A cone's rise over metres d past the outline at slope s: rounded over the first `round_m`, so the
-/// slope meets the paved field with no crease and a boundary a few centimetres off the true arc meets
-/// it with no step.
-fn cone(s: f64, d: f64, p: &HeightRules) -> f64 {
-    let a = p.round_m;
-    if d < a {
-        s * d * d / (2.0 * a)
-    } else {
-        s * (d - a / 2.0)
-    }
-}
-
-/// The metres past the outline where a cone of slope s rises by `rise` (the inverse of `cone`): where
+/// The metres past the outline where a cone of slope s rises by `rise`: where
 /// a bank's cut reaches its rise on level ground, the bank top.
 pub(crate) fn cone_reach(s: f64, rise: f64, p: &HeightRules) -> f64 {
     let a = p.round_m;
@@ -1059,23 +933,20 @@ pub(crate) fn cone_reach(s: f64, rise: f64, p: &HeightRules) -> f64 {
 }
 
 /// The no-room rule of a cone of slope s from a point of the outline that stands `need` above (a fill) or
-/// below (a cut) the plain terrain where the cone should meet it (NaN unknown): a cone that at its own
-/// slope does not meet the terrain where it starts to let go steepens up to the greatest slope `max`; the
-/// rest is a wall, up to `wall` high. Past that the face steepens on, as steep as the need asks: with no
-/// cap, it meets a cliff inside the run and the release has nothing left to take. A cone that starts
-/// `crest` metres past its edge has that much less run. The slope and the wall, both continuous in the
-/// need, so a need that runs on continuously along the outline gives a slope and a wall top with no step.
+/// below (a cut) the terrain at the start of release (NaN unknown). A wall takes the rise past the
+/// class limit up to its cap. Both slope and wall height vary continuously along the outline.
 fn fit(s: f64, max: f64, need: f64, wall: f64, p: &HeightRules, reach: f64, crest: f64) -> (f64, f64) {
-    let run = (run(reach, p) - crest).max(1e-3);
+    let run = (reach * (1.0 - p.fade_share) - crest).max(1e-3);
     let (s, max) = (s.min(p.face_max), max.min(p.face_max));
     if need.is_nan() {
         return (s, 0.0);
     }
-    let mut s = if need <= s * run { s } else { (need / run).min(max.max(s)) };
-    if need - s * run > wall {
-        s = (need - wall) / run;
-    }
-    (s, (need - s * run).clamp(0.0, wall))
+    // Size a wall with room for the steepest rounded face. The envelope rounds just
+    // the nominal slope, so the rest of the rise has the full run.
+    let half = 0.5 * p.round_m;
+    let limit = max.max(s);
+    let wall = (need - limit * (run - half)).clamp(0.0, wall);
+    (s.max((need - wall + s * half) / run), wall)
 }
 
 /// A value of an outline edge's ends at share f of it: linear between them, so two edges that share an end
@@ -1092,11 +963,6 @@ fn at_share(v: [f64; 2], f: f64) -> f64 {
 /// The fill's need at share f of an outline edge: the paved height less the terrain where its cones let go.
 fn need_at(e: &Edge, f: f64) -> f64 {
     at_share([e.h[0] - e.t[0], e.h[1] - e.t[1]], f)
-}
-
-/// The metres over which a cone from its round foot should meet the terrain: up to where it lets go.
-fn run(reach: f64, p: &HeightRules) -> f64 {
-    (reach * (1.0 - p.fade_share) - p.round_m / 2.0).max(1e-3)
 }
 
 /// The toe and crest round's width in height for a cone pair of slopes sf (fill) and sc (cut) over
@@ -1156,6 +1022,7 @@ struct Edge {
     t: [f64; 2],
     grade: [f64; 2],
     turn: [f64; 2],
+    blend: bool,
 }
 
 impl Block<'_> {
@@ -1174,6 +1041,7 @@ impl Block<'_> {
             h: [f32w(w[4]), f32w(w[5])],
             t: [f32w(w[6]), f32w(w[7])],
             grade: [grade(w[3] >> 16), grade(w[8])],
+            blend: w[9] >> 16 != 0,
             turn: [turn(w[9]), turn(w[8] >> 16)],
         }
     }
@@ -1234,11 +1102,14 @@ fn edge_cone(
     }
 }
 
-/// How much the round of a cone of slope s at its foot (`cone`) holds it back at d metres from its
+/// How much the round of a cone of slope s at its foot holds it back at d metres from its
 /// outline. A line's envelope takes it once, at its nearest edge: a round in each edge's cone would let
 /// a neighbour edge up or down the outline's grade pass the foot's own height there.
-fn round_back(s: f64, d: f64, p: &HeightRules) -> f64 {
-    s * d - cone(s, d, p)
+fn round_back(s: f64, d: f64, radius: f64) -> f64 {
+    if d >= radius {
+        return s * radius * 0.5;
+    }
+    s * d * (1.0 - 0.5 * d / radius)
 }
 
 /// An outline edge's cone reaches this many frame units past its line into its paved face before it
@@ -1279,10 +1150,13 @@ fn groups(b: &Block, q: [f64; 2], p: &HeightRules) -> (Vec<Group>, bool) {
     let close = |at: Option<(Line, Group)>, out: &mut Vec<Group>| {
         let Some((ln, mut g)) = at.filter(|(_, g)| g.d.is_finite()) else { return };
         g.fade = release(g.d, ln.reach, p).0;
-        g.plain += round_back(ln.fill, g.d, p);
-        g.fill += round_back(ln.fill, (g.d - ln.crest).max(0.0), p);
-        g.cut -= round_back(ln.cut, g.d, p);
-        g.steep -= round_back(ln.steepest_cut(p), g.d, p);
+        g.plain += round_back(ln.fill, g.d, p.round_m);
+        g.fill += round_back(ln.fill, (g.d - ln.crest).max(0.0), p.round_m);
+        g.cut -= round_back(ln.cut, g.d, p.round_m);
+        // Without a wall the upper bound starts at the rim. Rounding it beyond the
+        // rim tolerance clips the neighbouring fill in a narrow gap.
+        let radius = if ln.wall { p.round_m } else { SIDE_UNITS * b.mpu };
+        g.steep -= round_back(ln.steepest_cut(p), g.d, radius);
         out.push(g);
     };
     for k in outline_items(b, q) {
@@ -1359,9 +1233,10 @@ fn groups(b: &Block, q: [f64; 2], p: &HeightRules) -> (Vec<Group>, bool) {
         g.fill = g.fill.max(fill - relax - inside);
         g.plain = g.plain.max(plain - relax - inside);
         g.cut = g.cut.min(cut + relax + inside);
-        // The highest cut toward the budget: a wall class's wall up to `wall_max_m` at its edge, then for
-        // every class a face at its steepest cut from the wall's top (from the edge where it has none).
-        let (steep, rise) = (ln.steepest_cut(p), ln.wall_max(p));
+        // The upper bound must reach the terrain before release so it cannot clip another bank.
+        // On shared pavement the arms must not raise a wall across the junction round.
+        let steep = ln.steepest_cut(p);
+        let rise = if e.blend { 0.0 } else { ln.wall_max(p) };
         let (ss, _) = fit(steep, steep, -need - rise, 0.0, p, ln.reach, 0.0);
         let cut = cone(rise, ss, -1.0, 0.0);
         g.steep = g.steep.min(cut + relax + inside);
@@ -1430,7 +1305,16 @@ fn slope(b: &Block, q: [f64; 2], t: f64, p: &HeightRules) -> (f64, Cause) {
     for k in 0..groups.len() {
         let (_, cut, steep, d) = at[k];
         let counted = || (0..groups.len()).filter(|&j| counts(&groups, j, k));
-        let (budget, held) = soft_top(&at, counted(), p);
+        let (mut budget, mut held) = soft_top(&at, counted(), p);
+        // At a confluence the neighbouring stream can hold this bank up to its
+        // waterline. Its dyke must never raise the other stream.
+        if groups[k].water {
+            for (j, g) in groups.iter().enumerate() {
+                if j != k && g.water && g.plain > budget {
+                    (budget, held) = (g.plain, Some(j));
+                }
+            }
+        }
         // Another line's rail bed counts with its fill less its wall cap: up to a wall high it gives the line no
         // wall, a higher one lifts its cut by the rest, on which the line stands as on its own wall. The rail
         // bed's own step stays the step of the line's cut.
@@ -1467,16 +1351,16 @@ fn slope(b: &Block, q: [f64; 2], t: f64, p: &HeightRules) -> (f64, Cause) {
             (hi, hi_by) = side;
         }
     }
-    // The round lifts the ground by up to a quarter of its width, so it narrows to 0 at the band's
-    // outer edge, over all of `MARGIN_M` (past which `slope_edge` is a bound, not a distance): a
-    // round that narrows over less drops its lift in a crease, and one that stays wide leaves a lip
-    // for the band fade.
+    // Taper the ground and its toe together over the outer half of the band.
+    // The sum of the distances to the two rims estimates its local width.
+    // Beyond MARGIN_M the outer edge is only a bound.
     let edge = slope_edge(b, q);
-    let toe = toe * smoothstep(edge / MARGIN_M);
+    let nearest = groups.iter().map(|g| g.d).fold(MARGIN_M, f64::min);
+    let fade = (0.5 * (edge + nearest)).min(MARGIN_M).max(p.band_fade_m);
+    let weight = smoothstep(edge / fade);
+    let toe = toe * weight;
     let g = smin(hi, smax(t, lo, toe), toe);
-    // The slope band's outer edge is the terrain's: the ground meets it there whatever the band's
-    // shape (corner rings, square ends at a structure).
-    let g = t + smoothstep(edge / p.band_fade_m) * (g - t);
+    let g = t + weight * (g - t);
     // The line that holds the ground is the bound that min(hi, max(t, lo)) takes before the rounds: a
     // round moves the ground toward the terrain by a few centimetres where the bounds nearly meet, and
     // must not move the cause with it. Ground that stands above the least cut stands on that cut's bank.
@@ -1781,12 +1665,13 @@ fn step(b: &Block, q: [f64; 2], recs: &[Rec], sides: &[(Height, Cause); 2], p: &
             }
         }
     }
-    // Two paved sides of the two kinds (water and a way): no painter relates them, so any step.
+    // Two paved sides of two lines that no face relates: of the two kinds (water and a way), any step; else a step
+    // within the rise between their lines.
     let [(ha, ca), (hb, cb)] = sides;
     if let (Kind::Paved, Kind::Paved) = (ha.kind, hb.kind) {
         for (i, j) in ca.hosts(recs).flat_map(|i| cb.hosts(recs).map(move |j| (i, j))) {
             let apart = recs[i].water != recs[j].water;
-            if i != j && agree(recs, i, j, 0, p) < 1.0 && (apart || within(ha.h - hb.h, recs[i].z - recs[j].z)) {
+            if i != j && (apart || within(ha.h - hb.h, recs[i].z - recs[j].z)) {
                 return Step::Unrelated;
             }
         }
@@ -1809,18 +1694,17 @@ fn step(b: &Block, q: [f64; 2], recs: &[Rec], sides: &[(Height, Cause); 2], p: &
 /// the same, and the fixture check `slots_full` shows that no point has more.
 pub const REGIONS: usize = 3;
 
-/// A fading face at q: a blend face (a junction's region or shoulder band, a joint's face, a platform) or a slab (the
-/// kerb rule), with its own surface `own` (the painter that relates its arms; a slab's host's field), and near each of
-/// its edges toward another paved face a fade to that face. Every face of one field (`field`: a junction's faces) reads
-/// the edges of all of them and skips the edges between two of them, so they meet with no step on their shared edges
-/// and at the seam corners. A host's face beyond gives its host's painter,
-/// which is that face's height. Another fading face gives the painter that relates both faces' arms, the same from both
-/// sides.
+/// A fading face at q: a blend face (a junction's region or shoulder band, a joint's face, a beside face, a level
+/// crossing) or a slab (the kerb rule), with its own surface `own` (the painter that relates its arms; a slab's host's
+/// field), and near each of its edges toward another paved face a fade to that face. Every face of one field (`field`:
+/// a junction's faces) reads the edges of all of them and skips the edges between two of them, so they meet with no
+/// step on their shared edges and at the seam corners. The owner face beyond of one of its arms gives that arm's
+/// surface. A slab follows the adjacent pavement even when it belongs to another line. Another fading face
+/// gives the field of both faces' arms, the same from both sides.
 /// Toward a slope or the terrain the face keeps its own surface: the slope starts at its outline from it. Per group of
 /// edges, D its least distance, s = smoothstep(D / `region_fade_m`) and ω = σ (1 − s) / s; the height is
-/// (own + Σ ω V) / (1 + Σ ω). So it is V on the edge, with V's slope there, and `own` from `region_fade_m` on. σ is a
-/// host's presence times the face's agreement with it (a line that disagrees with every arm keeps its step on the
-/// edge), else 1. The distances are read up to `region_fade_m`
+/// (own + Σ ω V) / (1 + Σ ω). So it is V on the edge, with V's slope there, and `own` from `region_fade_m` on. σ is an
+/// arm's presence times the most present arm's, else 1. The distances are read up to `region_fade_m`
 /// only, where two cells give the same bits (the records' border check holds it). `water`: the face's kind, its
 /// material line's.
 fn region(
@@ -1869,12 +1753,14 @@ fn region(
     }
     // Each group's distance, σ and target, in the painter's order: the hosts, then the regions.
     let mut groups: Vec<(f64, f64, f64)> = Vec::with_capacity(n + REGIONS);
-    for g in (0..n).filter(|&g| dist[g] < p.region_fade_m) {
-        let agreed = (0..n).filter(|&k| arm(k)).map(|k| beta(k) * agree(recs, k, g, arms, p)).fold(0.0, f64::max);
-        groups.push((dist[g], beta(g) * agreed, paved(recs, g, p)));
+    let present = (0..n).filter(|&k| arm(k)).map(beta).fold(0.0, f64::max);
+    // The slab takes its rise from the pavement at its edge, even where another road owns it.
+    let slab = label_words(b.w, label)[0] >> 24 == 4;
+    for g in (0..n).filter(|&g| dist[g] < p.region_fade_m && (arm(g) || (slab && !recs[g].water))) {
+        groups.push((dist[g], beta(g) * present, recs[g].z));
     }
     let mut regions: Vec<(f64, f64, f64)> = (beyond.iter().filter(|g| g.0 != u32::MAX))
-        .map(|&(other, d)| (d, 1.0, paved_as(recs, usize::MAX, arms | arms_of(b.w, recs, other), water, p)))
+        .map(|&(other, d)| (d, 1.0, painter(recs, arms | arms_of(b.w, recs, other), water)))
         .collect();
     regions.sort_by(|a, c| a.0.total_cmp(&c.0).then(a.2.total_cmp(&c.2)));
     groups.extend(regions);
@@ -1891,13 +1777,15 @@ fn region(
 }
 
 /// The field of a fading face: the blend faces of one owner and material line share theirs (a junction's region and
-/// bands, a joint's face on one leg, a platform), a slab is its own (no kind and its label).
-fn field(words: &[u32], id: u32) -> (u32, u32, u32) {
+/// bands, a joint's face on one leg), and a beside face's is that of its two lines; a slab is its own (no
+/// kind and its label).
+fn field(words: &[u32], id: u32) -> [u32; 4] {
     let l = label_words(words, id);
+    let beside = l[0] & 0xff == Surface::Carriageway as u32;
     if l[0] >> 24 == 3 {
-        ((l[0] >> 8) & 0xff, l[1], l[2])
+        [(l[0] >> 8) & 0xff, l[1], l[2], if beside { l[3] } else { u32::MAX }]
     } else {
-        (u32::MAX, id, u32::MAX)
+        [u32::MAX, id, u32::MAX, u32::MAX]
     }
 }
 
@@ -1905,7 +1793,7 @@ fn field(words: &[u32], id: u32) -> (u32, u32, u32) {
 /// of q: then the farthest are left out.
 fn regions_full(w: &[u32], q: [f64; 2], label: u32, p: &HeightRules) -> bool {
     let mpu = Block::at(w, q).mpu;
-    let mut seen: Vec<(u32, u32, u32)> = Vec::new();
+    let mut seen: Vec<[u32; 4]> = Vec::new();
     for e in super::records::blend_edges(w, q).filter(|e| field(w, e.region) == field(w, label)) {
         let v = |p: [i32; 2]| [f64::from(p[0]), f64::from(p[1])];
         let other = e.other.filter(|&o| field(w, o) != field(w, label)).unwrap_or(u32::MAX);
@@ -1983,12 +1871,12 @@ fn by_label(
     let host = host(recs, lw(2));
     let water = b.water(lw(2));
     if rule == 3 && recs.iter().any(|r| r.water == water) {
-        // A blend face (a junction's region or shoulder band, a joint's face, a platform) has no host: every record of
-        // its kind present takes part by the painter's priorities, and the face relates its arms, so they meet in it
-        // whichever lies nearest. With no record of its kind it is a host missing: the plain terrain.
+        // A blend face (a junction's region or shoulder band, a joint's face, a beside face, a level crossing) has no
+        // host: its arms of its kind present take part by the painter's priorities, and the face relates them, so they
+        // meet in it whichever lies nearest. With no record of its kind it is a host missing: the plain terrain.
         let id = label.unwrap_or(u32::MAX);
         let arms = arms_of(words, recs, id);
-        let h = region(b, q, recs, (id, arms, paved_as(recs, usize::MAX, arms, water, p)), items.blend, water, p);
+        let h = region(b, q, recs, (id, arms, painter(recs, arms, water)), items.blend, water, p);
         return (height(h, Kind::Paved, host.map(|o| recs[o].line)), Cause { arms, ..NO_CAUSE });
     }
     match host {
@@ -1997,10 +1885,10 @@ fn by_label(
             let h = if rule == 4 {
                 // A slab: its host's field, faded to the paved faces beside it as theirs is, and the kerb's rise.
                 let id = label.unwrap_or(u32::MAX);
-                let own = (id, arms_of(words, recs, id), paved(recs, o, p));
+                let own = (id, arms_of(words, recs, id), recs[o].z);
                 region(b, q, recs, own, items.blend, water, p) + kerb::rise(b, q, line)
             } else {
-                paved(recs, o, p)
+                recs[o].z
             };
             (height(h, Kind::Paved, Some(line)), Cause { by: Some(line), ..NO_CAUSE })
         }

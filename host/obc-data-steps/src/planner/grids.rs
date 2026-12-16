@@ -89,6 +89,7 @@ pub(super) fn finish(
         })
         .collect::<Vec<_>>();
     steps.extend(grids);
+    super::relief::append(steps, bounds, areas);
     for kind in ["routing", "assets", "model", "search/pois", "search/addresses"] {
         let source = steps.iter_mut().find(|step| step.name == format!("planner/{kind}")).unwrap();
         source.client = Client::None;
