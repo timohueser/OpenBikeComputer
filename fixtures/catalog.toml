@@ -5,9 +5,9 @@ base_url = "https://fixtures.openbikecomputer.com/v1/"
 # pin one immutable revision; changing bytes means changing all three values.
 [packages.sim-grimsel]
 summary = "Full Grimsel simulator map, terrain, routes, and tracks"
-archive = "packages/a136bc0842640731cbd87fed5317464bcf4d53e245eed8958156f12b36ad5459.tar.gz"
-sha256 = "a136bc0842640731cbd87fed5317464bcf4d53e245eed8958156f12b36ad5459"
-bytes = 4198457
+archive = "packages/10011618372d538e759d74fd77fe87fba25a84a29cf8263a34142e53589decc2.tar.gz"
+sha256 = "10011618372d538e759d74fd77fe87fba25a84a29cf8263a34142e53589decc2"
+bytes = 4198669
 provenance = "OBCM v20, upgraded from the v19 map by its version byte alone, so it carries no one-way rules or bike-blocking barriers. Light and authored Dusk styles. Pinned assistant-osm Switzerland snapshot 2026-09-13; unchanged Copernicus GLO-30 terrain. The recorded climb is cleaned by fixtures/clean_track.py, and its OBCR v5 route is converted from it. Schema 2 multilingual Swiss landmarks and separate bounded peak articles with original Sources. Canonical fixture bbox, and 19 settlement records. Exact source, producer and output identities: sources/ride-assistant/grimsel-v20.json."
 license = "ODbL-1.0 (map); Copernicus data terms (terrain); GPL-3.0-only (authored routes/tracks); CC-BY-SA and source-specific media licenses (landmarks, embedded credits)"
 tracked_sources = { "tracks/grimsel-climb.gpx" = "sources/sim-grimsel/tracks/grimsel-climb.gpx", "routes/grimsel-climb.obcr" = "sources/sim-grimsel/routes/grimsel-climb.obcr", "routes/TP1.OBT" = "sources/sim-grimsel/routes/TP1.OBT" }

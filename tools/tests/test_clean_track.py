@@ -50,6 +50,14 @@ class CleanTrackTests(unittest.TestCase):
         times = [p[2] - s for p, s in zip(kept, shift)]
         self.assertEqual(times, sorted(set(times)))
 
+    def test_a_side_road_beside_the_road_is_cut_where_it_turns_off(self):
+        # At the end of the road the trip turns back west 15 m beside it, and returns 3 m from that.
+        side = [(114, -9)] + straight(108, 60, -15) + straight(60, 108, -12) + [(114, -6)]
+        points = track(straight(0, 120) + side + straight(120, 240))
+        keep, _, notes = clean_track.clean(points)
+        self.assertEqual(len(notes), 1)
+        self.assertGreater(min((points[k][0] - LAT) * M_PER_DEG_LAT for k in keep), -1)
+
     def test_a_return_far_from_where_it_left_stays_whole(self):
         points = track(out_and_back(gap=40))
         keep, shift, notes = clean_track.clean(points)

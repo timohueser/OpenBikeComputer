@@ -5,8 +5,10 @@
 - A stop is a run of fixes that stays within a few metres and turns back on itself while the
   receiver wanders. Its middle fix stays, at its own time.
 - An excursion is a stretch that turns back and returns to where it left, heading the same way:
-  an out-and-back. One straight step at the pace before it bridges it, and the fixes after it move
-  earlier by the time saved. A hairpin is neither, because its legs head opposite ways.
+  an out-and-back. It is cut where its way out comes closest to its way back, so a side road that
+  runs beside the road is cut where it turns off. One straight step at the pace before it bridges
+  it, and the fixes after it move earlier by the time saved. A hairpin is neither, because its legs
+  head opposite ways.
 
 Kept fixes keep their text, so the diff shows only what changed. A second run changes nothing.
 
@@ -89,12 +91,12 @@ def stop_end(points, a: int) -> int | None:
     return b if reversal.seen and b - a >= 2 else None
 
 
-def excursion_end(points, i: int) -> int | None:
-    """The fix at which the farthest excursion that leaves `i` returns."""
+def returns(points, i: int) -> list[int]:
+    """The fixes at which an excursion that leaves `i` returns."""
     arriving = heading(points, i, -1)
     if arriving is None:
-        return None
-    reversal, best = Reversal(), None
+        return []
+    reversal, found = Reversal(), []
     for j in range(i + 1, len(points)):
         if points[j][2] - points[i][2] > WINDOW_S:
             break
@@ -102,8 +104,24 @@ def excursion_end(points, i: int) -> int | None:
             continue
         leaving = heading(points, j, 1)
         if leaving is not None and turn_deg(arriving, leaving) <= HEADING_DEG:
-            best = j
-    return best
+            found.append(j)
+    return found
+
+
+def excursion(points, i: int) -> tuple[int, int] | None:
+    """The fix an excursion that starts at `i` leaves from, and the farthest fix it returns at.
+
+    It leaves from the fix in its leaving run that comes closest to a return: the run is `i` and the
+    fixes after it that start an excursion too, up to the last return of `i`.
+    """
+    ends = returns(points, i)
+    if not ends:
+        return None
+    best, k = (min(distance_m(points[i], points[j]) for j in ends), i, ends[-1]), i + 1
+    while k < ends[-1] and (back := returns(points, k)):
+        best = min(best, (min(distance_m(points[k], points[j]) for j in back), k, back[-1]))
+        k += 1
+    return best[1], best[2]
 
 
 def without_stops(points, ids: list[int]) -> list[int]:
@@ -127,11 +145,12 @@ def clean(points: list[tuple[float, float, float]]) -> tuple[list[int], list[flo
     pts = [points[k] for k in ids]
     keep, shift, notes, saved, i, km = [0], [0.0], [], 0.0, 0, 0.0
     while i < len(pts) - 1:
-        j = excursion_end(pts, i)
-        if j is None:
+        found = excursion(pts, i)
+        if found is None or found[0] > i:
             km += distance_m(pts[i], pts[i + 1]) / 1000
             i += 1
         else:
+            j = found[1]
             bridge = distance_m(pts[i], pts[j])
             path = sum(distance_m(pts[k], pts[k + 1]) for k in range(i, j))
             saved += pts[j][2] - pts[i][2] - max(1.0, round(bridge / speed_before(pts, i)))

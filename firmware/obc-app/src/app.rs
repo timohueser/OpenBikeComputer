@@ -5324,8 +5324,8 @@ mod tests {
     use obc_formats::io::SliceSource;
     use obc_route::RouteIndex;
 
-    /// The committed Grimsel fixture bytes: 3 climbs at 916-10908, 12294-14068 and
-    /// 14455-17791 m, about 18.0 km total.
+    /// The committed Grimsel fixture bytes: 3 climbs at 916-10986, 12290-14064 and
+    /// 14463-17840 m, about 18.0 km total.
     const GRIMSEL: &[u8] = include_bytes!("../../../fixtures/sources/sim-grimsel/routes/grimsel-climb.obcr");
 
     /// Parse the fixture into a `RouteIndex` the callers pair with a `SliceSource` over [`GRIMSEL`].
