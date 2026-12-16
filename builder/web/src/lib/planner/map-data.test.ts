@@ -113,6 +113,25 @@ describe('live catalogue', () => {
         expect(fetch.mock.calls.filter(([url]) => url === CATALOG)).toHaveLength(2);
     });
 
+    it('shares a catalogue check across missing map blocks and saves the plan before reloading', async () => {
+        const { fetch, reload, load } = await page([{ format: 2, active: release('a') }, { format: 2, active: release('b') }],
+            () => new Response(null, { status: 404 }));
+        await load();
+        const { beforeReload } = await import('./release');
+        const { releaseProtocol } = await import('./map-protocol');
+        let saved!: (ok: boolean) => void;
+        const save = vi.fn(() => new Promise<boolean>(resolve => { saved = resolve; }));
+        beforeReload(save);
+        const tile = (x: number) => releaseProtocol({ url: `release://tiles.test/releases/a/basemap.json/9/${x}/178` }, new AbortController());
+        const results = await Promise.all([tile(267), tile(268)]);
+        for (const result of results) expect(result.data).toHaveProperty('byteLength', 0);
+        await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+        expect(reload).not.toHaveBeenCalled();
+        expect(fetch.mock.calls.filter(([url]) => url === CATALOG)).toHaveLength(2);
+        saved(true);
+        await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    });
+
     it('loads the MapLibre objects of the release through the release fetch', async () => {
         const tilejson = { tilejson: '3.0.0' };
         const { fetch, load } = await page([{ format: 2, active: release('a') }], () => Response.json(tilejson));
