@@ -20,7 +20,7 @@ class Relief(unittest.TestCase):
 
         def tile(x, z):
             heights = relief.padded(read, z, x, 0)
-            data = gzip.decompress(lines.contours(heights[2:-2, 2:-2], z))
+            data = gzip.decompress(lines.contours(heights[1:-1, 1:-1], z))
             layer = list(mvt.fields(dict(mvt.fields(data))[3]))
             levels = [v if n == 5 else (v >> 1) ^ -(v & 1) for i, b in layer if i == 4 for n, v in mvt.fields(b)]
             return levels, dict(layer)[5], list(mvt.lines(data, "contours"))
@@ -29,41 +29,49 @@ class Relief(unittest.TestCase):
         self.assertEqual(tile(0, 11)[0], [-200, -100, 0, 100, 200])
         levels, width, left = tile(0, 12)
         _, _, right = tile(1, 12)
-        self.assertEqual(levels, sorted(set(range(-220, 300, 20)) | set(range(-200, 300, 50))))
+        self.assertEqual(levels, list(range(-220, 300, 20)))
         edge = [y for line in left for x, y in line if x == width]
         self.assertEqual(len(edge), len(levels))
         self.assertEqual(edge, [y for line in right for x, y in line if x == 0])
         self.assertTrue(all(min(x for x, _ in line) < 0 and max(x for x, _ in line) > width for line in left))
 
     def test_restore_detail_and_check_the_buffer_after_rounding(self):
-        paths = [np.array(points, float) for points in [
-            [(100, 100), (150, 104), (200, 100)], [(140, 100), (160, 100)],
-            [(-20, 200), (-20, 300)], [(-19, 200), (-19, 300)]]]
-        extent, protected = lines.protect(paths, np.array([20, 40, 20, 40]))
-        self.assertEqual(extent, 8192)
+        paths = [np.array(points, float) for points in [[(100, 100), (150, 104), (200, 100)], [(140, 100), (160, 100)]]]
+        protected = lines.protect(paths, np.array([20, 40]), 5)
         self.assertEqual(len(protected[0].coords), 3)
         self.assertTrue(protected[0].disjoint(protected[1]))
-        self.assertTrue(protected[2].disjoint(protected[3]))
+        buffer = [np.array([(-20.4, 200), (-20.4, 300)]), np.array([(-19.6, 200), (-19.6, 300)])]
+        with self.assertRaises(lines.ContourPrecisionError):
+            lines.protect(buffer, np.array([20, 40]), 5)
 
-    def test_cliff_crossings_match_at_both_precisions(self):
+    def test_keep_rings_open_and_lines_apart_from_themselves(self):
+        ring = np.array([(100, 400), (130, 403), (160, 400), (130, 397), (100, 400)], float)
+        hairpin = np.array([(100, 100), (150, 96), (200, 100), (200, 108), (150, 98), (100, 108)], float)
+        speck = np.array([(500.2, 500.2), (500.6, 500.4), (500.4, 500.0), (500.2, 500.2)])
+        protected = lines.protect([ring, hairpin, speck], np.array([20, 20, 20]), 5)
+        self.assertEqual(len(protected[0].coords), 5)
+        self.assertEqual(len(protected[1].coords), 6)
+        self.assertTrue(protected[1].is_simple)
+        self.assertTrue(protected[2].is_empty)
+
+    def test_cliff_crossings_match(self):
         def read(z, x, y):
             heights = np.zeros((512, 512), np.float32)
-            heights[255:] = np.clip(400 - (x * 512 + np.arange(512) - 512) / 2, 144, 400)
+            heights[255:] = np.clip(300 - (x * 512 + np.arange(512) - 512) / 2, 144, 300)
             return heights
 
         def crossings(x):
             heights = relief.padded(read, 12, x, 0)
-            data = gzip.decompress(lines.contours(heights[2:-2, 2:-2], 12))
-            extent = dict(mvt.fields(dict(mvt.fields(data))[3]))[5]
+            data = gzip.decompress(lines.contours(heights[1:-1, 1:-1], 12))
+            self.assertEqual(dict(mvt.fields(dict(mvt.fields(data))[3]))[5], 8192)
             def edge(at):
-                return [y * (8192 // extent) for line in mvt.lines(data, "contours") for u, y in line if u == at]
-            return extent, edge(0), edge(extent)
+                return [y for line in mvt.lines(data, "contours") for u, y in line if u == at]
+            return edge(0), edge(8192)
 
         left, middle, right = map(crossings, range(3))
-        self.assertEqual((left[0], middle[0], right[0]), (8192, 8192, 4096))
-        self.assertEqual(left[2], middle[1])
-        self.assertEqual(middle[2], right[1])
-        self.assertTrue(any(y % 2 for y in left[2]))
+        self.assertTrue(left[1])
+        self.assertEqual(left[1], middle[0])
+        self.assertEqual(middle[1], right[0])
 
     def test_unrepresentable_cliff_keeps_shade(self):
         heights = np.zeros((522, 522), np.float32)
@@ -84,7 +92,7 @@ class Relief(unittest.TestCase):
         self.assertTrue((shade[:, 0] == shade[:, -1]).all())
         self.assertGreater(shade.min(), 128)
         heights.fill(np.nan)
-        self.assertIsNone(lines.contours(heights[2:-2, 2:-2], 12))
+        self.assertIsNone(lines.contours(heights[1:-1, 1:-1], 12))
         self.assertEqual(Image.open(io.BytesIO(relief.shade(heights, 12, 2048))).getchannel("A").getextrema(), (0, 0))
 
     def test_detail_pack_uses_only_display_zooms_and_preserves_input(self):
