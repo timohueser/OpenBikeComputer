@@ -13,14 +13,14 @@ describe('planner config', () => {
     it('gives the planner map the basemap, assets, terrain and coverage of one release', async () => {
         const { mapStyle } = await import('./map-style');
         for (const theme of ['light', 'dark'] as const) {
-            const style = mapStyle(theme, testConfig, { dem: 'dem://tiles', contours: 'contours://tiles' });
+            const style = mapStyle(theme, testConfig, 'contours');
             expect(validateStyleMin(style)).toEqual([]);
             expect(style.sources.basemap).toHaveProperty('url', testConfig.basemap);
             expect((style.sources.basemap as { attribution: string }).attribution).toContain(testConfig.attribution);
             expect((style.sources.basemap as { attribution: string }).attribution).toContain(testConfig.landcover_attribution);
             expect(style.glyphs).toBe(testConfig.glyphs);
             expect(style.sprite).toBe(`${testConfig.sprites}/${theme}`);
-            for (const source of ['terrain', 'contours']) {
+            for (const source of ['shade', 'contours']) {
                 expect(style.sources[source]).toMatchObject({ bounds: testConfig.bounds, attribution: testConfig.terrain_attribution });
             }
         }
@@ -41,12 +41,12 @@ describe('planner config', () => {
 
     it('gives the basemap the hill shading, and the contour lines only when asked', async () => {
         const { basemapStyle } = await import('./map-style');
-        const shaded = basemapStyle('light', testConfig, { dem: 'dem://tiles' });
-        const contoured = basemapStyle('light', testConfig, { dem: 'dem://tiles', contours: 'contours://tiles' });
+        const shaded = basemapStyle('light', testConfig, 'shade');
+        const contoured = basemapStyle('light', testConfig, 'contours');
         for (const style of [shaded, contoured]) expect(validateStyleMin(style)).toEqual([]);
-        expect(Object.keys(shaded.sources)).toEqual(['basemap', 'terrain']);
+        expect(Object.keys(shaded.sources)).toEqual(['basemap', 'shade']);
         // A page map shows the long credit of the terrain behind its own button, not in the line of the base map.
-        expect(contoured.sources.terrain).not.toHaveProperty('attribution');
+        expect(contoured.sources.shade).not.toHaveProperty('attribution');
         expect(shaded.layers.filter(layer => 'source' in layer && layer.source !== 'basemap').map(layer => layer.id)).toEqual(['relief']);
         expect(contoured.layers.filter(layer => 'source' in layer && layer.source !== 'basemap').map(layer => layer.id)).toEqual(['relief', 'contour-lines', 'contour-labels']);
     });

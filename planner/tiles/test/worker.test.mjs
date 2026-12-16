@@ -240,10 +240,11 @@ test('gzip tile bytes and runtime encoding survive the edge cache for every tile
   const cached = new Map();
   const cache = { async match(key) { return cached.get(key.url)?.clone(); }, async put(key, value) { cached.set(key.url, value); } };
   const env = { BUCKET: bucket(new Map(grid(prefix, { snow: archive(0), basemap: archive(1), terrain: archive(4),
-    places: archive(1, {}, 1) }))) };
+    shade: archive(4), contours: archive(1), places: archive(1, {}, 1) }))) };
   const pending = [], ctx = { waitUntil(promise) { pending.push(promise); } };
   try {
-    for (const [name, type] of [['snow', 'application/octet-stream'], ['basemap', 'application/x-protobuf'], ['terrain', 'image/webp']]) {
+    for (const [name, type] of [['snow', 'application/octet-stream'], ['basemap', 'application/x-protobuf'], ['terrain', 'image/webp'],
+      ['shade', 'image/webp'], ['contours', 'application/x-protobuf']]) {
       const request = method => new Request(`https://tiles.example/releases/${id}/${name}/0/0/0`,
         { method, headers: { 'Accept-Encoding': 'gzip' } });
       const tile = await worker.fetch(request('GET'), env, ctx, cache);

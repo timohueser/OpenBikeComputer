@@ -107,8 +107,8 @@ def vector_reader():
     try:
         if process.stdout.readline().strip() != 'ready':
             raise ValueError(process.stderr.read().strip() or 'Prepared MVT reader failed')
-        def read(data):
-            process.stdin.write(json.dumps(base64.b64encode(data).decode()) + '\n')
+        def read(data, kind):
+            process.stdin.write(json.dumps([kind, base64.b64encode(data).decode()]) + '\n')
             process.stdin.flush()
             if process.stdout.readline().strip() != 'ok':
                 raise ValueError(process.stderr.read().strip() or 'Prepared MVT reader failed')
@@ -146,10 +146,14 @@ def archive(path, kind, vector=None):
         index.check_pack_format(kind, metadata)
         colour = kind.startswith('trailview-colour-q')
         expected = (TileType.UNKNOWN if kind in {'snow-seasons', 'climate', 'trailview-features', 'trailview-stamps'} or colour
-                    else TileType.WEBP if kind in {'terrain', 'snow', 'snow-levels'} or kind.startswith('trailview-')
+                    else TileType.WEBP if kind in {'terrain', 'shade', 'snow', 'snow-levels'} or kind.startswith('trailview-')
                     else TileType.MVT)
         if header['tile_type'] != expected:
             raise ValueError(f'Unexpected {kind} tile format')
+        if kind in runtime.RELIEF:
+            compression = Compression.NONE if kind == 'shade' else Compression.GZIP
+            if header['tile_compression'] != compression or not 10 <= header['min_zoom'] <= header['max_zoom'] <= 12:
+                raise ValueError('Unexpected relief zoom or compression')
         if expected == TileType.MVT and vector is None:
             with vector_reader() as vector:
                 return archive(path, kind, vector)
@@ -167,12 +171,14 @@ def archive(path, kind, vector=None):
                 data = gzip.decompress(data)
             elif header['tile_compression'] != Compression.NONE:
                 raise ValueError('Unsupported tile compression')
+            if kind == 'shade' and size(data) != (384, 384):
+                raise ValueError('Shade tile size differs')
             if kind in {'snow', 'snow-levels'}:
                 # One run image, or four: specs/planner-snow-tiles.md.
                 if [size(image) for image in images(data)] != [(512, 512)] * (1 if kind == 'snow' else 4):
                     raise ValueError('Snow tile size differs')
             elif expected == TileType.MVT:
-                vector(data)
+                vector(data, kind)
             elif kind == 'trailview-features':
                 features(data)
             elif kind == 'snow-seasons':
@@ -243,7 +249,7 @@ def verify(source):
                 or metadata['osm_sha256'] != document['osm_sha256']
                 or metadata['time_zone'] != indexes['pois']['metadata']['time_zone']):
             raise ValueError('Search database source, component or coverage differs')
-    needs_vector = any(name.endswith('.pmtiles') and changed(name) and Path(name).parts[2] in {'basemap', 'places', 'overlays'} for name in files)
+    needs_vector = any(name.endswith('.pmtiles') and changed(name) and Path(name).parts[2] in {'basemap', 'places', 'overlays', 'contours'} for name in files)
     with vector_reader() if needs_vector else nullcontext() as vector:
         for name in files:
             if name.startswith('maps/') and name.endswith('.json') and Path(name).stem in index.MAP_KINDS:

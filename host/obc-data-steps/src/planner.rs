@@ -31,6 +31,7 @@ mod climate;
 #[cfg(test)]
 mod fixtures;
 mod grids;
+mod relief;
 mod routing;
 mod search;
 mod snow;

@@ -28,8 +28,8 @@ prints. The map pages then read its device catalogue too. `VITE_PLANNER_CONFIG`
 replaces only the entry of the planner: the map pages still read the device catalogue of the
 `active` entry, unless `VITE_CATALOG_URL` names another device catalogue.
 
-Basemap zooms are 0–14; terrain zooms are 0–12. Browser contours use terrain
-neighbours. The place marks read the place tiles of zoom 11.
+Basemap zooms are 0–14. The web map reads neutral shade and vector contours at zooms 10–12
+and overzooms 12. Quantitative layers read precise terrain separately. Place marks read zoom 11.
 
 Extract a smaller map archive with bounds inside its source coverage:
 
@@ -38,8 +38,7 @@ uv run --locked --group planner-maps python -m tools.planner_map_archive /srv/pl
   /srv/planner/terrain.pmtiles --bbox=7.8,47.9,8.1,48.2 --terrain
 ```
 
-Omit `--terrain` for a basemap. A cutout holds only the tiles of its bounds: for contours at its
-edge, widen `--bbox` by one tile, inside the source coverage.
+Omit `--terrain` for a basemap. A cutout holds only the tiles of its bounds.
 A map cutout does not change routing or search coverage.
 Use `--no-recompress` to crop compressed terrain without encoding it again.
 

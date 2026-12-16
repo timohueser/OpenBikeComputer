@@ -54,7 +54,8 @@ test('a card with no cover shows the map picture of the theme, and the large box
   await page.route(url => url.hostname !== '127.0.0.1', request => {
     if (request.request().method() === 'OPTIONS') return request.fulfill(CORS_PREFLIGHT);
     const url = new URL(request.request().url());
-    requests.push(url.pathname.endsWith('.json') ? 'tilejson' : classify(url));
+    requests.push(url.pathname.startsWith('/shade/') ? 'shade' : url.pathname.endsWith('.json') ? 'tilejson' : classify(url));
+    if (url.pathname.startsWith('/shade/')) return request.fulfill({ ...CORS_PREFLIGHT, status: 500 });
     const response = respond(request.request());
     return response ? request.fulfill(response) : request.abort();
   });
@@ -81,7 +82,10 @@ test('a card with no cover shows the map picture of the theme, and the large box
   const count = kind => requests.filter(request => request === kind).length;
   expect(count('tilejson')).toBe(1);
   expect(count('basemap')).toBeLessThanOrEqual(6);
-  expect(count('terrain')).toBeLessThanOrEqual(6);
+  expect(count('shade')).toBeGreaterThan(0);
+  expect(count('shade')).toBeLessThanOrEqual(6);
+  expect(count('terrain')).toBe(0);
+  expect(await page.evaluate(async () => (await window.coverTest.library.cover('loop')).map.credits)).toContain('Terrain test data');
   expect(count('glyphs') + count('sprites')).toBe(0);
 
   await page.evaluate(() => window.coverTest.setLook('dark'));

@@ -1,5 +1,5 @@
-import type { Map } from 'maplibre-gl';
-import { reliefPaint } from '../map-style';
+import type { Map, RasterTileSource } from 'maplibre-gl';
+import { shadeUrl } from '../map-style';
 import type { Coordinate } from '../map-types';
 import { eachTile, openArchive, type Decoding } from './archive';
 import { abgr } from './colour';
@@ -121,10 +121,8 @@ class SnowLayer implements DataLayer<Samples> {
 
     sync(map: Map, { shown, date, theme }: View & { shown: boolean }) {
         this.map = map;
-        if (map.getLayer('relief')) {
-            const paint = reliefPaint(theme === 'dark', shown);
-            for (const key of Object.keys(paint) as (keyof typeof paint)[]) map.setPaintProperty('relief', key, paint[key]);
-        }
+        const shade = map.getSource<RasterTileSource>('shade'), url = shadeUrl(theme, shown);
+        if (shade && shade.tiles?.[0] !== url) shade.setTiles([url]);
         this.raster.sync(map, shown, `${date}/${theme}`);
     }
 

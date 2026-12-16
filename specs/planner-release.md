@@ -29,7 +29,7 @@ of the planner](obc-data-products.md#planner).
 | `attribution` | OSM credit: the `osm-planet` attribution of `data/sources.toml` |
 | `landcover_attribution` | Credit of the basemap's land cover: the `daylight-landcover` attribution of `data/sources.toml`. Can be absent |
 | `terrain_attribution` | Elevation source credits: each reference model used, and the `copernicus-glo-30` credit when the bake reads GLO-30 tiles |
-| `terrain_bounds` | Bounds that include contour neighbour tiles |
+| `terrain_bounds` | Bounds of the precise terrain, including the margin for neighbouring heights |
 | `grid` | `{format: 3, zoom: 9}`, see [Canonical grid storage](#canonical-grid-storage) |
 | `indexes` | One entry for each grid step, sorted by step name: `{"<step>": {bytes, sha256, folders}}`. The file is `indexes/<step>/index.json` of the release. `folders` is the sorted list of the first path parts of the files of the index, for example `["offline", "routes", "routing"]` |
 | `files` | The files that no step index lists: an empty object |
@@ -207,6 +207,30 @@ absent tile returns 204. The raw archives remain downloadable from R2.
 Routing, search and downloads APIs have the prefix `/planner-api/releases/ID/`. The final path
 component selects `routing`, `search` or `downloads`. `obc data serve` runs the services of each
 release that `release.json` of its target names.
+
+## Display relief
+
+The web catalogue can name two tile templates, `shade` at `/releases/ID/shade/Z/X/Y.webp` and
+`contours` at `/releases/ID/contours/Z/X/Y.mvt`. Both use the map pack grid. Their TileJSON
+(`maps/shade.json`, `maps/contours.json`) and packs have `relief_format` 1. They use the terrain
+credits and cover tiles of the release areas with known terrain at zooms 10–12. A missing tile
+answers 204. Neither product supplies heights. A missing template or failed tile leaves that
+decoration blank.
+
+- Shade is one 384 × 384 neutral WebP per tile. Northwest lighting uses centred differences of
+  the precise heights at the same zoom, with five pixels of neighbouring heights for the
+  gradient and Lanczos downsampling. Grey 128 is clear. The client expands half contrast and
+  tints shadows and highlights for the theme and snow. Unknown pixels are transparent.
+- Contours are gzipped MVT lines in layer `contours` with integer `ele` in metres. Average the four
+  pixel centres around each corner, omitting cells with missing samples. Keep two terrain pixels
+  of buffer, pin shared crossings and check rounded geometry throughout the buffer. Restore
+  detail where visible elevations touch, increasing the extent from 4096 to 8192 if needed.
+  Neighbours use the same edge samples to select crossing precision. Tiles without lines are
+  absent. If even the original lines touch at 8192, warn and omit only that contour tile.
+
+Both use a 512 CSS pixel footprint. The web map starts at zoom 10 and overzooms 12. Lines are
+200 m apart at 10, 100 m at 11–12, 50 m at 13 and 20 m thereafter. Source zoom 12 holds the
+union of 20 and 50 m levels. Labels start at 12 at five times the line interval.
 
 ## Terrain tiles
 

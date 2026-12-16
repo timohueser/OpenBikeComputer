@@ -4,10 +4,16 @@ import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
-export function validateTile(data, { VectorTile, PbfReader }) {
+export function validateTile(data, { VectorTile, PbfReader }, kind) {
   const tile = new VectorTile(new PbfReader(data));
+  if (kind === 'contours' && !tile.layers.contours?.length) throw new Error('Missing contours');
   for (const layer of Object.values(tile.layers)) {
-    for (let i = 0; i < layer.length; i++) layer.feature(i).loadGeometry();
+    for (let i = 0; i < layer.length; i++) {
+      const feature = layer.feature(i);
+      const geometry = feature.loadGeometry();
+      if (kind === 'contours' && (feature.type !== 2 || !Number.isInteger(feature.properties.ele) ||
+          !geometry.length || geometry.some(line => line.length < 2))) throw new Error('Invalid contour line');
+    }
   }
 }
 
@@ -26,7 +32,8 @@ async function main() {
   process.stdout.write('ready\n');
   const lines = createInterface({ input: process.stdin });
   for await (const line of lines) {
-    validateTile(Buffer.from(JSON.parse(line), 'base64'), modules);
+    const [kind, data] = JSON.parse(line);
+    validateTile(Buffer.from(data, 'base64'), modules, kind);
     process.stdout.write('ok\n');
   }
 }
