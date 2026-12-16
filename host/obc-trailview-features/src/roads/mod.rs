@@ -222,6 +222,8 @@ pub struct Feature {
     pub ford: bool,
     /// A path over stepping stones: no ford, it keeps its height.
     pub stones: bool,
+    /// A road under a roof that is open at one side: the terrain there is the roof, or the slope over it.
+    pub gallery: bool,
     /// Its OSM `layer`, 0 without one, and whether it has one.
     pub layer: i64,
     pub layered: bool,

@@ -861,31 +861,56 @@ fn a_path_that_leaves_a_road_climbs_as_a_ramp_to_its_own_terrain() {
 fn a_path_tunnel_beside_a_road_tunnel_lies_at_the_road_where_a_bed_on_the_ground_runs_into_it() {
     // An underpass under a street on flat ground: a road and a footway 4 m beside it, on the ground for
     // 40 m before and after. The footway's openings lie 6 m before the road's. By its own bore the footway
-    // would lie 2.4 m over the road under the street.
+    // would lie 2.4 m over the road under the street. The footway's tunnel takes the road's layer where it has no
+    // tag, and keeps its own height where it has another one.
     let place = bridges();
     let flat = place.terrain(|_, _| 500.0);
     let under = |f: &mut Feature| (f.free, f.tunnel, f.layer, f.layered, f.half) = (true, true, -1, true, 2.5);
     let line = |corners: &[(f64, f64)]| place.line(corners, Some(10.0));
-    let features = [
-        way("residential", line(&[(-40.0, 0.0), (0.0, 0.0)]), |f| f.half = 2.5),
-        way("residential", line(&[(0.0, 0.0), (100.0, 0.0)]), under),
-        way("residential", line(&[(100.0, 0.0), (140.0, 0.0)]), |f| f.half = 2.5),
-        way("footway", line(&[(-46.0, 4.0), (-6.0, 4.0)]), |f| f.half = 1.0),
-        way("footway", line(&[(-6.0, 4.0), (0.0, 4.0), (90.0, 4.0), (94.0, 4.0)]), |f| {
-            under(f);
-            f.half = 1.0;
-        }),
-        way("footway", line(&[(94.0, 4.0), (134.0, 4.0)]), |f| f.half = 1.0),
-        way("residential", place.line(&[(55.0, -100.0), (55.0, 100.0)], None), plain),
-    ];
-    let solved = run(&features, &flat, &[]);
-    let [(ra, rz), (fa, fz)] = [1, 4].map(|f| along_east(&place, &solved.ways[f][0]));
-    let pairs: Vec<(f64, f64)> = (ra.iter().zip(&rz))
-        .filter_map(|(&e, &z)| Some((z, fz[fa.iter().position(|&f| (f - e).abs() < 0.05)?])))
-        .collect();
-    assert!(pairs.len() >= 10);
-    assert!(pairs.iter().all(|(road, foot)| (road - foot).abs() < 0.01), "{pairs:?}");
-    assert!(interp(55.0, &ra, &rz) <= 500.0 - BORE_M - COVER_M + 0.01);
+    let features = |layer: Option<i64>| {
+        [
+            way("residential", line(&[(-40.0, 0.0), (0.0, 0.0)]), |f| f.half = 2.5),
+            way("residential", line(&[(0.0, 0.0), (100.0, 0.0)]), under),
+            way("residential", line(&[(100.0, 0.0), (140.0, 0.0)]), |f| f.half = 2.5),
+            way("footway", line(&[(-46.0, 4.0), (-6.0, 4.0)]), |f| f.half = 1.0),
+            way("footway", line(&[(-6.0, 4.0), (0.0, 4.0), (90.0, 4.0), (94.0, 4.0)]), |f| {
+                under(f);
+                (f.layer, f.layered, f.half) = (layer.unwrap_or(0), layer.is_some(), 1.0);
+            }),
+            way("footway", line(&[(94.0, 4.0), (134.0, 4.0)]), |f| f.half = 1.0),
+            way("residential", place.line(&[(55.0, -100.0), (55.0, 100.0)], None), plain),
+        ]
+    };
+    let apart = |layer: Option<i64>| {
+        let solved = run(&features(layer), &flat, &[]);
+        let [(ra, rz), (fa, fz)] = [1, 4].map(|f| along_east(&place, &solved.ways[f][0]));
+        assert!(interp(55.0, &ra, &rz) <= 500.0 - BORE_M - COVER_M + 0.01);
+        let apart: Vec<f64> = (ra.iter().zip(&rz))
+            .filter_map(|(&e, &z)| Some((z - fz[fa.iter().position(|&f| (f - e).abs() < 0.05)?]).abs()))
+            .collect();
+        assert!(apart.len() >= 10);
+        apart.into_iter().fold(0.0, f64::max)
+    };
+    assert!(apart(Some(-1)) < 0.01);
+    assert!(apart(None) < 0.01);
+    assert!(apart(Some(-2)) > 1.0);
+    assert!(apart(Some(0)) > 1.0);
+}
+
+#[test]
+fn a_path_in_a_gallery_without_a_layer_lies_on_the_bed_of_the_road_in_it() {
+    let place = engelberg();
+    let line = |north: f64| place.line(&[(0.0, north), (100.0, north)], Some(10.0));
+    let bed_m = |gallery: bool| {
+        let features = [
+            way("residential", line(0.0), |f| (f.gallery, f.layer, f.layered, f.half) = (true, -1, true, 2.5)),
+            way("footway", line(4.0), |f| (f.gallery, f.half) = (gallery, 1.0)),
+        ];
+        run(&features, &flat, &[]).metrics.bed_m
+    };
+    assert!(bed_m(true) > 90.0);
+    // A way on open ground without a tag lies on layer 0.
+    assert_eq!(bed_m(false), 0.0);
 }
 
 #[test]

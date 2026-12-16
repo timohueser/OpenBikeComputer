@@ -269,7 +269,9 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
    2. The two share each opening that reaches either of them: the other has one between the same
       two states on the same `layer`s beside it, at most 10 m farther apart than the two ways.
    3. The two are in the same state and on the same `layer`, or each lies within 10 m of their
-      shared opening between the two.
+      shared opening between the two. Here and in condition 2, a tunnel or a gallery without a
+      `layer` tag is on the `layer` of the way that it is compared with. Any other way without one is
+      on layer 0.
    4. It comes first: a class earlier in the table, or of one class a way earlier in the bake's
       order. It is the leader.
    5. No way in either way's group lies nearer on that side. The three groups are railway tracks,

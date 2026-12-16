@@ -1022,6 +1022,7 @@ fn road(kind: &str, tags: &Tags, parts: &[Part], options: &Options) -> roads::Fe
         tunnel: kind == "tunnel",
         ford,
         stones,
+        gallery: kind == "gallery",
         layer,
         layered: tags.contains_key("layer"),
         indoor: !free && layer < 0 && tag("tunnel").is_none_or(|t| t == "no"),

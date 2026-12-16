@@ -465,7 +465,9 @@ fn walk(
 /// strokes share each opening that reaches either of them: the other has one between the same two states on the
 /// same layers beside it, at most VERTEX_M farther apart than the two ways. So two ways part before an opening of
 /// one alone, where that one climbs or digs to it. The two lie in one state and on one layer, or each within
-/// VERTEX_M of their shared opening between the two.
+/// VERTEX_M of their shared opening between the two. A tunnel or a gallery without a `layer` tag lies on the layer of
+/// the one that it is compared with: OSM often leaves the tag out on one of the two, and the terrain does not show
+/// the level of a way under a roof. It does beside a bridge, so a bridge without a tag lies on layer 0.
 fn leaders(
     net: &Network,
     classes: &Classes,
@@ -473,10 +475,17 @@ fn leaders(
     pit: &[bool],
 ) -> Vec<Option<(usize, f64)>> {
     let total = net.vertex_xy.len();
-    // The state of a way (on the ground, on a bridge, in a tunnel) and its layer, as a bit.
+    // The state of a way (on the ground, on a bridge, in a tunnel) with its layer, None where a tunnel or a gallery has
+    // no tag.
+    let kind = |w: usize| (net.free[w], net.tunnel[w]);
     let state = |w: usize| {
-        1u64 << (16 * (u64::from(net.free[w]) + u64::from(net.tunnel[w])) + (net.layer[w].clamp(-8, 7) + 8) as u64)
+        let untagged = !net.layered[w] && (net.tunnel[w] || net.gallery[w]);
+        (kind(w), (!untagged).then_some(net.layer[w]))
     };
+    type State = ((bool, bool), Option<i64>);
+    let same = |a: State, b: State| a.0 == b.0 && (a.1 == b.1 || a.1.is_none() || b.1.is_none());
+    let two = |a: State, b: State| if a < b { [a, b] } else { [b, a] };
+    let same_two = |a: [State; 2], b: [State; 2]| same(a[0], b[0]) && same(a[1], b[1]);
     let mut stroke: Vec<usize> = (0..links.len()).collect();
     for (w, ends) in links.iter().enumerate() {
         for &(next, _) in ends.iter().flatten() {
@@ -488,7 +497,6 @@ fn leaders(
     let longest = (0..links.len()).map(reach_of).fold(VERTEX_M, f64::max);
     // The openings, each as its two states with their layers and its place, and per stroke its openings; per
     // vertex, the openings within the longest reach, each with the metres to it.
-    let kind = |w: usize| (net.free[w], net.tunnel[w]);
     // Per variable at a way's end, the ways through it with their vertex there; and per shared variable, the
     // strokes through it.
     let mut through: HashMap<usize, Vec<(usize, usize)>> = (0..links.len())
@@ -525,17 +533,17 @@ fn leaders(
             };
             let here = &through[&net.vertex_var[at]];
             let ends = !here.iter().any(|e| e.0 != w && kind(e.0) == kind(w) && runs_on(e));
-            let mut states: Vec<u64> = here
+            let mut states: Vec<[State; 2]> = here
                 .iter()
                 .filter(|&&(u, _)| kind(u) != kind(w))
                 .filter(|&&e| ends || runs_on(&e))
-                .map(|&(u, _)| state(w) | state(u))
+                .map(|&(u, _)| two(state(w), state(u)))
                 .collect();
             states.sort_unstable();
             states.dedup();
-            for two in states {
+            for states in states {
                 let o = openings.len();
-                openings.push((two, net.vertex_xy[at]));
+                openings.push((states, net.vertex_xy[at]));
                 of_stroke[stroke[w]].push(o);
                 opened[at].push((o, 0.0));
                 let ground = kind(w) == (false, false);
@@ -604,14 +612,14 @@ fn leaders(
                 let (at_v, at_foot) = (within(v), within(net.segment_start[k]).chain(within(net.segment_start[k] + 1)));
                 let shares = |o: usize, s: usize| {
                     of_stroke[s].iter().any(|&p: &usize| {
-                        openings[p].0 == openings[o].0
+                        same_two(openings[p].0, openings[o].0)
                             && hypot(sub(openings[o].1, openings[p].1)) * unit[k] <= gap + VERTEX_M
                     })
                 };
                 let shared = at_v.clone().all(|&(o, _)| shares(o, stroke[other]))
                     && at_foot.clone().all(|&(p, _)| shares(p, stroke[w]));
-                let join = |e: &(usize, f64)| e.1 <= VERTEX_M && openings[e.0].0 == state(w) | state(other);
-                if !shared || state(other) != state(w) && !(at_v.clone().any(join) && at_foot.clone().any(join)) {
+                let join = |e: &(usize, f64)| e.1 <= VERTEX_M && same_two(openings[e.0].0, two(state(w), state(other)));
+                if !shared || !same(state(w), state(other)) && !(at_v.clone().any(join) && at_foot.clone().any(join)) {
                     continue;
                 }
                 let theirs = group(net, classes, other);
