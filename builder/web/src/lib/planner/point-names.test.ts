@@ -3,9 +3,9 @@ import { PbfWriter } from 'pbf';
 import { kmPerDegree, type Coordinate } from './geo';
 import { tileColumn, tileRow } from './place-index';
 
-afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
+afterEach(() => { vi.doUnmock('./layers/archive'); vi.resetModules(); });
 
-const ZOOM = 11, TILES = 'https://tiles.test/basemap/11/';
+const ZOOM = 11;
 type TilePlace = [name: string, kind: string, detail: string, at: Coordinate];
 
 /** A vector tile x/y with a layer `places`: a point for each place, with its name, kind and kind detail. */
@@ -26,16 +26,17 @@ function placesTile(x: number, y: number, places: TilePlace[]) {
     return pbf.finish();
 }
 
-/** The basemap of the test config, with `places` in the tile of each. A tile with no place answers 204. */
-function basemap(places: TilePlace[]) {
-    const fetch = vi.fn(async (url: string) => {
-        if (url.endsWith('.json')) return new Response(JSON.stringify({ maxzoom: 14, tiles: [`${TILES.slice(0, -3)}{z}/{x}/{y}`] }));
-        const [x, y] = url.slice(TILES.length).split('/').map(Number);
+function basemap(places: TilePlace[], failFirst = false) {
+    const get = vi.fn(async (_z: number, x: number, y: number) => {
+        if (failFirst) { failFirst = false; throw new Error('HTTP 500'); }
         const inside = places.filter(([, , , [lon, lat]]) => Math.floor(tileColumn(lon, ZOOM)) === x && Math.floor(tileRow(lat, ZOOM)) === y);
-        return inside.length ? new Response(new Uint8Array(placesTile(x, y, inside))) : new Response(null, { status: 204 });
+        return inside.length ? new Uint8Array(placesTile(x, y, inside)).buffer : undefined;
     });
-    vi.stubGlobal('fetch', fetch);
-    return fetch;
+    vi.doMock('./layers/archive', async original => ({
+        ...await original<typeof import('./layers/archive')>(),
+        openSource: async () => ({ maxZoom: 14, get }),
+    }));
+    return get;
 }
 
 describe('town names', () => {
@@ -48,7 +49,7 @@ describe('town names', () => {
         const { townName } = await import('./point-names');
         expect(await townName(at)).toBe('Kirchzarten');
         expect(await townName(north(-2.5))).toBeNull();
-        expect(fetch.mock.calls.map(call => call[0])).toEqual(['https://tiles.test/basemap.json', `${TILES}1070/711`]);
+        expect(fetch.mock.calls.map(call => call.slice(0, 3))).toEqual([[11, 1070, 711]]);
     });
 
     it('finds a town across the edge of a tile', async () => {
@@ -57,21 +58,15 @@ describe('town names', () => {
         const fetch = basemap([['Stegen', 'locality', 'town', [point[0], point[1] + 2 / kmPerDegree]]]);
         const { townName } = await import('./point-names');
         expect(await townName(point)).toBe('Stegen');
-        expect(fetch.mock.calls.map(call => call[0]).slice(1).sort()).toEqual([`${TILES}1070/710`, `${TILES}1070/711`]);
+        expect(fetch.mock.calls.map(call => call.slice(0, 3)).sort()).toEqual([[11, 1070, 710], [11, 1070, 711]]);
     });
 
     it('reads a tile once, and a tile that failed again', async () => {
-        let failed = false;
-        const tiles = basemap([['Kirchzarten', 'locality', 'village', north(.8)]]), fetch = vi.fn(async (url: string) => {
-            if (url.endsWith('.json') || failed) return tiles(url);
-            failed = true;
-            return new Response(null, { status: 500 });
-        });
-        vi.stubGlobal('fetch', fetch);
+        const fetch = basemap([['Kirchzarten', 'locality', 'village', north(.8)]], true);
         const { townName } = await import('./point-names');
         expect(await townName(at)).toBeNull();
         expect(await townName(at)).toBe('Kirchzarten');
         expect(await townName(north(.1))).toBe('Kirchzarten');
-        expect(fetch.mock.calls.filter(call => call[0].startsWith(TILES))).toHaveLength(2);
+        expect(fetch).toHaveBeenCalledTimes(2);
     });
 });

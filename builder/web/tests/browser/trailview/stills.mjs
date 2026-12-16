@@ -33,7 +33,9 @@ export async function stillPage(browser, origin, { gpu, fixture }) {
 export async function productionRelease(fetch) {
     const response = await fetch(CATALOG);
     if (response.status !== 200) throw new Error(`${CATALOG}: ${response.status}.`);
-    return JSON.parse(await response.text()).active;
+    const catalog = JSON.parse(await response.text());
+    if (catalog.format !== 2) throw new Error('Unsupported planner catalogue');
+    return catalog.active;
 }
 
 /**

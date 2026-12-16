@@ -11,12 +11,12 @@ describe("shared basemap hosting", () => {
     it("uses the active hosted release in a build without a planner config", async () => {
         vi.stubEnv("VITE_PLANNER_CONFIG", "");
         const active = {
-            basemap: "https://tiles.openbikecomputer.com/releases/id/basemap.json",
+            basemap: "https://maps.openbikecomputer.com/releases/id/maps/basemap.json",
             glyphs: "https://maps.openbikecomputer.com/releases/id/fonts/{fontstack}/{range}.pbf",
             sprites: "https://maps.openbikecomputer.com/releases/id/sprites",
             attribution: "Test map data",
         };
-        const fetch = vi.fn().mockResolvedValue(Response.json({ format: 1, active }));
+        const fetch = vi.fn().mockResolvedValue(Response.json({ format: 2, active }));
         vi.stubGlobal("fetch", fetch);
         const { basemapConfig } = await import("./basemap-config");
         const { basemapStyle } = await import("../planner/map-style");
@@ -34,8 +34,8 @@ describe("shared basemap hosting", () => {
     });
 
     it.each([
-        { response: Response.json({ format: 1, active: null }), message: "no active release" },
-        { response: Response.json({ format: 1, active: {} }), message: "no basemap" },
+        { response: Response.json({ format: 2, active: null }), message: "no active release" },
+        { response: Response.json({ format: 2, active: {} }), message: "no basemap" },
         { response: new Response("", { status: 500 }), message: "catalogue is unavailable" },
     ])("rejects an unavailable release: $message", async ({ response, message }) => {
         vi.stubEnv("VITE_PLANNER_CONFIG", "");

@@ -1,18 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { CLOUDFLARE, CORS_PREFLIGHT, classify, respond } from './stubs.js';
+import { HOSTS, CLOUDFLARE, CORS_PREFLIGHT, classify, respond } from './stubs.js';
 
 const budget = JSON.parse(readFileSync(new URL('./request-budget.json', import.meta.url), 'utf8'));
 
 /** Counts every request the page and its workers send to a public host, and answers it from `stubs.js`. */
 async function countRequests(page) {
-  const counts = {};
+  const counts = {}, hosts = {};
   const order = [];
   const state = { last: Date.now() };
   await page.route(url => url.hostname !== '127.0.0.1', route => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
-    const kind = classify(new URL(request.url()));
+    const url = new URL(request.url());
+    hosts[url.hostname] = (hosts[url.hostname] ?? 0) + 1;
+    const kind = classify(url);
     counts[kind] = (counts[kind] ?? 0) + 1;
     order.push(kind);
     state.last = Date.now();
@@ -22,7 +24,7 @@ async function countRequests(page) {
   const phases = [];
   let before = {};
   return {
-    counts, phases, order,
+    counts, hosts, phases, order,
     idle: async () => { do await page.waitForTimeout(500); while (Date.now() - state.last < 500); },
     /** Closes the current phase: what it requested, by category. */
     phase(name) {
@@ -35,7 +37,7 @@ async function countRequests(page) {
 
 /** One rider's session: look around, plan a trip, change bike, search, and highlight a kind of places. */
 test('a planning session stays inside the request budget', async ({ page }) => {
-  const { counts, phases, order, idle, phase } = await countRequests(page);
+  const { counts, hosts, phases, order, idle, phase } = await countRequests(page);
   await page.goto('/planner.html#/planner');
   const canvas = page.locator('.maplibregl-canvas');
   await expect(canvas).toBeVisible();
@@ -134,5 +136,8 @@ test('a planning session stays inside the request budget', async ({ page }) => {
   const over = Object.entries(counts).filter(([kind, n]) => n > (budget.limits[kind] ?? 0));
   const cloudflare = CLOUDFLARE.reduce((sum, kind) => sum + (counts[kind] ?? 0), 0);
   console.log(`${phases.join('\n')}\ntotal ${JSON.stringify(counts)} cloudflare=${cloudflare}`);
+  expect(Object.keys(hosts).sort()).toEqual([HOSTS.api, HOSTS.tiles].sort());
+  expect(hosts[HOSTS.tiles]).toBeLessThanOrEqual(budget.maps);
+  expect(hosts[HOSTS.api]).toBeLessThanOrEqual(budget.api);
   expect(over, `categories over their limit in request-budget.json (kind, count): ${JSON.stringify(over)}\n${phases.join('\n')}`).toEqual([]);
 });

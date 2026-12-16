@@ -13,7 +13,7 @@ export function regionPlace(bounds: Bounds, { lng, lat }: { lng: number; lat: nu
 export interface PlannerConfig {
     /** The release ID; a `VITE_PLANNER_CONFIG` has none. */
     id?: string;
-    /** The URL of the release's `release.json`, beside its public pointers; a `VITE_PLANNER_CONFIG` has none. */
+    /** The URL of the release's `release.json`, in its own folder; a `VITE_PLANNER_CONFIG` has none. */
     manifest?: string;
     name: string;
     bounds: Bounds;
@@ -24,9 +24,9 @@ export interface PlannerConfig {
     basemap: string;
     places: string;
     overlays: string;
-    /** A terrain WebP tile template (specs/planner-release.md, Terrain tiles). */
+    /** Terrain TileJSON or a local archive (specs/planner-release.md, Terrain tiles). */
     terrain: string;
-    /** Optional display tile templates, independent of the precise heights. */
+    /** Optional display TileJSON URLs, independent of the precise heights. */
     shade?: string;
     contours?: string;
     /** The OSM credit, from data/sources.toml. */

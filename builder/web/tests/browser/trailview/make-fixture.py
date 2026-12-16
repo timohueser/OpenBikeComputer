@@ -82,11 +82,11 @@ def main(mbtiles: str, features: str) -> None:
     urls = {key: f"{HOST}/{key}.json" for key in ("basemap", "places", "overlays")}
     config = {
         "name": "TrailView fixture", "bounds": list(BOX), **urls,
-        "terrain": f"{HOST}/terrain/{{z}}/{{x}}/{{y}}.webp",
+        "terrain": f"{HOST}/terrain.pmtiles",
         "attribution": "No map data", "terrain_attribution": meta["attribution"],
         "glyphs": f"{HOST}/fonts/{{fontstack}}/{{range}}.pbf", "sprites": f"{HOST}/sprites",
         "routing": "https://api.test/routing", "search": "https://api.test/search",
-        "layers": {"trailview-features": f"{HOST}/trailview-features.json"},
+        "layers": {"trailview-features": f"{HOST}/trailview-features.pmtiles"},
     }
     (OUT / "config.json").write_text(json.dumps(config, indent=2, ensure_ascii=False) + "\n")
     write_features(features)

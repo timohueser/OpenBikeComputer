@@ -1,3 +1,4 @@
+import { logical } from './objects.js';
 import { expect, test } from '@playwright/test';
 import { CORS_PREFLIGHT, respond } from './stubs.js';
 
@@ -10,7 +11,6 @@ function stub(page) {
     if (request.method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
     if (request.url().endsWith('/query')) return route.fulfill({ ...CORS_PREFLIGHT, status: 200, json: { type: 'places', request: { type: 'place' }, results: [FREIBURG] } });
     // No terrain tile: the cover view has no heights, so it finds no camera for the routes.
-    if (new URL(request.url()).pathname.startsWith('/terrain/')) return route.fulfill({ ...CORS_PREFLIGHT, status: 204 });
     const response = respond(request);
     return response ? route.fulfill(response) : route.abort();
   });
@@ -264,8 +264,8 @@ test('each activity loads its own routes: a fast change shows the last one, and 
   await stub(page);
   const asked = [], held = [];
   let failing = false;
-  await page.route(/\/routes\/tiles\/(hiking|bicycle|mtb)\//, async route => {
-    const activity = new URL(route.request().url()).pathname.split('/')[3];
+  await page.route(url => /^\/routes\/tiles\/(hiking|bicycle|mtb)\/9-/.test(logical(url)), async route => {
+    const activity = logical(new URL(route.request().url())).split('/')[3];
     asked.push(activity);
     if (activity === 'mtb') await new Promise(resolve => held.push(resolve));
     return activity === 'bicycle' && failing ? route.fulfill({ ...CORS_PREFLIGHT, status: 500 }) : route.fallback();

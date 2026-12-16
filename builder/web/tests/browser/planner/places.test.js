@@ -1,3 +1,4 @@
+import { logical } from './objects.js';
 import { expect, test } from '@playwright/test';
 import { CORS_PREFLIGHT, respond } from './stubs.js';
 
@@ -6,7 +7,8 @@ test('a mark opens the popup of its place, or a list of its places, under the pi
   const tiles = [];
   await page.route(url => url.hostname !== '127.0.0.1', route => {
     const request = route.request();
-    if (/\/places\/\d+\/\d+\/\d+\.mvt$/.test(request.url())) tiles.push(new URL(request.url()).pathname);
+    const path = logical(new URL(request.url()));
+    if (path.startsWith('/places/')) tiles.push([path, request.headers().range.startsWith('bytes=0-')]);
     if (request.method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
     const response = respond(request);
     return response ? route.fulfill(response) : route.abort();
@@ -22,8 +24,8 @@ test('a mark opens the popup of its place, or a list of its places, under the pi
   const fountain = marks.getByRole('button', { name: 'Town fountain, Fountain' });
   await expect(fountain).toBeVisible();
 
-  // The view loads the place tiles 11/1075/705 and 11/1075/706. `place-index.test.ts` shows that `placeTile` fetches a loaded key once.
-  expect(tiles.sort()).toEqual(['1075/705', '1075/706'].map(tile => `/places/11/${tile}.mvt`));
+  // The directory covers both 11/1075/705 and 706. Only 706 has a body.
+  expect(tiles).toEqual([['/places/9-268-176.pmtiles', true], ['/places/9-268-176.pmtiles', false]]);
 
   // The keyboard reaches the marks inside the map, north to south and west to east, and not the café in the margin.
   const restaurants = marks.getByRole('button', { name: '2 places, Eating' });

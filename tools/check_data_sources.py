@@ -61,9 +61,6 @@ NOT_SOURCES = {
     "download.osgeo.org": "GEOS for obc-pack",
     # A service a host app queries while it runs; no bake reads it.
     "nominatim.openstreetmap.org": "obc-usb-host geocoder",
-    # The deploy of the tiles Worker; no bake reads it.
-    "api.cloudflare.com": "token check of `obc data deploy tiles`",
-    "dash.cloudflare.com": "token creation link",
     # The bucket of the AWS Signature Version 4 documentation, a test vector of the S3 signer.
     "examplebucket.s3.amazonaws.com": "SigV4 documentation vector",
 }

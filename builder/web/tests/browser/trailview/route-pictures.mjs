@@ -28,6 +28,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { cellReader } from '../../../src/lib/planner/grid.ts';
 import { launch, serve } from './harness.js';
 import { HOST, IMMUTABLE, LIVE, RETRY_MS, SOFTWARE_MS, checkHost, obcR2, productionRelease, readJson, stillPage } from './stills.mjs';
 
@@ -164,10 +165,11 @@ const ACTIVITIES = ['hiking', 'bicycle', 'mtb'];
 
 /** The route records of a release: its one region file when `routes` names no cell, else the files of each grid cell. */
 export async function releaseRoutes(release, fetch, wait) {
-    const urls = release.routes.includes('{cell}') ? gridCells(release.bounds).flatMap(cell => ACTIVITIES.map(activity => release.routes.replace('{activity}', activity).replace('{cell}', cell))) : [release.routes];
+    const read = cellReader(fetch);
+    const urls = release.routes.includes('{cell}') ? [...new Set((release.areas ?? [release.bounds]).flatMap(gridCells))].flatMap(cell => ACTIVITIES.map(activity => release.routes.replace('{activity}', activity).replace('{cell}', cell))) : [release.routes];
     const files = [];
     await pool(urls, AT_ONCE, url => patiently(url, async () => {
-        const response = await fetch(url);
+        const response = await read(url);
         // A covered cell without a file is an error (specs/route-catalog.md, "Files").
         if (response.status !== 200) throw Object.assign(new Error(`${url}: ${response.status}.`), { status: response.status });
         files.push(JSON.parse(await response.text()));

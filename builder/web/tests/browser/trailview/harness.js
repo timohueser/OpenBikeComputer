@@ -1,9 +1,9 @@
-import { existsSync, openSync, readFileSync, readSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { chromium } from 'playwright';
 import { readScene } from './scene.mjs';
-import { PMTiles } from 'pmtiles';
+import { prefix, readRange } from '../../../test-support/planner/pack.ts';
 
 /** WebGPU on the CPU: SwiftShader draws the same picture as a GPU, slowly. Its times say nothing about a GPU. */
 export const SWIFTSHADER = ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--use-webgpu-adapter=swiftshader'];
@@ -25,58 +25,81 @@ export const DIST = new URL('../../../dist/trailview/', import.meta.url).pathnam
 const FIXTURE = new URL('./fixture/terrain/', import.meta.url).pathname;
 const FEATURES = new URL('./fixture/features/', import.meta.url).pathname;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.txt': 'text/plain', '.svg': 'image/svg+xml' };
-/**
- * The tile service of the planner hosts at `origin`: a function from a path to its answer
- * `{ status, type, body }`, or undefined for a path that the service does not know. The terrain tiles
- * come from the fixture, or from `tiles`, a `planner-dem` MBTiles, and 204 answers an absent tile as
- * the tile service does. With `ground`, a folder of the TrailView bakes, it answers their TileJSON and
- * tiles, and `trailview/rules.json`; `colour` names the folder of the colour variant in it. The feature
- * tiles come from the fixture, or from `features`, a folder of `z/x/y.bin`.
- */
-export async function tileService(origin, tiles, ground, colour = 'webp-12', features = FEATURES, archives) {
-    const read = tiles?.endsWith('.mbtiles') ? await mbtiles(tiles) : (z, x, y) => {
-        const path = join(tiles ?? FIXTURE, `${z}/${x}/${y}.webp`);
-        return existsSync(path) ? readFileSync(path) : undefined;
-    };
+// The browser reads every scene through whole archives. Existing PMTiles stay on disk.
+function archiveFile(path) {
+    const size = statSync(path).size;
+    return header => readRange(size, header, (start, end) => {
+        const fd = openSync(path, 'r'), body = Buffer.alloc(end - start);
+        try {
+            if (readSync(fd, body, 0, body.length, start) !== body.length) throw new Error(`Short read of ${path}`);
+            return body;
+        } finally { closeSync(fd); }
+    });
+}
+
+/** Expose loose tiles or an MBTiles scene as one PMTiles file without copying its payload into RAM. */
+function virtualArchive(rows, read, metadata, gzip) {
+    const head = prefix(rows, metadata, gzip);
+    let size = head.length;
+    for (const row of rows) { row.start = size; size += row.length; }
+    return header => readRange(size, header, (start, end) => {
+        const chunks = start < head.length ? [head.subarray(start, end)] : [];
+        let lo = 0, hi = rows.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (rows[mid].start + rows[mid].length <= start) lo = mid + 1;
+            else hi = mid;
+        }
+        for (let i = lo; i < rows.length && rows[i].start < end; i++) {
+            const row = rows[i];
+            chunks.push(read(row).subarray(Math.max(0, start - row.start), end - row.start));
+        }
+        return Buffer.concat(chunks);
+    });
+}
+
+export function looseArchive(dir, metadata) {
+    const rows = [];
+    for (const file of readdirSync(dir, { recursive: true })) {
+        const tile = /^(\d+)[\\/](\d+)[\\/](\d+)\.(bin|webp)$/.exec(file);
+        if (!tile) continue;
+        const path = join(dir, file);
+        rows.push({ z: +tile[1], x: +tile[2], y: +tile[3], path, length: statSync(path).size });
+    }
+    return virtualArchive(rows, row => readFileSync(row.path), metadata, !!metadata);
+}
+
+async function mbtiles(file) {
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(file, { readOnly: true });
+    const rows = db.prepare('SELECT zoom_level AS z, tile_column AS x, tile_row AS row, length(tile_data) AS length FROM tiles').all();
+    for (const tile of rows) tile.y = 2 ** tile.z - 1 - tile.row;
+    const query = db.prepare('SELECT tile_data FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?');
+    return virtualArchive(rows, tile => query.get(tile.z, tile.x, tile.row).tile_data);
+}
+
+export async function sceneFiles(tiles, ground, colour = 'webp-12', features = FEATURES, archives) {
     const layers = archives ?? (ground ? groundLayers(ground, colour) : {});
-    const none = { status: 204, body: Buffer.alloc(0) };
-    const found = (body, type) => (body ? { status: 200, type, body } : none);
-    const json = value => found(Buffer.from(JSON.stringify(value)), 'application/json');
-    return async path => {
-        if (!layers['trailview-features'] && path === '/trailview-features.json') {
-            return json({ tilejson: '3.0.0', tiles: [`${origin}/trailview-features/{z}/{x}/{y}.bin`], minzoom: 8, maxzoom: 13, bounds: [-180, -85, 180, 85], features_format: 6, extent: 16384 });
-        }
-        const feature = /^\/trailview-features\/(\d+\/\d+\/\d+\.bin)$/.exec(path);
-        if (feature && !layers['trailview-features']) {
-            const file = join(features, feature[1]);
-            return found(existsSync(file) && readFileSync(file), 'application/octet-stream');
-        }
-        const tile = /^\/terrain\/(\d+)\/(\d+)\/(\d+)\.webp$/.exec(path);
-        if (tile) return found(read(...tile.slice(1).map(Number)), 'image/webp');
-        if (ground && path === '/trailview/rules.json') return found(readFileSync(join(ground, 'rules.json')), 'application/json');
-        const [, name, z, x, y] = /^\/([a-z0-9-]+)(?:\.json|\/(\d+)\/(\d+)\/(\d+))$/.exec(path) ?? [];
-        const archive = layers[name];
-        if (!archive) return undefined;
-        if (z === undefined) {
-            const [header, metadata] = await Promise.all([archive.getHeader(), archive.getMetadata()]);
-            return json({ ...metadata, minzoom: header.minZoom, maxzoom: header.maxZoom, bounds: [header.minLon, header.minLat, header.maxLon, header.maxLat], tiles: [`${origin}/${name}/{z}/{x}/{y}`] });
-        }
-        const data = (await archive.getZxy(Number(z), Number(x), Number(y)))?.data;
-        return found(data && Buffer.from(data), 'application/octet-stream');
+    layers.terrain = tiles?.endsWith('.mbtiles') ? await mbtiles(tiles) : looseArchive(tiles ?? FIXTURE);
+    layers['trailview-features'] ??= looseArchive(features, { features_format: 6, extent: 16384 });
+    return (path, header) => {
+        if (ground && path === '/trailview/rules.json') return { status: 200, type: 'application/json', body: readFileSync(join(ground, 'rules.json')) };
+        const name = /^\/([a-z0-9-]+)\.pmtiles$/.exec(path)?.[1];
+        return layers[name]?.(header);
     };
 }
 
-/** Answers the planner hosts of `fixture/config.json` in the page with tileService; every other public host is refused. */
+/** Refuse all public hosts outside the fixture. */
 export async function routeFixture(page, tiles, ground, colour, features) {
-    await routeTiles(page, await tileService('https://tiles.test', tiles, ground, colour, features));
+    await routeTiles(page, await sceneFiles(tiles, ground, colour, features));
 }
 
 async function routeTiles(page, answer) {
     await page.route(url => url.hostname !== '127.0.0.1', async route => {
         const url = new URL(route.request().url());
-        const found = url.hostname === 'tiles.test' && await answer(url.pathname);
+        const found = url.hostname === 'tiles.test' && await answer(url.pathname, route.request().headers().range);
         if (!found) return route.abort();
-        return route.fulfill({ status: found.status, body: found.body, contentType: found.type, headers: { 'access-control-allow-origin': '*' } });
+        return route.fulfill({ status: found.status, body: found.body, contentType: found.type, headers: { 'access-control-allow-origin': '*', ...found.headers } });
     });
 }
 
@@ -84,19 +107,19 @@ async function routeTiles(page, answer) {
 export async function bakedView(dir, rules) {
     const origin = 'https://tiles.test';
     const { bounds, layers: files } = readScene(dir, rules);
-    const archives = Object.fromEntries(Object.entries(files).map(([name, file]) => [name, new PMTiles(new FileSource(join(dir, file)))]));
-    const answer = await tileService(origin, join(dir, 'terrain.mbtiles'), dir, undefined, undefined, archives);
+    const archives = Object.fromEntries(Object.entries(files).map(([name, file]) => [name, archiveFile(join(dir, file))]));
+    const answer = await sceneFiles(join(dir, 'terrain.mbtiles'), dir, undefined, undefined, archives);
     const active = {
         ...JSON.parse(readFileSync(new URL('./fixture/config.json', import.meta.url), 'utf8')),
         bounds, name: 'Local bake', attribution: '© OpenStreetMap contributors', terrain_attribution: '',
-        layers: Object.fromEntries(Object.keys(files).map(name => [name, `${origin}/${name}.json`])),
+        layers: Object.fromEntries(Object.keys(files).map(name => [name, `${origin}/${name}.pmtiles`])),
     };
     return async (page, url) => {
         const catalog = url => url.pathname.endsWith('/planner/catalog.json');
-        await routeTiles(page, path => rules && path === '/trailview/rules.json'
-            ? { status: 200, body: rules, type: 'application/json' } : answer(path));
+        await routeTiles(page, (path, header) => rules && path === '/trailview/rules.json'
+            ? { status: 200, body: rules, type: 'application/json' } : answer(path, header));
         await page.route(catalog, route => route.fulfill({
-            json: { format: 1, active }, headers: { 'access-control-allow-origin': '*' },
+            json: { format: 2, active }, headers: { 'access-control-allow-origin': '*' },
         }));
         await Promise.all([
             page.waitForResponse(response => catalog(new URL(response.url())), { timeout: 5000 }).catch(() => {
@@ -113,28 +136,7 @@ function groundLayers(dir, colour) {
         'trailview-ground': 'ground.pmtiles', 'trailview-canopy': 'trailview-canopy.pmtiles', snow: 'snow.pmtiles',
         ...Object.fromEntries(['q1', 'q2', 'q3', 'q4'].map(name => [`trailview-colour-${name}`, `colour/${colour}/${name}.pmtiles`])),
     };
-    return Object.fromEntries(Object.entries(files).filter(([, file]) => existsSync(join(dir, file))).map(([name, file]) => [name, new PMTiles(new FileSource(join(dir, file)))]));
-}
-
-/** A PMTiles source over a local file. */
-class FileSource {
-    constructor(path) { this.path = path; this.fd = openSync(path, 'r'); }
-    getKey() { return this.path; }
-    async getBytes(offset, length) {
-        const data = Buffer.alloc(length);
-        const read = readSync(this.fd, data, 0, length, offset);
-        return { data: data.buffer.slice(data.byteOffset, data.byteOffset + read) };
-    }
-}
-
-/** The tiles of an MBTiles file, which numbers rows from the south. */
-async function mbtiles(file) {
-    const { DatabaseSync } = await import('node:sqlite');
-    const query = new DatabaseSync(file, { readOnly: true }).prepare('SELECT tile_data FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?');
-    return (z, x, y) => {
-        const row = query.get(z, x, 2 ** z - 1 - y);
-        return row && Buffer.from(row.tile_data);
-    };
+    return Object.fromEntries(Object.entries(files).filter(([, file]) => existsSync(join(dir, file))).map(([name, file]) => [name, archiveFile(join(dir, file))]));
 }
 
 /** The pixels of a screenshot of the page that show the red clear colour of `debug=cracks`. */

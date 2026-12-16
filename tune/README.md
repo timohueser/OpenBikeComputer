@@ -76,7 +76,7 @@ npm ci --prefix tune/hub
 (cd tune/hub && npx wrangler secret put OWNER_PASSWORD)   # the owner types it in the browser
 (cd tune/hub && npx wrangler secret put AGENT_TOKEN)      # OBC_TUNE_TOKEN of the tune machine
 (cd tune/hub && npx wrangler secret put GITHUB_TOKEN)     # fine-grained: this repository, Issues read and write
-npm run deploy --prefix tune/hub                           # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, as planner/tiles
+npm run deploy --prefix tune/hub                           # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID
 obc tune catalog                                           # after a change of data/trailview or tune/spots
 ```
 

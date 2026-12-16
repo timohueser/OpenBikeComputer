@@ -260,7 +260,7 @@ def step(request):
         metadata = {**metadata, "tilejson": "3.0.0", "minzoom": minzoom, "maxzoom": maxzoom,
                     "bounds": request["options"]["bounds"]}
         if any(name.startswith(f"maps/tiles/terrain/{FINE_ZOOM}/") for name in files):
-            # The tile service and an offline area stop at zoom 12; TrailView reads the zoom 13 packs.
+            # The map and an offline area stop at zoom 12; TrailView reads the zoom 13 packs.
             metadata.update(maxzoom=FINE_ZOOM - 1, trailview_maxzoom=FINE_ZOOM)
         if kind == "overlays":
             cells = json.loads(Path(request["layers"]["planner/routing/cells/grid"]["index.json"]).read_bytes())

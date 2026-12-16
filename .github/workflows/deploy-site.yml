@@ -10,7 +10,7 @@ name: Deploy site
 # Because the demo is the firmware's own render path compiled to wasm, every push
 # rebuilds it — the site can never show a stale screenshot. And everything here is
 # static files: there is no backend on this tier. Route conversion runs as wasm
-# in the tab. Routing and search use the VPS. The tile Worker serves map tiles.
+# in the tab. Routing and search use the VPS. Map files come directly from the bucket.
 #
 # The site carries code only. The web app reads the active release from
 # `planner/catalog.json` at page load, so a data release never runs this workflow.

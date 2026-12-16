@@ -163,7 +163,7 @@ This is the current direction, not a release schedule.
 | Part | Paths |
 | --- | --- |
 | The device | `firmware/` (application, rendering, storage, board image, bootloader), `hardware/` (KiCad), `sim/` (desktop and web simulators, replay, benchmarks) |
-| The web planner and TrailView | `builder/` (web app, WebAssembly bridges, USB transport), `planner/` (router, search, tile services), `tune/` (tuning the look of TrailView) |
+| The web planner and TrailView | `builder/` (web app, WebAssembly bridges, USB transport), `planner/` (routing and search services), `tune/` (tuning the look of TrailView) |
 | The iOS app | `companion-ios/` |
 | Maps and data | `host/` (the `obc data` engine, map bakers, test support), `data/` (sources with their licences, regions, targets), `fixtures/` (test scenarios) |
 | Shared | `specs/` (formats, protocols, test vectors), `docs/` (site, guide, blog), `tools/` (the `obc` command) |

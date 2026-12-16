@@ -1,6 +1,5 @@
 //! What `obc data serve` answers over HTTP: the API of each planner release whose services
-//! answer, and for a dir target the pointers of the current release, the files of the target, and
-//! its tiles.
+//! answer, and for a dir target the pointers of the current release and the files of the target.
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -9,7 +8,6 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use axum::body::Body;
 use axum::extract::{ConnectInfo, Path as Params, Request, State};
-use axum::handler::Handler;
 use axum::http::{header, HeaderMap, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
@@ -62,16 +60,12 @@ pub type Shared = Arc<RwLock<View>>;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Version {
     pub commit: Option<String>,
-    /// None for the tiles Worker, which answers in the same form.
     #[serde(default)]
     pub formats: BTreeMap<String, u32>,
-    /// The [`crate::release::FORMAT`] that it reads; 0 from the tiles Worker and from a follower built
+    /// The [`crate::release::FORMAT`] that it reads; 0 from a follower built
     /// before it said.
     #[serde(default)]
     pub manifest: u32,
-    /// The grid formats that the tiles Worker reads; none from the follower.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub grids: Vec<u32>,
 }
 
 /// The commit that this program was built from, when its build named one.
@@ -108,18 +102,16 @@ impl Gates {
 /// `/planner-offline/`, and `version` at `/planner-api/version`. Each service takes at most
 /// `slots` requests at once, its [`SERVICES`] in order, and as many reads, in the turns of
 /// [`Gate`]. With
-/// `files`, a dir target and the port of its tile server on this machine: also the pointers of
-/// the current release and the files of the target, and a path that names no file goes to the
-/// tile server. Any origin may read it. Serve it with `ConnectInfo<SocketAddr>`.
-pub fn router(shared: Shared, files: Option<(&Path, u16)>, version: Version, slots: [usize; SERVICES.len()]) -> Router {
+/// `files`, also serve the current pointers, named files and object ranges of a local target.
+pub fn router(shared: Shared, files: Option<&Path>, version: Version, slots: [usize; SERVICES.len()]) -> Router {
     let version = Json(version);
     let mut router = Router::new()
         .route("/planner-api/version", get(|| async move { ([(header::CACHE_CONTROL, "no-store")], version) }))
         .route("/planner-api/releases/{id}/ready", get(ready))
         .route("/planner-api/releases/{id}/{service}/{*path}", any(api))
         .route("/planner-offline/{*path}", any(offline));
-    if let Some((dir, tiles)) = files {
-        let files = ServeDir::new(dir).append_index_html_on_directories(false).fallback(forward_all.with_state(tiles));
+    if let Some(dir) = files {
+        let files = ServeDir::new(dir).append_index_html_on_directories(false);
         router = router
             .route(&format!("/{}", POINTERS[0]), get(pointer))
             .route(&format!("/{PLANNER}"), get(pointer))
@@ -293,11 +285,6 @@ fn local(bytes: &[u8], origin: &str) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&pointer).map_err(|e| e.to_string())
 }
 
-async fn forward_all(State(port): State<u16>, request: Request) -> Response {
-    let path = request.uri().path_and_query().map_or("/", |path| path.as_str()).to_string();
-    forward(port, request, &path).await.unwrap_or_else(|e| (StatusCode::BAD_GATEWAY, e).into_response())
-}
-
 /// Send `request` to the server at `port` of this machine, with the path and query `path` and the
 /// same host.
 async fn forward(port: u16, mut request: Request, path: &str) -> Result<Response, String> {
@@ -354,10 +341,10 @@ mod tests {
         let upstream = listen(&runtime, Router::new().fallback(echo));
         let planner = "a".repeat(64);
         let pointer = format!(
-            r#"{{"format":1,"origins":{{"api_origin":"https://releases.example","tiles_origin":"https://tiles.example"}},
+            r#"{{"format":2,"origins":{{"api_origin":"https://releases.example","objects_origin":"https://maps.example"}},
             "active":{{"id":"{planner}","routing":"https://releases.example/planner-api/releases/{planner}/routing",
-            "basemap":"https://tiles.example/releases/{planner}/basemap.json","attribution":"https://osm.example/copyright",
-            "layers":{{"snow":"https://tiles.example/releases/{planner}/snow.json"}},"other":"https://tiles.example.net/x"}}}}"#
+            "basemap":"https://maps.example/releases/{planner}/basemap.json","attribution":"https://osm.example/copyright",
+            "layers":{{"snow":"https://maps.example/releases/{planner}/snow.json"}},"other":"https://maps.example.net/x"}}}}"#
         );
         let current = Served {
             id: "b".repeat(64),
@@ -368,16 +355,9 @@ mod tests {
         };
         let ready = Planner { status: Status::Ready, ports: [Some(upstream); 3] };
         let view = View { current: Some(current), planners: [(planner.clone(), ready)].into() };
-        let version = Version {
-            commit: Some("c".repeat(40)),
-            formats: [("planner/routing".into(), 9)].into(),
-            manifest: 1,
-            grids: Vec::new(),
-        };
-        let port = listen(
-            &runtime,
-            router(Arc::new(RwLock::new(view)), Some((&scratch.0, upstream)), version.clone(), [1; 3]),
-        );
+        let version =
+            Version { commit: Some("c".repeat(40)), formats: [("planner/routing".into(), 9)].into(), manifest: 1 };
+        let port = listen(&runtime, router(Arc::new(RwLock::new(view)), Some(&scratch.0), version.clone(), [1; 3]));
         let origin = format!("http://127.0.0.1:{port}");
         let agent: ureq::Agent = ureq::Agent::config_builder().proxy(None).http_status_as_error(false).build().into();
         let text = |mut response: axum::http::Response<ureq::Body>| response.body_mut().read_to_string().unwrap();
@@ -388,7 +368,7 @@ mod tests {
         assert_eq!(catalog["active"]["routing"], format!("{origin}/planner-api/releases/{planner}/routing"));
         assert_eq!(catalog["active"]["layers"]["snow"], format!("{origin}/releases/{planner}/snow.json"));
         assert_eq!(catalog["active"]["attribution"], "https://osm.example/copyright", "no origin of the pointer");
-        assert_eq!(catalog["active"]["other"], "https://tiles.example.net/x", "another host");
+        assert_eq!(catalog["active"]["other"], "https://maps.example.net/x", "another host");
         let phone = local(pointer.as_bytes(), "http://phone.test:8710").unwrap();
         let phone: Value = serde_json::from_slice(&phone).unwrap();
         assert_eq!(phone["active"]["basemap"], format!("http://phone.test:8710/releases/{planner}/basemap.json"));
@@ -409,8 +389,8 @@ mod tests {
         assert_eq!((range.status().as_u16(), text(range)), (206, "234".to_string()));
         let named = agent.get(format!("{origin}/{folder}/basemap.json")).call().unwrap();
         assert_eq!(text(named), "{}", "a named file of a folder is a file of the target");
-        let tiles = text(agent.get(format!("{origin}/releases/{planner}/basemap.json")).call().unwrap());
-        assert_eq!(tiles, format!("GET /releases/{planner}/basemap.json host=127.0.0.1:{port} origin=None"));
+        let missing = agent.get(format!("{origin}/releases/{planner}/basemap.json")).call().unwrap();
+        assert_eq!(missing.status(), 404);
         assert_eq!(text(agent.get(format!("{origin}/cell-catalog/catalog.json")).call().unwrap()), "{}");
     }
 

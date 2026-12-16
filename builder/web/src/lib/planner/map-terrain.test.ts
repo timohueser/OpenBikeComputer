@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type * as maplibre from 'maplibre-gl';
 import { reliefProtocol, terrainRetry, tint } from './map-terrain';
+import { gzipSync } from 'node:zlib';
+import { pack, range } from '../../../test-support/planner/pack';
 import { pageRelease } from './release';
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -10,33 +12,42 @@ it('does not recheck the active release when optional decoration is missing', as
     pageRelease('loaded');
     const fetch = vi.fn(async () => new Response(null, { status: 404 }));
     vi.stubGlobal('fetch', fetch);
-    const protocol = reliefProtocol({ shade: 'https://test/shade/{z}/{x}/{y}.webp' });
-    await expect(protocol({ url: 'relief://light/12/123/456' }, new AbortController())).rejects.toThrow('404');
+    const protocol = reliefProtocol({ shade: 'https://test/shade.json' });
+    expect((await protocol({ url: 'relief://light/12/123/456' }, new AbortController())).data).toHaveProperty('byteLength', 0);
     expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-it('discards unreadable shade before the next retry', async () => {
-    const fetch = vi.fn(async () => new Response('broken'));
+function fixture(body: Uint8Array, key: string) {
+    const file = pack([{ z: 12, x: 123, y: 456, data: gzipSync(body) }], {}, true);
+    const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith('.json')) return Response.json({ '9-15-57.pmtiles': { sha256: key.repeat(64), encoding: 'identity' } });
+        const part = range(file, new Headers(init?.headers).get('range')!);
+        return new Response(new Uint8Array(part.body), part);
+    });
     vi.stubGlobal('fetch', fetch);
+    return fetch;
+}
+
+it('discards unreadable shade before the next retry', async () => {
+    const fetch = fixture(Buffer.from('broken'), 'a');
     vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('bad WebP')));
-    const protocol = reliefProtocol({ shade: 'https://test/shade/{z}/{x}/{y}.webp' });
+    const protocol = reliefProtocol({ shade: 'https://test/broken.json' });
     for (let i = 0; i < 2; i++) {
         await expect(protocol({ url: 'relief://light/12/123/456' }, new AbortController())).rejects.toThrow('bad WebP');
     }
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(4);
 });
 
 it('shares one load across maps and remounts, even after the vector buffer transferred', async () => {
-    const fetch = vi.fn(async () => new Response(new Uint8Array([1, 2, 3])));
-    vi.stubGlobal('fetch', fetch);
-    const protocol = reliefProtocol({ contours: 'https://test/lines/{z}/{x}/{y}.mvt' });
+    const fetch = fixture(new Uint8Array([1, 2, 3]), 'b');
+    const protocol = reliefProtocol({ contours: 'https://test/lines.json' });
     const read = () => protocol({ url: 'relief://contours/12/123/456' }, new AbortController());
     const [first, second] = await Promise.all([read(), read()]);
     structuredClone(first.data, { transfer: [first.data] });
     expect(second.data).toHaveProperty('byteLength', 3);
     expect((await read()).data).toHaveProperty('byteLength', 3);
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(fetch.mock.calls[0]).toContain('https://test/lines/12/123/456.mvt');
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch.mock.calls[0][0]).toBe('https://test/tiles/lines/7-3-14.json');
 });
 
 it('tints neutral shade for each look and keeps flat and unknown ground clear', () => {
@@ -50,16 +61,16 @@ it('tints neutral shade for each look and keeps flat and unknown ground clear', 
 });
 
 it('cancels only the last reader, retries failed loads and remembers missing tiles', async () => {
-    const fetch = vi.fn()
+    const fetch = fixture(new Uint8Array([1]), 'c');
+    const protocol = reliefProtocol({ contours: 'https://test/cancel.json' });
+    const tile = vi.spyOn((await import('pmtiles')).PMTiles.prototype, 'getZxy')
         .mockImplementationOnce(() => new Promise(() => {}))
-        .mockResolvedValueOnce(new Response(null, { status: 500 }))
-        .mockResolvedValueOnce(new Response(null, { status: 204 }));
-    vi.stubGlobal('fetch', fetch);
-    const protocol = reliefProtocol({ contours: 'https://test/lines/{z}/{x}/{y}.mvt' });
+        .mockRejectedValueOnce(new Error('500')).mockResolvedValue(undefined);
     const read = (stop = new AbortController()) => protocol({ url: 'relief://contours/12/123/456' }, stop);
     const a = new AbortController(), b = new AbortController();
     const first = read(a), last = read(b);
-    const { signal } = fetch.mock.calls[0][1];
+    await vi.waitFor(() => expect(tile).toHaveBeenCalledOnce());
+    const signal = tile.mock.calls[0][3]!;
     a.abort();
     await expect(first).rejects.toMatchObject({ name: 'AbortError' });
     expect(signal.aborted).toBe(false);
@@ -68,7 +79,9 @@ it('cancels only the last reader, retries failed loads and remembers missing til
     expect(signal.aborted).toBe(true);
     await expect(read()).rejects.toThrow('500');
     for (let n = 0; n < 2; n++) expect((await read()).data).toHaveProperty('byteLength', 0);
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(tile).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledOnce();
+    tile.mockRestore();
 });
 
 function fakeMap() {

@@ -1,7 +1,7 @@
 # Planner
 
 The services behind the route planner: the route engine, the builder of its graph, the HTTP and
-phone wrapper around the engine, place search with the sentence query model, and the tile Worker.
+phone wrapper around the engine and place search with the sentence query model.
 
 Not here: the planner UI (`builder/web/src/components/planner/`,
 [setup and deployment](../builder/web/src/components/planner/README.md)), the iOS providers
@@ -18,7 +18,6 @@ the bucket, never through this folder.
 | [`router-build/`](router-build/README.md) | On the operator machine, as the `obc data` routing steps. | `src/step.rs`; `specs/route-package.md`, `specs/route-catalog.md`. |
 | [`service/`](service/README.md) (`planner-service`) | On the VPS, one process per planner release, behind Caddy at `/planner-api/`. The same crate without the `http` feature is a static library in the iOS app. | `src/lib.rs`: `respond` is the one entry for HTTP and for the phone. |
 | [`search/`](search/README.md) | On the VPS (Node server and a Python environment, one process per region). iOS bundles the same `runtime.mjs`. Its own npm root. | `server.mjs`, `runtime.mjs`; [`query/`](search/query/README.md) trains the model. |
-| [`tiles/`](tiles/README.md) | A Cloudflare Worker on `tiles.openbikecomputer.com` that reads the R2 bucket. `src/local.mjs` serves the same tiles on loopback for `obc data serve`. Its own npm root. | `src/worker.mjs`; `specs/planner-release.md`. |
 
 The three crates are members of the root Cargo workspace. The web planner calls the service over
 HTTP; no browser code links the router today, though it compiles for `wasm32`.
@@ -30,26 +29,23 @@ obc test -p planner-router -p planner-router-build   # also planner-service
 obc data update local --only planner/routing   # rebuild the routing layer
 obc data serve                      # the services and tiles of a local release
 npm test --prefix planner/search    # also: npm run test:query
-npm ci --prefix planner/tiles && npm test --prefix planner/tiles
 ```
 
 Search needs Node 24, Python 3.14 and uv; `python3 planner/search/setup.py` restores the pinned
 model. `npm run test:data` and `npm run test:model` need local data and are manual. CI runs the
-search and tile suites in the job `planner-search`.
+search suite in the job `planner-search`.
 
 ## Deployment
 
 ```sh
 obc data deploy services --dry-run   # then the command that it prints, with --expect COMMIT
-obc data deploy tiles --dry-run
 ```
 
 A deploy runs only the commit of its dry run, and only a commit on `origin/develop`: a pull
 request deploys after it merges. `deploy services` builds the commit on the VPS in its own
 directory, restarts the follower (`obc data serve prod`) and keeps one previous build for a
 rollback.
-[`tools/vps/README.md`](../tools/vps/README.md) describes the machine. `deploy tiles` runs
-`wrangler deploy` to production. Both act on production: do not run one without the owner's
+[`tools/vps/README.md`](../tools/vps/README.md) describes the machine. Deploy only at the owner’s
 request, and never run two publications or deployments at the same time. During a flood,
 Cloudflare can stand in front of the planner server: [the shield](../tools/vps/README.md#the-shield).
 
@@ -62,14 +58,9 @@ Cloudflare can stand in front of the planner server: [the shield](../tools/vps/R
   is out, the rollback release cannot start its services
   ([#4574](https://github.com/timohueser/OpenBikeComputer/pull/4574)).
 - The format numbers must agree between code and data: the routing package (`FORMAT` in
-  `router/src/cells.rs`), the search schema (`search/federation.mjs`) and the tile grids
-  (`tiles/src/grid.mjs`). `--formats` on a server prints them and opens no data.
-- Wrangler reads the checkout, not a commit, so `deploy tiles` refuses uncommitted changes in
-  `planner/tiles`. `deploy services` refuses them in `tools/vps`, `data/planner-runtime.toml`
+  `router/src/cells.rs`) and the search schema (`search/federation.mjs`). `--formats` prints them.
+- `deploy services` refuses uncommitted changes in `tools/vps`, `data/planner-runtime.toml`
   and `.python-version`.
-- Only `obc data deploy tiles` applies `wrangler.toml`. A Worker pasted in the dashboard has no
-  rate-limit binding and applies no limit, and a `workers.dev` route bypasses the firewall
-  rules of the zone.
 - On the free plan, the Cloudflare rate rule can name only the path, so it counts every proxied
   host of the zone. Its block lasts 10 s and carries no `Retry-After` and no CORS headers. The
   web and iPhone clients wait 1, 2, 4 and 8 s to outlast it; keep the two rules alike.
@@ -127,11 +118,6 @@ Cloudflare can stand in front of the planner server: [the shield](../tools/vps/R
   profile list repeats only the later steps.
 - The route bench has its own exact search over the costs of the bake, so it measures the
   costs of a checkout without the hierarchical search of the router.
-- The Worker counts only a cache miss against its rate limit, because only a miss reads the
-  bucket. It refuses a zoom above 16 before any bucket read, because no archive is deeper. It
-  caches a missing object for five minutes only, because a release gets its objects before it
-  goes live.
-- The local tile server gives the same bytes as the Worker; `tiles/test/worker.test.mjs` holds it.
 - A release names `areas`, boxes near the outlines of its areas, beside `bounds`. Route, facts
   and search cells are written only for cells of the bounds that meet an area, and clients test a
   cell against the areas. Boxes, not a cell list, because every page load fetches the catalogue.
@@ -139,3 +125,81 @@ Cloudflare can stand in front of the planner server: [the shield](../tools/vps/R
   The download service serves only the files that it writes for one selection, so it is not in
   the path of every object
   ([#4224](https://github.com/timohueser/OpenBikeComputer/pull/4224)).
+
+## Cloudflare dashboard settings
+
+These zone settings are not in `wrangler.toml`. Check them after an account change.
+
+### What costs money
+
+The web app reads map files and byte ranges directly from `maps.`. Cache misses cost R2 reads.
+R2 egress is free. The VPS has a fixed price. The contact form and tune hub still use Workers.
+
+### Budget alert
+
+Create the alert in Billing > Billable Usage. An alert only sends an email. It never stops usage.
+Create two: one near the expected monthly spend and one at five times that figure.
+
+### Rate limit rule
+
+Create the rule in Security > WAF > Rate limiting rules. The free plan allows one rule, counted per
+IP address and Cloudflare location over 10 seconds, with a 10 second block. Its expression can
+name only the path, so it counts the requests to every host of the zone that Cloudflare proxies:
+`maps.`, `updates.` and `contact.`. The Pro plan can name the host, and has two rules.
+
+| Field | Value |
+| --- | --- |
+| Expression | `http.request.uri.path contains "/"`; with Pro, `http.host in {"maps.openbikecomputer.com"}` |
+| Characteristic | IP address |
+| Requests per 10 seconds | 700 |
+| Action | Block for 10 seconds |
+
+The limit lets two riders behind one address, such as an office or a phone network, open
+TrailView at the same time ([measured](https://github.com/timohueser/OpenBikeComputer/pull/4441)).
+The web app and the
+phone wait and try again after a refusal, longer than a block lasts, so a rider over the limit
+waits and sees no hole. A browser sees the block as a network error, because the block has no CORS
+headers, and the web app treats that error as a refusal. The shield of the planner server puts
+`releases.openbikecomputer.com` under the rule
+([VPS services](../tools/vps/README.md#the-shield)).
+
+### Custom rules
+
+Create these in Security > WAF > Custom rules, with the action Block.
+
+| Rule | Expression |
+| --- | --- |
+| Query strings on `maps.`: each one misses the cache and reads R2 | `(http.host eq "maps.openbikecomputer.com" and http.request.uri.query ne "")` |
+| Other websites | `(http.host in {"maps.openbikecomputer.com"} and len(http.request.headers["origin"]) > 0 and not any(http.request.headers["origin"][*] in {"https://openbikecomputer.com" "https://www.openbikecomputer.com" "tauri://localhost" "http://tauri.localhost"}) and not any(starts_with(http.request.headers["origin"][*], "http://localhost:")) and not any(starts_with(http.request.headers["origin"][*], "http://127.0.0.1:")))` |
+
+Add a new site origin to the second rule and to the bucket CORS rules. A native client sends no
+`Origin` and passes.
+
+### Tiered Cache
+
+Turn on Tiered Cache with the Smart topology in Caching > Tiered Cache. It sends `maps.` and
+`updates.` misses through one upper tier.
+
+### Cache Rule for `maps.` and `updates.`
+
+Cloudflare caches by file extension. It does not cache `.json`, `.pbf` or `.sqlite`, or any
+extension that is not in its list, unless a Cache Rule allows it. Without the rule, every request
+reads R2. Create the rule in Caching > Cache Rules:
+
+| Field | Value |
+| --- | --- |
+| Expression | `http.host in {"maps.openbikecomputer.com" "updates.openbikecomputer.com"}` |
+| Cache eligibility | Eligible for cache |
+| Edge TTL | Use cache-control header if present, bypass cache if not |
+
+Uploads set `Cache-Control`. An object uploaded without it stays uncached until it is uploaded
+again.
+
+### Check
+
+Run each command twice. The second answer must read `HIT`. `DYNAMIC` means the object is not cached.
+
+```sh
+curl -sI https://maps.openbikecomputer.com/planner/catalog.json | grep -i cf-cache-status
+curl -sI https://maps.openbikecomputer.com/objects/SHA256 | grep -i cf-cache-status
+```

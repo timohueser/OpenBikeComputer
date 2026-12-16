@@ -23,7 +23,7 @@ Once, in the Cloudflare dashboard of the account:
 2. Add the address `TO` as a destination address and confirm the e-mail that Cloudflare sends to it.
    The binding `MAIL` can send to this address only.
 
-Then, with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` as for `planner/tiles`:
+Then, with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`:
 
 ```sh
 npm ci --prefix docs/contact && npm run deploy --prefix docs/contact

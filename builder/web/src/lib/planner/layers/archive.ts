@@ -1,5 +1,6 @@
 import { PMTiles, type RangeResponse, type Source as RangeSource } from 'pmtiles';
 import { patientFetch } from '../../download';
+import { blockReader, objectUrl } from '../grid';
 import { releaseFetch } from '../release';
 
 export type Bounds = [number, number, number, number];
@@ -10,15 +11,16 @@ const NO_STORE = agent.includes('Windows') && /Chrome|Chromium|Edg|OPR|Brave/.te
 
 /** The range reads of a PMTiles archive, which wait out a refusal as `patientFetch` does. An abort of `stop` ends every read, also one that PMTiles makes without a signal, such as of the header. */
 class PatientSource implements RangeSource {
-    constructor(private readonly url: string, private readonly stop?: AbortSignal) {}
+    constructor(private readonly url: string, private readonly stop?: AbortSignal, private readonly read: (url: string, init?: RequestInit) => Promise<Response> = patientFetch) {}
 
     getKey(): string {
         return this.url;
     }
 
     async getBytes(offset: number, length: number, own?: AbortSignal): Promise<RangeResponse> {
-        const signal = own && this.stop ? AbortSignal.any([own, this.stop]) : (own ?? this.stop);
-        const read = (last: number, cache: RequestCache | undefined) => patientFetch(this.url, { signal, cache, headers: { range: `bytes=${offset}-${last}` } });
+        const timeout = own ?? requestSignal();
+        const signal = this.stop ? AbortSignal.any([timeout, this.stop]) : timeout;
+        const read = (last: number, cache: RequestCache | undefined) => this.read(this.url, { signal, cache, headers: { range: `bytes=${offset}-${last}` } });
         let response = await read(offset + length - 1, NO_STORE ? 'no-store' : undefined);
         // An archive shorter than the first read answers 416 with its size.
         const size = /^bytes \*\/(\d+)$/.exec(response.headers.get('Content-Range') ?? '')?.[1];
@@ -51,12 +53,57 @@ export type TileGetter = (z: number, x: number, y: number, signal: AbortSignal) 
  */
 export const requestSignal = () => AbortSignal.timeout(20_000);
 
-/** Tile z/x/y of a `{z}/{x}/{y}` URL template. A tile service answers 204 for an absent tile. */
-export async function fetchTile(template: string, z: number, x: number, y: number, signal: AbortSignal, request = releaseFetch): Promise<ArrayBuffer | undefined> {
-    const response = await request(template.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y)), { signal });
-    if (response.status === 204) return undefined;
-    if (!response.ok) throw new Error(`Tile ${z}/${x}/${y} answered ${response.status}.`);
-    return response.arrayBuffer();
+/**
+ * One directory cache for the lifetime of a viewer or a page. Requests can share a block and a
+ * pack header without one tile's cancellation aborting its neighbours.
+ */
+export function packReader(stop?: AbortSignal, optional = false) {
+    const block = blockReader(patientFetch, stop);
+    const packs = new Map<string, PMTiles>();
+    return async (url: string, z: number, x: number, y: number, signal: AbortSignal) => {
+        signal.throwIfAborted();
+        let sha256 = '';
+        if (url.endsWith('.json')) {
+            const base = z >= 9 ? 9 : z >= 7 ? 7 : 0;
+            const key = (level: number) => `${level}-${x >> (z - level)}-${y >> (z - level)}`;
+            const kind = url.slice(url.lastIndexOf('/') + 1, -5);
+            const folder = kind === 'terrain' && z === 13 ? 'terrain/13' : kind;
+            const index = new URL(`tiles/${folder}/${key(Math.max(0, base - 2))}.json`, url);
+            const files = await waiting(block(index.href), signal);
+            for (let level = z; level >= base; level--) {
+                const pointer = files[key(level) + '.pmtiles'];
+                if (!pointer) continue;
+                if (pointer.encoding !== 'identity') throw new Error(`Pack at ${index} must support ranges.`);
+                url = objectUrl(url, pointer);
+                sha256 = pointer.sha256;
+                break;
+            }
+            if (!sha256) return undefined;
+        }
+        const archive = packs.get(url) ?? new PMTiles(new PatientSource(url, stop, optional ? patientFetch : releaseFetch));
+        packs.delete(url);
+        packs.set(url, archive);
+        if (packs.size > 64) packs.delete(packs.keys().next().value!);
+        // PMTiles retains rejected directory promises. Let a retry open a clean archive.
+        const forget = () => { if (packs.get(url) === archive) packs.delete(url); };
+        const tile = async () => {
+            try {
+                return (await waiting(archive.getZxy(z, x, y, signal), signal))?.data;
+            } catch (error) {
+                if (!signal.aborted || error !== signal.reason) forget();
+                throw error;
+            }
+        };
+        return { archive, sha256, forget, tile };
+    };
+}
+
+const mapPacks = packReader();
+const reliefPacks = packReader(undefined, true);
+
+export async function fetchTile(url: string, z: number, x: number, y: number, signal: AbortSignal, optional = false) {
+    const pack = await (optional ? reliefPacks : mapPacks)(url, z, x, y, signal);
+    return pack?.tile();
 }
 
 /** Decoded tiles; an absent tile is null. */
@@ -159,8 +206,7 @@ export function decodedTiles<T>(get: TileGetter, decode: (body: Uint8Array<Array
 export interface Source { metadata: Record<string, unknown>; minZoom: number; maxZoom: number; bounds: Bounds; get: TileGetter }
 
 /**
- * A hosted region serves TileJSON (with the archive metadata at the top level) and tiles from the
- * tile service; a local region reads the PMTiles archive.
+ * A release names a TileJSON beside its pack indexes. Local scenes name a whole archive.
  */
 export async function openSource(url: string, stop?: AbortSignal): Promise<Source> {
     const signal = stop ? AbortSignal.any([requestSignal(), stop]) : requestSignal();
@@ -168,8 +214,8 @@ export async function openSource(url: string, stop?: AbortSignal): Promise<Sourc
         const response = await releaseFetch(url, { signal });
         if (!response.ok) throw new Error(`TileJSON answered ${response.status}.`);
         const json = await response.json();
-        const template: string = json.tiles[0];
-        return { metadata: json, minZoom: json.minzoom, maxZoom: json.maxzoom, bounds: json.bounds, get: (z, x, y, signal) => fetchTile(template, z, x, y, signal) };
+        const packs = stop ? packReader(stop) : mapPacks;
+        return { metadata: json, minZoom: json.minzoom, maxZoom: json.maxzoom, bounds: json.bounds, get: async (z, x, y, signal) => (await packs(url, z, x, y, signal))?.tile() };
     }
     const tiles = patientArchive(url, stop);
     // PMTiles reads its header without a signal.

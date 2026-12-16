@@ -1,3 +1,4 @@
+import { logical } from './objects.js';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
@@ -28,7 +29,7 @@ const IMAGE = await readFile(new URL('../../../src/lib/covers/testdata/cover.web
  * cover file that the page asks for. With `held`, each cover image waits there for its `release` or its `fail`. */
 function stub(page, asked, held) {
   return page.route(url => url.hostname !== '127.0.0.1', route => {
-    const request = route.request(), { pathname } = new URL(request.url());
+    const request = route.request(), pathname = logical(new URL(request.url()));
     const json = body => route.fulfill({ headers: CORS, json: body });
     if (request.method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
     if (request.url().endsWith('/query')) return json({ type: 'places', request: { type: 'place' }, results: [FREIBURG] });
@@ -45,7 +46,7 @@ function stub(page, asked, held) {
       return void held.push({ path, release: () => answer({ contentType: 'image/webp', body: IMAGE }), fail: () => answer({ status: 500 }) });
     }
     const activity = /^\/routes\/tiles\/(hiking|bicycle|mtb)\//.exec(pathname)?.[1];
-    if (activity) return json({ format: 1, routes: pathname.endsWith(`/hiking/${CELL}.json`) ? HIKES.map(({ key, ...hike }) => hike) : [] });
+    if (activity && pathname.includes('/9-')) return json({ format: 1, routes: pathname.endsWith(`/hiking/${CELL}.json`) ? HIKES.map(({ key, ...hike }) => hike) : [] });
     if (pathname === `/routes/tiles/facts/${CELL}.json`) return json(FACTS);
     const response = respond(request);
     return response ? route.fulfill(response) : route.abort();

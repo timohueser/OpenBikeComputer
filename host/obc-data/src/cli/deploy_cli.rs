@@ -1,8 +1,4 @@
-//! `obc data deploy`: the code that serves `prod` beside its data. The follower, `obc data serve
-//! prod` on the VPS, runs the planner services, and the tiles Worker on Cloudflare serves the map
-//! tiles; `obc data publish prod` publishes only data. Without an action, `deploy` asks each which
-//! commit it runs. `deploy services` and `deploy tiles` deploy the commit of this checkout in a
-//! run.
+//! Deploy and check the production follower. A publish changes only the data.
 
 mod checks;
 
@@ -29,8 +25,6 @@ pub enum DeployCommand {
     /// Build the commit of this checkout on the VPS and restart the follower, with
     /// `tools/vps/deploy-services.sh`.
     Services(DeployArgs),
-    /// Deploy the tiles Worker of this checkout to Cloudflare, with `wrangler deploy`.
-    Tiles(DeployArgs),
     /// Set what a deploy needs from standard input, one value per line in the order of `fields` in
     /// `obc data setup`. Never from an argument, which every process can read.
     Credential { what: What },
@@ -62,7 +56,6 @@ pub struct DeployArgs {
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum What {
     Services,
-    Tiles,
 }
 
 /// The variable that holds the SSH host of the VPS.
@@ -72,14 +65,12 @@ impl What {
     fn name(self) -> &'static str {
         match self {
             What::Services => "services",
-            What::Tiles => "tiles",
         }
     }
 
     fn label(self) -> &'static str {
         match self {
             What::Services => "the follower on the VPS",
-            What::Tiles => "the tiles Worker",
         }
     }
 
@@ -90,13 +81,6 @@ impl What {
                 env: vec![VPS.into()],
                 hint: Some("The SSH host or alias of the VPS. It logs in as root with the SSH key of this machine, without a prompt.".into()),
                 ..Default::default()
-            },
-            // What `wrangler deploy` needs without a terminal.
-            What::Tiles => Credential {
-                env: vec!["CLOUDFLARE_API_TOKEN".into(), "CLOUDFLARE_ACCOUNT_ID".into()],
-                register: Some("https://dash.cloudflare.com/profile/api-tokens".into()),
-                hint: Some("Create a token with the template \"Edit Cloudflare Workers\". Copy it, and the ID of the account.".into()),
-                file: None,
             },
         }
     }
@@ -110,7 +94,6 @@ pub struct Deployed {
     /// What `publish prod` and the delete of its old data need on this machine.
     pub publish: Vec<Check>,
     pub services: Running,
-    pub tiles: Running,
 }
 
 /// What a deployment says that it runs.
@@ -154,7 +137,6 @@ pub fn command(root: &Path, command: Option<DeployCommand>, json: bool) -> Resul
     let (what, args) = match command {
         None => return status(root, json),
         Some(DeployCommand::Services(args)) => (What::Services, args),
-        Some(DeployCommand::Tiles(args)) => (What::Tiles, args),
         Some(DeployCommand::Credential { what }) => {
             let place = crate::credentials::place(&what.credential()).expect("an env credential has a place");
             let set = super::setup_cli::write(place, true, Vec::new())?;
@@ -185,7 +167,7 @@ pub fn command(root: &Path, command: Option<DeployCommand>, json: bool) -> Resul
 /// What a deploy of `what` does now, or why this machine cannot do it.
 fn plan(root: &Path, what: What) -> Result<DeployPlan, Error> {
     let commit = git(root, &["rev-parse", "--verify", "HEAD^{commit}"])?;
-    let checks = [checks::credential(what), checks::clean(root, what), checks::merged(root, &commit)];
+    let checks = [checks::credential(what), checks::clean(root), checks::merged(root, &commit)];
     if let Some(check) = checks::blocking(&checks) {
         return Err(Code::Blocked
             .error(check.problem.clone().unwrap_or_default())
@@ -199,17 +181,6 @@ fn plan(root: &Path, what: What) -> Result<DeployPlan, Error> {
                 short(&commit)
             ),
             vec![format!("tools/vps/deploy-services.sh \"${VPS}\" {commit}")],
-        ),
-        What::Tiles => (
-            format!(
-                "Deploys the Worker of planner/tiles at commit {} to Cloudflare, as planner/tiles/wrangler.toml \
-                     says. It serves tiles at once.",
-                short(&commit)
-            ),
-            vec![
-                "npm ci --prefix planner/tiles".into(),
-                format!("npm run deploy --prefix planner/tiles -- --var COMMIT:{commit}"),
-            ],
         ),
     };
     let args = ["deploy", what.name(), "--expect", &commit].map(String::from).to_vec();
@@ -268,50 +239,38 @@ fn print_plan(plan: &DeployPlan, json: bool) -> Result<(), Error> {
     Ok(())
 }
 
-/// Ask the follower and the tiles Worker which commit they run, and check what a deploy of each
-/// needs. Each remote command ends within 15 s, and the checks run at once: the check of the
-/// follower runs up to three of them in a row (the login, `ssh -G` and `ssh-keyscan`).
+/// Check the follower and the local requirements for deployment in parallel.
 fn status(root: &Path, json: bool) -> Result<(), Error> {
     let checkout = git(root, &["rev-parse", "--verify", "HEAD^{commit}"])?;
     let runtime = crate::runtime::load(root).map_err(|e| Code::InvalidData.error(e))?;
-    let [follower, worker] = urls_of(&runtime.publication);
+    let follower = version_url(&runtime.publication);
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let python = std::fs::read_to_string(root.join(".python-version"))
         .map_err(|e| Code::InvalidData.error(format!(".python-version: {e}")))?;
     let versions = (python.trim(), runtime.target.node.as_str());
-    let ([follows, works], mut services, (token, merged, publish)) = std::thread::scope(|scope| {
-        let ask = |url: &str| {
-            let url = url.to_string();
-            scope.spawn(move || ask(&Http::new(), &url))
-        };
-        let answers = [ask(&follower), ask(&worker)];
+    let (answer, mut checks, merged, publish) = std::thread::scope(|scope| {
+        let version = scope.spawn(|| ask(&Http::new(), &follower));
         let services = scope.spawn(|| checks::services(home.as_deref(), versions));
-        let token = scope.spawn(|| checks::credential(What::Tiles).ok().then(|| checks::token(root)));
         let merged = scope.spawn(|| checks::merged(root, &checkout));
         let publish = checks::publish();
-        let join = |answer: std::thread::ScopedJoinHandle<'_, Result<Version, String>>| {
-            answer.join().unwrap_or_else(|_| Err("the check panicked".into()))
-        };
-        let [follows, works] = answers.map(join);
-        let joined = (token.join().ok().flatten(), merged.join().expect("a check does not panic"), publish);
-        ([follows, works], services.join().expect("a check does not panic"), joined)
+        (
+            version.join().unwrap_or_else(|_| Err("the check panicked".into())),
+            services.join().expect("a check does not panic"),
+            merged.join().expect("a check does not panic"),
+            publish,
+        )
     });
-    services.extend([checks::clean(root, What::Services), merged.clone()]);
-    let mut tiles = vec![checks::credential(What::Tiles)];
-    tiles.extend(token);
-    tiles.extend([checks::clean(root, What::Tiles), merged]);
-    let running = |what: What, url: String, answer: Result<Version, String>, checks: Vec<Check>| Running {
-        commit: answer.as_ref().ok().and_then(|version| version.commit.clone()),
-        reason: answer.err(),
-        checks,
-        credential: credential(what),
-        url,
-    };
+    checks.extend([checks::clean(root), merged]);
     let deployed = Deployed {
         checkout,
         publish,
-        services: running(What::Services, follower, follows, services),
-        tiles: running(What::Tiles, worker, works, tiles),
+        services: Running {
+            commit: answer.as_ref().ok().and_then(|version| version.commit.clone()),
+            reason: answer.err(),
+            checks,
+            credential: credential(What::Services),
+            url: follower,
+        },
     };
     if json {
         return print_json(&deployed);
@@ -342,10 +301,8 @@ fn status(root: &Path, json: bool) -> Result<(), Error> {
         if failed(&deployed.publish).is_empty() { "ready" } else { "not ready" }.into(),
     ]);
     rows.extend(failed(&deployed.publish));
-    for (name, running) in [("services", &deployed.services), ("tiles", &deployed.tiles)] {
-        rows.push(row(name, running));
-        rows.extend(failed(&running.checks));
-    }
+    rows.push(row("services", &deployed.services));
+    rows.extend(failed(&deployed.services.checks));
     print_table(&rows);
     Ok(())
 }
@@ -397,15 +354,11 @@ fn append(file: &Path, line: &str) -> std::io::Result<()> {
     std::io::Write::write_all(&mut options.open(file)?, format!("{line}\n").as_bytes())
 }
 
-/// Why the follower or the tiles Worker at `urls` cannot serve a release of the layer `formats`,
-/// each with its deploy: first why a publish refuses, then what it warns of. A follower that cannot
-/// read the manifest format would wait a day at router-ready for nothing, and a Worker that cannot
-/// read the grid would leave riders without tiles. For another problem of a follower the run of a
-/// publish waits at router-ready.
-pub(super) fn problems(urls: &[String; 2], http: &Http, formats: &[(&str, u32)]) -> [Vec<String>; 2] {
+/// A manifest the follower cannot read blocks publication. Other problems warn before the readiness wait.
+pub(super) fn problems(url: &str, http: &Http, formats: &[(&str, u32)]) -> [Vec<String>; 2] {
     let fix = |what: What| format!("Deploy {} first: `obc data deploy {}`.", what.label(), what.name());
     let [mut refusals, mut warnings] = [Vec::new(), Vec::new()];
-    match ask(http, &urls[0]) {
+    match ask(http, url) {
         Err(e) => warnings.push(format!(
             "No follower answers ({e}): a publish would wait 24 hours at router-ready, and then leave the target \
              as it was. {}",
@@ -425,20 +378,8 @@ pub(super) fn problems(urls: &[String; 2], http: &Http, formats: &[(&str, u32)])
             }
         }
     }
-    match ask(http, &urls[1]) {
-        Err(e) => warnings.push(format!(
-            "No tiles Worker of the layout of `obc data` answers ({e}): riders would get no tiles of the \
-             release. {}",
-            fix(What::Tiles)
-        )),
-        Ok(worker) => refusals.extend(unreadable_grid(&worker).map(|e| format!("{e}. {}", fix(What::Tiles)))),
-    }
     [refusals, warnings]
 }
-
-/// The grid format of a release, as the tiles Worker counts it: 5 has the block indexes in the
-/// folder of each grid step and no `public/`, which the Worker does not read.
-const GRID: u32 = 5;
 
 /// Why the follower that answered `follower` cannot read a release manifest of this checkout. A
 /// follower reads its own format and each one before.
@@ -453,29 +394,16 @@ fn unreadable_manifest(follower: &Version) -> Option<String> {
     })
 }
 
-/// Why the tiles Worker that answered `worker` cannot serve the grid of a release.
-fn unreadable_grid(worker: &Version) -> Option<String> {
-    (!worker.grids.contains(&GRID)).then(|| {
-        format!(
-            "The tiles Worker does not read grid format {GRID}, which the release has: riders would get no tiles of it"
-        )
-    })
-}
-
-/// The URLs at which the follower and the tiles Worker say which commit they run.
-fn urls_of(origins: &crate::runtime::Origins) -> [String; 2] {
-    [
-        format!("{}/planner-api/version", origins.api_origin.trim_end_matches('/')),
-        format!("{}/version", origins.tiles_origin.trim_end_matches('/')),
-    ]
+fn version_url(origins: &crate::runtime::Origins) -> String {
+    format!("{}/planner-api/version", origins.api_origin.trim_end_matches('/'))
 }
 
 /// The review of a publish to prod: [`problems`] with the origins of `data/planner-runtime.toml`
 /// of `root`, for a release of the layer `formats`. A file that cannot be read is a warning too.
 pub(super) fn review(root: &Path, http: &Http, formats: &[(&str, u32)]) -> [Vec<String>; 2] {
     match crate::runtime::load(root) {
-        Ok(runtime) => problems(&urls_of(&runtime.publication), http, formats),
-        Err(e) => [Vec::new(), vec![format!("{e}: the follower and the tiles Worker cannot be checked")]],
+        Ok(runtime) => problems(&version_url(&runtime.publication), http, formats),
+        Err(e) => [Vec::new(), vec![format!("{e}: the follower cannot be checked")]],
     }
 }
 
@@ -492,7 +420,7 @@ fn ask(http: &Http, url: &str) -> Result<Version, String> {
 
 /// The credentials of the deploys, for `obc data setup`.
 pub(super) fn credentials() -> Vec<CredentialState> {
-    [What::Services, What::Tiles].map(credential).into()
+    vec![credential(What::Services)]
 }
 
 /// The credential of `what`, and the command that sets it.
@@ -528,46 +456,31 @@ mod tests {
     use super::*;
     use crate::engine::tests::TEST;
 
-    /// A follower that reads `formats` and manifests of `manifest`, and a tiles Worker that reads
-    /// `grids`, on a port of this machine.
-    fn services(runtime: &tokio::runtime::Runtime, formats: &[(&str, u32)], manifest: u32, grids: &[u32]) -> String {
-        let grids = grids.to_vec();
+    fn services(runtime: &tokio::runtime::Runtime, formats: &[(&str, u32)], manifest: u32) -> String {
         let formats = formats.iter().map(|(layer, format)| (layer.to_string(), *format)).collect();
-        let version = Version { commit: Some("c".repeat(40)), formats, manifest, grids: Vec::new() };
-        let worker =
-            axum::routing::get(move || async move { axum::Json(serde_json::json!({"commit": null, "grids": grids})) });
+        let version = Version { commit: Some("c".repeat(40)), formats, manifest };
         let router = crate::serve::http::router(Arc::new(RwLock::new(Default::default())), None, version, [1; 3]);
         let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
         let origin = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
-        runtime.spawn(async move { axum::serve(listener, router.route("/version", worker)).await.unwrap() });
+        runtime.spawn(async move { axum::serve(listener, router).await.unwrap() });
         origin
     }
 
     #[test]
-    fn the_review_names_a_follower_or_a_worker_that_cannot_serve_the_release() {
+    fn the_review_names_a_follower_that_cannot_serve_the_release() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let steps = [(TEST.name, TEST.format)];
         let http = Http::new();
-        let urls = |origin: &str| [format!("{origin}/planner-api/version"), format!("{origin}/version")];
+        let urls = |origin: &str| format!("{origin}/planner-api/version");
         let format = crate::release::FORMAT;
-        let origin = services(&runtime, &[(TEST.name, TEST.format)], format, &[3, GRID]);
+        let origin = services(&runtime, &[(TEST.name, TEST.format)], format);
         assert_eq!(problems(&urls(&origin), &http, &steps), [Vec::<String>::new(), Vec::new()]);
         // A follower of a later format reads this one too.
-        let origin = services(&runtime, &[(TEST.name, TEST.format)], format + 2, &[GRID]);
+        let origin = services(&runtime, &[(TEST.name, TEST.format)], format + 2);
         assert_eq!(problems(&urls(&origin), &http, &steps), [Vec::<String>::new(), Vec::new()]);
 
-        // A Worker built before the grid format of the release: a publish refuses until it is deployed.
-        let origin = services(&runtime, &[(TEST.name, TEST.format)], format, &[3]);
-        let [refusals, warnings] = problems(&urls(&origin), &http, &steps);
-        assert!(
-            matches!(&refusals[..], [one] if one.starts_with(&format!("The tiles Worker does not read grid format {GRID}"))
-                && one.ends_with("`obc data deploy tiles`."))
-                && warnings.is_empty(),
-            "{refusals:?} {warnings:?}"
-        );
-
         // A follower built before it said which manifests it reads.
-        let origin = services(&runtime, &[(TEST.name, TEST.format)], 0, &[GRID]);
+        let origin = services(&runtime, &[(TEST.name, TEST.format)], 0);
         let [refusals, _] = problems(&urls(&origin), &http, &steps);
         assert!(
             matches!(&refusals[..], [one] if one.starts_with("The follower reads release manifests up to format 0")
@@ -576,7 +489,7 @@ mod tests {
         );
 
         // A follower of another layer format waits at router-ready.
-        let origin = services(&runtime, &[(TEST.name, TEST.format + 1)], format, &[GRID]);
+        let origin = services(&runtime, &[(TEST.name, TEST.format + 1)], format);
         let [refusals, warnings] = problems(&urls(&origin), &http, &steps);
         assert!(
             refusals.is_empty()
@@ -584,12 +497,10 @@ mod tests {
             "{refusals:?} {warnings:?}"
         );
 
-        // The site answers the paths that no follower or Worker answers.
-        let [refusals, warnings] = problems(&[format!("{origin}/planner-api/x"), format!("{origin}/x")], &http, &steps);
+        // The site answers the paths that no follower answers.
+        let [refusals, warnings] = problems(&format!("{origin}/planner-api/x"), &http, &steps);
         assert!(
-            refusals.is_empty()
-                && warnings[0].starts_with("No follower answers")
-                && warnings[1].starts_with("No tiles Worker"),
+            refusals.is_empty() && matches!(&warnings[..], [one] if one.starts_with("No follower answers")),
             "{warnings:?}"
         );
     }

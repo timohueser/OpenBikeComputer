@@ -15,6 +15,7 @@ import { writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { PMTiles, tileIdToZxy } from 'pmtiles';
 import { chromium } from 'playwright';
 import { buildPage, startLink } from './link.mjs';
 
@@ -36,18 +37,58 @@ const params = new URLSearchParams(query), eye = { lat: +params.get('lat'), lon:
 const port = +a.port, dist = join(a.web, 'dist/trailview-link');
 buildPage({ web: a.web, tiles: `https://127.0.0.1:${port + 1}`, bounds: BOX.split(',').map(Number), out: dist });
 
-/** The layer of a request and whether its tile is in the near field: not wholly behind the eye (each corner more than 100° off the heading). */
-function place({ origin, path }) {
-    if (origin === 'page') return { layer: 'page' };
-    const m = /^\/(?:trailview-)?([a-z]+)[^/]*\/(\d+)\/(\d+)\/(\d+)(?:\.[a-z]+)?$/.exec(path);
-    if (!m) return { layer: 'json' };
-    const [z, x, y] = m.slice(2).map(Number), n = 2 ** z;
+/** Match recorded ranges to directory entries after timing, including tile bodies shared by several coordinates. */
+async function locate({ log, answer }) {
+    const groups = new Map();
+    for (const entry of log) {
+        const match = /^\/(?:trailview-)?([a-z]+)[^/]*\.pmtiles$/.exec(entry.path);
+        entry.layer = entry.origin === 'page' ? 'page' : match?.[1] ?? 'json';
+        if (!match || entry.status !== 206) continue;
+        if (!groups.has(entry.path)) groups.set(entry.path, new Map());
+        const ranges = groups.get(entry.path), start = Number(entry.range.slice(6).split('-')[0]);
+        if (!ranges.has(start)) ranges.set(start, []);
+        ranges.get(start).push(entry);
+    }
+    for (const [path, ranges] of groups) {
+        const archive = new PMTiles({
+            getKey: () => path,
+            async getBytes(start, length) {
+                const { body } = answer(path, `bytes=${start}-${start + length - 1}`);
+                return { data: Uint8Array.from(body).buffer };
+            },
+        });
+        const header = await archive.getHeader();
+        async function visit(start, length) {
+            for (const entry of await archive.cache.getDirectory(archive.source, start, length, header)) {
+                if (!entry.runLength) {
+                    const leaf = header.leafDirectoryOffset + entry.offset;
+                    if (ranges.has(leaf)) await visit(leaf, entry.length);
+                    continue;
+                }
+                const reads = ranges.get(header.tileDataOffset + entry.offset);
+                if (!reads) continue;
+                for (let i = 0; i < entry.runLength; i++) {
+                    const [z, x, y] = tileIdToZxy(entry.tileId + i);
+                    const near = inView(z, x, y);
+                    for (const read of reads) {
+                        read.z = Math.max(read.z ?? 0, z);
+                        read.near ||= near;
+                    }
+                }
+            }
+        }
+        await visit(header.rootDirectoryOffset, header.rootDirectoryLength);
+    }
+}
+
+function inView(z, x, y) {
+    const n = 2 ** z;
     const lon = i => i / n * 360 - 180, lat = j => Math.atan(Math.sinh(Math.PI * (1 - 2 * j / n))) * 180 / Math.PI;
     const mx = 111320 * Math.cos(eye.lat * Math.PI / 180), my = 111320;
     const dx = Math.max(lon(x) - eye.lon, 0, eye.lon - lon(x + 1)) * mx, dy = Math.max(lat(y + 1) - eye.lat, 0, eye.lat - lat(y)) * my;
     const off = (i, j) => Math.abs(((Math.atan2((lon(i) - eye.lon) * mx, (lat(j) - eye.lat) * my) * 180 / Math.PI - eye.heading) % 360 + 540) % 360 - 180);
     const behind = dx + dy > 0 && [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]].every(([i, j]) => off(i, j) > 100);
-    return { layer: m[1], z, near: Math.hypot(dx, dy) <= NEAR_M && !behind };
+    return Math.hypot(dx, dy) <= NEAR_M && !behind;
 }
 
 async function run() {
@@ -72,7 +113,8 @@ async function run() {
             await tv.waitForIdle();
             return { start: performance.timeOrigin, first: window.firstFrame, eye: await eye, near: await near, idle: performance.now() };
         });
-        const log = link.log.map(e => ({ ...e, ...place(e), t0: e.t0 - marks.start, te: e.te - marks.start }));
+        await locate(link);
+        const log = link.log.map(e => ({ ...e, t0: e.t0 - marks.start, te: e.te - marks.start }));
         return { marks, log, errors };
     } finally {
         await browser.close();
@@ -96,7 +138,7 @@ function summary({ marks, log, errors }) {
     }
     const finest = {};
     for (const { layer, z } of log) finest[layer] = Math.max(finest[layer] ?? 0, z ?? 0);
-    const near = log.filter(e => e.near && e.z === finest[e.layer] && e.status === 200);
+    const near = log.filter(e => e.near && e.z === finest[e.layer] && e.status === 206);
     return {
         'first frame s': +(marks.first / 1000).toFixed(2), 'eyeReady s': marks.eye && +(marks.eye / 1000).toFixed(2), 'nearReady s': marks.near && +(marks.near / 1000).toFixed(2), 'near field s': +(Math.max(...near.map(e => e.te)) / 1000).toFixed(2),
         'idle s': +(marks.idle / 1000).toFixed(2), MB: MB(log.reduce((sum, e) => sum + e.bytes, 0)), requests: log.length,

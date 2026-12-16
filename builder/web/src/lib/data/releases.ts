@@ -108,7 +108,7 @@ export function facts(review: PublishReview): { label: string; text: string; ton
             : { label: "Formats", text: serving ? `no change: every app that reads ${serving} reads ${release}` : "no change", tone: "ready" },
         review.services.length
             ? { label: "Server programs", text: review.services.join(" "), tone: "missing" }
-            : { label: "Server programs", text: `the planner server and the tiles Worker can serve ${release}`, tone: "ready" },
+            : { label: "Server programs", text: `the planner server can serve ${release}`, tone: "ready" },
         { label: "The way back", text: rollback ? `${short(rollback)} is kept for roll back: Roll back returns to it within a minute.` : "none: production serves nothing before it.", tone: null },
         { label: "Deleted", text: collects ? `${short(collects.release)}, the oldest kept release.` : "nothing.", tone: null },
     ];

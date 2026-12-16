@@ -2,23 +2,23 @@
 
 A browser journey counts the requests of one planning session: browse the map, plan a trip,
 drag markers, switch bikes, search, and highlight a kind of places. Two stand-in hosts answer
-for the tile Worker and the route service, so nothing leaves the machine. CI runs it. To debug it:
+for the map bucket and the route service, so nothing leaves the machine. CI runs it. To debug it:
 
 ```sh
 npm run test:planner --prefix builder/web/tests/browser -- --project alone --no-deps planner-requests.test.js
 ```
 
-`request-budget.json` holds one limit per request kind. The test fails when a kind exceeds its
+`request-budget.json` holds one limit per host and per request kind. The test fails when a kind exceeds its
 limit. The log shows each phase of the session, so the growth is easy to find.
 The test also fails when, at load, a terrain or overlay request comes before the last basemap,
 glyph or sprite request.
-Cloudflare bills `basemap`, `places`, `overlays`, `ways`, `terrain`, `glyphs` and `sprites`. The VPS serves the rest.
+The map host serves `basemap`, `places`, `overlays`, `ways`, `terrain`, `glyphs` and `sprites`. The VPS serves the rest.
 
 After a deliberate change, set each limit by the rule in `basis`.
 
-`places` counts the places TileJSON and the zoom 11 place tiles that the place marks read for
+`places` counts the places TileJSON and the indexes and ranges for zoom 11 place tiles that the place marks read for
 the view. The marks read tiles only from zoom 16, or from zoom 12 with a highlighted kind, so this
-session reads none. `places.test.js` counts the place tiles that the marks read while the map pans. `overlays` counts the route network and access TileJSON and its tiles.
+session reads none. `places.test.js` counts the place tiles that the marks read while the map pans. `overlays` counts the route network and access TileJSON, indexes and ranges.
 
 ## Tile pictures
 

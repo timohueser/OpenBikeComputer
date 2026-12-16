@@ -3,7 +3,7 @@ import type { DataDrivenPropertyValueSpecification, ExpressionSpecification, Lin
 import { gradeBands, gradeThresholds } from './grade-data';
 import type { Legend, Swatch, Theme } from './layers/data-layer';
 import { underPlannerLines } from './map-style';
-import { releaseUrl } from './release';
+import { releaseUrl } from './map-protocol';
 
 export type WayLayer = 'steepness' | 'trail-grade';
 

@@ -1,9 +1,10 @@
+import { grid, logical } from './objects.js';
 import { createHash } from 'node:crypto';
 
 /** The two hosts the planner build is pointed at (see `config.json`), and the host of its planner catalogue. */
-export const HOSTS = { tiles: 'tiles.test', api: 'api.test', catalog: 'maps.openbikecomputer.com' };
+export const HOSTS = { tiles: 'maps.test', api: 'api.test', catalog: 'maps.openbikecomputer.com' };
 
-/** The tile Worker serves these, and Cloudflare bills them; the VPS serves `api`. */
+/** The bucket serves these through Cloudflare; the VPS serves `api`. */
 export const CLOUDFLARE = ['basemap', 'places', 'overlays', 'ways', 'terrain', 'glyphs', 'sprites'];
 
 export const PIXEL = Buffer.from(
@@ -14,19 +15,20 @@ export const PIXEL = Buffer.from(
 const SHADE = Buffer.from('UklGRioAAABXRUJQVlA4TB0AAAAvf8FfAAdQrnKVq/8BAUnS//9kRP8z/vOf//xfAAA=', 'base64');
 const CONTOURS = Buffer.from('Gi14AgoIY29udG91cnMSEggAEgIAABgCIggJH4AgCsBAABoDZWxlIgMo6AcogCA=', 'base64');
 const BOUNDS = [7.45, 47.5, 10.5, 49.85];
-/** The zoom range of each vector archive, as the tile Worker's TileJSON gives it. */
+/** The zoom range of each vector archive, in its TileJSON. */
 const ZOOMS = { basemap: [0, 14], places: [11, 11], overlays: [6, 14], ways: [12, 14] };
 const CORS = {
   'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'content-type',
+  'access-control-allow-headers': 'content-type, range',
   'access-control-allow-methods': 'GET, POST, OPTIONS',
 };
 
 /** The request's category: the unit the budget counts. */
 export function classify(url) {
-  const { hostname, pathname } = url;
+  const { hostname } = url;
+  const pathname = logical(url).replace(/^\/tiles\//, '/');
   if (hostname === HOSTS.tiles) {
-    if (/^\/(terrain|shade|contours)\//.test(pathname)) return 'terrain';
+    if (/^\/(terrain|shade|contours)(\/|\.)/.test(pathname)) return 'terrain';
     if (pathname.startsWith('/fonts')) return 'glyphs';
     if (pathname.startsWith('/sprites')) return 'sprites';
     if (pathname.startsWith('/places')) return 'places';
@@ -164,23 +166,33 @@ const PLACES = placeTile([11, 1075, 706], [
   { id: 2 ** 44 + 5, kind: 'water_tap', name: 'Square tap', lon: 8.975, lat: 48.68915 },
 ]);
 
+const EMPTY_LAYER = Buffer.from([0x1a, 5, 0x0a, 1, 120, 120, 2]);
+function mapTile(kind, z, x, y) {
+  if (kind === 'places') return `${z}/${x}/${y}` === PLACE_TILE ? PLACES : undefined;
+  if (kind === 'terrain') return z <= 12 ? PIXEL : undefined;
+  if (kind === 'shade' || kind === 'contours') return z >= 10 && z <= 12 ? (kind === 'shade' ? SHADE : CONTOURS) : undefined;
+  if (ZOOMS[kind] && z >= ZOOMS[kind][0]) return EMPTY_LAYER;
+}
+
 /** The response for a request to one of the hosts, or null when the path has no stub. */
-export function respond(request) {
+export function respond(request, tile = mapTile) {
   const url = new URL(request.url());
   const kind = classify(url);
+  const file = grid(request, CORS, tile);
+  if (file) return file;
+  url.pathname = logical(url);
   const json = body => ({ headers: CORS, json: body });
   switch (kind) {
     case 'basemap':
     case 'places':
     case 'overlays':
     case 'ways':
-      return url.pathname === `/${kind}.json`
-        ? json({ tilejson: '3.0.0', tiles: [`https://${HOSTS.tiles}/${kind}/{z}/{x}/{y}.mvt`], minzoom: ZOOMS[kind][0], maxzoom: ZOOMS[kind][1], bounds: BOUNDS, routing_package: 'budget-test' })
-        : url.pathname === `/places/${PLACE_TILE}.mvt` ? { headers: CORS, contentType: 'application/x-protobuf', body: PLACES } : { headers: CORS, status: 204 };
-    case 'terrain':
-      if (url.pathname.startsWith('/contours/')) return { headers: CORS, contentType: 'application/x-protobuf', body: CONTOURS };
-      if (url.pathname.startsWith('/shade/')) return { headers: CORS, contentType: 'image/webp', body: SHADE };
-      return { headers: CORS, contentType: 'image/png', body: PIXEL };
+    case 'terrain': {
+      const [minzoom, maxzoom] = ZOOMS[kind] ?? [0, 12];
+      return url.pathname.endsWith('.json')
+        ? json({ tilejson: '3.0.0', minzoom, maxzoom, bounds: BOUNDS, routing_package: 'budget-test' })
+        : null;
+    }
     case 'glyphs':
       return { headers: CORS, contentType: 'application/x-protobuf', body: Buffer.alloc(0) };
     case 'sprites':

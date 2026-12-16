@@ -1,3 +1,4 @@
+import { logical } from './objects.js';
 import { expect, test } from '@playwright/test';
 import { CORS_PREFLIGHT, respond } from './stubs.js';
 
@@ -23,7 +24,7 @@ const idOf = name => TRAILS.find(trail => trail.entry.name === name).entry.id;
  * its `fail` or its `missing`. */
 function stub(page, held) {
   return page.route(url => url.hostname !== '127.0.0.1', route => {
-    const request = route.request(), { pathname } = new URL(request.url());
+    const request = route.request(), pathname = logical(new URL(request.url()));
     const json = body => route.fulfill({ headers: CORS, json: body });
     if (request.method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
     if (request.url().endsWith('/query')) return json({ type: 'places', request: { type: 'place' }, results: [FREIBURG] });

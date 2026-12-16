@@ -44,7 +44,7 @@ async function open(page, hash, { tiles, outside = [] } = {}) {
   await page.route(url => url.hostname !== '127.0.0.1', route => {
     const request = route.request();
     if (request.url() === PLANNER_CATALOG) {
-      return route.fulfill({ headers: CORS, json: { format: 1, active: { id: 'test', device_catalog: `${origin}/catalog/catalog.json` } } });
+      return route.fulfill({ headers: CORS, json: { format: 2, active: { id: 'test', device_catalog: `${origin}/catalog/catalog.json` } } });
     }
     outside.push(request.url());
     if (!tiles || new URL(request.url()).hostname !== HOSTS.tiles) return route.abort();

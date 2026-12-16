@@ -1,3 +1,4 @@
+import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import { testConfig } from '../../../test-support/planner/config';
@@ -80,25 +81,25 @@ async function page(catalogs: unknown[], objects: (url: string) => Response = ()
 
 describe('live catalogue', () => {
     it('gives the page the active release of the catalogue', async () => {
-        const { load } = await page([{ format: 1, active: release('a'), previous: null }]);
+        const { load } = await page([{ format: 2, active: release('a'), previous: null }]);
         expect((await load()).config).toEqual(release('a'));
     });
 
     it('reads the catalogue that VITE_PLANNER_CATALOG names, such as that of obc data serve', async () => {
         const local = 'http://127.0.0.1:8710/planner/catalog.json';
-        const { load } = await page([{ format: 1, active: release('a') }], undefined, local);
+        const { load } = await page([{ format: 2, active: release('a') }], undefined, local);
         expect((await load()).config).toEqual(release('a'));
-        const { releaseUrl } = await import('./release');
+        const { releaseUrl } = await import('./map-protocol');
         expect(releaseUrl('http://127.0.0.1:8710/releases/a/basemap.json')).toBe('release://127.0.0.1:8710/releases/a/basemap.json');
     });
 
     it('refuses a catalogue format that it does not know', async () => {
-        const { load } = await page([{ format: 2, active: release('a') }]);
+        const { load } = await page([{ format: 0, active: release('a') }]);
         await expect(load()).rejects.toThrow('format that this page does not know');
     });
 
     it('reads the catalogue again once after no answer, and loads the page again on a new release', async () => {
-        const { fetch, reload, load } = await page([{ format: 1, active: release('a') }, { format: 1, active: release('b') }],
+        const { fetch, reload, load } = await page([{ format: 2, active: release('a') }, { format: 2, active: release('b') }],
             () => { throw new TypeError('Failed to fetch'); });
         await load();
         const { releaseFetch } = await import('./release');
@@ -113,21 +114,21 @@ describe('live catalogue', () => {
     });
 
     it('loads the MapLibre objects of the release through the release fetch', async () => {
-        const tilejson = { tiles: ['https://tiles.test/releases/a/basemap/{z}/{x}/{y}.mvt'] };
-        const { fetch, load } = await page([{ format: 1, active: release('a') }], () => Response.json(tilejson));
+        const tilejson = { tilejson: '3.0.0' };
+        const { fetch, load } = await page([{ format: 2, active: release('a') }], () => Response.json(tilejson));
         await load();
-        const { releaseProtocol, releaseUrl } = await import('./release');
+        const { releaseProtocol, releaseUrl } = await import('./map-protocol');
         const url = releaseUrl('https://tiles.test/releases/a/basemap.json');
         expect(url).toBe('release://tiles.test/releases/a/basemap.json');
         expect((await releaseProtocol({ url, type: 'json' }, new AbortController())).data)
-            .toEqual({ tiles: ['release://tiles.test/releases/a/basemap/{z}/{x}/{y}.mvt'] });
+            .toEqual({ ...tilejson, tiles: ['release://tiles.test/releases/a/basemap.json/{z}/{x}/{y}'] });
         expect(fetch).toHaveBeenLastCalledWith('https://tiles.test/releases/a/basemap.json', expect.anything());
     });
 
     it('keeps the page when the active release did not change, or when the plan is not saved', async () => {
         for (const [catalogs, saved] of [[[release('a')], true], [[release('a'), release('b')], false]] as const) {
             vi.resetModules();
-            const { fetch, reload, load } = await page(catalogs.map(active => ({ format: 1, active })), () => new Response('', { status: 404 }));
+            const { fetch, reload, load } = await page(catalogs.map(active => ({ format: 2, active })), () => new Response('', { status: 404 }));
             await load();
             const { beforeReload, releaseFetch } = await import('./release');
             const wait = vi.fn(async () => saved);
@@ -148,8 +149,24 @@ const record = (id: number, cells: string[]) => ({ id, kind: 'hiking', name: `Ro
 
 async function catalog(url: string, files: Record<string, unknown>, trails: object = {}) {
     vi.stubEnv('VITE_PLANNER_CONFIG', JSON.stringify({ ...testConfig, routes: url, bounds: BOUNDS, areas: [BOUNDS], ...trails }));
-    const fetch = vi.fn(async (url: string) => url in files
-        ? new Response(JSON.stringify(files[url])) : new Response('Archive not found', { status: 404 }));
+    const index: Record<string, Record<string, unknown>> = {}, objects = new Map<string, Uint8Array<ArrayBuffer>>();
+    for (const [path, file] of Object.entries(files)) {
+        const match = /^(.*\/)([79])-(\d+)-(\d+)\.json$/.exec(path);
+        if (!match) continue;
+        const [, folder, z, x, y] = match;
+        const key = folder + `${+z - 4}-${+x >> 4}-${+y >> 4}.json`;
+        const sha256 = String(objects.size).padStart(64, '0');
+        const bytes = new TextEncoder().encode(JSON.stringify(file));
+        const body = new Uint8Array(gzipSync(bytes));
+        objects.set(new URL('/objects/' + sha256, path).href, body);
+        (index[key] ??= {})[path.slice(folder.length)] = { sha256, encoding: 'gzip', bytes: body.length, decoded_bytes: bytes.length };
+    }
+    const fetch = vi.fn(async (url: string) => {
+        if (objects.has(url)) return new Response(objects.get(url));
+        if (url in index) return Response.json(index[url]);
+        if (url in files && !/\/[79]-/.test(url)) return Response.json(files[url]);
+        return new Response(null, { status: 404 });
+    });
     vi.stubGlobal('fetch', fetch);
     return { fetch, ...await import('./map-data') };
 }
@@ -166,7 +183,7 @@ describe('route catalog cells', () => {
         expect(await loadRouteCell('9-268-178', 'hiking')).toEqual([]);
         // These neighbours share only an edge with the bounds.
         for (const cell of ['9-266-178', '9-269-178', '9-267-177', '9-268-179']) expect(await loadRouteCell(cell, 'hiking')).toBeNull();
-        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(fetch).toHaveBeenCalledTimes(3);
     });
 
     it('never fetches a cell of the bounds between the areas of a release', async () => {
@@ -176,12 +193,12 @@ describe('route catalog cells', () => {
         const { fetch, loadRouteCell } = await catalog(`${tiles}/{activity}/{cell}.json`, { [`${tiles}/hiking/9-267-178.json`]: { format: 1, routes: [] } }, { areas });
         expect(await loadRouteCell('9-267-178', 'hiking')).toEqual([]);
         expect(await loadRouteCell('9-268-178', 'hiking')).toBeNull();
-        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(fetch).toHaveBeenCalledTimes(2);
     });
 
     it('treats a covered cell without a file as an error', async () => {
         const { loadRouteCell } = await catalog('https://tiles.example/routes/tiles/{activity}/{cell}.json', {});
-        await expect(loadRouteCell('9-268-178', 'hiking')).rejects.toThrow('404');
+        await expect(loadRouteCell('9-268-178', 'hiking')).rejects.toThrow('Missing route catalog cell');
     });
 
     it('reads a facts file, and treats a covered cell without one as an error', async () => {
@@ -189,7 +206,7 @@ describe('route catalog cells', () => {
         const facts = { format: 1, places: {}, routes: { 7: { paved_pct: 3, big_road_pct: 0, water_pct: 0 } } };
         const { fetch, loadFactsCell } = await catalog(`${tiles}/{activity}/{cell}.json`, { [`${tiles}/facts/9-267-178.json`]: facts }, { facts: `${tiles}/facts/{cell}.json` });
         expect(await loadFactsCell('9-267-178')).toEqual(facts);
-        await expect(loadFactsCell('9-268-178')).rejects.toThrow('404');
+        await expect(loadFactsCell('9-268-178')).rejects.toThrow('Missing route catalog cell');
         expect(await loadFactsCell('9-269-178')).toBeNull();
         expect(fetch).toHaveBeenCalledTimes(2);
     });
@@ -219,7 +236,7 @@ describe('trail files', () => {
         // The bounds are in the zoom 7 row 44.
         expect(await loadTrailCell('7-66-45')).toBeNull();
         expect(await loadTrailRecord(10)).toEqual(long);
-        expect(fetch).toHaveBeenCalledTimes(2);
+        expect(fetch).toHaveBeenCalledTimes(3);
     });
 
     it('fetches nothing for a grid release with no trail files, and reads a trail of a regional release from its region file', async () => {

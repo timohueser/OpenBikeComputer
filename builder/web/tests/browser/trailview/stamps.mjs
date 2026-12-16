@@ -19,7 +19,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
-import { EXECUTABLE, GPU } from './harness.js';
+import { EXECUTABLE, GPU, looseArchive } from './harness.js';
 import { buildPage, startLink } from './link.mjs';
 
 const HERE = new URL('.', import.meta.url).pathname;
@@ -148,9 +148,10 @@ else if (command === 'serve') {
         for await (const chunk of stream) chunks.push(chunk);
         return Buffer.concat(chunks).toString();
     };
+    const stamps = looseArchive(a.out, { stamp_version: version });
     const link = await startLink({
         dist, ...data, mbit: +a.mbit, rtt: +a.rtt, port, host: a.host, tls, cold: true,
-        hook: async (origin, path, stream) => {
+        hook: async (origin, path, stream, headers) => {
             if (origin === 'page' && path === '/bench.json') return { status: 200, headers: { 'content-type': 'application/json', ...store }, body: Buffer.from(bench) };
             if (origin === 'page' && path === '/cert.cer') return { status: 200, headers: { 'content-type': 'application/x-x509-ca-cert' }, body: tls.cert };
             if (origin === 'page' && path === '/variant') {
@@ -165,13 +166,8 @@ else if (command === 'serve') {
             if (origin !== 'tiles' || !path.startsWith('/trailview-stamps')) return undefined;
             // A release without the layer.
             if (variant !== 'layer') return { status: 404, headers: store, body: Buffer.alloc(0) };
-            if (path === '/trailview-stamps.json') {
-                const json = { tilejson: '3.0.0', tiles: [`https://${a.host}:${port + 1}/trailview-stamps/{z}/{x}/{y}`], minzoom: 9, maxzoom: 15, stamp_version: version };
-                return { status: 200, headers: { 'content-type': 'application/json', ...store }, body: Buffer.from(JSON.stringify(json)) };
-            }
-            // As the tile service sends a stored node: its gzip bytes with Content-Encoding gzip, and 204 where there is none.
-            const file = join(a.out, `${path.slice('/trailview-stamps/'.length)}.bin`);
-            return existsSync(file) ? { status: 200, headers: { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip', ...store }, body: readFileSync(file) } : { ...empty, headers: store };
+            const part = stamps(headers.range);
+            return { ...part, headers: { ...part.headers, ...store } };
         },
     });
     console.log(`Serving ${data.name} at ${a.mbit} Mbit/s and ${a.rtt} ms: ${link.page}/stamps.html (a browser that is not --open trusts ${link.page}/cert.cer first)`);

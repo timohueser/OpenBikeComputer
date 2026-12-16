@@ -9,10 +9,8 @@ use std::time::{Duration, Instant};
 
 use schemars::JsonSchema;
 use serde::Serialize;
-use serde_json::Value;
 
 use super::{git, What, VPS};
-use crate::fetch::http::Http;
 use crate::r2::{Bucket, Credentials};
 
 /// The longest that a check that reaches another machine takes.
@@ -95,20 +93,15 @@ pub fn credential(what: What) -> Check {
         );
     }
     // `ssh` would read a host that starts with `-` as an option.
-    if what == What::Services && std::env::var(VPS).is_ok_and(|host| host.starts_with('-')) {
+    if std::env::var(VPS).is_ok_and(|host| host.starts_with('-')) {
         return Check::failed(name, format!("{VPS} starts with `-`"), "Set the SSH host of the VPS again.", Vec::new());
     }
     Check::passed(name)
 }
 
-/// Whether the files that a deploy of `what` reads from the checkout, not from the commit, hold
-/// only what the commit holds: `planner/tiles` for `wrangler deploy`, and the script and the
-/// runtime files of the follower.
-pub fn clean(root: &Path, what: What) -> Check {
-    let paths: &[&str] = match what {
-        What::Services => &["tools/vps", "data/planner-runtime.toml", ".python-version"],
-        What::Tiles => &["planner/tiles"],
-    };
+/// Only the script and runtime files are read from this checkout during deployment.
+pub fn clean(root: &Path) -> Check {
+    let paths: &[&str] = &["tools/vps", "data/planner-runtime.toml", ".python-version"];
     let name = "files committed";
     match git(root, &[&["status", "--porcelain", "--"], paths].concat()) {
         Ok(changes) if changes.is_empty() => Check::passed(name),
@@ -146,57 +139,6 @@ pub fn merged(root: &Path, commit: &str) -> Check {
             vec!["git switch --detach origin/develop".into()],
         ),
     }
-}
-
-/// Whether the Cloudflare token of this machine may list the Workers of its account, and read the
-/// Worker that `planner/tiles/wrangler.toml` names.
-pub fn token(root: &Path) -> Check {
-    let name = "Cloudflare token";
-    let wrangler = root.join("planner/tiles/wrangler.toml");
-    let worker = std::fs::read_to_string(&wrangler).map_err(|e| e.to_string()).and_then(|text| {
-        let config: toml::Table = toml::from_str(&text).map_err(|e| e.to_string())?;
-        config.get("name").and_then(|name| name.as_str()).map(str::to_string).ok_or_else(|| "no `name`".into())
-    });
-    let worker = match worker {
-        Ok(worker) => worker,
-        Err(e) => {
-            let problem = format!("{}: {e}", wrangler.display());
-            return Check::failed(name, problem, "Restore planner/tiles/wrangler.toml in this checkout.", Vec::new());
-        }
-    };
-    let [token, account] =
-        ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"].map(|name| std::env::var(name).unwrap_or_default());
-    let api = "https://api.cloudflare.com";
-    let http = Http::new().with_bearer(api, token);
-    let scripts = format!("{api}/client/v4/accounts/{account}/workers/scripts");
-    let requests = [
-        (format!("list the Workers of account {account}"), scripts.clone(), false),
-        (format!("read the Worker {worker} of account {account}"), format!("{scripts}/{worker}/settings"), true),
-    ];
-    for (what, url, absent) in requests {
-        match http.answer(&url, "application/json") {
-            Ok((200, _)) => {}
-            // A Worker that no deploy has made yet has no settings: the first deploy makes it.
-            Ok((404, _)) if absent => {}
-            Ok((status, body)) => {
-                let body: Value = serde_json::from_slice(&body).unwrap_or_default();
-                let said = body["errors"][0]["message"].as_str().unwrap_or("no reason");
-                return Check::failed(
-                    name,
-                    format!("Cloudflare refuses to {what}: HTTP {status}, {said}"),
-                    "Create a token with the template \"Edit Cloudflare Workers\", which gives the permission \
-                     Account > Workers Scripts > Edit: the account of the ID, and the zone openbikecomputer.com. \
-                     The ID is under Account details in the Workers & Pages overview. Then replace the credential \
-                     here.",
-                    Vec::new(),
-                );
-            }
-            Err(e) => {
-                return Check::failed(name, e, "Check the network of this machine, then check again.", Vec::new())
-            }
-        }
-    }
-    Check::passed(name)
 }
 
 /// The script that the VPS runs for [`services`]: one line for each piece of its one-time setup
