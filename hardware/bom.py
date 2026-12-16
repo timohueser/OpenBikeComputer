@@ -169,12 +169,18 @@ def read_overrides(path):
     changes = {}
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
-        if sorted(reader.fieldnames or []) != ["MPN", "Spares", "Supplier"]:
+        fields = reader.fieldnames or []
+        key = "Manufacturer Part Number" if "Manufacturer Part Number" in fields else "MPN"
+        if not {key, "Spares", "Supplier"}.issubset(fields) or len(set(fields)) != len(fields):
             raise ValueError("Expected CSV columns MPN,Spares,Supplier")
         for row in reader:
             if None in row or None in row.values():
-                raise ValueError(f"Expected three fields on line {reader.line_num}")
-            mpn, spares, supplier = (row[k].strip() for k in ("MPN", "Spares", "Supplier"))
+                raise ValueError(f"Wrong column count on line {reader.line_num}")
+            mpn, spares, supplier = (row[k].strip() for k in (key, "Spares", "Supplier"))
+            if supplier == "Unassigned" and "References" in row:
+                supplier = ""
+                if not mpn and not int(spares or 0):
+                    continue
             if not mpn or mpn in changes or int(spares or 0) < 0:
                 raise ValueError(f"Invalid or duplicate override on line {reader.line_num}")
             changes[mpn] = (int(spares or 0), supplier)
@@ -203,9 +209,9 @@ def order_lines(rows, count, prefer, overrides=None):
             "Manufacturer": part["Manufacturer"], "Manufacturer Part Number": mpn,
             "References": " / ".join(f"{r['Board']} {r['Reference']}" for r in group),
             "Value": part["Value"], "Required": required, "Spares": spares, "Quantity": buy,
-            "Supplier": supplier or "Unassigned",
-            "Product link": next((r[supplier] for r in group if r.get(supplier)), ""),
+            "Supplier": supplier or "Unassigned", "Linked suppliers": " / ".join(available),
             "Recorded EUR": f"{buy * price:.2f}" if price is not None else "",
+            "Product link": next((r[supplier] for r in group if r.get(supplier)), ""),
             "Price source": part["Price source"], "Price checked": part["Price checked"],
             "Sourcing notes": " ".join(dict.fromkeys(r.get("Sourcing notes", "") for r in group)),
         })
@@ -246,7 +252,7 @@ def main():
     parser.add_argument("--schematics", action="store_true", help="Also export all schematic sheets as PDFs")
     parser.add_argument("--order", type=int, metavar="N", help="Prepare supplier CSVs for N devices")
     parser.add_argument("--prefer", choices=SUPPLIERS, help="First choice when both suppliers are linked")
-    parser.add_argument("--overrides", type=Path, help="CSV with MPN,Spares,Supplier for this order")
+    parser.add_argument("--overrides", type=Path, help="Edited copy of review.csv or CSV with MPN,Spares,Supplier")
     args = parser.parse_args()
     if args.order is None and (args.prefer or args.overrides):
         parser.error("--prefer and --overrides require --order")

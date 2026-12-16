@@ -187,24 +187,20 @@ The report excludes bare PCBs, flex, display, battery, SD card, enclosure, assem
 
 ## Prepare an order
 
-`--order 3` writes to `target/bom/order-3/`. Upload `quote-all.csv` to either
-[Mouser](https://www.mouser.com/bom/) or [DigiKey](https://www.digikey.com/en/mylists/)
-to check whether one can supply every selected MPN. For a split order, use only
-`Mouser.csv` and `DigiKey.csv`. Map manufacturer part number and quantity, with a build
-multiplier of one. Mouser gets first choice where both are linked. Use `--prefer DigiKey`
-to reverse it. Check `review.csv` for unassigned parts, which stay out of both split lists.
-Recorded prices can come from the other supplier. Check matches, stock, packaging, minimums
-and prices before adding to a cart. The script uploads nothing.
+1. Run `python3 hardware/bom.py --order 3`. Open `target/bom/order-3/review.csv`.
+   Check **Unassigned** first. Those parts are missing from both supplier lists.
+   Mouser gets first choice when both suppliers are linked. `--prefer DigiKey` reverses it.
+2. For changes, save a copy as `prototype.csv` outside the output folder. Keep part numbers
+   as text. Edit only **Spares** (extra pieces for the entire order) and **Supplier**.
+   Run `python3 hardware/bom.py --order 3 --overrides prototype.csv`. KiCad quantities
+   and prices are recalculated. A short CSV with just `MPN,Spares,Supplier` also works.
+3. Upload `Mouser.csv` to [Mouser](https://www.mouser.com/bom/) and `DigiKey.csv` to
+   [DigiKey](https://www.digikey.com/en/mylists/). Map manufacturer part number and quantity.
+   Use a multiplier of one. Check matches, stock, packaging, minimums and prices before checkout.
+   J1 buys only the connector. Add the [display](https://www.digikey.de/en/products/detail/sharp-microelectronics/LS021B7DD02/23347701) separately.
 
-To add spares or pick a linked supplier, pass `--overrides FILE` with a local CSV like this.
-Spares are extra pieces for the whole order, added once per MPN before pricing. Blank fields
-mean zero spares and the default supplier choice. Leave unmodified parts out.
-
-```csv
-MPN,Spares,Supplier
-RC0402FR-0710KL,7,
-CC0603KRX7R8BB105,2,DigiKey
-```
+Recorded prices can come from the other supplier. Use `quote-all.csv` only to request
+a single-supplier quote. It includes every selected MPN. The script uploads nothing.
 
 ## Gotchas
 

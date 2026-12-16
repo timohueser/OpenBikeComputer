@@ -100,6 +100,18 @@ class HardwareBomTests(unittest.TestCase):
             with (output / "review.csv").open(encoding="utf-8-sig") as stream:
                 self.assertEqual(sum(r["Supplier"] == "Unassigned" for r in csv.DictReader(stream)), 3)
 
+    def test_edited_review_reuses_spares_and_supplier_but_recomputes_order(self):
+        rows = [part("main", 1), dict(part("usb", 1, ""), Reference="L2"), part("main", 1, "GPS")]
+        rows[0].update(Mouser="https://mouser.de/r", DigiKey="https://digikey.de/r")
+        lines = bom.order_lines(rows, 3, "Mouser")
+        lines[0].update(Spares=7, Supplier="DigiKey", Quantity=9999)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "prototype.csv"
+            bom.write_csv(path, lines)
+            chosen, blank, gps = bom.order_lines(rows, 3, "Mouser", path)
+        self.assertEqual((chosen["Quantity"], chosen["Supplier"], chosen["Recorded EUR"]), (10, "DigiKey", "1.20"))
+        self.assertEqual((blank["Supplier"], gps["Supplier"]), ("Unassigned", "Unassigned"))
+
     def test_bad_order_overrides_cannot_silently_change_the_cart(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "overrides.csv"
