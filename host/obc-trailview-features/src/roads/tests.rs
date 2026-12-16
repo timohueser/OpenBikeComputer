@@ -1262,6 +1262,22 @@ fn a_short_underpass_is_level_under_the_two_tracks_over_it() {
 }
 
 #[test]
+fn a_bridge_between_two_heights_keeps_the_grade_of_its_class() {
+    // The ground rises 14 m under a bridge of 100 m, where a motorway climbs 6 m: the ground gives way at both ends.
+    let place = bridges();
+    let terrain = place.terrain(|e, _| if e < 50.0 { 500.0 } else { 514.0 });
+    let line = |corners: &[(f64, f64)]| place.line(corners, Some(10.0));
+    let features = [
+        way("motorway", line(&[(-400.0, 0.0), (0.0, 0.0)]), plain),
+        way("motorway", line(&[(0.0, 0.0), (100.0, 0.0)]), bridge),
+        way("motorway", line(&[(100.0, 0.0), (500.0, 0.0)]), plain),
+    ];
+    let (along, z) = place.profile(&run(&features, &terrain, &[]).ways[1][0]);
+    let steepest = (1..z.len()).map(|k| ((z[k] - z[k - 1]) / (along[k] - along[k - 1])).abs()).fold(0.0, f64::max);
+    assert!(steepest <= 0.065, "{steepest}");
+}
+
+#[test]
 fn a_way_over_one_end_of_a_long_tunnel_does_not_move_its_other_end() {
     // The east end of the tunnel meets a bridge, so the ground does not hold it. The street crosses 60 m inside the
     // west portal.

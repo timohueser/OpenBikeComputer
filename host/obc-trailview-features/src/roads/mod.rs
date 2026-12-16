@@ -729,7 +729,7 @@ pub fn solve(
     // portals has the grade of its class too, TUNNEL_GRADE where its class has none, so a pass near a portal does
     // not dig a step into it; but at least the terrain's rise from portal to portal over its length, so the grade
     // never pulls a portal off the terrain. A side tunnel or a shaft that ends on another tunnel has the grade that
-    // its ends give it, so it never lifts that tunnel; so has a bridge. The pieces run portal to portal along the
+    // its ends give it, so it never lifts that tunnel. The pieces run portal to portal along the
     // straightest line of a chain, so a tunnel that branches inside the mountain grades only that line: its
     // branch has no grade, as a side tunnel. Nor has the approach of a side road, or a segment between two
     // approaches: the through roads give them their heights. A ramp rises at most RAMP_GRADE off the grade of the
@@ -771,7 +771,9 @@ pub fn solve(
     let tunnel = |s: usize| graded[s].is_some();
     let limited: Vec<usize> = (0..a.len())
         .filter(|&s| {
-            ((grade(s).is_finite() && !approached[s] || rise[s].is_finite()) && !free[s] || tunnel(s))
+            (grade(s).is_finite() && !approached[s] && !net.tunnel[net.segment_way[s]]
+                || rise[s].is_finite() && !free[s]
+                || tunnel(s))
                 && known[a[s]]
                 && known[b[s]]
                 && !(pinned[a[s]] && pinned[b[s]])
