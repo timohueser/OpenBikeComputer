@@ -18,7 +18,7 @@ pub(super) fn append(steps: &mut Vec<Step>, bounds: [f64; 4], areas: &[[f64; 4]]
                 &RELIEF,
                 &format!("planner/relief/packs/{id}"),
                 inputs,
-                json!({"square": id, "areas": local}),
+                json!({"square": id, "areas": local, "packing": super::grids::PACKING}),
                 ("tools.planner_relief", Some("planner-relief")),
                 &["shade", "contours"],
             )
@@ -55,7 +55,7 @@ pub(super) fn append(steps: &mut Vec<Step>, bounds: [f64; 4], areas: &[[f64; 4]]
             &RELIEF,
             &format!("planner/relief/{kind}/grid"),
             inputs,
-            json!({"kind":kind, "bounds":bounds}),
+            json!({"kind":kind, "bounds":bounds, "packing": super::grids::PACKING}),
             ("tools.planner_grid_maps", Some("planner-maps")),
             &["objects", "index.json"],
         )

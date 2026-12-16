@@ -419,9 +419,10 @@ fn each_step_that_packs_tiles_has_the_packing_in_its_key() {
     let inputs = resolved(inputs(AREA, &OPTIONAL), &regions(), &store);
     crate::device::tests::with_model_areas(&store);
     let steps = Planner.steps(&root(), &inputs, &regions(), &store).unwrap().steps;
+    let tools = ["tools.planner_grid_maps", "tools.planner_relief"];
     let packs = |step: &&Step| {
-        let maps = matches!(&step.run, Run::Python(argv) if argv.iter().any(|arg| arg == "tools.planner_grid_maps"));
-        maps && step.options.get("join").is_none()
+        let packs = matches!(&step.run, Run::Python(argv) if argv.iter().any(|arg| tools.contains(&arg.as_str())));
+        packs && step.options.get("join").is_none()
     };
     let packing: Vec<_> = steps.iter().filter(packs).collect();
     let without: Vec<_> = packing.iter().filter(|step| step.options["packing"].is_null()).map(|s| &s.name).collect();

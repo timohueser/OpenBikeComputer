@@ -80,7 +80,8 @@ The bytes of a pack follow from its tiles alone, so a pack whose tiles did not c
 SHA-256 from one release to the next. Its PMTiles header has the tile type and the compression of
 its layer, the zooms of its own tiles, and the bounds of its square. Its metadata has only the
 format key of its layer: `snow_format`, `years`, `features_format`, `stamp_version`,
-`canopy_format`, `trailview_format` or `ways_format`, and `seasons` too in a `snow-seasons` pack. A
+`canopy_format`, `trailview_format`, `ways_format` or `relief_format`, and `seasons` too in a
+`snow-seasons` pack. A
 basemap, places, overlay or terrain pack has empty metadata. The TileJSON `maps/<kind>.json`
 describes the layer.
 
