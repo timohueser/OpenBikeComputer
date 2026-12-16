@@ -1,12 +1,8 @@
-// The page and the tile service (harness.js) on two HTTP/2 origins behind one shaped link, and the log
-// of what crossed it, for network.mjs and stamps.mjs. Tiles go out as planner/tiles/src/worker.mjs sends them: stored
-// bytes, gzip feature tiles with Content-Encoding gzip, Cache-Control immutable. Text goes out as brotli.
-//
+// The page and the scene archives on two HTTP/2 origins behind one shaped link.
+// Archive ranges are immutable. Text goes out as brotli.
 // The link: a response waits one round trip (three on the first stream of a connection: TCP and
 // TLS 1.3), then its body shares the bandwidth with the other bodies, round robin in 8 kB chunks.
-// It leaves out: the release's terrain tile of the deepest zoom, which is a pointer JSON and then reads
-// of a PMTiles archive, not one response; TCP slow start; and that the streams which open during the
-// handshake of a connection wait for it too, as the first one does.
+// This omits the release block indexes, TCP slow start and waits for an ongoing handshake.
 import { execFileSync } from 'node:child_process';
 import { createHash, createPublicKey } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
@@ -14,7 +10,7 @@ import { createSecureServer } from 'node:http2';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
 import { brotliCompressSync, constants } from 'node:zlib';
-import { tileService } from './harness.js';
+import { sceneFiles } from './harness.js';
 
 const CHUNK = 8192;
 const TEXT = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
@@ -29,8 +25,8 @@ export function buildPage({ web, tiles, bounds, out, layers = [] }) {
     const config = JSON.parse(readFileSync(new URL('./fixture/config.json', import.meta.url), 'utf8'));
     const names = ['trailview-features', 'trailview-ground', 'trailview-canopy', ...[1, 2, 3, 4].map(q => `trailview-colour-q${q}`), 'snow', ...layers];
     Object.assign(config, {
-        name: 'TrailView link', bounds, terrain: `${tiles}/terrain/{z}/{x}/{y}.webp`, trailview_rules: `${tiles}/trailview/rules.json`,
-        layers: Object.fromEntries(names.map(name => [name, `${tiles}/${name}.json`])),
+        name: 'TrailView link', bounds, terrain: `${tiles}/terrain.pmtiles`, trailview_rules: `${tiles}/trailview/rules.json`,
+        layers: Object.fromEntries(names.map(name => [name, `${tiles}/${name}.pmtiles`])),
     });
     execFileSync('npx', ['vite', 'build', '--mode', 'trailview', '--outDir', out, '--emptyOutDir', '--logLevel', 'error'],
         { cwd: web, env: { ...process.env, VITE_PLANNER_CONFIG: JSON.stringify(config) }, stdio: 'inherit' });
@@ -52,7 +48,7 @@ function certificate() {
  * Starts both origins on `host`, `port` (the page) and `port + 1` (the tiles), at `mbit` Mbit/s and `rtt` ms.
  * `dist` is the built page, `terrain` an MBTiles, `ground` a ground folder, `features` a folder
  * `z/x/y.bin`. `tls` is the key and certificate of `host` (default: a certificate of its own for 127.0.0.1).
- * With `cold`, no tile stays in the browser's cache. `hook(origin, path, stream)` may answer a request
+ * With `cold`, no tile stays in the browser's cache. `hook(origin, path, stream, headers)` may answer a request
  * first, as `{ status, headers, body }`. Returns the origins, the Chromium flag for the certificate, the log
  * and close().
  */
@@ -60,7 +56,7 @@ export async function startLink({ dist, terrain, ground, colour = 'webp-12', fea
     const rate = mbit * 1e6 / 8 / 1000; // bytes per ms
     const tiles = `https://${host}:${port + 1}`, kept = cold ? { 'cache-control': 'no-store' } : IMMUTABLE;
     const log = [];
-    const answer = await tileService(tiles, terrain, ground, colour, features);
+    const answer = await sceneFiles(terrain, ground, colour, features);
     const packed = new Map();
     const text = (key, body, type, accept) => {
         if (!/\bbr\b/.test(accept)) return { status: 200, headers: { 'content-type': type }, body };
@@ -97,12 +93,12 @@ export async function startLink({ dist, terrain, ground, colour = 'webp-12', fea
     }
 
     function respond(stream, headers, origin) {
-        const entry = { t0: now(), origin, path: headers[':path'], status: 0, bytes: 0 };
+        const entry = { t0: now(), origin, path: headers[':path'], range: headers.range, status: 0, bytes: 0 };
         log.push(entry);
         const session = stream.session, trips = session.used ? 1 : 3;
         session.used = true;
         const accept = String(headers['accept-encoding'] ?? '');
-        (async () => (await hook?.(origin, new URL(entry.path, 'https://x').pathname, stream)) ?? (origin === 'page' ? page(entry.path, accept) : tile(entry.path, accept)))()
+        (async () => (await hook?.(origin, new URL(entry.path, 'https://x').pathname, stream, headers)) ?? (origin === 'page' ? page(entry.path, accept) : tile(entry.path, accept, headers.range)))()
             .catch(error => ({ status: 500, headers: {}, body: Buffer.from(String(error)) }))
             .then(answer => setTimeout(() => {
                 if (stream.destroyed || stream.closed) return;
@@ -132,15 +128,14 @@ export async function startLink({ dist, terrain, ground, colour = 'webp-12', fea
         return answer;
     }
 
-    async function tile(path, accept) {
-        const found = await answer(path);
+    async function tile(path, accept, header) {
+        const found = await answer(path, header);
         if (!found) return { status: 404, headers: {}, body: Buffer.alloc(0) };
         if (found.type === 'application/json') {
             const packed = text(path, found.body, found.type, accept);
             return { ...packed, headers: { ...kept, ...packed.headers } };
         }
-        const gzip = found.body[0] === 0x1f && found.body[1] === 0x8b;
-        return { status: found.status, headers: { ...kept, ...(found.type && { 'content-type': found.type }), ...(gzip && { 'content-encoding': 'gzip' }) }, body: found.body };
+        return { ...found, headers: { ...kept, ...found.headers } };
     }
 
     // Packed before the first request: the brotli of the bundle takes most of a second.
@@ -159,7 +154,7 @@ export async function startLink({ dist, terrain, ground, colour = 'webp-12', fea
         server.listen(port + i, host, () => resolve(server));
     })));
     return {
-        page: `https://${host}:${port}`, tiles, log,
+        page: `https://${host}:${port}`, tiles, log, answer,
         flag: `--ignore-certificate-errors-spki-list=${spki}`,
         close: () => {
             for (const session of sessions) session.destroy();

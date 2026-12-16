@@ -3,7 +3,8 @@ import { patientArchive } from './layers/archive';
 import type { Legend } from './layers/data-layer';
 import { underPlannerLines } from './map-style';
 import type { Coordinate } from './map-types';
-import { releaseFetch, releaseUrl } from './release';
+import { tileTemplate } from './map-protocol';
+import { releaseFetch } from './release';
 
 export interface OverlayOptions { network: 'cycling' | 'hiking' | 'mtb' | 'none'; access: boolean }
 export type AccessMode = 'cycling' | 'walking';
@@ -63,8 +64,8 @@ export async function overlayArchive(url: string): Promise<Archive> {
     }
     const response = await releaseFetch(url);
     if (!response.ok) throw new Error('Route networks and access could not load.');
-    const { tiles, minzoom, maxzoom, bounds, attribution, routing_package } = await response.json();
-    return { source: { type: 'vector', tiles: tiles.map(releaseUrl), minzoom, maxzoom, bounds, attribution }, minzoom, bounds, routingPackage: routing_package };
+    const { minzoom, maxzoom, bounds, attribution, routing_package } = await response.json();
+    return { source: { type: 'vector', tiles: [tileTemplate(url)], minzoom, maxzoom, bounds, attribution }, minzoom, bounds, routingPackage: routing_package };
 }
 
 /** Details of an overlay feature. Vector tiles carry lists as JSON text; a route line names its routes by ID. */

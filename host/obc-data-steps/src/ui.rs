@@ -428,7 +428,7 @@ mod tests {
             &["clean"],
             &["clean", "--apply", "--yes"],
             &["deploy"],
-            &["deploy", "tiles", "--dry-run"],
+            &["deploy", "services", "--dry-run"],
             &["r2", "legacy", "prod"],
             &["publish", "prod"],
             &["publish", "prod", "--expect", "4c1e"],

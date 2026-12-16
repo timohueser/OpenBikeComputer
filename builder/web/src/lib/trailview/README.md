@@ -1,8 +1,8 @@
 # TrailView
 
 The 3D view of the planner: TypeScript, raw WebGPU and WGSL, no framework. The page is
-`builder/web/trailview.html`. The terrain streams with LOD from the master terrain tiles: zooms 0
-to 12 from the tile service, zoom 13 from its packs. The ground comes from the TrailView layers of
+`builder/web/trailview.html`. The terrain streams with LOD from terrain packs at zooms 0
+to 13. The ground comes from the TrailView layers of
 the release ([specs/trailview-tiles.md](../../../../../specs/trailview-tiles.md)) and the planner's
 snow tiles.
 
@@ -108,10 +108,10 @@ invalid: its pass is too small to hold the clock, so only walk and drive count. 
 pixels of every tenth frame with `debug=cracks`; such a flight looks down on known terrain only, as
 `cracks.json` does.
 
-`--ground DIR` serves the bakes of `tools/trailview` and `tools/planner_snow.py` as the tile service
-does: `DIR/rules.json`, `DIR/{ground,trailview-canopy}.pmtiles`, `DIR/snow.pmtiles` and
+`--ground DIR` serves the bakes of `tools/trailview` and `tools/planner_snow.py` as archives:
+`DIR/rules.json`, `DIR/{ground,trailview-canopy}.pmtiles`, `DIR/snow.pmtiles` and
 `DIR/colour/<variant>/{q1,q2,q3,q4}.pmtiles`; `--colour` picks the variant (`webp-12`). Build
-the page with a config whose `layers` name `https://tiles.test/<name>.json` and whose
+the page with a config whose `layers` name `https://tiles.test/<name>.pmtiles` and whose
 `trailview_rules` is `https://tiles.test/trailview/rules.json`.
 
 `stamps.mjs serve` bakes the stamps layer of its feature tiles with the bake's stamp program and prints its time and

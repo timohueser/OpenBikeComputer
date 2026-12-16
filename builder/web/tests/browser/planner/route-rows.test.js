@@ -43,22 +43,21 @@ const route = {
   summary: { line: [8, 47, 8.05, 47, 8.1, 47, 8.15, 47, 8.2, 47], heights: [400, 600, 600, 600, 400], bounds: [8, 47, 8.2, 47], lengthM: 15_184, climbM: 200, highestM: 600, seconds: 4000, bike: 'touring', days: 2 },
 };
 
+const tile = (kind, z) => kind === 'places' && z === 11 ? PLACES : undefined;
+
 test('the rows of a route of two days: a day, the pointer, a part, a climb, the keys, places on the row and the map, and the state on the device', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route(url => url.hostname !== '127.0.0.1', request => {
     if (request.request().method() === 'OPTIONS') return request.fulfill(CORS_PREFLIGHT);
     const { pathname } = new URL(request.request().url());
-    if (/^\/places\/\d+\/\d+\/\d+\.mvt$/.test(pathname)) {
-      return request.fulfill({ headers: CORS_PREFLIGHT.headers, contentType: 'application/x-protobuf', body: PLACES });
-    }
     // The details of a place: each one has a website.
     const source = pathname.endsWith('/query') && request.request().postDataJSON().source;
     if (source) {
       return request.fulfill({ headers: CORS_PREFLIGHT.headers, contentType: 'application/json',
         body: JSON.stringify({ type: 'places', results: [{ source, name: 'Linde', kind: 'restaurant', lon: 8.03, lat: 47.001, website: 'https://linde.example' }] }) });
     }
-    const response = respond(request.request());
+    const response = respond(request.request(), tile);
     return response ? request.fulfill(response) : request.abort();
   });
   await page.goto('/planner.html#/route/two');

@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test';
+import { logical } from './objects.js';
 import { CORS_PREFLIGHT, respond } from './stubs.js';
 
-// The climate and the snow archives as the tile service gives them: TileJSON with the archive metadata, and no tiles.
-const archive = (name, metadata) => ({ tilejson: '3.0.0', tiles: [`https://tiles.test/${name}/{z}/{x}/{y}`], minzoom: 0, maxzoom: 7, bounds: [7.45, 47.5, 10.5, 49.85], ...metadata });
+// The climate and the snow archives: TileJSON with the archive metadata, and no tiles.
+const archive = metadata => ({ tilejson: '3.0.0', minzoom: 0, maxzoom: 7, bounds: [7.45, 47.5, 10.5, 49.85], ...metadata });
 const SNOW = { snow_format: 1, first_season: 2015, seasons: 10, resolution_m: 500, attribution: 'Snow test data' };
 const ARCHIVES = {
-  climate: archive('climate', { first_year: 2015, years: 10, wet_day_mm: 1, attribution: 'Climate test data' }),
-  snow: archive('snow', SNOW), 'snow-levels': archive('snow-levels', SNOW), 'snow-seasons': archive('snow-seasons', SNOW),
+  climate: archive({ first_year: 2015, years: 10, wet_day_mm: 1, attribution: 'Climate test data' }),
+  snow: archive(SNOW), 'snow-levels': archive(SNOW), 'snow-seasons': archive(SNOW),
 };
 
 const overlap = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -19,10 +20,10 @@ async function settings(page, width = 390) {
   await page.route(url => url.hostname !== '127.0.0.1', route => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
-    const { pathname } = new URL(request.url());
-    requested.push(pathname);
-    const [, name, tile] = /^\/([a-z-]+)(\.json|\/)/.exec(pathname) ?? [];
-    if (ARCHIVES[name]) return route.fulfill(tile === '/' ? { headers: CORS_PREFLIGHT.headers, status: 204 } : { headers: CORS_PREFLIGHT.headers, json: ARCHIVES[name] });
+    const url = new URL(request.url()), { pathname } = url;
+    requested.push(logical(url));
+    const [, name] = /^\/([a-z-]+)(\.json|\/)/.exec(pathname) ?? [];
+    if (ARCHIVES[name]) return route.fulfill({ headers: CORS_PREFLIGHT.headers, json: ARCHIVES[name] });
     const response = respond(request);
     return response ? route.fulfill(response) : route.abort();
   });
@@ -73,14 +74,13 @@ test('the route legend sits by the scale, with the date bar and other legends ab
   await expect(snow).toBeVisible();
 
   // The map requests the ways only while a layer of them is on.
-  const ways = () => requested.filter(path => path.startsWith('/ways')).length;
-  expect(ways()).toBe(0);
+  expect(requested.some(path => path.startsWith('/ways') || path.startsWith('/tiles/ways/'))).toBe(false);
   await page.getByRole('button', { name: 'Map settings' }).click();
   await popup.getByRole('button', { name: 'Steepness', exact: true }).click();
   await page.keyboard.press('Escape');
   const roads = page.getByRole('status').filter({ hasText: 'Steepness' });
   await expect(roads.getByRole('list', { name: 'Steepness colours' }).getByRole('listitem')).toHaveCount(7);
-  await expect.poll(ways).toBeGreaterThan(1);
+  await expect.poll(() => requested.some(path => path.startsWith('/ways/') && path.endsWith('.pmtiles'))).toBe(true);
 
   const stack = [roads, slope, snow, page.getByRole('group', { name: 'Layer date' }), routes];
   const [map, controls, scale, ...boxes] = await Promise.all([page.locator('.map-area'), page.getByLabel('Map controls'), page.locator('.maplibregl-ctrl-scale'), ...stack].map(part => part.boundingBox()));

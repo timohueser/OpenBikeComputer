@@ -1,7 +1,9 @@
 import { plannerConfig, type Bounds } from "./config";
 import { activeRelease, pageRelease, releaseFetch } from "./release";
 import type { Activity, CatalogRecord, FactsFile, TrailEntry } from "./signed-routes";
+import { cellReader } from "./grid";
 
+const read = cellReader(releaseFetch);
 const preview: string | undefined = import.meta.env.VITE_PLANNER_CONFIG;
 
 /** The planner config: the one that a local preview build carries, else the active release at page load. */
@@ -23,7 +25,7 @@ export function coversCell(areas: Bounds[], id: string): boolean {
 
 /** The list `key` of a route catalog file; with `absent`, a missing file (404) gives it. */
 async function catalogFile<T>(url: string, key: "routes" | "trails", absent?: T[]): Promise<T[]> {
-    const response = await releaseFetch(url);
+    const response = await read(url);
     if (response.status === 404 && absent) return absent;
     if (!response.ok) throw new Error(`Route catalog request failed with status ${response.status}`);
     const document = await response.json();
@@ -74,7 +76,7 @@ const isObject = (value: unknown) => !!value && typeof value === "object" && !Ar
 export async function loadFactsCell(id: string): Promise<FactsFile | null> {
     const url = config.facts;
     if (!url || !coversCell(config.areas, id)) return null;
-    const response = await releaseFetch(url.replace("{cell}", id));
+    const response = await read(url.replace("{cell}", id));
     if (!response.ok) throw new Error(`Route facts request failed with status ${response.status}`);
     const document = await response.json();
     if (document?.format !== 1 || !isObject(document.places) || !isObject(document.routes)) throw new Error("Unsupported route facts");

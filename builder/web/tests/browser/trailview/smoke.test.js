@@ -60,8 +60,10 @@ test('a terrain tile that the host refuses once loads after the wait that its Re
     const errors = errorsOf(page), asked = [];
     await routeFixture(page);
     // Registered after the fixture, so it answers first. 2 s is longer than the first wait of a refusal without Retry-After.
-    await page.route(/\/terrain\/13\//, route => {
-        asked.push([route.request().url(), Date.now()]);
+    await page.route(/\/terrain\.pmtiles$/, route => {
+        const range = route.request().headers().range;
+        if (range.startsWith('bytes=0-')) return route.fallback();
+        asked.push([range, Date.now()]);
         if (asked.length > 1) return route.fallback();
         return route.fulfill({ status: 429, headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'Retry-After', 'retry-after': '2' } });
     });

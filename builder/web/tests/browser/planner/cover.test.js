@@ -54,8 +54,9 @@ test('a card with no cover shows the map picture of the theme, and the large box
   await page.route(url => url.hostname !== '127.0.0.1', request => {
     if (request.request().method() === 'OPTIONS') return request.fulfill(CORS_PREFLIGHT);
     const url = new URL(request.request().url());
-    requests.push(url.pathname.startsWith('/shade/') ? 'shade' : url.pathname.endsWith('.json') ? 'tilejson' : classify(url));
-    if (url.pathname.startsWith('/shade/')) return request.fulfill({ ...CORS_PREFLIGHT, status: 500 });
+    const index = url.pathname.startsWith('/tiles/basemap/') || request.request().headers().range?.startsWith('bytes=0-');
+    requests.push(index ? 'index' : url.pathname.startsWith('/tiles/shade/') ? 'shade' : url.pathname.endsWith('/basemap.json') ? 'tilejson' : classify(url));
+    if (url.pathname.startsWith('/tiles/shade/')) return request.fulfill({ ...CORS_PREFLIGHT, status: 500 });
     const response = respond(request.request());
     return response ? request.fulfill(response) : request.abort();
   });
@@ -81,6 +82,7 @@ test('a card with no cover shows the map picture of the theme, and the large box
   await expect(page.locator('.large svg polyline')).toHaveCount(1);
   const count = kind => requests.filter(request => request === kind).length;
   expect(count('tilejson')).toBe(1);
+  expect(count('index')).toBeLessThanOrEqual(3);
   expect(count('basemap')).toBeLessThanOrEqual(6);
   expect(count('shade')).toBeGreaterThan(0);
   expect(count('shade')).toBeLessThanOrEqual(6);

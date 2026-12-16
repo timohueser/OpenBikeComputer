@@ -27,7 +27,7 @@ LEVELS = (0, 7, 9)
 # A route catalog file has its pointer in the block index 2^BLOCK_ZOOMS × 2^BLOCK_ZOOMS cells wide.
 BLOCK_ZOOMS = 4
 # The most bytes of a block index, about 400 pointers: a reader fetches it whole before the first tile of its
-# squares, and `readJSON` of planner/tiles/src/grid.mjs refuses a larger one (specs/planner-release.md).
+# squares, and the web reader refuses a larger one (specs/planner-release.md).
 INDEX_BYTES = 64 * 1024
 CELL = re.compile(r"((?:maps|routes)/tiles(?:/.+)?)/([0-9]+)-([0-9]+)-([0-9]+)\.[a-z]+")
 

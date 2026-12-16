@@ -51,12 +51,18 @@ function bucket(records = [VALLEY, NO_VIEW, LONG]) {
         puts.push({ key, args: [action, ...args.slice(0, -2)] });
         objects.set(key, body);
     };
+    const pool = new Map();
     const fetch = async url => {
-        const [, activity, cell] = /routes\/tiles\/(.+)\/(.+)\.json$/.exec(url) ?? [];
-        const body = url === CATALOG ? JSON.stringify({ format: 1, active: RELEASE })
-            : cell ? JSON.stringify({ format: 1, routes: records.filter(record => record.kind === activity && record.cells.includes(cell)) })
-                : objects.get(url.slice(`${HOST}/`.length));
-        return { status: body === undefined ? 404 : 200, text: async () => body };
+        if (url === CATALOG) return Response.json({ format: 2, active: RELEASE });
+        const activity = /routes\/tiles\/(.+)\/5-16-11\.json$/.exec(url)?.[1];
+        if (activity) return Response.json(Object.fromEntries(gridCells(CONFIG.bounds).map(cell => {
+            const sha256 = String(pool.size).padStart(64, '0');
+            pool.set('https://tiles.test/objects/' + sha256, { format: 1, routes: records.filter(record => record.kind === activity && record.cells.includes(cell)) });
+            return [cell + '.json', { sha256, encoding: 'identity' }];
+        })));
+        if (pool.has(url)) return Response.json(pool.get(url));
+        const body = objects.get(url.slice(`${HOST}/`.length));
+        return new Response(body, { status: body === undefined ? 404 : 200 });
     };
     return { puts, objects, r2, fetch };
 }

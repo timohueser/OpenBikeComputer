@@ -76,9 +76,9 @@ Browser zurücksenden kann. Rechtsgrundlage ist jeweils Art. 6 Abs. 1 lit. f DSG
 
 ### 6.1 Kartenkacheln
 
-Die Seite für den Kartenbereich im Routenplaner lädt Kacheln von `tiles.openbikecomputer.com`.
-Das ist der Cloudflare Worker aus Abschnitt 7.1. Cloudflare erhält die IP-Adresse
-und die angefragte Kachel. Daraus kann Cloudflare den Kartenausschnitt erkennen.
+Die Seite für den Kartenbereich im Routenplaner lädt Teile von Kartendateien von
+`maps.openbikecomputer.com`. Cloudflare erhält die IP-Adresse, die angefragte Datei und
+den Bytebereich. Daraus kann Cloudflare den Kartenausschnitt erkennen.
 Die Streckendaten selbst werden nicht übertragen. Schriften und Symbole der Karte kommen
 vom selben Host. Die aktive Version liest der Routenplaner aus dem Katalog auf
 `maps.openbikecomputer.com` (Abschnitt 6.3). Die Kacheln laden beim Öffnen
@@ -133,9 +133,8 @@ Einbindung in die Website zu großen Kartendaten bereitzustellen.
 ## 7. Routenplaner
 
 Der Routenplaner unter `/plan/` ist eine eigene Anwendung. Für die Routenplanung
-verbindet er sich mit drei Servern: `tiles.openbikecomputer.com` und
-`releases.openbikecomputer.com` (Abschnitt 7.1) sowie `maps.openbikecomputer.com` für die
-Kataloge und die Bilder (Abschnitt 6.3). Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO; das
+verbindet er sich mit `releases.openbikecomputer.com` (Abschnitt 7.1) sowie
+`maps.openbikecomputer.com` für die Karten, die Kataloge und die Bilder (Abschnitt 6.3). Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO; das
 berechtigte Interesse liegt in der Bereitstellung des angefragten Planers. Beim Standort gilt
 Abschnitt 7.2. Mit `commons.wikimedia.org` und `upload.wikimedia.org` verbindet sich der
 Planer erst, nachdem ein Foto angefordert wurde (Abschnitt 7.3).
@@ -144,19 +143,17 @@ Planer erst, nachdem ein Foto angefordert wurde (Abschnitt 7.3).
 
 **Kartenkacheln.** Karten- und Geländekacheln, Schriften und Symbole der Karte, die
 Kartenebenen, die Dateien der 3D-Ansicht TrailView und die Dateien der ausgeschilderten
-Routen kommen von `tiles.openbikecomputer.com`. Das ist ein Cloudflare Worker der
-Cloudflare, Inc. (Abschnitt 4), der die Dateien aus Cloudflare R2 liest. Cloudflare erhält
-die IP-Adresse und die angefragte Datei und kann daraus den Kartenausschnitt erkennen. Um
+Routen kommen von `maps.openbikecomputer.com` über Cloudflare R2 (Abschnitt 4). Cloudflare erhält
+die IP-Adresse, die angefragte Datei und bei Teildownloads den Bytebereich und kann daraus den Kartenausschnitt erkennen. Um
 einen Punkt nach dem nächsten Ort zu benennen, lädt der Routenplaner auch die Kartenkacheln
 im Umkreis von 3 km um den Punkt und liest daraus die Namen der Orte. Das geschieht für den höchsten
 Punkt jedes Anstiegs einer geöffneten Route oder Fahrt, für den Start einer Fahrt und für
 einen Start oder ein Ziel, das auf der Karte gesetzt wird. Eine solche Kachel deckt ein
 Gebiet von 10 bis 20 km ab.
 
-Der Worker schreibt keine Zugriffsdaten: Seine Protokolle und Traces bei Cloudflare sind
-ausgeschaltet. Der Verantwortliche wertet keine Zugriffsprotokolle von Cloudflare aus. Zum
+Der Verantwortliche wertet keine Zugriffsprotokolle von Cloudflare aus. Zum
 Schutz vor Missbrauch zählt Cloudflare die Anfragen jeder IP-Adresse an
-`tiles.openbikecomputer.com` und `maps.openbikecomputer.com` für bis zu 60 Sekunden. Zu einer
+`maps.openbikecomputer.com` für bis zu 60 Sekunden. Zu einer
 Anfrage, die Cloudflare sperrt, speichert Cloudflare die IP-Adresse, die angefragte Adresse, die
 Browserkennung, das Land und das Netz der IP-Adresse 31 Tage lang in einem
 Sicherheitsprotokoll, das der Verantwortliche einsehen kann.
@@ -218,7 +215,7 @@ Er wird nicht gespeichert.
 
 Auf der Seite „Explore“ wird der Standort zum Startpunkt der Suche. Er wird nicht an den
 Server nach Abschnitt 7.1 gesendet. Die Routendateien rund um den Startpunkt lädt der
-Routenplaner von `tiles.openbikecomputer.com` (Abschnitt 7.1), sodass Cloudflare das
+Routenplaner von `maps.openbikecomputer.com` (Abschnitt 7.1), sodass Cloudflare das
 ungefähre Gebiet erkennen kann. Der Startpunkt bleibt mit den letzten Suchen in diesem
 Browser (Abschnitt 8) und in der Adresse der Seite, bis er entfernt wird.
 

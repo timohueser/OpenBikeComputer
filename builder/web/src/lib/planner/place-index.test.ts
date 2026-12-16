@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PMTiles } from 'pmtiles';
 import { PbfWriter } from 'pbf';
 import membership from '../../../../../planner/search/place-kinds.json';
 import presentation from './poi-kinds.json';
 import { corridorTiles, placeSource, poiPlace } from './place-index';
 import { kmPerDegree } from './geo';
 
-afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.resetModules(); });
 
 describe('place identities', () => {
     it('gives every rider-place kind one category and a presentation label', () => {
@@ -31,12 +32,17 @@ describe('place identities', () => {
     });
 });
 describe('hosted corridor places', () => {
+    function places() {
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/places.json')
+            ? Response.json({ maxzoom: 11 }) : Response.json({ '9-266-178.pmtiles': { sha256: 'e'.repeat(64), encoding: 'identity' }, '9-268-176.pmtiles': { sha256: 'f'.repeat(64), encoding: 'identity' } })));
+        return vi.spyOn(PMTiles.prototype, 'getZxy');
+    }
+
     it('keeps the places of a category within its distance from the route, with that distance', async () => {
         // A restaurant and a tap 400 m north of the route, a restaurant at 700 m: food reaches 500 m, water 250 m.
         const north = (metres: number) => 47.557 + metres / 1000 / kmPerDegree;
         const tile = placeTile([['restaurant', north(400)], ['drinking_water', north(400)], ['restaurant', north(700)]]);
-        vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('.json')
-            ? new Response(JSON.stringify({ maxzoom: 11, tiles: ['https://tiles.example/places/{z}/{x}/{y}.mvt'] })) : new Response(new Uint8Array(tile))));
+        places().mockResolvedValue({ data: new Uint8Array(tile).buffer });
         const { corridorPlaces } = await import('./place-index');
         const route: [number, number][] = [[7.58, 47.557], [7.6, 47.557]];
         const food = await corridorPlaces('https://tiles.example/places.json', route, 'food');
@@ -47,20 +53,18 @@ describe('hosted corridor places', () => {
 
     it('fetches a loaded key once, and a key whose fetch failed again', async () => {
         let failed = false;
-        const fetch = vi.fn(async (url: string) => {
-            if (url.endsWith('.json')) return new Response(JSON.stringify({ maxzoom: 11, tiles: ['https://tiles.example/places/{z}/{x}/{y}.mvt'] }));
-            if (url.endsWith('/1074/705.mvt') && !failed) { failed = true; return new Response(null, { status: 500 }); }
-            return new Response(null, { status: 204 });
+        const fetch = places().mockImplementation(async (_, x, y) => {
+            if (x === 1074 && y === 705 && !failed) { failed = true; throw new Error('HTTP 500'); }
+            return undefined;
         });
-        vi.stubGlobal('fetch', fetch);
         const { placeTile } = await import('./place-index');
         const url = 'https://tiles.example/places.json';
         // Each key comes more than once, as the place marks ask for the keys of each view while the map pans.
         for (const key of ['11/1075/705', '11/1075/706', '11/1075/705', '11/1075/706']) await placeTile(url, key);
         await expect(placeTile(url, '11/1074/705')).rejects.toThrow('500');
         for (const key of ['11/1074/705', '11/1074/706', '11/1075/705', '11/1075/706', '11/1074/705']) await placeTile(url, key);
-        const tiles = fetch.mock.calls.map(call => call[0]).filter(path => path.endsWith('.mvt'));
-        expect(tiles).toEqual(['1075/705', '1075/706', '1074/705', '1074/705', '1074/706'].map(tile => `https://tiles.example/places/11/${tile}.mvt`));
+        const tiles = fetch.mock.calls.map(([, x, y]) => `${x}/${y}`);
+        expect(tiles).toEqual(['1075/705', '1075/706', '1074/705', '1074/705', '1074/706']);
     });
 });
 

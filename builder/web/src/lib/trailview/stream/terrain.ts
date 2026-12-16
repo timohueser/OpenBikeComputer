@@ -1,8 +1,7 @@
-import { findTile, zxyToTileId, type PMTiles } from 'pmtiles';
+import { findTile, zxyToTileId } from 'pmtiles';
 import STAMP_VERSION from 'virtual:stamp-version';
-import { patientFetch } from '../../download';
 import type { PlannerConfig } from '../../planner/config';
-import { decodedTiles, fetchTile, openSource, patientArchive, requestSignal, type Source } from '../../planner/layers/archive';
+import { decodedTiles, openSource, packReader, requestSignal, type Source } from '../../planner/layers/archive';
 import { worldPixel } from '../../planner/layers/mercator';
 import { DEEPEST, FORMAT } from './features';
 import type { PageData } from './heights';
@@ -22,86 +21,22 @@ export interface TerrainSource {
 /** Whether a load ended because its engine stopped: `destroy()` aborts without a reason, a timeout aborts with one. */
 export const stopped = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
 
-/** The pack zooms of zoom 13 in grid format 4, deepest first: a pack starts at zoom 9 and splits down to zoom 13. */
-const LEVELS = [13, 12, 11, 10, 9];
-
-interface Pack {
-    sha256: string;
-    archive: PMTiles;
-    forget(): void;
-}
-
-/**
- * The packs of zoom 13 of a release: PMTiles archives (specs/planner-release.md), read with range requests through
- * their pointers in the block index of a zoom 7 square beside the manifest. Grid format 3 has a pack per zoom 11 tile.
- * Grid format 4 reads the deepest pack from zoom 13 back to zoom 9. The answer for tile x/y is the pack that can hold
- * it, undefined where the index names none. An abort of `stop` ends the reads of the packs.
- */
-function terrainPacks(manifest: string, signal: () => AbortSignal, stop?: AbortSignal): (x: number, y: number) => Promise<Pack | undefined> {
-    type Pointer = { sha256: string; encoding: string };
-    const files = new Map<string, Promise<unknown>>();
-    // A public file of the release, undefined where it is absent: not `releaseFetch`, as an area without zoom
-    // 13 has no pointer, and that 404 is no reason to read the catalogue again.
-    const file = (path: string): Promise<unknown> => {
-        let entry = files.get(path);
-        if (!entry) {
-            entry = patientFetch(new URL(`public/${path}`, manifest), { signal: signal() }).then(async response => {
-                if (response.status === 404) return undefined;
-                if (!response.ok) throw new Error(`The public file ${path} answered ${response.status}.`);
-                return response.json();
-            });
-            files.set(path, entry);
-            entry.catch(() => files.delete(path));
-        }
-        return entry;
-    };
-    // One PMTiles per pack, so that its header and directories are read once; a pack whose header failed leaves.
-    const packs = new Map<string, Pack>();
-    return async (x, y) => {
-        const grid = (await file('grid.json')) as { format?: number } | undefined;
-        const index = (await file(`maps/tiles/terrain/13/7-${x >> 6}-${y >> 6}.json`)) as Record<string, Pointer> | undefined;
-        const name = (grid?.format === 4 ? LEVELS : [11]).map(level => `${level}-${x >> (TILE_ZOOM - level)}-${y >> (TILE_ZOOM - level)}.pmtiles`)
-            .find(name => index && Object.hasOwn(index, name));
-        if (!name) return undefined;
-        let entry = packs.get(name);
-        if (!entry) {
-            const pointer = index![name];
-            if (pointer.encoding !== 'identity') throw new Error(`Terrain pack ${name} is not stored for range requests.`);
-            const archive = patientArchive(new URL(`../../objects/${pointer.sha256}`, manifest).href, stop);
-            entry = { sha256: pointer.sha256, archive, forget: () => {
-                if (packs.get(name)?.archive === archive) packs.delete(name);
-            } };
-            packs.set(name, entry);
-        }
-        return entry;
-    };
-}
-
-/**
- * The stored tiles of a release. The tile service serves zooms 0 to 12. Zoom 13 is in the packs of `terrainPacks`.
- * A config without a manifest reads zoom 13 from the tile template too. An abort of `stop` ends every request.
- */
+/** The device cache keeps fine terrain tiles across releases by the digest of their pack. */
 export function releaseTiles(config: PlannerConfig, stop = new AbortController().signal): TerrainSource['fetch'] {
     const signal = () => AbortSignal.any([requestSignal(), stop]);
-    const pack = config.manifest ? terrainPacks(config.manifest, signal, stop) : undefined;
-    const cache = pack && DeviceCache.open('terrain', '', 'z13-v2', CAPS.terrain).catch(() => undefined);
+    const pack = packReader(stop);
+    const cache = config.terrain.endsWith('.json') && DeviceCache.open('terrain', '', 'z13-v2', CAPS.terrain).catch(() => undefined);
     const pending = new Map<string, Promise<ArrayBuffer | undefined>>();
     const read = async (x: number, y: number) => {
-        const source = await pack!(x, y);
+        const source = await pack(config.terrain, TILE_ZOOM, x, y, signal());
         if (!source) return undefined;
-        const store = /^[0-9a-f]{64}$/.test(source.sha256) ? await cache : undefined;
+        const store = cache ? await cache : undefined;
         const key = `${source.sha256}/${x}/${y}`;
         // The byte count before the padded words distinguishes a sparse tile (zero) from a cache miss.
         const [words] = await store?.read(key).catch(() => undefined) ?? [];
         stop.throwIfAborted();
         if (words?.length && words.length === 1 + Math.ceil(words[0] / 4)) return words[0] ? words.buffer.slice(4, 4 + words[0]) : undefined;
-        let data;
-        try {
-            data = (await source.archive.getZxy(TILE_ZOOM, x, y, signal()))?.data;
-        } catch (error) {
-            source.forget();
-            throw error;
-        }
+        const data = await source.tile();
         stop.throwIfAborted();
         if (store) {
             const size = data?.byteLength ?? 0, bytes = new Uint32Array(1 + Math.ceil(size / 4));
@@ -113,7 +48,7 @@ export function releaseTiles(config: PlannerConfig, stop = new AbortController()
     };
     return async (z, x, y) => {
         stop.throwIfAborted();
-        if (z !== TILE_ZOOM || !pack) return fetchTile(config.terrain, z, x, y, signal());
+        if (z !== TILE_ZOOM || !cache) return (await pack(config.terrain, z, x, y, signal()))?.tile();
         // A release reader shares one lifetime. A second consumer can transfer its own copy.
         const key = `${x}/${y}`, loading = pending.get(key);
         if (loading) return (await loading)?.slice(0);
@@ -126,13 +61,13 @@ export function releaseTiles(config: PlannerConfig, stop = new AbortController()
 /**
  * Whether a release holds the terrain tile of zoom 13 at a coordinate: there a national model holds the ground, and
  * elsewhere the heights come from the 30 m model alone. The directories of the pack answer, so no tile loads. A config
- * without a manifest has no block index and answers true.
+ * with a standalone archive has no block index and answers true.
  */
 export function fineTerrain(config: PlannerConfig): (lonLat: [number, number]) => Promise<boolean> {
-    const pack = config.manifest ? terrainPacks(config.manifest, requestSignal) : undefined;
+    const pack = config.terrain.endsWith('.json') ? packReader() : undefined;
     return async lonLat => {
         if (!pack) return true;
-        const [x, y] = worldPixel(lonLat, 2 ** TILE_ZOOM).map(Math.floor), source = await pack(x, y);
+        const [x, y] = worldPixel(lonLat, 2 ** TILE_ZOOM).map(Math.floor), source = await pack(config.terrain, TILE_ZOOM, x, y, requestSignal());
         if (!source) return false;
         const { archive } = source;
         // The steps of `PMTiles.getZxy` up to the entry of the tile: the walk depends on the directory layout of the pmtiles library.

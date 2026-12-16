@@ -1,7 +1,7 @@
 # obc data serve and deploy
 
 `obc data serve`, which follows a target and runs the services of its planner releases, and
-`obc data deploy`, which puts the follower of `prod` and the tile Worker in place.
+`obc data deploy`, which puts the follower of `prod` in place.
 
 - Writers: `host/obc-data` (`serve.rs`, `cli/deploy_cli.rs`).
 - Readers: the web and iOS planners, the device, `obc data update` (`ready`).
@@ -26,7 +26,7 @@ each origin.
 | `/planner-offline/<path>` | `<path>` of the downloads service of the current release, for apps that name no planner release. 503 while it does not answer; 429 as above |
 | `/cell-catalog/catalog.json` | `dir` only: the device pointer of the current release |
 | `/planner/catalog.json` | `dir` only: the planner pointer of the current release. Each string that starts with one of its `origins`, followed by `/` or nothing, starts with the origin of the request instead: `http://` and the `Host` of the request |
-| Another path | `dir` only: the file of the target at that key, with ranges; without a file, the tile handler of `planner/tiles` over the target |
+| Another path | `dir` only. Serve the target file with byte ranges or return 404. |
 
 Serve passes each service at most as many requests other than GET and HEAD at once as it takes:
 the routing service its workers (`planner-service --workers`) and its requests other than
@@ -166,25 +166,22 @@ last line of its standard error, unless a signal ended it, so the release fails 
 of the routing service.
 
 For a `dir` target, serve builds the routing service with cargo when it starts. For an R2 target,
-the routing service is the `planner-service` program beside the program of serve, and serve
-needs no tile handler. When the thread that follows the target ends without a stop, such as on a
+the routing service is the `planner-service` program beside the program of serve.
+When the thread that follows the target ends without a stop, such as on a
 panic, serve ends with a `failed` error, so that a supervisor starts it again.
 
 ## Deploy
 
-An update of `prod` publishes data. Two programs serve it, and `obc data deploy` puts the commit
-of the checkout that runs it in place: the follower, `obc data serve prod` as the systemd unit
-`obc-data-serve` on the VPS, and the tile Worker of `planner/tiles` on Cloudflare.
+`obc data deploy services` deploys the checkout commit to the VPS as the `obc-data-serve` systemd unit.
 
 | Part | Deploy | Answers `version` at | Credential |
 | --- | --- | --- | --- |
 | `services` | `tools/vps/deploy-services.sh "$OBC_VPS_SSH" COMMIT` | `<api_origin>/planner-api/version` | `OBC_VPS_SSH`: an SSH host that logs in as root |
-| `tiles` | `npm ci --prefix planner/tiles`, then `npm run deploy --prefix planner/tiles -- --var COMMIT:COMMIT` | `<tiles_origin>/version`, `{"commit"}` | `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` |
 
 The origins are the `[publication]` of `data/planner-runtime.toml`. Only 200 with `commit` is an
 answer of this code; `commit` is `null` for a build that names none.
 
-`obc data deploy` asks each part for its `version`, and checks what an action needs from this
+`obc data deploy` asks the follower for its `version`, and checks what an action needs from this
 machine. Each check has a name, its problem, its fix in words, the commands of the fix, and the
 command of the page that applies it, if one does. The checks read and change nothing, except the
 fetch of `origin/develop`, which never prompts. Each command that reaches another machine ends
@@ -195,8 +192,7 @@ commands in a row: the login, the configuration of `ssh` and the host key.
 | --- | --- |
 | Publish: an update of `prod` and `r2 legacy` | The `OBC_R2_*` variables; rclone on PATH |
 | `deploy services` | `OBC_VPS_SSH`, which does not start with `-`; this machine logs in as root without a prompt, with a host key that it knows; the one-time setup on the VPS: the user `obc-data`, `/opt/obc-data`, Rust, uv and the uv Python of `.python-version` of that user, a C compiler, Node of the `[target]` of `data/planner-runtime.toml`, and the enabled unit. The deploy installs the unit and the limit of memory maps of its commit, and applies the limit when the kernel has a lower one. The Caddy route of the API is a check that the deploy does not wait for. `tools/vps/`, `data/planner-runtime.toml` and `.python-version` have no change that the commit does not hold |
-| `deploy tiles` | The two variables; the token may list the Workers of the account; `planner/tiles` has no change that the commit does not hold |
-| Both | The commit of the checkout is on `origin/develop` after a fetch. An older commit of develop serves to go back |
+| Deployment commit | The commit must be on `origin/develop` after a fetch. |
 
 A refused login names its causes: the VPS does not know the key of this machine, the host does
 not log in as root, or the key has a passphrase and no agent holds it. It gives the line of the
@@ -212,10 +208,10 @@ changed goes only with `ssh-keygen -R`. Then it asks, or needs `--yes` without a
 appends the key under the name and to the file that `ssh` reads for the host: its
 `HostKeyAlias` and its first `UserKnownHostsFile`. It is the one change of a check.
 
-`deploy services|tiles --dry-run` checks the credential, the commit and the files, and writes the commit, what the deploy changes, its commands and the arguments that start it. A
+`deploy services --dry-run` checks the credential, the commit and the files, and writes the commit, what the deploy changes, its commands and the arguments that start it. A
 deploy starts only with `--expect COMMIT`, the commit of the checkout now, and asks first, or needs
 `--yes` without a terminal. It is a detached [run](obc-data-layers.md#runs), and the output of each command goes to
 its log. One run at a time deploys each part. The commands get only `PATH`, `HOME`, the user, the
 locale, `TMPDIR`, the SSH agent and the credential of their part. `deploy credential
-services|tiles` reads the values on standard input, as
+services` reads the values on standard input, as
 [Credentials of sources](obc-data-store.md#credentials-of-sources) says, into `credentials.env`.

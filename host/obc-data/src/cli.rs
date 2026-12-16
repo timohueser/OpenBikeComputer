@@ -146,7 +146,7 @@ enum Command {
         #[arg(long, requires = "apply")]
         yes: bool,
     },
-    /// The follower and the tiles Worker of prod: which commit each runs; with an action, deploy
+    /// Show the production follower commit or deploy
     /// the commit of this checkout.
     Deploy {
         #[command(subcommand)]

@@ -711,7 +711,7 @@ NPM_PROJECTS: dict[str, tuple[str, ...]] = {
     "wasm": ("sim/web-demo/tests/browser",),
     "web": ("builder/web",),
     "web-browser": ("builder/web", "builder/web/tests/browser"),
-    "planner-search": ("planner/search", "planner/tiles"),
+    "planner-search": ("planner/search",),
 }
 BRIDGES = (
     "builder/web/src/lib/core/pkg",

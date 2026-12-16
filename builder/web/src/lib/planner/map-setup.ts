@@ -5,7 +5,7 @@ import { ICON_PATHS } from '../ui/Icon.svelte';
 import { Protocol } from 'pmtiles';
 import { config } from './map-data';
 import { reliefProtocol } from './map-terrain';
-import { releaseProtocol, releaseUrl } from './release';
+import { releaseProtocol, releaseUrl } from './map-protocol';
 
 // MapLibre loads the release objects of the style through `releaseProtocol`.
 export const styleConfig = { ...config, basemap: releaseUrl(config.basemap), glyphs: releaseUrl(config.glyphs), sprites: releaseUrl(config.sprites) };

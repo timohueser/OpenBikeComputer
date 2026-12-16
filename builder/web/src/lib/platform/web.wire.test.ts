@@ -12,7 +12,7 @@ const EXAMPLE = readFileSync(
 const BASE = "https://maps.example.org/builder/";
 const PLANNER = "https://maps.openbikecomputer.com/planner/catalog.json";
 const release = (id: string) => `https://tiles.example.org/releases/${id}/device/catalog.json`;
-const planner = (id: string) => JSON.stringify({ format: 1, active: { id, device_catalog: release(id) } });
+const planner = (id: string) => JSON.stringify({ format: 2, active: { id, device_catalog: release(id) } });
 
 let urls: string[];
 const realFetch = globalThis.fetch;

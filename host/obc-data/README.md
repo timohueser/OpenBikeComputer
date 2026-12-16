@@ -139,12 +139,11 @@ The [page README](../../builder/web/src/components/data/README.md) covers the pa
 serves a second target beside it. It prints the
 command that opens each app on `local`: the web planner, the map builder, the simulator and the
 Debug iOS app. It runs the routing, search and downloads services of each
-planner release and the tile server of `planner/tiles`. At start it builds `planner-service` with
+planner release and serves local files with byte ranges. At start it builds `planner-service` with
 cargo. Prepare Node and the other services once:
 
 ```sh
 python3 planner/search/setup.py
-npm ci --prefix planner/tiles
 npm ci --prefix builder/web
 npm run build:wasm --prefix builder/web
 ```

@@ -30,12 +30,15 @@ export async function addBasemap(map: L.Map): Promise<void> {
             import("maplibre-gl/dist/maplibre-gl.css"),
         ]);
         if (removed) return;
+        const { releaseProtocol, releaseUrl } = await import("../planner/map-protocol");
         const config = await basemapConfig();
+        config.basemap = releaseUrl(config.basemap);
         if (removed) return;
         const context = document.createElement("canvas").getContext("webgl2");
         if (!context) throw new Error("WebGL2 is unavailable");
         context.getExtension("WEBGL_lose_context")?.loseContext();
         maplibregl.setWorkerUrl(workerUrl);
+        maplibregl.addProtocol("release", releaseProtocol);
         maplibregl.addProtocol("pmtiles", new Protocol().tile);
         const theme = () => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
         const layer = maplibreGL({ style: basemapStyle(theme(), config), renderWorldCopies: false, interactive: false }).addTo(map);

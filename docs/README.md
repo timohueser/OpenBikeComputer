@@ -127,6 +127,6 @@ change, check the rendered page at desktop and phone width.
 - Relative URLs only, so a move to another domain or path costs a DNS record.
 - The header is one shared partial, so the guide and the blog cannot differ.
 - The `compare` and `model` blocks work without JavaScript; the script only improves them.
-- The privacy notice states what the code does: the site Worker, the tile Worker and the contact
+- The privacy notice states what the code does: the site Worker and the contact
   Worker keep no logs or traces at Cloudflare. A change of what a host receives or keeps changes
   the code or both notices, `content/privacy.md` and `content/datenschutz.md`, in a `docs:` commit.

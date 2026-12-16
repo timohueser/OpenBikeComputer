@@ -36,7 +36,7 @@ function bucket() {
         objects.set(key, readFileSync(file, 'utf8'));
     };
     const fetch = async url => {
-        const body = url === CATALOG ? JSON.stringify({ format: 1, active: { id: RELEASE } }) : objects.get(url.slice(`${HOST}/`.length));
+        const body = url === CATALOG ? JSON.stringify({ format: 2, active: { id: RELEASE } }) : objects.get(url.slice(`${HOST}/`.length));
         return { status: body === undefined ? 404 : 200, text: async () => body };
     };
     return { puts, objects, r2, fetch };

@@ -1,5 +1,4 @@
 import type * as maplibre from 'maplibre-gl';
-import { patientFetch } from '../download';
 import type { PlannerConfig } from './config';
 import { cachedTiles, fetchTile } from './layers/archive';
 import { imagePixels } from './layers/terrain';
@@ -36,7 +35,7 @@ export function tint(data: Uint8ClampedArray, look: string) {
 export function reliefProtocol(config: Pick<PlannerConfig, 'shade' | 'contours'>) {
     const cache = (template?: string) => cachedTiles(
         // A missing decoration must never trigger the release reload.
-        async (z, x, y, signal) => template ? await fetchTile(template, z, x, y, signal, patientFetch) ?? null : null,
+        async (z, x, y, signal) => template ? await fetchTile(template, z, x, y, signal, true) ?? null : null,
         4 * 1024 * 1024, tile => tile.byteLength, { cancelUnused: true, maxEntries: 256 },
     );
     const shade = cache(config.shade), contours = cache(config.contours);

@@ -416,12 +416,9 @@ The review compares the release with what the target serves.
   needs (both, unless a `dir` target has `device = false`), and the required parts of those
   products. A refusal blocks the publish.
 - `services`: for an R2 target at the root of its bucket whose release has a `planner/` layer,
-  why its follower or its tile Worker cannot serve the release, each with its fix, as
-  [Deploy](obc-data-serve.md#deploy) says: the follower or Worker fails to answer `version`, the
-  follower reports another manifest or layer format, or the Worker lacks the release grid format.
-  A follower that answers another manifest format, and a Worker that answers without support for
-  that grid format, block the publish before the upload: deploy the services or the Worker first.
-  Else the publish waits for the follower at `router-ready`.
+  the [follower check](obc-data-serve.md#deploy) refuses publication if the follower cannot
+  read the manifest format. A missing version response or mismatched layer format triggers a
+  warning. Publication waits for the follower at `router-ready`.
 - `after`: the release that becomes the rollback. `collects` is `null`: a publish collects
   nothing.
 - `args`: the arguments after `obc data` that start the publish of this review.

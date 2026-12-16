@@ -60,7 +60,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 /** A trap leaves the instance broken; an error that the bridge returns does not. */
 const trapped = (error: unknown) => error instanceof WebAssembly.RuntimeError || error instanceof RangeError;
 
-/** The plain bytes of a feature tile body: a tile service may hand over the gzip of the archive. */
+/** The plain bytes of a feature tile body: some feature bodies carry their own gzip. */
 async function plain(body: ArrayBuffer): Promise<Uint8Array> {
     const bytes = new Uint8Array(body);
     if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes;

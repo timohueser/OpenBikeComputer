@@ -70,9 +70,9 @@ pub struct PublishReview {
     /// The keys of the release that the target lacks, the manifest among them, and their size.
     pub upload: Upload,
     /// Why the publish refuses, each with its fix: what the target needs and the release lacks, and
-    /// for `prod` a follower that cannot read the manifest or a tiles Worker that cannot read the grid.
+    /// for `prod` a follower that cannot read the manifest.
     pub refusals: Vec<String>,
-    /// For `prod`: what else its follower or its tiles Worker lacks to serve the release, each with
+    /// For `prod`: what else its follower lacks to serve the release, each with
     /// its fix. The run of the publish waits at router-ready for the follower.
     pub services: Vec<String>,
     pub after: AfterUpdate,
@@ -349,7 +349,7 @@ pub(super) fn refusals(root: &Path, name: &str, products: &[&dyn Product], relea
 }
 
 /// For a publish to prod, the root of an R2 bucket, of a release with planner layers: why its
-/// follower or its tiles Worker cannot serve the release, as [`super::deploy_cli::problems`].
+/// follower cannot serve the release, as [`super::deploy_cli::problems`].
 fn services(root: &Path, http: &Http, target: &Target, release: &Release) -> [Vec<String>; 2] {
     let formats: Vec<(&str, u32)> =
         outputs(Some(release)).into_iter().map(|(layer, (_, format))| (layer, format)).collect();

@@ -122,7 +122,6 @@ fn serve(root: &Path, store: &Store, name: &str, target: &Target, port: u16, jso
         commit: http::COMMIT.map(String::from),
         formats: programs.formats(),
         manifest: crate::release::FORMAT,
-        grids: Vec::new(),
     };
     let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     let address = if dir.is_some() { "0.0.0.0" } else { "127.0.0.1" };
@@ -147,16 +146,8 @@ fn serve(root: &Path, store: &Store, name: &str, target: &Target, port: u16, jso
     let work = store.root().join("serve").join(name);
     // The objects of the releases that serve follows are in a store of their own, which it prunes.
     let objects = Store::open_at(store.root().join("follower").join(name))?;
-    let mut tile_server = Vec::new();
-    let mut files = None;
     if let Some(dir) = &dir {
-        // The tile server reads the folder of the target, also before the first update.
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let tiles = services::free_port()?;
-        let mut command = Command::new("node");
-        command.arg("src/local.mjs").arg(dir).arg(tiles.to_string()).current_dir(root.join("planner/tiles"));
-        tile_server.push(services::spawn(&mut command).map_err(|e| format!("cannot start the tile server: {e}"))?);
-        files = Some((dir.as_path(), tiles));
     }
 
     let (shared, stop) = (Shared::default(), Arc::new(AtomicBool::new(false)));
@@ -172,7 +163,7 @@ fn serve(root: &Path, store: &Store, name: &str, target: &Target, port: u16, jso
         let follower = std::thread::Builder::new().spawn(move || follow(&target, loader, &shared, &stop));
         follower.map_err(|e| format!("cannot start the follower: {e}"))?
     };
-    let router = http::router(shared, files, version, slots);
+    let router = http::router(shared, dir.as_deref(), version, slots);
     let ended = runtime.block_on(async {
         let signalled = Arc::new(tokio::sync::Notify::new());
         let shutdown = {
@@ -209,7 +200,6 @@ fn serve(root: &Path, store: &Store, name: &str, target: &Target, port: u16, jso
     if follower.is_finished() {
         let _ = follower.join();
     }
-    services::stop(&mut tile_server);
     ended
 }
 
@@ -287,10 +277,7 @@ impl Load for Loader {
 /// R2 target the routing service is beside this program, as `tools/vps/deploy-services.sh` builds it.
 fn programs(root: &Path, dir: bool) -> Result<Programs, Error> {
     let setup = "Run `python3 planner/search/setup.py`: it installs the packages of the search service.";
-    let mut needed = vec![("planner/search/node_modules", setup), ("planner/search/.venv", setup)];
-    if dir {
-        needed.push(("planner/tiles/node_modules", "Run `npm ci --prefix planner/tiles`."));
-    }
+    let needed = [("planner/search/node_modules", setup), ("planner/search/.venv", setup)];
     for (path, fix) in needed {
         if !root.join(path).is_dir() {
             return Err(Code::Blocked.error(format!("{path} is missing")).fix(fix));

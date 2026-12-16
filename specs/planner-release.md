@@ -1,15 +1,14 @@
 # Planner release
 
 A planner release joins map, routing, search and model data. `release.json` is its UTF-8 JSON
-manifest. This contract also defines the grid storage, the tile API paths and the catalogue. The
+manifest. This contract also defines the grid storage, the direct reads and the catalogue. The
 release and its files are immutable. A release of `obc data update` has the ID of the [folder of
 its manifest](obc-data-products.md#planner).
 
 - Version: manifest `format` `2`; catalogue `format: 2`. A client refuses a catalogue `format` that
   it does not know.
 - Writers: `obc data update` (`host/obc-data`).
-- Readers: the web app (`builder/web/src/lib/planner/release.ts`), the tile
-  service ([`planner/tiles`](../planner/tiles/README.md)), `obc data serve`, the companion app.
+- Readers: the web app (`builder/web/src/lib/planner/release.ts`), `obc data serve`, the companion app.
 - Related: [offline bundle](planner-offline.md), [route package](route-package.md), [route
   catalog](route-catalog.md), [snow tiles](planner-snow-tiles.md), [climate
   tiles](planner-climate-tiles.md), [`obc data` targets](obc-data-targets.md).
@@ -193,18 +192,17 @@ features is absent. An offline area does not hold the archive.
 | `sac` | 0 to 6 |
 | `trail` | `true` |
 
-The tile API reads `releases/ID/public/`, which a release of this layout lacks: it serves none.
-Of a release that has it, it serves `/releases/ID/basemap.json`, vector tiles at `/releases/ID/basemap/Z/X/Y.mvt`,
-`/releases/ID/places.json`, places tiles at `/releases/ID/places/Z/X/Y.mvt`,
-`/releases/ID/overlays.json`, overlay tiles at `/releases/ID/overlays/Z/X/Y.mvt`, terrain tiles at
-`/releases/ID/terrain/Z/X/Y.webp`, and, for each data layer of the release,
-`/releases/ID/LAYER.json` and its tiles at `/releases/ID/LAYER/Z/X/Y`. It serves route catalog cells
-at `/releases/ID/routes/tiles/ACTIVITY/9-X-Y.json`, the [trail files](route-catalog.md#trail-files) at
-`/releases/ID/routes/tiles/trails/7-X-Y.json` and `/releases/ID/routes/tiles/long/T.json`, where `T`
-is the `id` of a trail, the [facts files](route-catalog.md#facts-files) at
-`/releases/ID/routes/tiles/facts/9-X-Y.json`, and TrailView's ruleset at `/releases/ID/trailview/rules.json`. Each TileJSON
-holds its archive metadata. Data layer tiles that are not MVT or WebP keep their gzip encoding. An
-absent tile returns 204. The raw archives remain downloadable from R2.
+## Web map reads
+
+The browser accepts catalogue format 2. A TileJSON gives archive metadata, zooms and bounds.
+The web app supplies MapLibre with a local `release://` template for that layer. For each tile
+it locates the [map pack](#canonical-grid-storage), reads the directory and tile by HTTP range
+and decompresses the tile according to the PMTiles header. Zoom 13 of terrain has its own
+indexes under `maps/tiles/terrain/13/`. A missing map block, pack or tile is empty. A missing
+object named by a pointer is an error. A local preview may use a whole PMTiles archive.
+
+The same reader resolves a route cell, far file or facts file from the index in its own folder.
+Each covered cell has a file, even if its list is empty. A trail record is a plain file.
 
 Routing, search and downloads APIs have the prefix `/planner-api/releases/ID/`. The final path
 component selects `routing`, `search` or `downloads`. `obc data serve` runs the services of each
@@ -215,8 +213,7 @@ release that `release.json` of its target names.
 The web catalogue can name two relief layers, `shade` (WebP) and `contours` (MVT), each by the URL
 of its TileJSON (`maps/shade.json`, `maps/contours.json`). Both use the map pack grid. Their TileJSON
 and packs have `relief_format` 1. They use the terrain
-credits and cover tiles of the release areas with known terrain at zooms 10–12. A missing tile
-answers 204. Neither product supplies heights. A missing template or failed tile leaves that
+credits and cover tiles of the release areas with known terrain at zooms 10–12. Neither product supplies heights. A missing layer, absent tile or failed tile leaves that
 decoration blank.
 
 - Shade is one 384 × 384 neutral WebP per tile. Northwest lighting uses centred differences of
@@ -253,8 +250,8 @@ known height.
 | 0–12 | Each tile of `terrain_bounds` that meets a terrain area of the bake ([`planner/terrain`](obc-data-products.md#planner)) and has a known height |
 | 13 | Only where a national terrain model holds the ground, in tiles whose centre is between 58.4° S and 58.4° N |
 
-The `planner/terrain/grid` step publishes the tiles in two sets of archives, so the planner, the tile
-service and an offline area never load zoom 13:
+The `planner/terrain/grid` step publishes the tiles in two sets of archives, so the planner and an
+offline area never load zoom 13:
 
 | Archive | Tiles |
 | --- | --- |
@@ -321,11 +318,10 @@ A reader finds each folder in the [catalogue](#catalogue). The block index of a 
 catalog file has the URL of its template with `B-BX-BY` as `{cell}`. A reader reads the block index
 of the base square of a tile, finds the pack of the tile in it by the rule of map packs, and reads
 the pack at `objects/SHA256` of `origins.objects_origin`; it unpacks a `gzip` transport. A tile
-without a pack is absent. No regional map archive is required beside the pool. The tile service and
-the web app read a release whose catalogue has `format: 1`, not this layout.
+without a pack is absent. No regional map archive is required beside the pool.
 
 A block index holds at most 64 KiB, about 400 pointers. A reader fetches it whole before the first
-tile of its squares, and the tile service refuses a larger one. A larger block index fails the bake.
+tile of its squares, and refuses a larger one. A larger block index fails the bake.
 A block index of base level 7 or 9 holds 16 base squares, so it fits while a base square has at most
 24 packs: a pointer takes at most 167 bytes. The size of the terrain tiles keeps the terrain under it. A terrain square has at most 21
 packs of zooms 9 to 12 while a tile of zoom 11 and its four tiles of zoom 12 fit in 15 MiB. It has at

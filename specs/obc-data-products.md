@@ -347,11 +347,10 @@ writes `route-sources.json`: UTF-8 JSON, the keys of each object in byte order, 
 ## Service runtimes
 
 `data/planner-runtime.toml` names the Linux target triple and the `major.minor` version of
-Node. Its `[publication]` table names HTTPS `site_origin`, `api_origin`, `objects_origin` and
-`tiles_origin`. The services run on the Python of `.python-version`. The shared pool is
+Node. Its `[publication]` table names HTTPS `site_origin`, `api_origin` and `objects_origin`.
+The services run on the Python of `.python-version`. The shared pool is
 `<objects_origin>/objects`, and the named files of a release are under
-`<objects_origin>/releases/`. The tile Worker at `tiles_origin` reads `releases/<id>/public/`,
-which no release has: it serves none.
+`<objects_origin>/releases/`.
 
 Each service prints the formats of the layers that it reads with `--formats`, as one JSON object
 of layer and format, and reads no data: `planner-service --formats` gives `planner/routing` 10, `node planner/search/server.mjs --formats` gives `planner/search`,

@@ -1,4 +1,3 @@
-import type { RequestParameters } from "maplibre-gl";
 import { patientFetch } from "../download";
 
 /**
@@ -16,7 +15,7 @@ export async function activeRelease(): Promise<Record<string, unknown>> {
     const response = await patientFetch(PLANNER_CATALOG, { cache: "no-cache" }).catch(() => { throw new Error(UNAVAILABLE); });
     if (!response.ok) throw new Error(UNAVAILABLE);
     const catalog = await response.json();
-    if (catalog?.format !== 1) throw new Error("The map catalogue has a format that this page does not know. Reload the page later.");
+    if (catalog?.format !== 2) throw new Error("The map catalogue has a format that this page does not know. Reload the page later.");
     if (!catalog.active || typeof catalog.active !== "object") throw new Error("The map catalogue has no active release.");
     return catalog.active;
 }
@@ -56,20 +55,4 @@ export async function releaseFetch(url: string, init?: RequestInit): Promise<Res
         if (!init?.signal?.aborted) recheck();
         throw error;
     }
-}
-
-const SCHEME = "release://";
-// Release objects have the scheme of the catalogue: `https://` when it is published.
-const OBJECTS = new URL(PLANNER_CATALOG).protocol + "//";
-
-/** `url` on the release protocol when the page has a release, so MapLibre loads it through `releaseFetch`. */
-export const releaseUrl = (url: string) => (loaded && url.startsWith(OBJECTS) ? SCHEME + url.slice(OBJECTS.length) : url);
-
-/** MapLibre treats a tile 404 as an empty tile, so its release objects load here; a TileJSON keeps its tiles on this protocol. */
-export async function releaseProtocol({ url, type }: RequestParameters, abort: AbortController) {
-    const response = await releaseFetch(OBJECTS + url.slice(SCHEME.length), { signal: abort.signal });
-    if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-    if (type !== "json") return { data: await response.arrayBuffer() };
-    const json = await response.json();
-    return { data: Array.isArray(json.tiles) ? { ...json, tiles: json.tiles.map(releaseUrl) } : json };
 }

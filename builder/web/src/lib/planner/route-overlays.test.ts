@@ -8,7 +8,7 @@ import { testConfig } from '../../../test-support/planner/config';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
-const tilejson = { tiles: ['https://tiles.test/overlays/{z}/{x}/{y}.mvt'], minzoom: 6, maxzoom: 14, bounds: [7.45, 47.5, 10.5, 49.85],
+const tilejson = { tilejson: '3.0.0', minzoom: 6, maxzoom: 14, bounds: [7.45, 47.5, 10.5, 49.85],
     attribution: 'OSM', routing_package: 'package-a' };
 
 function overlays(style: { id: string; type: string }[] = []) {
@@ -40,7 +40,7 @@ it('loads the archive when an overlay is first shown, then draws the network and
     expect(fetcher).not.toHaveBeenCalled();
     view.layer.set({ network: 'cycling', access: true });
     await vi.waitFor(() => expect(view.visible()).toEqual(['network-cycling', 'network-cycling-line', 'network-cycling-labels', 'access-lines', 'access-symbols']));
-    expect(view.sources.get('route-overlays')).toEqual({ type: 'vector', tiles: tilejson.tiles, minzoom: 6, maxzoom: 14, bounds: tilejson.bounds, attribution: 'OSM' });
+    expect(view.sources.get('route-overlays')).toEqual({ type: 'vector', tiles: ['release://tiles.test/overlays.json/{z}/{x}/{y}'], minzoom: 6, maxzoom: 14, bounds: tilejson.bounds, attribution: 'OSM' });
     expect(JSON.stringify(view.definitions.get('access-symbols')!.filter)).toContain('cycling_minzoom');
     view.layer.set({ network: 'hiking', access: true }, 'walking');
     expect(view.visible()).toEqual(['network-hiking', 'network-hiking-line', 'network-hiking-labels', 'hiking-markers', 'access-lines', 'access-symbols']);

@@ -9,7 +9,7 @@
   "basemap": "https://tiles.test/basemap.json",
   "places": "https://tiles.test/places.json",
   "overlays": "https://tiles.test/overlays.json",
-  "terrain": "https://tiles.test/terrain/{z}/{x}/{y}.webp",
+  "terrain": "https://tiles.test/terrain.pmtiles",
   "attribution": "No map data",
   "terrain_attribution": "© swisstopo (Open data, attribution required); produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
   "glyphs": "https://tiles.test/fonts/{fontstack}/{range}.pbf",
@@ -17,8 +17,8 @@
   "routing": "https://api.test/routing",
   "search": "https://api.test/search",
   "layers": {
-    "trailview-features": "https://tiles.test/trailview-features.json",
-    "trailview-ground": "https://tiles.test/trailview-ground.json"
+    "trailview-features": "https://tiles.test/trailview-features.pmtiles",
+    "trailview-ground": "https://tiles.test/trailview-ground.pmtiles"
   },
   "trailview_rules": "https://tiles.test/trailview/rules.json"
 }

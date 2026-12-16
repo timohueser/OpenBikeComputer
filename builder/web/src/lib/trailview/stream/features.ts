@@ -111,7 +111,7 @@ export function decodedTile(name: string, body: ArrayBuffer): Promise<Feature[]>
 
 async function decodeBody(body: ArrayBuffer): Promise<Feature[]> {
     let bytes = new Uint8Array(body);
-    // A tile service may hand over the gzip of the archive as it is.
+    // Some feature bodies carry their own gzip.
     if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
     return decodeFeatures(bytes);
 }

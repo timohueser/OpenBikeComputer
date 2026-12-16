@@ -58,8 +58,6 @@ builder/web/src/lib/trailview/plan/pkg/
 builder/web/src/lib/trailview/structures/pkg/
 builder/web/src/lib/trailview/stream/webp/
 builder/web/dist/
-planner/tiles/dist/
-planner/tiles/.wrangler/
 
 # The package-local reference to the Rust XCFramework.
 companion-ios/Packages/OBCKit/.swiftpm/OBCHost.xcframework

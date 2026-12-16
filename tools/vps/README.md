@@ -119,7 +119,7 @@ Turn it on in this order:
    as one client, and its riders share one turn. The setup of the VPS writes
    `obc-data-serve.caddy` again: repeat this step after it while the shield is on.
 2. On the free plan, the rate rule counts `releases.` once it is proxied. With a host list (Pro),
-   add `"releases.openbikecomputer.com"` to it ([tiles](../../planner/tiles/README.md#rate-limit-rule)).
+   add `"releases.openbikecomputer.com"` to it ([rate limit](../../planner/README.md#rate-limit-rule)).
 3. Set SSL/TLS of the zone to Full (strict) first: with Flexible, the redirect of Caddy to HTTPS
    loops. Then set every A and AAAA record of `releases` to Proxied. Leave Under Attack mode and
    Bot Fight Mode off: the web app and the phone cannot answer a challenge.

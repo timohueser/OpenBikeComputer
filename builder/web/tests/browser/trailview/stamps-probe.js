@@ -46,7 +46,7 @@
         return Promise.race([promise, late]).finally(() => clearTimeout(timer));
     };
     const layer = () => {
-        const reads = performance.getEntriesByType('resource').filter(entry => entry.name.includes('/trailview-stamps/'));
+        const reads = performance.getEntriesByType('resource').filter(entry => entry.name.includes('/trailview-stamps.pmtiles'));
         return { requests: reads.length, kB: reads.reduce((sum, entry) => sum + (entry.encodedBodySize || 0), 0) / 1e3 };
     };
     const mix = (p, q, t) => p + (q - p) * t;

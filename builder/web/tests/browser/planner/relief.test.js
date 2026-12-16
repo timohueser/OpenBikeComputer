@@ -1,3 +1,4 @@
+import { logical, tileZoom } from './objects.js';
 import { expect, test } from '@playwright/test';
 import { CORS_PREFLIGHT, stubHosts } from './stubs.js';
 
@@ -7,10 +8,12 @@ test('2D relief waits for detail, reads only visible products and never falls ba
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await stubHosts(page);
-  await page.route(/tiles\.test\/(shade|contours|terrain)\//, route => {
-    const [, kind, z] = new URL(route.request().url()).pathname.split('/');
-    tiles.push([kind, Number(z)]);
-    return route.fulfill({ ...CORS_PREFLIGHT, status: kind === 'shade' ? 500 : 204 });
+  await page.route(url => /^\/(shade|contours|terrain)\//.test(logical(url)), route => {
+    const [, kind] = logical(new URL(route.request().url())).split('/');
+    const z = tileZoom(route.request());
+    if (z === undefined) return route.fallback();
+    tiles.push([kind, z]);
+    return kind === 'shade' ? route.fulfill({ ...CORS_PREFLIGHT, status: 500 }) : route.fallback();
   });
   const button = name => page.getByRole('button', { name, exact: true });
   const toggle = async () => {
