@@ -1146,6 +1146,11 @@ impl Found {
         Found { vertex: v, crossing, sum, row }
     }
 
+    /// Its row where it crosses a way, not water.
+    pub(crate) fn way_row(&self) -> Option<usize> {
+        self.row.ok().filter(|_| matches!(self.crossing.lower, On::Way(_)))
+    }
+
     /// The crossing after the solve, with the `height` per variable; `idle` gives the rule of a row that does not act.
     pub(crate) fn solved(self, height: &dyn Fn(usize) -> f64, idle: &dyn Fn(usize) -> Option<Rule>) -> Crossing {
         let (variables, coefficients, level) = self.sum;

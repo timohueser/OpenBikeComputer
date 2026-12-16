@@ -1138,6 +1138,35 @@ fn a_short_bridge_over_a_ditch_clears_its_water_and_one_on_the_ground_is_a_culve
 }
 
 #[test]
+fn a_short_bridge_on_the_ground_rises_over_a_path_and_is_a_culvert_where_it_lands_on_one() {
+    // A stream and a path pass under a bridge of 6 m that lies on the terrain.
+    let place = bridges();
+    let line = |corners: &[(f64, f64)]| place.line(corners, None);
+    let stream = River {
+        points: vec![place.at(1.5, -20.0), place.at(1.5, 20.0)],
+        levels: vec![499.9, 499.9],
+        half: 0.5,
+        cover: 1.0,
+        lift: 1.5,
+        untagged_culvert: true,
+    };
+    let path = |east: f64| way("path", line(&[(east, -60.0), (east, 60.0)]), |f| (f.half, f.outer) = (0.5, 0.5));
+    let mut features = vec![
+        way("track", line(&[(-100.0, 0.0), (0.0, 0.0)]), plain),
+        way("track", line(&[(0.0, 0.0), (6.0, 0.0)]), bridge),
+        path(4.0),
+        way("track", line(&[(6.0, 0.0), (100.0, 0.0)]), plain),
+    ];
+    let over = run(&features, &flat, std::slice::from_ref(&stream));
+    assert_eq!((rules(&over), over.culverts.len()), (vec![Rule::Met, Rule::Met], 0));
+    // A bridge that ends on the path has no rule there.
+    features.truncate(2);
+    features.push(path(5.7));
+    let on = run(&features, &flat, &[stream]);
+    assert_eq!((rules(&on), on.culverts), (vec![Rule::Culvert, Rule::Tip], BTreeSet::from([1])));
+}
+
+#[test]
 fn a_deck_that_leaves_a_bed_names_the_rules_that_the_bed_drops() {
     // Two decks 5 m apart for 70 m, of which the second one then turns away, over a footway every 5 m.
     let place = bridges();

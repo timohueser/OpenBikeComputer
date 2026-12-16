@@ -411,8 +411,8 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
   of its parts meet end to end, and stops where open water has a level. A longer chain is a buried
   stream: it has no cover, and the roads over it keep their heights.
 - A bridge shorter than 8 m whose deck lies no more than 1 m above the terrain after the first
-  solve is a culvert. The tiles keep such a bridge without its `bridge` tag, as a road on the
-  ground, and it holds the cover over the water that it crosses.
+  solve is a culvert, unless rule 10 raises it over a way. The tiles keep such a bridge without its
+  `bridge` tag, as a road on the ground, and it holds the cover over the water that it crosses.
 - A tunnel whose terrain lies less than its bore (5 m, 2.6 m for a path, 6.5 m for a track) over it
   everywhere, and that rises nowhere more than 5 m over the terrain, is shallow: the tiles keep it
   as a way of its class, with its `tunnel` tag. A tunnel under a road, a path or a track stays a

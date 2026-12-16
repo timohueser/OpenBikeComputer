@@ -937,8 +937,16 @@ pub fn solve(
             weight[i] * (HUBER_M / residual.max(1e-9)).min(1.0)
         })
         .collect();
-    // A short bridge that lies on the terrain is a culvert; the cover that lifts one keeps it a culvert.
-    let culvert = culverts(&net, &z, &seg, &t, &h, &finite);
+    // A short bridge that lies on the terrain is a culvert, but not over a way that it must clear: a row that the
+    // solve drops lifts nothing, and there the bridge lies on that way. The cover that lifts a culvert keeps it one.
+    let clears: HashSet<usize> = deck_crossings
+        .iter()
+        .filter_map(rows::Found::way_row)
+        .filter(|&i| deck_drop[i].is_none())
+        .map(|i| deck_ways[i])
+        .collect();
+    let mut culvert = culverts(&net, &z, &seg, &t, &h, &finite);
+    clears.iter().for_each(|&w| culvert[w] = false);
     // Per cover row, its lift over the first solve; whether its way holds the cover: on the ground or a
     // culvert, and lifted by no more than its most; and whether its lift passes the most.
     let kz = k_rows.times(&z);
