@@ -66,6 +66,17 @@
   (condition "A.hasNetclass('RF_50R_TBD')")
   (constraint track_width (min 0.11mm) (opt 0.18mm)))
 
+# JLC08161H-3313, 50 ohm coplanar single-ended, 0.15 mm inner and 0.5 mm outer gaps.
+# https://jlcpcb.com/pcb-impedance-calculator/
+(rule "GNSS buried feed with adjacent ground"
+  (layer "In5.Cu")
+  (condition "A.NetName == '/GNSS/GNSS_RF_IN'")
+  (constraint track_width (min 0.11mm) (opt 0.1135mm)))
+
+(rule "GNSS surface feed"
+  (condition "A.hasNetclass('RF_50R_TBD') && A.NetName == '/GNSS/GNSS_RF_*' && (A.Layer == 'F.Cu' || A.Layer == 'B.Cu')")
+  (constraint track_width (min 0.11mm) (opt 0.1494mm)))
+
 # Keep the outer pours clear of exposed pads and their solder mask openings.
 (rule "Outer pour solder mask clearance"
   (condition "A.Type == 'Zone' && (A.Layer == 'F.Cu' || A.Layer == 'B.Cu')")

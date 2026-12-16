@@ -220,18 +220,22 @@ decoration blank.
   the precise heights at the same zoom, with five pixels of neighbouring heights for the
   gradient and Lanczos downsampling. Grey 128 is clear. The client expands half contrast and
   tints shadows and highlights for the theme and snow. Unknown pixels are transparent.
-- Contours are gzipped MVT lines in layer `contours` with integer `ele` in metres. Average the four
-  pixel centres around each corner, omitting cells with missing samples. Keep two terrain pixels
-  of buffer, pin shared crossings and check rounded geometry throughout the buffer. Restore
-  detail where visible elevations touch, increasing the extent from 4096 to 8192 if needed.
-  Neighbours use the same edge samples to select crossing precision. Tiles without lines are
-  absent. If even the original lines touch at 8192, warn and omit only that contour tile.
+- Contours are gzipped MVT lines in layer `contours` with integer `ele` in metres and extent 8192.
+  Average the four pixel centres around each corner, omitting cells with missing samples. Between
+  neighbouring corners add a Catmull-Rom midpoint in both directions, clamped between the two,
+  and trace on that grid: it keeps every sample and adds no summit or hollow. Keep two terrain
+  pixels of buffer. Vertices within one pixel of an edge stay as traced, so neighbours share
+  their crossings. Simplify the rest within 5 units at zooms 10 and 11 and within 1 at 12, which
+  the map stretches to every closer zoom. Restore the traced line where simplification collapses
+  a ring or makes a line touch itself, and where lines of different heights touch, checking the
+  rounded geometry throughout the buffer. Drop a ring that rounding folds flat. Tiles without
+  lines are absent. If even the traced lines touch, warn and omit only that contour tile.
 
 Both use a 512 CSS pixel footprint. The web map starts at zoom 10 and overzooms 12. Source
-zoom 12 holds the union of 20 and 50 m levels. The map draws nested levels so that zooming
-in keeps every visible elevation. Lines are 200 m apart at 10 and 100 m from 11. Between 13
-and 14 the intermediate 20 m lines fade in. Emphasize every fifth line at whole zooms.
-Labels start at 12 every 500 m and change to every 100 m at 14.
+zooms 10, 11 and 12 hold levels every 200, 100 and 20 m. The map draws nested levels so that
+zooming in keeps every visible elevation. Lines are 200 m apart at 10 and 100 m from 11.
+Between 13 and 14 the intermediate 20 m lines fade in. Emphasize every fifth line at whole
+zooms. Labels start at 12 every 500 m and change to every 100 m at 14.
 
 ## Terrain tiles
 

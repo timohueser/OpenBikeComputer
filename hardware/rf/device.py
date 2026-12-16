@@ -38,11 +38,11 @@ OPTIONS = {
     # flex: the backlight's LED strip and tail, metal and tied to the board; foil: and a metal reflector.
     "backlight": ("flex", ("off", "flex", "foil")),
     # floating: the cell and its protection board; leads: joined to the board by its wires.
-    "battery": ("leads", ("off", "floating", "leads", "loop")),
+    "battery": ("loop", ("off", "floating", "leads", "loop")),
     "metal": ("on", ("off", "on")),                         # housing screws, inserts, springs, retaining rings
     # H1/H2 are absent from the export. Try floating heads on either side of the board.
-    "board_screws": ("off", ("off", "front", "back")),
-    # The USB board with its socket, screws and flex. It is not routed yet. bare: no copper but a
+    "board_screws": ("front", ("off", "front", "back")),
+    # The USB board with its socket, screws and flex. bare: no copper but a
     # ground track from the drawn path's flex to the socket's shell; ground: poured, and tied to
     # its screws.
     "usb": ("ground", ("off", "bare", "ground")),
@@ -53,7 +53,7 @@ OPTIONS = {
     # path at J3's ground lands, ahead of its 0 ohm part; metal: plain wires, as drawn, on the
     # corner path the ground through its 0 ohm part; loose: not at all; port: a second port, so
     # that any link comes by calculation (`gnss_copper.py --usb-link`).
-    "link": ("coils", ("metal", "coils", "loose", "port")),
+    "link": ("metal", ("metal", "coils", "loose", "port")),
     # The flex from the USB board to J3. on: lying on the battery; spaced: on a foam spacer of
     # SPACER mm over the battery's foil, taken as air; off: left out, the USB board hangs free.
     # The corner path keeps its own heights: on and spaced draw it alike.
@@ -63,13 +63,13 @@ OPTIONS = {
     # left of the antenna's ground leg and under the board's corner ground, then west onto the
     # battery; corner: J3 in the board's lower left corner, opening south, and a straight flex
     # folded in an S from a tab of the USB board up into J3, beside the battery.
-    "path": ("drawn", ("drawn", "left", "corner")),
+    "path": ("corner", ("drawn", "left", "corner")),
     # A USB cable in the socket: a wire on its shell, straight out of the USB end and through
     # the edge of the model, as a long cable whose far end returns nothing.
     "cable": ("off", ("off", "on")),
     # The long copper antenna's copper over the USB socket: joined to nothing, gone, or tied to
     # the main ground by a strip on the back layer under the trace. Other antennas have none.
-    "patch": ("floating", ("floating", "off", "tied")),
+    "patch": ("off", ("floating", "off", "tied")),
     "mount": ("none", ("none", "plastic", "metal")),        # the holder on the bike; metal comes with a handlebar
     "hand": ("off", ("off", "on")),
     "fr4": ("mid", ("low", "mid", "high")),                 # the main board's laminate
@@ -118,7 +118,7 @@ BACKLIGHT = [
     (-9.7, -18.7, UNDER, -6.3, -8.5, UNDER),
     (-9.7, -9.45, UNDER, -6.3, -5.4, BACK),                 # J6
 ]
-REFLECTOR = (-16.9, -16.2, -1.2, 16.9, 28.92, -1.2)
+REFLECTOR = (-16.9, -16.83, -1.2, 16.9, 28.92, -1.2)
 BATTERY = [
     (-9.7, -22.1, -11.3, -5.7, -19.5, -11.3),               # the cell's tabs into the pouch
     (5.3, -22.1, -11.3, 9.3, -19.5, -11.3),
@@ -157,10 +157,8 @@ J3_BODY = {"drawn": (-14.35, -20.4, -6.39, -10.55, -15.4, BACK), "corner": (-17.
 LINK = {"drawn": (-11.85, -19.4, -11.35, -16.4), "corner": (-16.71, -23.09, -15.91, -22.29)}
 J3_BODY["left"], LINK["left"] = J3_BODY["drawn"], LINK["drawn"]
 LCP = (3.5, 0.003)
-# The corner path. The flex's edges, and the tab on the USB board's left end that it lies on;
-# the export lacks the tab.
+# The corner path. The flex's edges, on the USB board's tab.
 CORNER_X = (-17.06, -13.56)
-CORNER_TAB = (-18.1, -27.3, -14.0, -24.95)
 # The S with the board folded down, as the grid holds it: three arms joined by square bends,
 # where the drawn bends have a radius of 1.1 mm, two cells. The lower arm lies on the tab from
 # the flex's end and runs north past the tab's edge; the middle one runs back south, at its
@@ -214,13 +212,11 @@ def options(text):
     return chosen
 
 
-def gnss_options(text):
-    """Use the corner flex, L102 ground jumper and provisional harness for printed GNSS."""
-    return options("path=corner,link=metal,patch=off,battery=loop,board_screws=front," + text)
-
-
 def describe(chosen):
-    return ",".join(f"{name}={value}" for name, value in chosen.items())
+    if chosen == options("none"):
+        return "none"
+    defaults = options("all")
+    return ", ".join(f"{k}={v}" for k, v in chosen.items() if v != defaults.get(k)) or "all"
 
 
 def _manifest():
@@ -347,7 +343,7 @@ def add(csx, chosen, f_ref, back, front):
         lines[2] += [z for z in (z0, z1) if z not in (BACK, FRONT)]
     for rise in rises.values():
         lines[0] += [rise.min(), rise.max()]
-    for x0, y0, x1, y1 in [*LAYER.values(), *LINK.values(), CORNER_TAB, CORNER_BARE, *CORNER_BACK]:
+    for x0, y0, x1, y1 in [*LAYER.values(), *LINK.values(), CORNER_BARE, *CORNER_BACK]:
         lines[0] += [x0, x1]
         lines[1] += [y0, y1]
     lines[2].append(DISPLAY_Z)
@@ -415,8 +411,7 @@ def add(csx, chosen, f_ref, back, front):
             lines[0] += [x0 - USB_GROWN, x1 + USB_GROWN]
             lines[1].append(y0)
         if corner:
-            tx0, ty0, tx1, ty1 = CORNER_TAB
-            board.AddBox([tx0, ty0, z0], [tx1, ty1, z1], priority=on_board)
+            stl(board, ["usb_board_tab"], on_board)
             # The main board around J3: its bare back layer lies over the board's pours (3) and
             # under its openings (5).
             x0, y0, x1, y1 = CORNER_BARE

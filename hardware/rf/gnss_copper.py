@@ -287,7 +287,7 @@ def main():
     args.add_argument("--usb-link", nargs="+", metavar="WIRE",
                       help="add the USB board; one word per flex wire: " + ", ".join(FLEX_PARTS)
                            + ', or a value like 600 (ohm), 22nH, 1pF; "metal" alone: a plain metal link; "loose" alone: none')
-    args.add_argument("--device", type=device.gnss_options, help="put the device around the real board: none, all, name=value,...")
+    args.add_argument("--device", type=device.options, help="put the device around the real board: none, all, name=value,...")
     args.add_argument("--reuse", action="store_true", help="no field run: evaluate an earlier run's file again")
     args.add_argument("--out", default="gnss_copper")
     args = args.parse_args()

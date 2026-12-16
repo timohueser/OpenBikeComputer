@@ -382,10 +382,11 @@ triggers = [
   "tools/*.py",
   "tools/**/*.py",
   "tools/vps/deploy-services.sh",
-  "hardware/bom.py",
+  "hardware/bom.py", "hardware/offboard.csv",
   # test_enclosure_export.py compares the manifest with the folder.
   "hardware/enclosure/export/**",
   "docs/build_docs.py",
+  "fixtures/clean_track.py",
   # The planner tools read their credits and region boxes from them.
   "data/sources.toml",
   "data/regions/**",

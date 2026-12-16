@@ -2085,7 +2085,7 @@
 					)
 				)
 			)
-			(property "Footprint" "Package_DFN_QFN:VQFN-52-1EP_6x6mm_P0.4mm_EP4.7x4.7mm"
+			(property "Footprint" "obc:nRF54LM20_QGAA_6x6mm_P0.4mm_EP4.7x4.7mm"
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -3440,7 +3440,7 @@
 			(embedded_fonts no)
 		)
 	)
-	(text "VDD bypass: C22 at pad 6; C21 and C23 at pad 42; C24 at pad 51.\nR68 and C55 filter nRESET; place both at pad 33.\nSolder the ground pad (53). Configure both crystal load capacitors\nbefore use. Enable the internal DC/DC converter in firmware."
+	(text "Place C24 at VDD pin 6, C21 and C22 at pin 42, C23 at pin 51.\nR68 and C55 filter nRESET; place both at pad 33.\nSolder the ground pad (53). Configure both crystal load capacitors\nbefore use. Enable the internal DC/DC converter in firmware."
 		(exclude_from_sim no)
 		(at 326.39 104.14 0)
 		(effects
@@ -3484,7 +3484,7 @@
 		)
 		(uuid "39b56005-4e84-549c-a09a-e2949c65425f")
 	)
-	(text "UARTE30: GPS_TXD is MCU RX; GPS_RXD is MCU TX.\nRelease UART before GPS power-off. Enable LS2 before UART."
+	(text "UARTE30: GPS_TXD is MCU RX; GPS_RXD is MCU TX.\nRelease UART before GPS power-off. Wait for +3V2_GPS before UART."
 		(exclude_from_sim no)
 		(at 326.39 290 0)
 		(effects
@@ -3585,7 +3585,7 @@
 		)
 		(uuid "c276e7f0-be0a-597a-be2d-5ab4d81effd4")
 	)
-	(text "PROVISIONAL QGAA RF / REGULATOR NETWORK\nObtain the Nordic LM20 QFN reference circuit.\nVerify matching, bypass values and geometry before fabrication."
+	(text "NORDIC QGAA / CONFIGURATION 1\nConnect DECA and DECRF directly. Place C25 at pin 46,\nC13 at pin 36 and C12 at DECD (pin 44)."
 		(exclude_from_sim no)
 		(at 326.39 114.3 0)
 		(effects
@@ -3745,32 +3745,16 @@
 		(uuid "c104e8dc-6e45-5bbc-b7b1-b69abdc1cef3")
 	)
 	(junction
-		(at 332.74 60.96)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "cf1cb91b-19bf-58d6-a4f5-b8d85520c8f3")
-	)
-	(junction
-		(at 332.74 55.88)
-		(diameter 0)
-		(color 0 0 0 0)
-		(uuid "e08e1d95-6bab-5a49-ab6a-60408595b471")
-	)
-	(junction
 		(at 325.12 22.86)
 		(diameter 0)
 		(color 0 0 0 0)
 		(uuid "f5b54a2a-c8b9-5c17-ae3f-064d4bc4f4dc")
 	)
-	(wire
-		(pts
-			(xy 332.74 60.96) (xy 342.9 60.96)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "014be9fe-1e55-5469-9b0e-d2ba19c36f3b")
+	(junction
+		(at 325.12 55.88)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "d16f4ed9-f5d1-4193-a3dc-46cf429475e9")
 	)
 	(wire
 		(pts
@@ -3921,16 +3905,6 @@
 			(type default)
 		)
 		(uuid "1c4b81d9-b371-5b93-a48e-cd7cc1f291fe")
-	)
-	(wire
-		(pts
-			(xy 325.12 60.96) (xy 332.74 60.96)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "1db4cfbf-393a-5489-a8b6-cc95a5a74076")
 	)
 	(wire
 		(pts
@@ -4314,16 +4288,6 @@
 	)
 	(wire
 		(pts
-			(xy 321.31 55.88) (xy 332.74 55.88)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "8864850c-c457-5d55-8c10-d456e154d289")
-	)
-	(wire
-		(pts
 			(xy 203.2 223.52) (xy 257.81 223.52)
 		)
 		(stroke
@@ -4341,16 +4305,6 @@
 			(type default)
 		)
 		(uuid "8c170dfc-14a0-56b1-82d5-dfe39516f5b4")
-	)
-	(wire
-		(pts
-			(xy 332.74 55.88) (xy 337.82 55.88)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "8d36c9ee-1d38-5565-a921-05689fa56494")
 	)
 	(wire
 		(pts
@@ -4501,16 +4455,6 @@
 			(type default)
 		)
 		(uuid "ab58159d-1dfb-572a-95a5-08e5e396a1b1")
-	)
-	(wire
-		(pts
-			(xy 325.12 58.42) (xy 325.12 60.96)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "abeb2f33-eaa7-5912-b2ed-343b9d9fd431")
 	)
 	(wire
 		(pts
@@ -4961,6 +4905,36 @@
 			(type default)
 		)
 		(uuid "fd9a13fd-ad65-5d21-886e-88a4b996b48e")
+	)
+	(wire
+		(pts
+			(xy 321.31 55.88) (xy 325.12 55.88)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "8f205af7-562a-4ef1-80e4-ce769d25cf3f")
+	)
+	(wire
+		(pts
+			(xy 325.12 55.88) (xy 337.82 55.88)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "9bd42efc-85ca-4cec-92b9-e450df91903a")
+	)
+	(wire
+		(pts
+			(xy 325.12 55.88) (xy 325.12 58.42)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "f438f43b-6765-4d11-9200-645ab8e8bb9f")
 	)
 	(label "LCD_GCK_MCU"
 		(at 270.51 172.72 180)
@@ -6647,7 +6621,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "obc:C_Nordic_0201_0603Metric"
 			(at 558.8 40.64 0)
 			(hide yes)
 			(show_name no)
@@ -6659,7 +6633,7 @@
 				(justify left)
 			)
 		)
-		(property "Datasheet" "https://www.murata.com/en-us/products/productdetail?partno=GRM155R71A104KA01D"
+		(property "Datasheet" "https://www.murata.com/en-us/products/productdetail?partno=GRM033Z71A104KE14D"
 			(at 558.8 40.64 0)
 			(hide yes)
 			(show_name no)
@@ -6671,7 +6645,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "Ceramic MLCC, 100nF, 10V, X7R, 10%, 0402"
+		(property "Description" "Ceramic MLCC, 100nF, 10V, X7R, 10%, 0201"
 			(at 558.8 40.64 0)
 			(hide yes)
 			(show_name no)
@@ -6695,7 +6669,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "GRM155R71A104KA01D"
+		(property "MPN" "GRM033Z71A104KE14D"
 			(at 218.44 0 0)
 			(hide yes)
 			(show_name no)
@@ -6757,22 +6731,22 @@
 				)
 			)
 		)
-		(property "DigiKey" "https://www.digikey.de/en/products/detail/murata-electronics/GRM155R71A104KA01D/2610881"
+		(property "DigiKey" "https://www.digikey.at/en/products/detail/murata-electronics/GRM033Z71A104KE14D/13904844"
 			(at 355.6 30.48 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price source" "https://www.digikey.de/en/products/detail/murata-electronics/GRM155R71A104KA01D/2610881"
+		(property "Price source" "https://www.digikey.at/en/products/detail/murata-electronics/GRM033Z71A104KE14D/13904844"
 			(at 355.6 30.48 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price breaks EUR" "1:0.09000;10:0.02100;50:0.01400;100:0.01190;500:0.00830"
+		(property "Price breaks EUR" "1:0.09;10:0.022;50:0.0148;100:0.0127;500:0.00890"
 			(at 355.6 30.48 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price checked" "2026-10-02"
+		(property "Price checked" "2026-12-14"
 			(at 355.6 30.48 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -6904,7 +6878,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Package_DFN_QFN:VQFN-52-1EP_6x6mm_P0.4mm_EP4.7x4.7mm"
+		(property "Footprint" "obc:nRF54LM20_QGAA_6x6mm_P0.4mm_EP4.7x4.7mm"
 			(at -69.85 2.54 0)
 			(hide yes)
 			(show_name no)
@@ -8038,7 +8012,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "4.7u"
+		(property "Value" "2.2u"
 			(at 365.22 54.61 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -8073,7 +8047,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "Ceramic MLCC, 4.7uF, 6.3V, X5R, 20%"
+		(property "Description" "Ceramic MLCC, 2.2uF, 2.5V, X6T, 20%"
 			(at 533.4 58.42 0)
 			(hide yes)
 			(show_name no)
@@ -8097,7 +8071,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "GRM035R60J475ME15J"
+		(property "MPN" "GRM033D80E225ME47D"
 			(at 203.2 -11.43 0)
 			(hide yes)
 			(show_name no)
@@ -8121,7 +8095,7 @@
 				(justify left)
 			)
 		)
-		(property "Voltage" "6.3V"
+		(property "Voltage" "2.5V"
 			(at 535.94 60.96 0)
 			(hide yes)
 			(show_name no)
@@ -8133,7 +8107,7 @@
 				(justify left)
 			)
 		)
-		(property "Dielectric" "X5R"
+		(property "Dielectric" "X6T"
 			(at 541.02 60.96 0)
 			(hide yes)
 			(show_name no)
@@ -8159,17 +8133,17 @@
 				)
 			)
 		)
-		(property "Mouser" "https://eu.mouser.com/en/ProductDetail/Murata-Electronics/GRM035R60J475ME15J?qs=5aG0NVq1C4zb4IHi0xzkLQ%3D%3D"
+		(property "Mouser" "https://hr.mouser.com/en/ProductDetail/Murata-Electronics/GRM033D80E225ME47D?qs=sGAEpiMZZMvsSlwiRhF8qtsGU%2FCnaNeQmNWJNWOCikTabFG%2FtkpAdw%3D%3D"
 			(at 363.22 53.34 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price source" "https://eu.mouser.com/en/ProductDetail/Murata-Electronics/GRM035R60J475ME15J?qs=5aG0NVq1C4zb4IHi0xzkLQ%3D%3D"
+		(property "Price source" "https://hr.mouser.com/en/ProductDetail/Murata-Electronics/GRM033D80E225ME47D?qs=sGAEpiMZZMvsSlwiRhF8qtsGU%2FCnaNeQmNWJNWOCikTabFG%2FtkpAdw%3D%3D"
 			(at 363.22 53.34 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price breaks EUR" "1:0.206;10:0.127;100:0.077;500:0.06;1000:0.054;2500:0.048;5000:0.045;10000:0.039"
+		(property "Price breaks EUR" "1:0.103;10:0.04;100:0.035;500:0.026;1000:0.024;2500:0.022;5000:0.02;10000:0.015"
 			(at 363.22 53.34 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -8341,7 +8315,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Package_DFN_QFN:VQFN-52-1EP_6x6mm_P0.4mm_EP4.7x4.7mm"
+		(property "Footprint" "obc:nRF54LM20_QGAA_6x6mm_P0.4mm_EP4.7x4.7mm"
 			(at 34.29 -25.4 0)
 			(hide yes)
 			(show_name no)
@@ -9198,7 +9172,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Resistor_SMD:R_0402_1005Metric"
+		(property "Footprint" "Resistor_SMD:R_0603_1608Metric"
 			(at 433.07 53.34 0)
 			(hide yes)
 			(show_name no)
@@ -9246,7 +9220,7 @@
 				(justify left)
 			)
 		)
-		(property "Power" "62.5mW"
+		(property "Power" "100mW"
 			(at 194.31 0 0)
 			(hide yes)
 			(show_name no)
@@ -9258,7 +9232,7 @@
 				(justify left)
 			)
 		)
-		(property "Voltage" "50V"
+		(property "Voltage" "75V"
 			(at 194.31 0 0)
 			(hide yes)
 			(show_name no)
@@ -9284,7 +9258,7 @@
 				)
 			)
 		)
-		(property "MPN" "RC0402FR-072R2L"
+		(property "MPN" "RC0603FR-072R2L"
 			(at 238.76 45.72 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -9299,27 +9273,22 @@
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Mouser" "https://www.mouser.com/en/ProductDetail/YAGEO/RC0402FR-072R2L?qs=UOUeRUa%252B8WnU2b4Yaynl8g%3D%3D"
+		(property "DigiKey" "https://www.digikey.es/en/products/detail/yageo/RC0603FR-072R2L/2827592"
 			(at 238.76 45.72 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "DigiKey" "https://www.digikey.fr/fr/products/detail/yageo/RC0402FR-072R2L/1037048"
+		(property "Price source" "https://www.digikey.es/en/products/detail/yageo/RC0603FR-072R2L/2827592"
 			(at 238.76 45.72 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price source" "https://www.digikey.fr/fr/products/detail/yageo/RC0402FR-072R2L/1037048"
+		(property "Price breaks EUR" "1:0.09;10:0.032;25:0.024;50:0.0198;100:0.0164;250:0.01292;500:0.01094;1000:0.0094;5000:0.00697"
 			(at 238.76 45.72 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price breaks EUR" "1:0.09;10:0.021;25:0.0152;50:0.0122;100:0.0099;250:0.0076;500:0.00636;1000:0.00537;5000:0.00381"
-			(at 238.76 45.72 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price checked" "2026-10-02"
+		(property "Price checked" "2026-12-14"
 			(at 238.76 45.72 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -10819,7 +10788,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "obc:C_Nordic_0201_0603Metric"
 			(at 543.56 40.64 0)
 			(hide yes)
 			(show_name no)
@@ -10831,7 +10800,7 @@
 				(justify left)
 			)
 		)
-		(property "Datasheet" "https://www.murata.com/en-us/products/productdetail?partno=GRM155R71A104KA01D"
+		(property "Datasheet" "https://www.murata.com/en-us/products/productdetail?partno=GRM033Z71A104KE14D"
 			(at 543.56 40.64 0)
 			(hide yes)
 			(show_name no)
@@ -10843,7 +10812,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "Ceramic MLCC, 100nF, 10V, X7R, 10%, 0402"
+		(property "Description" "Ceramic MLCC, 100nF, 10V, X7R, 10%, 0201"
 			(at 543.56 40.64 0)
 			(hide yes)
 			(show_name no)
@@ -10867,7 +10836,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "GRM155R71A104KA01D"
+		(property "MPN" "GRM033Z71A104KE14D"
 			(at 218.44 0 0)
 			(hide yes)
 			(show_name no)
@@ -10929,175 +10898,23 @@
 				)
 			)
 		)
-		(property "DigiKey" "https://www.digikey.de/en/products/detail/murata-electronics/GRM155R71A104KA01D/2610881"
+		(property "DigiKey" "https://www.digikey.at/en/products/detail/murata-electronics/GRM033Z71A104KE14D/13904844"
 			(at 345.44 30.48 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price source" "https://www.digikey.de/en/products/detail/murata-electronics/GRM155R71A104KA01D/2610881"
+		(property "Price source" "https://www.digikey.at/en/products/detail/murata-electronics/GRM033Z71A104KE14D/13904844"
 			(at 345.44 30.48 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price breaks EUR" "1:0.09000;10:0.02100;50:0.01400;100:0.01190;500:0.00830"
+		(property "Price breaks EUR" "1:0.09;10:0.022;50:0.0148;100:0.0127;500:0.00890"
 			(at 345.44 30.48 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price checked" "2026-10-02"
+		(property "Price checked" "2026-12-14"
 			(at 345.44 30.48 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-	)
-	(symbol
-		(lib_id "Device:L_Small")
-		(at 332.74 58.42 0)
-		(unit 1)
-		(body_style 1)
-		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
-		(in_pos_files yes)
-		(dnp no)
-		(uuid "99b0d156-0916-45b4-bbe0-b21c9d408eeb")
-		(property "Reference" "L6"
-			(at 334.74 57.15 0)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1 1)
-				)
-				(justify left)
-			)
-		)
-		(property "Value" "1.0nH"
-			(at 334.74 59.69 0)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1 1)
-				)
-				(justify left)
-			)
-		)
-		(property "Footprint" "obc:L_Nordic_0201_0603Metric"
-			(at 481.33 53.34 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1 1)
-				)
-				(justify left)
-			)
-		)
-		(property "Datasheet" ""
-			(at 481.33 53.34 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1 1)
-				)
-				(justify left)
-			)
-		)
-		(property "Description" "RF supply filter inductor, 1.0nH, 0201"
-			(at 481.33 53.34 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1 1)
-				)
-				(justify left)
-			)
-		)
-		(property "Manufacturer" "Murata"
-			(at 181.61 -31.75 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1 1)
-				)
-				(justify left)
-			)
-		)
-		(property "MPN" "LQP03TN1N0C02D"
-			(at 181.61 -31.75 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1 1)
-				)
-				(justify left)
-			)
-		)
-		(property "Tolerance" "0.2nH"
-			(at 181.61 -31.75 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1 1)
-				)
-				(justify left)
-			)
-		)
-		(property "Rated Current" "750mA"
-			(at 181.61 -31.75 0)
-			(hide yes)
-			(show_name no)
-			(do_not_autoplace no)
-			(effects
-				(font
-					(size 1 1)
-				)
-				(justify left)
-			)
-		)
-		(pin "1"
-			(uuid "b25f2536-db33-56b1-8773-7a112c5a9f34")
-		)
-		(pin "2"
-			(uuid "5c30857d-f87f-5d3f-ac12-76af57e238f6")
-		)
-		(instances
-			(project "OBC_PCB"
-				(path "/57e91c39-b072-457b-b097-52c5b44e61c8"
-					(reference "L6")
-					(unit 1)
-				)
-			)
-		)
-		(property "Mouser" "https://www.mouser.es/ProductDetail/Murata-Electronics/LQP03TN1N0C02D?qs=YTKRP5CxLXQNN8k6VmRzDw%3D%3D"
-			(at 332.74 58.42 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price source" "https://www.mouser.es/ProductDetail/Murata-Electronics/LQP03TN1N0C02D?qs=YTKRP5CxLXQNN8k6VmRzDw%3D%3D"
-			(at 332.74 58.42 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price breaks EUR" "1:0.086;10:0.022;100:0.018;1000:0.015;5000:0.011"
-			(at 332.74 58.42 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price checked" "2026-10-02"
-			(at 332.74 58.42 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
@@ -11484,7 +11301,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "1p"
+		(property "Value" "2.2u"
 			(at 344.9 59.69 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -11519,7 +11336,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "Ceramic MLCC, 1pF, 25V, C0G, 0.05pF"
+		(property "Description" "Ceramic MLCC, 2.2uF, 2.5V, X6T, 20%"
 			(at 491.49 50.8 0)
 			(hide yes)
 			(show_name no)
@@ -11531,7 +11348,7 @@
 				(justify left)
 			)
 		)
-		(property "Tolerance" "0.05pF"
+		(property "Tolerance" "20%"
 			(at 191.77 -41.91 0)
 			(hide yes)
 			(show_name no)
@@ -11543,7 +11360,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "GJM0335C1E1R0WB01D"
+		(property "MPN" "GRM033D80E225ME47D"
 			(at 191.77 -41.91 0)
 			(hide yes)
 			(show_name no)
@@ -11567,7 +11384,7 @@
 				(justify left)
 			)
 		)
-		(property "Voltage" "25V"
+		(property "Voltage" "2.5V"
 			(at 491.49 54.61 90)
 			(hide yes)
 			(show_name no)
@@ -11579,7 +11396,7 @@
 				(justify left)
 			)
 		)
-		(property "Dielectric" "C0G"
+		(property "Dielectric" "X6T"
 			(at 499.11 54.61 90)
 			(hide yes)
 			(show_name no)
@@ -11605,17 +11422,17 @@
 				)
 			)
 		)
-		(property "Mouser" "https://eu.mouser.com/en/ProductDetail/Murata-Electronics/GJM0335C1E1R0WB01D?qs=YLLXL5qGyDs2LK4N%2FoToeA%3D%3D"
+		(property "Mouser" "https://hr.mouser.com/en/ProductDetail/Murata-Electronics/GRM033D80E225ME47D?qs=sGAEpiMZZMvsSlwiRhF8qtsGU%2FCnaNeQmNWJNWOCikTabFG%2FtkpAdw%3D%3D"
 			(at 342.9 58.42 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price source" "https://eu.mouser.com/en/ProductDetail/Murata-Electronics/GJM0335C1E1R0WB01D?qs=YLLXL5qGyDs2LK4N%2FoToeA%3D%3D"
+		(property "Price source" "https://hr.mouser.com/en/ProductDetail/Murata-Electronics/GRM033D80E225ME47D?qs=sGAEpiMZZMvsSlwiRhF8qtsGU%2FCnaNeQmNWJNWOCikTabFG%2FtkpAdw%3D%3D"
 			(at 342.9 58.42 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price breaks EUR" "1:0.086;10:0.034;100:0.028;500:0.022;1000:0.019;2500:0.017;5000:0.016;10000:0.015"
+		(property "Price breaks EUR" "1:0.103;10:0.04;100:0.035;500:0.026;1000:0.024;2500:0.022;5000:0.02;10000:0.015"
 			(at 342.9 58.42 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -12265,7 +12082,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Resistor_SMD:R_0402_1005Metric"
+		(property "Footprint" "Resistor_SMD:R_0201_0603Metric"
 			(at 459.74 101.6 0)
 			(hide yes)
 			(show_name no)
@@ -12313,7 +12130,7 @@
 				(justify left)
 			)
 		)
-		(property "Power" "62.5mW"
+		(property "Power" "50mW"
 			(at 218.44 0 0)
 			(hide yes)
 			(show_name no)
@@ -12325,7 +12142,7 @@
 				(justify left)
 			)
 		)
-		(property "Voltage" "50V"
+		(property "Voltage" "25V"
 			(at 218.44 0 0)
 			(hide yes)
 			(show_name no)
@@ -12363,7 +12180,7 @@
 				)
 			)
 		)
-		(property "MPN" "RC0402FR-07200RL"
+		(property "MPN" "RC0201FR-07200RL"
 			(at 275.59 91.44 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -12373,22 +12190,22 @@
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Mouser" "https://www.mouser.de/de/ProductDetail/YAGEO/RC0402FR-07200RL?qs=NKHyz0HolODL018gN8NVYw%3D%3D"
+		(property "DigiKey" "https://www.digikey.at/en/products/detail/yageo/RC0201FR-07200RL/5280355"
 			(at 275.59 91.44 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price source" "https://www.mouser.de/de/ProductDetail/YAGEO/RC0402FR-07200RL?qs=NKHyz0HolODL018gN8NVYw%3D%3D"
+		(property "Price source" "https://www.digikey.at/en/products/detail/yageo/RC0201FR-07200RL/5280355"
 			(at 275.59 91.44 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price breaks EUR" "1:0.086;10:0.008;100:0.005;2500:0.003"
+		(property "Price breaks EUR" "1:0.09;10:0.03;25:0.022;50:0.018;100:0.0148;250:0.01156;500:0.00976;1000:0.00836;5000:0.00613;10000:0.00548"
 			(at 275.59 91.44 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price checked" "2026-10-02"
+		(property "Price checked" "2026-12-14"
 			(at 275.59 91.44 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -12846,7 +12663,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Package_DFN_QFN:VQFN-52-1EP_6x6mm_P0.4mm_EP4.7x4.7mm"
+		(property "Footprint" "obc:nRF54LM20_QGAA_6x6mm_P0.4mm_EP4.7x4.7mm"
 			(at 218.44 0 0)
 			(hide yes)
 			(show_name no)
@@ -13352,7 +13169,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "obc:C_Nordic_0201_0603Metric"
 			(at 458.47 113.03 0)
 			(hide yes)
 			(show_name no)
@@ -13364,7 +13181,7 @@
 				(justify left)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.murata.com/en-us/products/productdetail?partno=GRM033R61A225KE47J"
 			(at 458.47 113.03 0)
 			(hide yes)
 			(show_name no)
@@ -13376,7 +13193,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "Ceramic MLCC, 2.2uF, 10V, X5R, 10%, 0402"
+		(property "Description" "Ceramic MLCC, 2.2uF, 10V, X5R, 10%, 0201"
 			(at 458.47 113.03 0)
 			(hide yes)
 			(show_name no)
@@ -13400,7 +13217,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "CL05A225KP5NNNC"
+		(property "MPN" "GRM033R61A225KE47J"
 			(at 218.44 0 0)
 			(hide yes)
 			(show_name no)
@@ -13412,7 +13229,7 @@
 				(justify left)
 			)
 		)
-		(property "Manufacturer" "Samsung Electro-Mechanics"
+		(property "Manufacturer" "Murata"
 			(at 218.44 0 0)
 			(hide yes)
 			(show_name no)
@@ -13462,32 +13279,22 @@
 				)
 			)
 		)
-		(property "Mouser" "https://www.mouser.com/en/ProductDetail/Samsung-Electro-Mechanics/CL05A225KP5NNNC?qs=Cb2nCFKsA8oMAF%2FgTVSlmw%3D%3D"
+		(property "DigiKey" "https://www.digikey.es/en/products/detail/murata-electronics/GRM033R61A225KE47J/13693368"
 			(at 278.13 101.6 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Sourcing notes" "Mouser shows limited stock; DigiKey EUR price used."
+		(property "Price source" "https://www.digikey.es/en/products/detail/murata-electronics/GRM033R61A225KE47J/13693368"
 			(at 278.13 101.6 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "DigiKey" "https://www.digikey.de/en/products/detail/samsung-electro-mechanics/CL05A225KP5NNNC/3889548"
+		(property "Price breaks EUR" "1:0.15;10:0.083;50:0.0586;100:0.0511;500:0.03848"
 			(at 278.13 101.6 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price source" "https://www.digikey.de/en/products/detail/samsung-electro-mechanics/CL05A225KP5NNNC/3889548"
-			(at 278.13 101.6 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price breaks EUR" "1:0.12000;10:0.06700;50:0.04740;100:0.04110;500:0.03058;1000:0.02737;2500:0.02398;5000:0.02193"
-			(at 278.13 101.6 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price checked" "2026-10-02"
+		(property "Price checked" "2026-12-14"
 			(at 278.13 101.6 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -13526,7 +13333,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
+		(property "Footprint" "obc:C_Nordic_0201_0603Metric"
 			(at 528.32 40.64 0)
 			(hide yes)
 			(show_name no)
@@ -13538,7 +13345,7 @@
 				(justify left)
 			)
 		)
-		(property "Datasheet" "https://www.murata.com/en-us/products/productdetail?partno=GRM155R71A104KA01D"
+		(property "Datasheet" "https://www.murata.com/en-us/products/productdetail?partno=GRM033Z71A104KE14D"
 			(at 528.32 40.64 0)
 			(hide yes)
 			(show_name no)
@@ -13550,7 +13357,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "Ceramic MLCC, 100nF, 10V, X7R, 10%, 0402"
+		(property "Description" "Ceramic MLCC, 100nF, 10V, X7R, 10%, 0201"
 			(at 528.32 40.64 0)
 			(hide yes)
 			(show_name no)
@@ -13574,7 +13381,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "GRM155R71A104KA01D"
+		(property "MPN" "GRM033Z71A104KE14D"
 			(at 218.44 0 0)
 			(hide yes)
 			(show_name no)
@@ -13636,22 +13443,22 @@
 				)
 			)
 		)
-		(property "DigiKey" "https://www.digikey.de/en/products/detail/murata-electronics/GRM155R71A104KA01D/2610881"
+		(property "DigiKey" "https://www.digikey.at/en/products/detail/murata-electronics/GRM033Z71A104KE14D/13904844"
 			(at 335.28 30.48 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price source" "https://www.digikey.de/en/products/detail/murata-electronics/GRM155R71A104KA01D/2610881"
+		(property "Price source" "https://www.digikey.at/en/products/detail/murata-electronics/GRM033Z71A104KE14D/13904844"
 			(at 335.28 30.48 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price breaks EUR" "1:0.09000;10:0.02100;50:0.01400;100:0.01190;500:0.00830"
+		(property "Price breaks EUR" "1:0.09;10:0.022;50:0.0148;100:0.0127;500:0.00890"
 			(at 335.28 30.48 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price checked" "2026-10-02"
+		(property "Price checked" "2026-12-14"
 			(at 335.28 30.48 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -14131,7 +13938,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Package_DFN_QFN:VQFN-52-1EP_6x6mm_P0.4mm_EP4.7x4.7mm"
+		(property "Footprint" "obc:nRF54LM20_QGAA_6x6mm_P0.4mm_EP4.7x4.7mm"
 			(at -6.35 -5.08 0)
 			(hide yes)
 			(show_name no)
@@ -14428,6 +14235,99 @@
 			(at 300.99 190.5 0)
 			(hide yes)
 			(effects (font (size 1 1)))
+		)
+	)
+	(symbol
+		(lib_id "power:GND")
+		(at 342.9 60.96 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board no)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "fecb9b60-7f18-4ea1-8054-cb68508ce194")
+		(property "Reference" "#PWR9900120"
+			(at 337.82 50.8 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "GND"
+			(at 342.9 64.77 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 158.75 -30.48 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Datasheet" ""
+			(at 158.75 -30.48 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+			(at 158.75 -30.48 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "ki_keywords" "global power"
+			(at 158.75 -30.48 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(pin "1"
+			(uuid "ac4852c6-7df1-423d-aad4-4a9e7f0fde7b")
+		)
+		(instances
+			(project "OBC_PCB"
+				(path "/57e91c39-b072-457b-b097-52c5b44e61c8"
+					(reference "#PWR9900120")
+					(unit 1)
+				)
+			)
 		)
 	)
 	(sheet
