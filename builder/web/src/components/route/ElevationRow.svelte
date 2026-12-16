@@ -127,8 +127,10 @@
     }
     .scale {
         left: 4px;
-        color: var(--ink-faint);
-        background: color-mix(in srgb, var(--panel) 85%, transparent);
+        /* Both ends can be peaks. Keep the line and grade colours out of the numbers. */
+        padding-inline: 2px;
+        color: var(--ink-soft);
+        background: var(--panel);
         border-radius: 2px;
     }
     .scale.right {

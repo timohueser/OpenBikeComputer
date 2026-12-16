@@ -10,7 +10,7 @@ use crate::tiles::{decode, Geometry, Tiles, MAX_ZOOM};
 use crate::{world, Plan};
 
 /// The world point at metres east and north of a point at about 46.8° N.
-fn at([e, n]: [f64; 2]) -> [f64; 2] {
+pub(super) fn at([e, n]: [f64; 2]) -> [f64; 2] {
     let o = world(8.4, 46.8);
     let m = metres(o[1]);
     [o[0] + e / m, o[1] - n / m]
@@ -930,7 +930,7 @@ fn a_seams_record_is_whole() {
 /// head.
 fn not_whole_in_tiles(placed: &Placed, bounds: [f64; 4]) -> Vec<String> {
     let f = &placed.features;
-    (not_whole(f, &Tiles::new(bounds)).into_iter())
+    (not_whole(f, &Tiles::new(bounds), &mut Vec::new()).into_iter())
         .filter(|(i, found)| f[*i].0 == "tunnel-tube" || found.contains(&true))
         .map(|(i, found)| format!("{} at {:?} ({found:?})", f[i].0, back(f[i].2.points[0])))
         .collect()
@@ -1005,6 +1005,7 @@ fn the_builder_reads_each_joint_back_from_the_tiles() {
             let case = layouts().into_iter().find(|l| l.0 == name).unwrap().1;
             let placed = moved(case, shift).place(&site(&hill, &[], false), &mut Vec::new());
             assert!(!placed.features.is_empty(), "{name}: no parts: {}", placed.metrics);
+            assert_eq!(placed.metrics["folded_chords"], 0, "{name}, a tile edge {at} m east");
             let faults = not_whole_in_tiles(&placed, BOUNDS);
             assert!(faults.is_empty(), "{name}, a tile edge {at} m east: {faults:?}");
         }
@@ -1079,8 +1080,7 @@ fn a_room_behind_a_seam_whose_first_way_is_short_starts_clear_of_the_line() {
     }
 }
 
-/// The faces that the builder draws of the records, each corner in metres east and north and its height.
-fn faces(placed: &Placed) -> Vec<[[f64; 3]; 3]> {
+fn parts(placed: &Placed) -> (Vec<obc_trailview_parts::End>, Vec<obc_trailview_parts::Chord>) {
     let rules = obc_trailview_parts::Rules::embedded();
     const U: f64 = (1u64 << 30) as f64;
     let (mut ends, mut chords) = (Vec::new(), Vec::new());
@@ -1095,7 +1095,16 @@ fn faces(placed: &Placed) -> Vec<[[f64; 3]; 3]> {
             );
         }
     }
+    (ends, chords)
+}
+
+/// The faces that the builder draws of the records, each corner in metres east and north and its height.
+fn faces(placed: &Placed) -> Vec<[[f64; 3]; 3]> {
+    let rules = obc_trailview_parts::Rules::embedded();
+    const U: f64 = (1u64 << 30) as f64;
+    let (ends, chords) = parts(placed);
     let mesh = obc_trailview_parts::meshes([0.0, 0.0, U, U], &ends, &chords, rules);
+    assert_eq!(mesh.unfilled, 0);
     let point = |i: u32| {
         let v = &mesh.vertices[i as usize * obc_trailview_parts::WORDS..];
         let p = back([v[0] as i32 as f64 / U, v[1] as i32 as f64 / U]);
@@ -1359,4 +1368,157 @@ fn a_box_head_reaches_down_to_the_lowest_floor_of_its_underpass() {
     assert!(heads_in_rooms(&placed).is_empty(), "{:?}", heads_in_rooms(&placed));
     let m = &placed.metrics;
     assert_eq!((m["heads_in_rooms"].as_u64(), m["openings_moved_out_of_rooms"].as_u64()), (Some(0), Some(1)), "{m}");
+}
+
+#[test]
+fn short_bends_merge_before_the_floor_is_solved_and_fixed_joins_stay() {
+    // Two 1 m chords on a 23% grade with a 37° turn at each of the three inner vertices.
+    let mut line = vec![[0.0, 0.0]];
+    let mut z = vec![500.0];
+    for (length, degrees) in [(9.0, -111f64), (1.0, -74.0), (1.0, -37.0), (9.0, 0.0)] {
+        let [x, y] = *line.last().unwrap();
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        line.push([x + length * cos, y + length * sin]);
+        z.push(z.last().unwrap() + 0.23 * length);
+    }
+    let place = |cuts: &[usize]| {
+        let mut case = Case::default();
+        for w in cuts.windows(2) {
+            let span = w[0]..=w[1];
+            let tags = tags(&[("highway", "secondary_link"), ("tunnel", "yes")]);
+            case.ways.push(("tunnel", tags, vec![part(&line[span.clone()], &z[span])]));
+        }
+        case.place(&site(&|_| 500.0, &[], false), &mut Vec::new())
+    };
+    for cuts in [&[0, 4][..], &[0, 2, 4]] {
+        let placed = place(cuts);
+        let tubes = records(&placed, "tunnel-tube");
+        assert_eq!(tubes.len(), 2, "{}", placed.metrics);
+        assert!(tubes.iter().all(|t| t["half"] == "3.6"));
+        assert_eq!(placed.features, place(cuts).features);
+        for &i in cuts {
+            assert!(placed.features.iter().any(|f| f.0 == "tunnel-tube" && f.2.points.contains(&at(line[i]))));
+        }
+        assert!(not_whole_in_tiles(&placed, BOUNDS).is_empty());
+        assert!(!faces(&placed).is_empty());
+        assert_eq!(placed.metrics["folded_chords"], 0);
+    }
+    // With every bend a way join, no vertex can go: the tunnel keeps its part, and its crossed chords are counted.
+    let fixed = place(&[0, 1, 2, 3, 4]);
+    assert_eq!(fixed.metrics["folded_chords"], 2);
+    assert_eq!((records(&fixed, "tunnel-tube").len(), records(&fixed, "tunnel-end").len()), (4, 2));
+}
+
+#[test]
+fn three_lanes_share_an_unfolded_room_through_a_short_bend() {
+    let (sin, cos) = 30f64.to_radians().sin_cos();
+    let mut case = Case::default();
+    for north in [-5.0, 0.0, 5.0] {
+        let line = [-40.0, -10.0, -1.01, 0.0, 1.01, 10.0, 40.0].map(|s| {
+            if s <= 0.0 {
+                [s, north]
+            } else {
+                [s * cos, north + s * sin]
+            }
+        });
+        case.ways.push(("tunnel", tags(&ROAD), vec![part(&line, &[500.0; 7])]));
+    }
+    let placed = case.place(&site(&|_| 500.0, &[], false), &mut Vec::new());
+    assert!(
+        records(&placed, "tunnel-tube").iter().any(|t| t["class"].split_whitespace().count() == 3),
+        "{}",
+        placed.metrics
+    );
+    assert_eq!(placed.metrics["folded_chords"], 0);
+    assert!(not_whole_in_tiles(&placed, BOUNDS).is_empty());
+    assert!(!faces(&placed).is_empty());
+}
+
+#[test]
+fn the_deck_leaves_room_for_the_box_and_coping_or_the_head_takes_a_rim() {
+    let rules = obc_trailview_parts::Rules::embedded();
+    let mut case = Case::default();
+    case.tunnel(&ROAD, (0.0, 200.0), 0.0);
+    // A crossing near the opening lowers the section to 4.5 m.
+    case.ways.push((
+        "road",
+        tags(&[("highway", "residential")]),
+        vec![part(&[[3.0, -50.0], [3.0, 50.0]], &[505.5; 2])],
+    ));
+    let place = |case: &Case, under| {
+        case.place(
+            &|a| {
+                let mut s = site(&ridge(200.0, 1.0), &[], false)(a);
+                if back(a.p)[0] < 1.0 {
+                    s.decks.push((0.0, 500.0 + under));
+                }
+                s
+            },
+            &mut Vec::new(),
+        )
+    };
+    // A deck at 4.44 m would cap the wall at 4.14 m, under the 5.20 m box roof.
+    for under in [4.44, 5.549] {
+        let placed = place(&case, under);
+        let end = records(&placed, "tunnel-end")[0];
+        assert_eq!((&end["part"][..], &end["height"][..]), ("free", "4.5"));
+        assert!(!end.contains_key("face"));
+        assert_eq!(placed.metrics["rungs"]["free: low deck"], 1);
+        assert!(!faces(&placed).is_empty());
+    }
+    // At 5.55 m the least road section just fits. At 6.05 m the full opening fits.
+    for (under, height) in [(5.55, 4.0), (5.8, 4.25), (6.05, 4.5)] {
+        let placed = place(&case, under);
+        let (ends, chords) = parts(&placed);
+        let e = &ends[0];
+        assert_eq!((e.part, e.holes[0].height, chords[0].height[0]), (Kind::Arch, height, height));
+        assert!((e.face + 0.3 - under).abs() < 1e-6);
+        let volumes = obc_trailview_parts::volumes(&ends, &chords, rules);
+        let opening = &volumes.boxes[..obc_trailview_parts::BOX];
+        assert_eq!(opening[4], rules.design.recess_m);
+        // The front and the frame line stand on the same grade as the head.
+        for along in [0.0, opening[4]] {
+            let roof = opening[6] + along * opening[12];
+            let floor = e.z + (along - opening[4]) * opening[8];
+            assert!((roof - floor - height - 0.7).abs() < 1e-6);
+            assert!(roof <= floor + e.face - rules.ladder.bake.coping_m);
+        }
+        assert!(!faces(&placed).is_empty());
+    }
+    // The encoded floor rounds up to 500.01 m, leaving 5.546 m, short of the least section.
+    case.ways[0].2[0].z.as_mut().unwrap().fill(500.006);
+    let placed = place(&case, 5.556);
+    assert_eq!(records(&placed, "tunnel-end")[0]["part"], "free");
+}
+
+#[test]
+fn the_highest_hole_must_fit_and_a_free_underpass_loses_its_box_section() {
+    let mut pair = Case::default();
+    pair.tunnel(&ROAD, (0.0, 200.0), 0.0);
+    pair.tunnel(&ROAD, (0.0, 200.0), 20.0);
+    pair.ways[1].2[0].z = Some(vec![501.0; 3]);
+    // The lower opening fits. The upper one needs a wall at least 6.25 m over the lower floor.
+    let placed = pair.place(
+        &|a| {
+            let mut s = site(&ridge(200.0, 1.0), &[], false)(a);
+            s.decks.push((0.0, 506.5));
+            s
+        },
+        &mut Vec::new(),
+    );
+    let heads = records(&placed, "tunnel-end");
+    assert_eq!(heads.len(), 2);
+    assert!(heads.iter().all(|t| t["kind"] == "free free" && !t.contains_key("face")));
+    let mut short = Case::default();
+    short.tunnel(&ROAD, (0.0, 20.0), 0.0);
+    let placed = short.place(
+        &|a| {
+            let mut s = site(&|_| 500.0, &[4.0], false)(a);
+            s.decks.push((0.0, 505.0));
+            s
+        },
+        &mut Vec::new(),
+    );
+    assert_eq!(placed.tags[&0]["parts"], "free free");
+    assert!(placed.features.iter().all(|f| f.1["section"] == "round"));
 }

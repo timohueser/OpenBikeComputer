@@ -141,7 +141,7 @@
     let pendingSource = $state<string | null>(null);
     // What the next map click does instead of its usual action: end a day there, draw a leg, or open TrailView. A new
     // selection ends it.
-    let mapMode = $state<{ kind: 'night' } | { kind: 'draw'; legEndId: string } | { kind: 'look' } | null>(null);
+    let mapMode = $state<{ kind: 'night' } | { kind: 'draw'; legEndId: string } | { kind: 'look'; touch: boolean } | null>(null);
     const picking = $derived(mapMode?.kind === 'night');
     const drawing = $derived(mapMode?.kind === 'draw' ? mapMode.legEndId : null);
     // Where an add or leg callout opened; a leg callout also names its leg.
@@ -170,7 +170,7 @@
     let searchViewRevision = $state(0);
     let viewBounds = $state<[number, number, number, number]>(config.bounds);
     // The steepness and the slope angle come from the heights. Where the middle of the map has no terrain of a national
-    // model, their pills say so.
+    // model, their frames say so.
     const fine = fineTerrain(config);
     let coarse = $state(false);
     const heightsShown = $derived(slopeAngle || wayLayer === 'steepness');
@@ -183,13 +183,13 @@
         fine([(west + east) / 2, (south + north) / 2]).then(held => { if (current) coarse = !held; }, () => {});
         return () => { current = false; };
     });
-    /** The end of the name of a pill: a layer draws from `zoom`, and one that comes from the heights names coarse terrain. */
-    const pillNote = (zoom: number, heights: boolean) => mapZoom < zoom ? { zoomIn: () => map?.zoomBy(zoom - mapZoom) }
+    /** The end of the name of a frame: a layer draws from `zoom`, and one that comes from the heights names coarse terrain. */
+    const legendNote = (zoom: number, heights: boolean) => mapZoom < zoom ? { zoomIn: () => map?.zoomBy(zoom - mapZoom) }
         : heights && coarse ? { note: 'coarse terrain here', hint: 'The heights here come from a 30 m model. Steep places can be wrong.' } : {};
     /** The legends of the layers that are on, from the top of their stack on the map. */
     const legends = $derived<MapLegend[]>([
-        ...(wayLayer ? [{ ...wayLegend(wayLayer, trip.bike === 'hiking', theme), ...pillNote(WAYS_ZOOM, wayLayer === 'steepness') }] : []),
-        ...(slopeAngle ? [{ label: 'Slope angle', legend: slopeLegend, ...pillNote(SLOPE_ANGLE_ZOOM, true) }] : []),
+        ...(wayLayer ? [{ ...wayLegend(wayLayer, trip.bike === 'hiking', theme), ...legendNote(WAYS_ZOOM, wayLayer === 'steepness') }] : []),
+        ...(slopeAngle ? [{ label: 'Slope angle', legend: slopeLegend, ...legendNote(SLOPE_ANGLE_ZOOM, true) }] : []),
         ...(dataLayer ? [{ label: dataLayer.label, ...(dataLayer.error ? { text: dataLayer.error } : dataLayer.source ? { legend: dataLayer.legend(theme) } : { text: 'Loading…' }) }] : []),
     ]);
     const network = $derived(mapOverlays.network === 'none' ? null : { label: routeKindTitles[mapOverlays.network], legend: networkLegend(theme) });
@@ -1269,11 +1269,11 @@
     }
 
     /** The binoculars without a drag turn the pick on the map on and off. */
-    function binoculars() {
+    function binoculars(touch: boolean) {
         if (mapMode?.kind === 'look') mapMode = null;
         else {
             clearSelection();
-            mapMode = { kind: 'look' };
+            mapMode = { kind: 'look', touch };
         }
     }
 
@@ -1457,7 +1457,8 @@
                     {#if mapMode}
                         <div class="mode-chip obc-float" role="status">
                             {mapMode.kind === 'night' ? `Click the route or the map to end day ${night} here · Esc`
-                                : mapMode.kind === 'draw' ? 'Drag to draw · Release to finish · Esc cancels' : 'Click the map to open TrailView · Enter opens the map centre · Esc'}
+                                : mapMode.kind === 'draw' ? 'Drag to draw · Release to finish · Esc cancels'
+                                : mapMode.touch ? 'Tap the map for TrailView' : 'Click the map to open TrailView · Enter opens the map centre · Esc'}
                             <button type="button" onclick={() => mapMode = null}>Cancel</button>
                         </div>
                     {/if}
@@ -1551,7 +1552,7 @@
     .back-to-routes { display: flex; align-items: center; gap: 6px; min-height: 32px; margin: -6px 10px 8px; padding: 0 6px; border-radius: var(--radius-control); color: var(--ink-soft); font-size: 13px; text-align: left; transition: background-color var(--tint) var(--arrive); }
     .back-to-routes:hover { background: var(--tan-1); color: var(--ink); }
     /* The legends, and the date bar of the conditions layer under them. Clear of the map controls column, which reaches the bottom on a
-       short map, and of the scale bar and the key of the credits. The map reaches the clicks beside a legend. The stack is a container: its width sets the layout of a pill
+       short map, and of the scale bar and the key of the credits. The map reaches the clicks beside a legend. The stack is a container: its width sets the layout of a frame
        (`MapLegends`). */
     .map-legends { position: absolute; left: 12px; right: 62px; z-index: 2; display: grid; gap: 8px; pointer-events: none; container-type: inline-size; }
     .map-legends.network { left: 118px; bottom: 10px; }

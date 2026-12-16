@@ -54,7 +54,7 @@ The main features and capabilities we are aiming for are the following (roughly 
       <img src="docs/assets/device/peak-view.webp" width="150" alt="Peak View shows the Eiger and Mönch from Kleine Scheidegg, with the Eiger's height and distance">
     </td>
     <td align="center" width="20%">
-      <img src="docs/assets/device/poi.webp" width="150" alt="A bakery point of interest with its distance, opening hours and an open badge">
+      <img src="docs/assets/device/poi.webp" width="150" alt="A supermarket with its distance, closing time, today's opening hours and an open sign">
     </td>
   </tr>
   <tr>

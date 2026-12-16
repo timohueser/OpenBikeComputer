@@ -11,7 +11,7 @@
 <script lang="ts">
     import LayerLegend from './LayerLegend.svelte';
 
-    /** One pill for each legend, from the top. */
+    /** One frame for each legend, from the top. */
     let { legends, room, reserve }: { legends: MapLegend[]; room: number; reserve: number } = $props();
     let height = $state(0);
     let open = $state(false);
@@ -38,7 +38,7 @@
     <div class="list" class:closed={folded && !open} style:--room={`${room}px`}>
         <div class="stack" bind:clientHeight={height}>
             {#each legends as { label, legend, text, note, hint, zoomIn } (label)}
-                <div class="pill" class:faint={!!zoomIn} role="status">
+                <div class="frame" class:faint={!!zoomIn} role="status">
                     <span class="name"><strong>{label}</strong>{#if zoomIn}{' · '}<button type="button" aria-label={`Zoom in to show ${label}`} onclick={() => {
                         if (folded) { open = false; button?.focus(); }
                         zoomIn();
@@ -52,7 +52,7 @@
 
 <style>
     .legends { position: relative; pointer-events: none; }
-    button, .pill { pointer-events: auto; }
+    button, .frame { pointer-events: auto; }
     .stack { display: grid; gap: 8px; }
     .folded .list {
         position: absolute;
@@ -65,16 +65,16 @@
         pointer-events: auto;
     }
     .closed { visibility: hidden; }
-    /* A note never changes the height of a pill: the map fits a route clear of the pills, so a height that follows the
+    /* A note never changes the height of a frame: the map fits a route clear of the frames, so a height that follows the
        zoom would move the zoom again. The name has a line of its own, and the swatches wrap under it. */
-    .pill { justify-self: start; box-sizing: border-box; max-width: 100%; min-height: 32px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px 14px; padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--radius-frame); background: var(--panel); font-size: 13px; color: var(--ink-soft); }
+    .frame { justify-self: start; box-sizing: border-box; max-width: 100%; min-height: 32px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px 14px; padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--radius-frame); background: var(--panel); font-size: 13px; color: var(--ink-soft); }
     .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .name button { background: none; border: 0; padding: 0 2px; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-    /* From this width of the stack of legends, each pill is one line that never wraps. The longest pill with its longest
+    /* From this width of the stack of legends, each frame is one line that never wraps. The longest frame with its longest
        note, the steepness with "coarse terrain here", fits with some room for another font. */
     @container (min-width: 760px) {
-        .pill { flex-direction: row; align-items: center; padding-block: 0; white-space: nowrap; }
-        .pill > :global(*) { flex: none; }
+        .frame { flex-direction: row; align-items: center; padding-block: 0; white-space: nowrap; }
+        .frame > :global(*) { flex: none; }
     }
     strong { font-weight: 700; color: var(--ink); }
     .faint :global(.swatch), .faint :global(.bar) { opacity: 0.4; }
