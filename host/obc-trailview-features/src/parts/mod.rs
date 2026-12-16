@@ -860,6 +860,7 @@ fn records(rooms: &rooms::Rooms, openings: &[Opening], decided: &ladder::Decided
             }
         }
     }
+    folded.sort_unstable();
     let drawn = folded.into_iter().filter(|&f| draws[of_feature[f][0].0]);
     faults.folded = drawn.map(|f| features[f].2.points[0]).collect();
     faults.rooms.sort_unstable();
