@@ -7,6 +7,15 @@ const required = {
     ...Object.fromEntries(['q1', 'q2', 'q3', 'q4'].map(q => [`trailview-colour-${q}`, `${q}.pmtiles`])),
 };
 
+const optional = ['trailview-canopy', 'snow'];
+
+/** A box supplies every layer. An exported scene names just the archives it contains. */
+export function sceneConfig(bounds, names = [...Object.keys(required), ...optional]) {
+    const fixture = JSON.parse(readFileSync(new URL('./fixture/config.json', import.meta.url), 'utf8'));
+    const layers = Object.fromEntries(names.map(name => [name, `https://tiles.test/${name}.pmtiles`]));
+    return { ...fixture, name: 'TrailView box', bounds, layers };
+}
+
 /** Only the files declared by the completed export can supply layers. */
 export function readScene(dir, rules) {
     const { bounds, files, identity } = JSON.parse(readFileSync(join(dir, 'scene.json'), 'utf8'));
@@ -15,7 +24,7 @@ export function readScene(dir, rules) {
         || bounds[1] < -90 || bounds[1] >= bounds[3] || bounds[3] > 90) throw new Error('invalid scene bounds');
     if (!identity || !Array.isArray(files)) throw new Error('incomplete scene');
     const layers = { ...required };
-    for (const name of ['trailview-canopy', 'snow']) {
+    for (const name of optional) {
         const path = `${name}.pmtiles`;
         if (files.some(file => file.path === path)) layers[name] = path;
     }

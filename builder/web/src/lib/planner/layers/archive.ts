@@ -58,7 +58,8 @@ export const requestSignal = () => AbortSignal.timeout(20_000);
  * pack header without one tile's cancellation aborting its neighbours.
  */
 export function packReader(stop?: AbortSignal, optional = false) {
-    const block = blockReader(patientFetch, stop);
+    const read = optional ? patientFetch : releaseFetch;
+    const block = blockReader(read, stop);
     const packs = new Map<string, PMTiles>();
     return async (url: string, z: number, x: number, y: number, signal: AbortSignal) => {
         signal.throwIfAborted();
@@ -80,7 +81,7 @@ export function packReader(stop?: AbortSignal, optional = false) {
             }
             if (!sha256) return undefined;
         }
-        const archive = packs.get(url) ?? new PMTiles(new PatientSource(url, stop, optional ? patientFetch : releaseFetch));
+        const archive = packs.get(url) ?? new PMTiles(new PatientSource(url, stop, read));
         packs.delete(url);
         packs.set(url, archive);
         if (packs.size > 64) packs.delete(packs.keys().next().value!);
