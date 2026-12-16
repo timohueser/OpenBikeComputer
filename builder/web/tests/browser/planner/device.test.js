@@ -64,13 +64,18 @@ test('the current tab stays in view as a phone reconnects to a device', async ({
   await page.getByRole('button', { name: 'Connect a device' }).click();
   await expect(chip(page)).toBeVisible();
   const nav = page.getByRole('navigation', { name: 'Pages' });
-  await expect(nav.getByRole('link', { name: 'Device' })).toBeInViewport({ ratio: 0.99 });
+  const current = nav.getByRole('link', { name: 'Device' });
+  const room = () => current.evaluate(link => Math.round(link.parentElement.getBoundingClientRect().right - link.getBoundingClientRect().right));
+  await expect(current).toBeInViewport({ ratio: 0.99 });
   await expect(nav.getByRole('link', { name: 'Planner' })).toBeInViewport({ ratio: 0.99 });
+  await current.focus();
   await page.setViewportSize({ width: 320, height: 640 });
-  await expect(nav.getByRole('link', { name: 'Device' })).toBeInViewport({ ratio: 0.99 });
+  await expect(current).toBeFocused();
+  await expect.poll(room).toBeGreaterThanOrEqual(4);
   await page.reload();
   await expect(chip(page)).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Device' })).toBeInViewport({ ratio: 0.99 });
+  await expect(current).toBeInViewport({ ratio: 0.99 });
+  await expect.poll(room).toBeGreaterThanOrEqual(4);
 });
 
 test('connected, the rows show the sync, the routes, the rides, the memory card, the map and the software', async ({ page }) => {
@@ -108,6 +113,8 @@ test('connected, the rows show the sync, the routes, the rides, the memory card,
 });
 
 test('a sync turns the icon beside the chip, and after a problem the icon starts the sync again', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const tabsFit = () => page.getByRole('navigation', { name: 'Pages' }).evaluate(nav => nav.scrollWidth <= nav.clientWidth);
   // A waiting id with no route is a problem of the sync.
   await fill(page, { waiting: ['missing'] });
   await page.route(url => url.hostname !== '127.0.0.1', route => route.abort());
@@ -117,6 +124,7 @@ test('a sync turns the icon beside the chip, and after a problem the icon starts
   await page.getByRole('button', { name: 'Connect a device' }).click();
   const banner = page.getByRole('banner');
   await expect(banner.getByRole('img', { name: 'Syncing' })).toBeVisible();
+  await expect.poll(tabsFit).toBe(true);
   await expect(row(page, 'Sync')).toContainText('Syncing');
   await expect(row(page, 'Sync').getByRole('button', { name: 'Sync now' })).toBeDisabled();
   await page.evaluate(() => window.deviceTest.release());
@@ -128,6 +136,7 @@ test('a sync turns the icon beside the chip, and after a problem the icon starts
   await expect(banner.getByRole('img', { name: 'Syncing' })).toBeVisible();
   await page.evaluate(() => window.deviceTest.release());
   await expect(banner.getByRole('button', { name: 'Sync again' })).toBeVisible();
+  await expect.poll(tabsFit).toBe(true);
 });
 
 test('a card with no format: Format asks first, then formats the card, and the device connects', async ({ page }) => {

@@ -1,6 +1,5 @@
 <script lang="ts">
     import { onMount, tick, untrack } from 'svelte';
-    import { MediaQuery } from 'svelte/reactivity';
     import PlannerMap from './PlannerMap.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import { speed } from '../../lib/ui/motion';
@@ -142,8 +141,7 @@
     let pendingSource = $state<string | null>(null);
     // What the next map click does instead of its usual action: end a day there, draw a leg, or open TrailView. A new
     // selection ends it.
-    const touch = new MediaQuery('pointer: coarse');
-    let mapMode = $state<{ kind: 'night' } | { kind: 'draw'; legEndId: string } | { kind: 'look' } | null>(null);
+    let mapMode = $state<{ kind: 'night' } | { kind: 'draw'; legEndId: string } | { kind: 'look'; touch: boolean } | null>(null);
     const picking = $derived(mapMode?.kind === 'night');
     const drawing = $derived(mapMode?.kind === 'draw' ? mapMode.legEndId : null);
     // Where an add or leg callout opened; a leg callout also names its leg.
@@ -1271,11 +1269,11 @@
     }
 
     /** The binoculars without a drag turn the pick on the map on and off. */
-    function binoculars() {
+    function binoculars(touch: boolean) {
         if (mapMode?.kind === 'look') mapMode = null;
         else {
             clearSelection();
-            mapMode = { kind: 'look' };
+            mapMode = { kind: 'look', touch };
         }
     }
 
@@ -1460,7 +1458,7 @@
                         <div class="mode-chip obc-float" role="status">
                             {mapMode.kind === 'night' ? `Click the route or the map to end day ${night} here · Esc`
                                 : mapMode.kind === 'draw' ? 'Drag to draw · Release to finish · Esc cancels'
-                                : touch.current ? 'Tap the map for TrailView' : 'Click the map to open TrailView · Enter opens the map centre · Esc'}
+                                : mapMode.touch ? 'Tap the map for TrailView' : 'Click the map to open TrailView · Enter opens the map centre · Esc'}
                             <button type="button" onclick={() => mapMode = null}>Cancel</button>
                         </div>
                     {/if}

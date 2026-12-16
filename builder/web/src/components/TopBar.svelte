@@ -17,10 +17,13 @@
     // The device name can arrive after the current tab. Keep the scroll inside the row.
     $effect(() => {
         const index = links.findIndex(link => link.current);
-        if (!width || index < 0 || nav.matches(':focus-within')) return;
-        const tab = nav.children[index].getBoundingClientRect();
+        if (!width) return;
+        const link = nav.querySelector('a:focus') ?? nav.children[index];
+        if (!link) return;
+        const tab = link.getBoundingClientRect();
         const bar = nav.getBoundingClientRect();
-        nav.scrollLeft += Math.min(0, tab.left - bar.left) + Math.max(0, tab.right - bar.right);
+        const inset = parseFloat(getComputedStyle(nav).paddingInlineStart);
+        nav.scrollLeft += Math.min(0, tab.left - bar.left - inset) + Math.max(0, tab.right - bar.right + inset);
     });
 </script>
 
@@ -179,12 +182,15 @@
         nav { gap: 2px; font-size: 13px; }
         nav a { padding: 0 9px; }
     }
-    /* The Device page carries the full name. Keep the connection light and all four tabs on a phone. */
+    /* The Device page carries the full name. Tighten the gaps while the sync control needs room. */
     @media (max-width: 480px) {
         header:has(.chip) { gap: 8px; padding-inline: 8px; }
         header:has(.chip) nav a { padding-inline: 7px; }
         .chip .name { display: none; }
         .chip { height: 30px; }
+        header:has(.sync) nav a { padding-inline: 5px; }
+        .end:has(.sync) { gap: 2px; }
+        .end:has(.sync) .chip { padding-inline: 7px; }
     }
     /* A low window, such as a phone on its side, keeps its height for the page. */
     @media (max-height: 480px) {

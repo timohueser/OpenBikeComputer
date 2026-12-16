@@ -63,12 +63,17 @@ test('the planner credits open and close in place even when the text wraps', asy
 test.describe('TrailView on a touch phone', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
-  test('the hint asks for a tap and Cancel clears the hint', async ({ page }) => {
+  test('the hint follows the input and tapping the map opens TrailView', async ({ page }) => {
     await start(page, '/planner.html#/planner');
-    await page.getByRole('button', { name: 'Drag onto the map to open TrailView' }).tap();
+    const binoculars = page.getByRole('button', { name: 'Drag onto the map to open TrailView' });
     const hint = page.getByRole('status').filter({ hasText: 'TrailView' });
-    await expect(hint).toHaveText(/^Tap the map for TrailView\s*Cancel$/);
+    await binoculars.press('Enter');
+    await expect(hint).toContainText('Enter opens the map centre');
     await hint.getByRole('button', { name: 'Cancel' }).tap();
     await expect(hint).toHaveCount(0);
+    await binoculars.tap();
+    await expect(hint).toHaveText(/^Tap the map for TrailView\s*Cancel$/);
+    await page.locator('.maplibregl-canvas').tap();
+    await expect(page.getByRole('dialog', { name: 'TrailView' })).toBeVisible();
   });
 });
