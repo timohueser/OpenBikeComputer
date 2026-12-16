@@ -236,7 +236,7 @@ def eta_route(stage: Stage) -> Staging:
 
 
 def eta_flat(stage: Stage) -> Staging:
-    """A zero-elevation twin of the Grimsel climb — the same 19 km of geometry with every `<ele>`
+    """A zero-elevation twin of the Grimsel climb — the same 18 km of geometry with every `<ele>`
     zeroed, imported through the simulator's own GPX path. One replay then drives both, so the only
     difference between the two ETA frames is the elevation. The twin also stands in for a
     device-planned route, whose points are all zero-elevation until terrain fills them.

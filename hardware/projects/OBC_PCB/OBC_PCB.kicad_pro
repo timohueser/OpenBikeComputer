@@ -726,10 +726,6 @@
       },
       {
         "netclass": "Power",
-        "pattern": "Net-(U6A-DECRF)"
-      },
-      {
-        "netclass": "Power",
         "pattern": "Net-(U6A-DECUSB)"
       },
       {

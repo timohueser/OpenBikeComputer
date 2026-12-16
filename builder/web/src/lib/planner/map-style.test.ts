@@ -135,12 +135,12 @@ describe('baked relief', () => {
         expect(Object.keys(style.sources)).toEqual(['basemap']);
     });
 
-    it('overzooms the same tile and selects intervals by view zoom, including the 50 m lines between 20 m steps', async () => {
+    it('keeps earlier contour levels and labels when zooming in on the same tile', async () => {
         const { mapStyle } = await import('./map-style');
         const { layers, sources } = mapStyle('light', testConfig);
         expect(sources.shade).toMatchObject({ type: 'raster', minzoom: 10, maxzoom: 12, tileSize: 512 });
         expect(sources.contours).toMatchObject({ type: 'vector', minzoom: 10, maxzoom: 12 });
-        for (const [id, min, steps] of [['contour-lines', 10, [200, 100, 100, 50, 20, 20]], ['contour-labels', 12, [500, 250, 100, 100]]] as const) {
+        for (const [id, min, steps] of [['contour-lines', 10, [200, 100, 100, 20, 20, 20]], ['contour-labels', 12, [500, 500, 100, 100]]] as const) {
             const layer = layers.find(layer => layer.id === id);
             if (!layer || !('filter' in layer)) throw new Error(id);
             expect(layer).toMatchObject({ minzoom: min, layout: { visibility: 'none' } });
@@ -151,5 +151,19 @@ describe('baked relief', () => {
                 }
             });
         }
+    });
+
+    it.each(['light', 'dark'] as const)('fades in 20 m contours while keeping the 100 m lines visible (%s)', async (theme) => {
+        const { mapStyle } = await import('./map-style');
+        const lines = mapStyle(theme, testConfig).layers.find(layer => layer.id === 'contour-lines');
+        if (lines?.type !== 'line') throw new Error('Missing contours');
+        const parsed = createPropertyExpression(lines.paint?.['line-opacity'], 'paint_line', latest.paint_line['line-opacity'] as StylePropertySpecification);
+        if (parsed.result === 'error') throw new Error(JSON.stringify(parsed.value));
+        const opacity = (zoom: number, ele: number) => parsed.value.evaluate({ zoom }, { type: 'LineString', properties: { ele } });
+        const full = theme === 'dark' ? 0.38 : 0.44;
+        for (const zoom of [12, 13, 13.5, 14, 15]) expect(opacity(zoom, 1200)).toBeCloseTo(full);
+        expect(opacity(13, 1220)).toBe(0);
+        expect(opacity(13.5, 1220)).toBeCloseTo(full / 2);
+        expect(opacity(14, 1220)).toBeCloseTo(full);
     });
 });

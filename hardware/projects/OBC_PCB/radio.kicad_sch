@@ -708,7 +708,7 @@
 					(justify right)
 				)
 			)
-			(property "Footprint" "RF_Antenna:Texas_SWRA117D_2.4GHz_Right"
+			(property "Footprint" "obc:BLE_2G4_MIFA"
 				(at 0 2.54 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -730,7 +730,7 @@
 					)
 				)
 			)
-			(property "Description" "2.4GHz printed meandered inverted-F antenna; TI AN043 reference geometry"
+			(property "Description" "2.4 GHz printed meandered inverted-F antenna derived from TI AN043 for the OBC enclosure"
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -1005,7 +1005,7 @@
 			(embedded_fonts no)
 		)
 	)
-	(text "QGAA matching is provisional. Obtain the Nordic LM20 QFN reference circuit.\nVerify L8/C45/L9/C46/L10 values and geometry before fabrication."
+	(text "Nordic QGAA configuration 1. Keep L8 through L10 and C45, C46, C56 close to U6.\nC56 belongs to the radio filter. Tune the antenna on the J7 side of R39."
 		(exclude_from_sim no)
 		(at 17.78 111.76 0)
 		(effects
@@ -1028,7 +1028,7 @@
 		)
 		(uuid "25a55834-b999-4101-9f1c-557426cd8058")
 	)
-	(text "AE2: TI AN043 starting geometry; copper keepout on all layers below radiator.\nKeep display metal / battery clear. Tune C47/R35/C48 in the final enclosure."
+	(text "AE2: OBC meander; keep all layers clear below the radiator.\nKeep display metal / battery clear. Tune C47/R35/C48 in the final enclosure."
 		(exclude_from_sim no)
 		(at 17.78 123.19 0)
 		(effects
@@ -1104,6 +1104,12 @@
 		(color 0 0 0 0)
 		(uuid "d49c07f3-b875-4bd2-a096-4e180d2590b4")
 	)
+	(junction
+		(at 119.38 68.58)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "63812b12-68e1-4355-ac64-ae4d0e3f3930")
+	)
 	(wire
 		(pts
 			(xy 45.72 68.58) (xy 60.96 68.58)
@@ -1146,7 +1152,7 @@
 	)
 	(wire
 		(pts
-			(xy 116.84 68.58) (xy 121.92 68.58)
+			(xy 116.84 68.58) (xy 119.38 68.58)
 		)
 		(stroke
 			(width 0)
@@ -1334,6 +1340,36 @@
 		)
 		(uuid "fc97d475-1018-4e83-9651-51698802d3d9")
 	)
+	(wire
+		(pts
+			(xy 119.38 68.58) (xy 121.92 68.58)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "94312842-dadf-4d4f-b676-81d7126d91e3")
+	)
+	(wire
+		(pts
+			(xy 119.38 68.58) (xy 119.38 81.28)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "17a9b748-d499-4b39-b64e-247a7a5ecd7b")
+	)
+	(wire
+		(pts
+			(xy 119.38 86.36) (xy 119.38 93.98)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "47315ba3-13f5-4a5b-8a61-6616a5613b3a")
+	)
 	(label "RF24_TEST"
 		(at 137.16 76.2 0)
 		(effects
@@ -1365,12 +1401,12 @@
 		(uuid "89d4e9d8-a6c2-421a-a27b-5a93a5931e82")
 	)
 	(label "RF24_LPF"
-		(at 119.38 68.58 270)
+		(at 119.38 76.2 0)
 		(effects
 			(font
 				(size 1 1)
 			)
-			(justify right bottom)
+			(justify left bottom)
 		)
 		(uuid "c54b04ad-fc03-4ca7-a596-c54a537c7865")
 	)
@@ -1666,7 +1702,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "1.5p"
+		(property "Value" "2.0p"
 			(at 99.06 83.82 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -1689,7 +1725,7 @@
 				(justify left)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.murata.com/en-us/products/productdetail?partno=GJM0335C1E2R0WB01D"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -1761,7 +1797,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "GJM0335C1E1R5WB01D"
+		(property "MPN" "GJM0335C1E2R0WB01D"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -1787,27 +1823,22 @@
 				)
 			)
 		)
-		(property "Mouser" "https://www.mouser.com/en/ProductDetail/Murata-Electronics/GJM0335C1E1R5WB01D?qs=YLLXL5qGyDs1VzYPuYV7Xw%3D%3D"
+		(property "DigiKey" "https://www.digikey.es/en/products/detail/murata-electronics/GJM0335C1E2R0WB01D/2592548"
 			(at 96.52 83.82 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "DigiKey" "https://www.digikey.de/de/products/detail/murata-electronics/GJM0335C1E1R5WB01D/2592528"
+		(property "Price source" "https://www.digikey.es/en/products/detail/murata-electronics/GJM0335C1E2R0WB01D/2592548"
 			(at 96.52 83.82 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price source" "https://www.digikey.de/de/products/detail/murata-electronics/GJM0335C1E1R5WB01D/2592528"
+		(property "Price breaks EUR" "1:0.10;10:0.058;50:0.0404;100:0.0349;500:0.02576"
 			(at 96.52 83.82 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price breaks EUR" "1:0.10;10:0.052;50:0.0364;100:0.0315;500:0.02308"
-			(at 96.52 83.82 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price checked" "2026-10-02"
+		(property "Price checked" "2026-12-14"
 			(at 96.52 83.82 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -1929,7 +1960,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "RF_Antenna:Texas_SWRA117D_2.4GHz_Right"
+		(property "Footprint" "obc:BLE_2G4_MIFA"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -1953,7 +1984,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "2.4GHz printed meandered inverted-F antenna; TI AN043 reference geometry"
+		(property "Description" "2.4 GHz printed meandered inverted-F antenna derived from TI AN043 for the OBC enclosure"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -2281,7 +2312,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "3.6nH"
+		(property "Value" "2.7nH"
 			(at 40.64 63.5 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2304,7 +2335,7 @@
 				(justify left)
 			)
 		)
-		(property "Datasheet" "https://search.murata.co.jp/Ceramy/image/img/P02/JELF243C-0021.pdf"
+		(property "Datasheet" "https://www.murata.com/en-us/products/productdetail?partno=LQP03HQ2N7B02D"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -2316,7 +2347,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "RF matching inductor, provisional QGAA matching; confirm with Nordic"
+		(property "Description" "RF output filter inductor, Nordic QGAA configuration 1"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -2328,7 +2359,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "LQP03HQ3N6B02D"
+		(property "MPN" "LQP03HQ2N7B02D"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -2364,7 +2395,7 @@
 				(justify left)
 			)
 		)
-		(property "Rated Current" "500mA"
+		(property "Rated Current" "600mA"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -2376,7 +2407,7 @@
 				(justify left)
 			)
 		)
-		(property "DCR" "170mOhm max"
+		(property "DCR" "120mOhm max"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -2402,22 +2433,17 @@
 				)
 			)
 		)
-		(property "Selection notes" "Provisional RF network; confirm QGAA matching with Nordic and measure on board."
+		(property "Selection notes" "Keep the QGAA pad spacing and local return paths. Verify RF performance on hardware."
 			(at 43.18 68.58 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Mouser" "https://www.mouser.com/en/ProductDetail/Murata-Electronics/LQP03HQ3N6B02D?qs=Ey7%2FXF42M3fwH2g0bmKQEg%3D%3D"
+		(property "DigiKey" "https://www.digikey.fi/en/products/detail/murata-electronics/LQP03HQ2N7B02D/6098709"
 			(at 43.18 68.58 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "DigiKey" "https://www.digikey.fr/en/products/detail/murata-electronics/LQP03HQ3N6B02D/6098727"
-			(at 43.18 68.58 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price source" "https://www.digikey.fr/en/products/detail/murata-electronics/LQP03HQ3N6B02D/6098727"
+		(property "Price source" "https://www.digikey.fi/en/products/detail/murata-electronics/LQP03HQ2N7B02D/6098709"
 			(at 43.18 68.58 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -2427,7 +2453,7 @@
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price checked" "2026-10-02"
+		(property "Price checked" "2026-12-14"
 			(at 43.18 68.58 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -2920,7 +2946,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "1.2p"
+		(property "Value" "1.5p"
 			(at 63.5 83.82 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -2967,7 +2993,7 @@
 				(justify left)
 			)
 		)
-		(property "Voltage" "50V"
+		(property "Voltage" "25V"
 			(at 63.5 86.36 0)
 			(hide yes)
 			(show_name no)
@@ -3015,7 +3041,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "GJM0335C1H1R2WB01D"
+		(property "MPN" "GJM0335C1E1R5WB01D"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -3041,22 +3067,22 @@
 				)
 			)
 		)
-		(property "Mouser" "https://www.mouser.com/ProductDetail/Murata-Electronics/GJM0335C1H1R2WB01D?qs=lEfY3O89Aqml8GG7GEQDaQ%3D%3D"
+		(property "Mouser" "https://www.mouser.com/en/ProductDetail/Murata-Electronics/GJM0335C1E1R5WB01D?qs=YLLXL5qGyDs1VzYPuYV7Xw%3D%3D"
 			(at 60.96 83.82 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "DigiKey" "https://www.digikey.fr/en/products/detail/murata-electronics/GJM0335C1H1R2WB01D/11618557"
+		(property "DigiKey" "https://www.digikey.de/de/products/detail/murata-electronics/GJM0335C1E1R5WB01D/2592528"
 			(at 60.96 83.82 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price source" "https://www.digikey.fr/en/products/detail/murata-electronics/GJM0335C1H1R2WB01D/11618557"
+		(property "Price source" "https://www.digikey.de/de/products/detail/murata-electronics/GJM0335C1E1R5WB01D/2592528"
 			(at 60.96 83.82 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price breaks EUR" "1:0.11;10:0.06;50:0.0412;100:0.0358;500:0.02644"
+		(property "Price breaks EUR" "1:0.10;10:0.052;50:0.0364;100:0.0315;500:0.02308"
 			(at 60.96 83.82 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -3089,7 +3115,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "4.7nH"
+		(property "Value" "2.0nH"
 			(at 76.2 63.5 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3112,7 +3138,7 @@
 				(justify left)
 			)
 		)
-		(property "Datasheet" "https://search.murata.co.jp/Ceramy/image/img/P02/JELF243C-0021.pdf"
+		(property "Datasheet" "https://www.murata.com/en-us/products/productdetail?partno=LQP03HQ2N0B02D"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -3124,7 +3150,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "RF matching inductor, provisional QGAA matching; confirm with Nordic"
+		(property "Description" "RF output filter inductor, Nordic QGAA configuration 1"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -3136,7 +3162,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "LQP03HQ4N7H02D"
+		(property "MPN" "LQP03HQ2N0B02D"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -3160,7 +3186,7 @@
 				(justify left)
 			)
 		)
-		(property "Tolerance" "3%"
+		(property "Tolerance" "0.1nH"
 			(at 76.2 66.04 90)
 			(hide yes)
 			(show_name no)
@@ -3172,7 +3198,7 @@
 				(justify left)
 			)
 		)
-		(property "Rated Current" "400mA"
+		(property "Rated Current" "600mA"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -3184,7 +3210,7 @@
 				(justify left)
 			)
 		)
-		(property "DCR" "250mOhm max"
+		(property "DCR" "120mOhm max"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -3210,22 +3236,17 @@
 				)
 			)
 		)
-		(property "Selection notes" "Provisional RF network; confirm QGAA matching with Nordic and measure on board."
+		(property "Selection notes" "Keep the QGAA pad spacing and local return paths. Verify RF performance on hardware."
 			(at 78.74 68.58 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Mouser" "https://www.mouser.com/es/ProductDetail/Murata-Electronics/LQP03HQ4N7H02D?qs=Ey7%2FXF42M3eOTsTi55ot%2FA%3D%3D"
+		(property "DigiKey" "https://www.digikey.fr/en/products/detail/murata-electronics/LQP03HQ2N0B02D/6098695"
 			(at 78.74 68.58 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "DigiKey" "https://www.digikey.es/en/products/detail/murata-electronics/LQP03HQ4N7H02D/6098743"
-			(at 78.74 68.58 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price source" "https://www.digikey.es/en/products/detail/murata-electronics/LQP03HQ4N7H02D/6098743"
+		(property "Price source" "https://www.digikey.fr/en/products/detail/murata-electronics/LQP03HQ2N0B02D/6098695"
 			(at 78.74 68.58 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -3235,7 +3256,7 @@
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price checked" "2026-10-02"
+		(property "Price checked" "2026-12-14"
 			(at 78.74 68.58 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -3429,7 +3450,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "3.3nH"
+		(property "Value" "2.0nH"
 			(at 111.76 63.5 90)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3452,7 +3473,7 @@
 				(justify left)
 			)
 		)
-		(property "Datasheet" "https://search.murata.co.jp/Ceramy/image/img/P02/JELF243C-0021.pdf"
+		(property "Datasheet" "https://www.murata.com/en-us/products/productdetail?partno=LQP03HQ2N0B02D"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -3464,7 +3485,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "RF matching inductor, provisional QGAA matching; confirm with Nordic"
+		(property "Description" "RF output filter inductor, Nordic QGAA configuration 1"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -3476,7 +3497,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "LQP03HQ3N3B02D"
+		(property "MPN" "LQP03HQ2N0B02D"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -3512,7 +3533,7 @@
 				(justify left)
 			)
 		)
-		(property "Rated Current" "500mA"
+		(property "Rated Current" "600mA"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -3524,7 +3545,7 @@
 				(justify left)
 			)
 		)
-		(property "DCR" "170mOhm max"
+		(property "DCR" "120mOhm max"
 			(at -20.32 -17.78 0)
 			(hide yes)
 			(show_name no)
@@ -3550,35 +3571,282 @@
 				)
 			)
 		)
-		(property "Selection notes" "Provisional RF network; confirm QGAA matching with Nordic and measure on board."
+		(property "Selection notes" "Keep the QGAA pad spacing and local return paths. Verify RF performance on hardware."
 			(at 114.3 68.58 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Mouser" "https://www.mouser.com/es/ProductDetail/Murata-Electronics/LQP03HQ3N3B02D?qs=Ey7%2FXF42M3crUVcNYe53UQ%3D%3D"
+		(property "DigiKey" "https://www.digikey.fr/en/products/detail/murata-electronics/LQP03HQ2N0B02D/6098695"
 			(at 114.3 68.58 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "DigiKey" "https://www.digikey.de/en/products/detail/murata-electronics/LQP03HQ3N3B02D/6098721"
+		(property "Price source" "https://www.digikey.fr/en/products/detail/murata-electronics/LQP03HQ2N0B02D/6098695"
 			(at 114.3 68.58 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price source" "https://www.digikey.de/en/products/detail/murata-electronics/LQP03HQ3N3B02D/6098721"
+		(property "Price breaks EUR" "1:0.10;10:0.087;100:0.0717;1000:0.05891;5000:0.05138"
 			(at 114.3 68.58 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price breaks EUR" "1:0.11;10:0.092;100:0.0759;1000:0.06244;5000:0.05447"
+		(property "Price checked" "2026-12-14"
 			(at 114.3 68.58 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+	)
+	(symbol
+		(lib_id "Device:C_Small")
+		(at 119.38 83.82 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "8ef68083-3704-4377-996b-b9e024d536df")
+		(property "Reference" "C56"
+			(at 121.92 81.28 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "1.5p"
+			(at 121.92 83.82 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "obc:C_Nordic_0201_0603Metric"
+			(at 2.54 -17.78 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Datasheet" ""
+			(at 2.54 -17.78 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Description" "High-Q RF matching capacitor"
+			(at 2.54 -17.78 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Voltage" "25V"
+			(at 121.92 86.36 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Dielectric" "C0G"
+			(at 129.54 86.36 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Tolerance" "0.05pF"
+			(at 2.54 -17.78 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Manufacturer" "Murata"
+			(at 2.54 -17.78 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "MPN" "GJM0335C1E1R5WB01D"
+			(at 2.54 -17.78 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(pin "1"
+			(uuid "f1853a56-f3c6-4a1d-9973-339a0cb68225")
+		)
+		(pin "2"
+			(uuid "b6ccd57d-e2a5-4227-bda2-f5001da9a7b6")
+		)
+		(instances
+			(project "OBC_PCB"
+				(path "/57e91c39-b072-457b-b097-52c5b44e61c8/5c6eb237-88d4-4a0e-aa53-0a8ee917fa9f"
+					(reference "C56")
+					(unit 1)
+				)
+			)
+		)
+		(property "Mouser" "https://www.mouser.com/en/ProductDetail/Murata-Electronics/GJM0335C1E1R5WB01D?qs=YLLXL5qGyDs1VzYPuYV7Xw%3D%3D"
+			(at 119.38 83.82 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "DigiKey" "https://www.digikey.de/de/products/detail/murata-electronics/GJM0335C1E1R5WB01D/2592528"
+			(at 119.38 83.82 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price source" "https://www.digikey.de/de/products/detail/murata-electronics/GJM0335C1E1R5WB01D/2592528"
+			(at 119.38 83.82 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "Price breaks EUR" "1:0.10;10:0.052;50:0.0364;100:0.0315;500:0.02308"
+			(at 119.38 83.82 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
 		(property "Price checked" "2026-10-02"
-			(at 114.3 68.58 0)
+			(at 119.38 83.82 0)
 			(hide yes)
 			(effects (font (size 1 1)))
+		)
+	)
+	(symbol
+		(lib_id "power:GND")
+		(at 119.38 93.98 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "70a87e07-8847-48ca-9fc3-729c5b8d3570")
+		(property "Reference" "#PWR2506"
+			(at 121.92 91.44 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "GND"
+			(at 121.92 92.71 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" ""
+			(at 2.54 -17.78 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Datasheet" ""
+			(at 2.54 -17.78 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"GND\" , ground"
+			(at 2.54 -17.78 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(pin "1"
+			(uuid "892117e6-3747-4d00-8dfa-5ee0403e06a3")
+		)
+		(instances
+			(project "OBC_PCB"
+				(path "/57e91c39-b072-457b-b097-52c5b44e61c8/5c6eb237-88d4-4a0e-aa53-0a8ee917fa9f"
+					(reference "#PWR2506")
+					(unit 1)
+				)
+			)
 		)
 	)
 )

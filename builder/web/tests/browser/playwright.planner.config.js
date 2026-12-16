@@ -40,7 +40,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: `python3 serve.py ${PORT} ../../dist/planner`,
+    command: `python3 ../../../../tools/loopback_server.py ${PORT} ../../dist/planner`,
     url: `http://127.0.0.1:${PORT}/planner.html`,
     reuseExistingServer: false,
     timeout: 10_000,

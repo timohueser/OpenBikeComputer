@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Build the companion website fixture from the simulator's canonical Grimsel GPX files.
+"""Build the companion website fixture from the simulator's canonical Grimsel GPX.
 
-The imported plan is the full route the device stores; the finished ride is the shorter replay the
-browser actually drives, so the draft can finish before the summit without inventing geometry.
-Change ROUTE_GPX, RIDE_GPX, and DISPLAY_NAME when the showcase route changes, then run this script
-(the screenshot capture script also runs it). `--check` is CI's drift guard.
+The imported plan is the route the device stores, and the finished ride is the same climb, which the
+browser demo rides to the top. Change ROUTE_GPX and DISPLAY_NAME when the showcase route changes,
+then run this script (the screenshot capture script also runs it). `--check` is CI's drift guard.
 """
 
 from __future__ import annotations
@@ -14,7 +13,6 @@ import datetime as dt
 import json
 import math
 from pathlib import Path
-import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -22,8 +20,6 @@ import xml.etree.ElementTree as ET
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_DIR = SCRIPT_DIR.parent.parent
 ROUTE_GPX = REPO_DIR / "fixtures/sources/sim-grimsel/tracks/grimsel-climb.gpx"
-RIDE_GPX = REPO_DIR / "fixtures/sources/sim-grimsel/tracks/grimsel-climb-demo.gpx"
-DEMO_RS = REPO_DIR / "sim/web-demo/src/demo.rs"
 DISPLAY_NAME = "Grimsel Pass"
 FIXTURE_DIR = REPO_DIR / "companion-ios/Packages/OBCKit/Sources/OBCMock/Fixtures"
 FIXTURE_JSON = FIXTURE_DIR / "website.json"
@@ -56,7 +52,7 @@ def sample(points: list[dict[str, object]], maximum: int = 96) -> list[dict[str,
     return [points[i] for i in sorted(indices)]
 
 
-def load_gpx(path: Path, until_seconds: float | None = None) -> tuple[list[dict[str, object]], dt.datetime, dt.datetime]:
+def load_gpx(path: Path) -> tuple[list[dict[str, object]], dt.datetime, dt.datetime]:
     root = ET.parse(path).getroot()
     points: list[dict[str, object]] = []
     times: list[dt.datetime] = []
@@ -66,8 +62,6 @@ def load_gpx(path: Path, until_seconds: float | None = None) -> tuple[list[dict[
         if elevation is None or timestamp is None:
             continue
         parsed_time = parse_time(timestamp)
-        if times and until_seconds is not None and (parsed_time - times[0]).total_seconds() > until_seconds:
-            break
         points.append({
             "lat": round(float(node.attrib["lat"]), 6),
             "lon": round(float(node.attrib["lon"]), 6),
@@ -79,27 +73,15 @@ def load_gpx(path: Path, until_seconds: float | None = None) -> tuple[list[dict[
     return points, times[0], times[-1]
 
 
-def ride_finish_seconds() -> float:
-    match = re.search(r"const TOUR_BASELINE_S: f64 = ([0-9.]+);", DEMO_RS.read_text())
-    if not match:
-        raise SystemExit(f"could not read TOUR_BASELINE_S from {DEMO_RS}")
-    return float(match.group(1))
-
-
 def stats(points: list[dict[str, object]], started: dt.datetime, ended: dt.datetime) -> tuple[int, int, int]:
     distance = round(sum(distance_m(a, b) for a, b in zip(points, points[1:])))
     climb = round(sum(max(0.0, float(b["ele"]) - float(a["ele"])) for a, b in zip(points, points[1:])))
     return distance, climb, round((ended - started).total_seconds())
 
 
-def fixture(
-    route_points: list[dict[str, object]], route_started: dt.datetime, route_ended: dt.datetime,
-    ride_points: list[dict[str, object]], ride_started: dt.datetime, ride_ended: dt.datetime,
-) -> dict[str, object]:
-    route_distance, route_climb, route_moving = stats(route_points, route_started, route_ended)
-    ride_distance, ride_climb, ride_moving = stats(ride_points, ride_started, ride_ended)
-    route_compact = sample(route_points)
-    ride_compact = sample(ride_points)
+def fixture(points: list[dict[str, object]], started: dt.datetime, ended: dt.datetime) -> dict[str, object]:
+    distance, climb, moving = stats(points, started, ended)
+    compact = sample(points)
     return {
         "deviceInfo": {
             "name": "Trailhead",
@@ -115,40 +97,40 @@ def fixture(
             "id": "grimsel-pass",
             "deviceObjectID": 7,
             "name": DISPLAY_NAME,
-            "distanceMeters": route_distance,
-            "elevationGainMeters": route_climb,
-            "estimatedDuration": route_moving,
+            "distanceMeters": distance,
+            "elevationGainMeters": climb,
+            "estimatedDuration": moving,
             "source": "gpx",
-            "payloadBytes": max(1, route_distance * 12),
-            "track": route_compact,
+            "payloadBytes": max(1, distance * 12),
+            "track": compact,
             "waypoints": [
                 {
                     "name": "Start",
                     "note": "Guttannen",
                     "distanceAlongMeters": 0,
-                    "lat": route_compact[0]["lat"],
-                    "lon": route_compact[0]["lon"],
+                    "lat": compact[0]["lat"],
+                    "lon": compact[0]["lon"],
                 },
                 {
                     "name": "Grimsel Pass",
                     "note": "Finish",
-                    "distanceAlongMeters": route_distance,
-                    "lat": route_compact[-1]["lat"],
-                    "lon": route_compact[-1]["lon"],
+                    "distanceAlongMeters": distance,
+                    "lat": compact[-1]["lat"],
+                    "lon": compact[-1]["lon"],
                 },
             ],
         }],
         "rides": [{
             "id": "ride-grimsel-pass",
             "name": DISPLAY_NAME,
-            "date": iso_time(ride_started),
-            "distanceMeters": ride_distance,
-            "movingTime": ride_moving,
-            "averageSpeedMps": round(ride_distance / ride_moving, 4),
-            "climbMeters": ride_climb,
-            "payloadBytes": max(1, ride_distance * 20),
+            "date": iso_time(started),
+            "distanceMeters": distance,
+            "movingTime": moving,
+            "averageSpeedMps": round(distance / moving, 4),
+            "climbMeters": climb,
+            "payloadBytes": max(1, distance * 20),
             "zoneLimits": {"maxHeartRate": 185, "ftpWatts": 250},
-            "track": ride_compact,
+            "track": compact,
         }],
     }
 
@@ -179,14 +161,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    route_points, route_started, route_ended = load_gpx(ROUTE_GPX)
-    # The phone receives exactly the prefix the embedded device pre-rolls before the visible
-    # Pause → Finish sequence. Read the cutoff from Rust so changing that draft endpoint cannot
-    # silently make the two surfaces disagree.
-    ride_points, ride_started, ride_ended = load_gpx(RIDE_GPX, ride_finish_seconds())
-    fixture_bytes = (json.dumps(fixture(
-        route_points, route_started, route_ended, ride_points, ride_started, ride_ended
-    ), indent=2, ensure_ascii=False) + "\n").encode()
+    fixture_bytes = (json.dumps(fixture(*load_gpx(ROUTE_GPX)), indent=2, ensure_ascii=False) + "\n").encode()
     ok = reconcile(FIXTURE_JSON, fixture_bytes, args.check)
     ok = reconcile(IMPORT_GPX, import_gpx(ROUTE_GPX), args.check) and ok
     return 0 if ok else 1

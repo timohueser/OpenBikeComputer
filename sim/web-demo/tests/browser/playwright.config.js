@@ -27,7 +27,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: `python3 -m http.server ${PORT} --bind 127.0.0.1 --directory ../../../../docs/dist`,
+    command: `python3 ../../../../tools/loopback_server.py ${PORT} ../../../../docs/dist`,
     url: `http://127.0.0.1:${PORT}`,
     reuseExistingServer: false,
     timeout: 10_000,

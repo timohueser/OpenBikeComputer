@@ -2,8 +2,8 @@
   "schema": 3,
   "package": "sim-grimsel",
   "archive": {
-    "bytes": 4203805,
-    "sha256": "c2f21a55e2df2a03a26575363a32d4977a25638878c5aaa92b0f231d3ae33091"
+    "bytes": 4198669,
+    "sha256": "10011618372d538e759d74fd77fe87fba25a84a29cf8263a34142e53589decc2"
   },
   "producer": {
     "source_commit": "e0a047c6c",
