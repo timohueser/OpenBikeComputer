@@ -1375,7 +1375,7 @@
 					(justify left)
 				)
 			)
-			(property "Design status" "Preliminary; verify against production datasheet before PCB release"
+			(property "Design status" "Preliminary. Confirm production pinout, land pattern and stencil before fabrication."
 				(at 0 0 0)
 				(show_name no)
 				(do_not_autoplace no)
@@ -1902,7 +1902,7 @@
 		)
 		(uuid "96312676-1944-4d42-88e0-a6f75152d264")
 	)
-	(text "Release both UART pins before LS2 is off; enable LS2 before UARTE30.\nSet LS2 soft start to 50mA; measure V_IO at 25-3500us/V.\nV_BCKP ramp >=25us/V. Verify the production F11N power budget."
+	(text "Keep UART pins high-Z until V_IO is valid and before LS2 turns off.\nU11 supplies VCC and V_IO. Allow up to 100mA for VCC alone.\nMeasure V_IO at 25-3500us/V and V_BCKP at >=25us/V."
 		(exclude_from_sim no)
 		(at 21.59 124.46 0)
 		(effects
@@ -2591,7 +2591,7 @@
 				(justify left)
 			)
 		)
-		(property "Design status" "Preliminary; verify against production datasheet before PCB release"
+		(property "Design status" "Preliminary. Confirm production pinout, land pattern and stencil before fabrication."
 			(at -342.9 -7.62 0)
 			(hide yes)
 			(show_name no)
@@ -2665,7 +2665,7 @@
 				)
 			)
 		)
-		(property "Selection notes" "No Mouser/DigiKey listing found; engineering samples pending. Provisional footprint needs release check."
+		(property "Selection notes" "Qualify VCC startup up to 100mA plus V_IO and capacitor charging. Confirm the production land and paste drawings with u-blox."
 			(at 48.26 71.12 0)
 			(hide yes)
 			(effects (font (size 1 1)))
