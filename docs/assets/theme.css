@@ -63,7 +63,7 @@
     --dim: rgb(28 27 20 / 0.45);
     --radius-control: 5px;
     --radius-frame: 6px;
-    /* Motion: four speeds and two curves. `open` takes `open-out` to leave. `arrive` is for what appears or grows,
+    /* Motion: the busy bar uses `sway` on each pass. `open` takes `open-out` to leave. `arrive` is for what appears or grows,
        `travel` for what goes from one place to another. A window rises in `rise`, an exception that Appendix B names.
        What has just changed lights once and fades in `flash`, so the eye finds it. */
     --press: 80ms;
@@ -74,6 +74,7 @@
     --rise: 200ms;
     --flash: 1200ms;
     --arrive: cubic-bezier(0.23, 1, 0.32, 1);
+    --sway: cubic-bezier(0.4, 0, 0.6, 1);
     --travel: cubic-bezier(0.65, 0, 0.35, 1);
     --sans: "Atkinson", system-ui, sans-serif;
     --serif: var(--sans);
