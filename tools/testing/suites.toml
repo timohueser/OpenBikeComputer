@@ -49,6 +49,11 @@ triggers = ["data/trailview/parts.json"]
 name = "obc-ground-plan"
 triggers = ["data/trailview/plan.json", "data/trailview/parts.json", "data/trailview/roads.json", "data/trailview/road-paint.json", "data/trailview/finishes.json", "data/trailview/waterways.json", "specs/vectors/trailview-features.*", "builder/web/tests/browser/trailview/fixture/**", "builder/web/src/lib/trailview/terrain/features.wgsl", "builder/web/src/lib/trailview/terrain/strokes.ts"]
 
+# The test of the place rule reads the table of place categories: Cargo cannot see it.
+[[package]]
+name = "obc-places"
+triggers = ["planner/search/place-kinds.json"]
+
 [[package]]
 name = "obc-link"
 triggers = ["specs/vectors/**"]

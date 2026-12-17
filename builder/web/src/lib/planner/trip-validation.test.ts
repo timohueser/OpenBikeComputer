@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyTrip, setEndpoint, setDays, maxRidingDays, pinNight, reorderPoint, setDrawnLeg, type Trip } from './editor';
+import { allStay, knownStay, emptyTrip, setEndpoint, setDays, maxRidingDays, pinNight, reorderPoint, setDrawnLeg, type Trip } from './editor';
 import { isTrip } from './trip-validation';
 import { planPace } from './riding-profiles';
 import { testTrip } from '../../../test-support/planner/trip';
@@ -25,7 +25,7 @@ describe('stored planner data', () => {
             { ...trip, points: [{ ...trip.points[0], note: 7 }, trip.points[1]] },
             { ...trip, days: maxRidingDays + 1 }, { ...trip, days: 1.5 },
             { ...trip, bike: 'unknown' }, { ...trip, daysSet: false },
-            { ...trip, stay: [] }, { ...trip, stay: ['camp', 'camp'] }, { ...trip, stay: ['camping'] },
+            { ...trip, stay: [] }, { ...trip, stay: ['camp', 'camp'] }, { ...trip, stay: [7] },
             { ...trip, nightStay: { 3: ['hut'] } }, { ...trip, nightStay: { 1: [] } },
             { ...trip, routeOrder: undefined }, { ...trip, routeOrder: ['missing'] }, { ...trip, routeOrder: ['finish'] },
             { ...trip, points: [...trip.points, { ...trip.points[0], id: 'shape', kind: 'via' }] },
@@ -43,7 +43,10 @@ describe('stored planner data', () => {
 
     it('reads the kinds of places to sleep, and ignores the targets, the sleep choice and the rest days of older plans', () => {
         const trip = testTrip();
-        expect(isTrip({ ...trip, daysSet: true, stay: ['hut', 'shelter'], nightStay: { 1: ['hotel'], 2: ['camp'] } })).toBe(true);
+        expect(isTrip({ ...trip, daysSet: true, stay: ['hut', 'shelter'], nightStay: { 1: ['hotel'], 2: ['shelter'] } })).toBe(true);
+        // Shelters are no longer a stay: a plan that chose them asks for the other kinds it chose, or for all.
+        expect(knownStay(['hut', 'shelter'])).toEqual(['hut']);
+        expect(knownStay(['shelter'])).toEqual(allStay);
         expect(isTrip({ ...trip, sleep: 'camping', climbTarget: 800, budget: 'distance', target: 80, limit: 50, restAfter: [1], restNames: ['Lake'] })).toBe(true);
         expect(isTrip({ ...trip, sleep: 'tent', climbTarget: -1, budget: 'weeks', target: 0, limit: null })).toBe(true);
     });

@@ -1,4 +1,4 @@
-import { allStay, overnightWindow, planView, provisionalDays, type Day, type Place, type Stay, type Trip } from './editor';
+import { allStay, knownStay, overnightWindow, planView, provisionalDays, type Day, type Place, type Stay, type Trip } from './editor';
 import { movingSecondsAt, type RoutingLine } from './routing';
 import { asPlace, stayKind } from './search/presentation';
 import type { SearchPlace } from './search/types';
@@ -101,7 +101,7 @@ export function evenStop(stops: Stop[], trip: Trip, line: RoutingLine | undefine
 }
 
 /** The kinds of place to sleep of night `night`. */
-export const nightKinds = (trip: Trip, night: number): Stay[] => trip.nightStay?.[night] ?? trip.stay ?? allStay;
+export const nightKinds = (trip: Trip, night: number): Stay[] => knownStay(trip.nightStay?.[night] ?? trip.stay);
 
 /** A suggested night: a stop, the place it ends at, and where the day ends, in km. */
 export interface Proposal { stop: Stop; place?: StopPlace; km: number }

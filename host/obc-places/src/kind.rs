@@ -133,6 +133,39 @@ mod tests {
         assert_eq!(of(&[("tourism", "chalet")], false), None);
     }
 
+    /// The place categories of the planner, its search and the iPhone app hold every kind of this rule, except the
+    /// kinds of places that a rider cannot use, and no other kind.
+    #[test]
+    fn the_place_categories_hold_the_kinds_of_this_rule() {
+        let table: serde_json::Value =
+            serde_json::from_str(include_str!("../../../planner/search/place-kinds.json")).unwrap();
+        let unusable = [
+            "undrinkable_water",
+            "decorative_fountain",
+            "caravan_site",
+            "fuel_no_shop",
+            "lift_station",
+            "other_shelter",
+        ];
+        let mut categorised: Vec<&str> = table["categories"]
+            .as_object()
+            .unwrap()
+            .values()
+            .flat_map(|category| category["kinds"].as_object().unwrap().keys().map(String::as_str))
+            .collect();
+        let mut given: Vec<&str> = KINDS
+            .iter()
+            .map(|&(_, _, kind)| kind)
+            .chain(["hut", "picnic_site"])
+            .filter(|kind| !unusable.contains(kind))
+            .collect();
+        for kinds in [&mut categorised, &mut given] {
+            kinds.sort_unstable();
+            kinds.dedup();
+        }
+        assert_eq!(categorised, given);
+    }
+
     #[test]
     fn riders_take_cable_cars_gondolas_and_chairlifts() {
         let lift =

@@ -10,7 +10,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 # The planner draws the lifts that riders take (`obc_places::kind::rider_lift`); the upstream rule keeps
-# only cable cars.
+# only cable cars. Upstream draws a private lift from zoom 15 only.
 LIFTS = ("""      with("aerialway", "cable_car"),
       use("kind", "aerialway"),
       use("kindDetail", "cable_car"),""", """      with("aerialway", "cable_car", "gondola", "mixed_lift", "chair_lift"),

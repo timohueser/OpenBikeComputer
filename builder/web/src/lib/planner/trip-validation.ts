@@ -1,5 +1,5 @@
 import type { RoutePoint, Trip } from './editor';
-import { allStay, maxRidingDays, type Stay } from './trip';
+import { maxRidingDays } from './trip';
 import type { Coordinate } from './geo';
 import { ridingProfiles } from './riding-profiles';
 
@@ -19,10 +19,9 @@ function coordinate(value: unknown): value is Coordinate {
     return Array.isArray(value) && value.length === 2 && value.every(finite) && Math.abs(value[0]) <= 180 && Math.abs(value[1]) <= 90;
 }
 
-/** Kinds it does not know are ignored, so a plan saved with a kind that is gone still opens. */
+/** `knownStay` reads the kinds, so a plan saved with a kind that is gone still opens. */
 function stay(value: unknown): boolean {
-    return Array.isArray(value) && new Set(value).size === value.length && value.every(kind => typeof kind === 'string')
-        && value.some(kind => allStay.includes(kind as Stay));
+    return Array.isArray(value) && value.length > 0 && new Set(value).size === value.length && value.every(kind => typeof kind === 'string');
 }
 
 function point(value: unknown): value is RoutePoint {

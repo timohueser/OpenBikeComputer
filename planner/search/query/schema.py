@@ -65,7 +65,7 @@ KINDS: dict[str, str | None] = {
     "town": None,
 }
 
-# The place categories, their kinds and the places to sleep: one table for the map, search and the device.
+# The place categories, their kinds and the places to sleep: one table for the map, search and the iPhone app.
 TABLE = json.loads((Path(__file__).parents[1] / "place-kinds.json").read_text())
 
 # Kinds that mean the places of map categories, such as `sleep`: their search-data kinds are exactly

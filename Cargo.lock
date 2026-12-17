@@ -4061,6 +4061,7 @@ dependencies = [
  "obc-pbf",
  "obc-render",
  "osmpbf",
+ "serde_json",
  "unicode-normalization",
 ]
 

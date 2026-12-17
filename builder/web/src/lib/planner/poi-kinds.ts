@@ -1,4 +1,4 @@
-/** The place categories: one table for the map, search, night stops and the device. */
+/** The place categories: one table for the map, search, night stops and the iPhone app. */
 import table from '../../../../../planner/search/place-kinds.json' with { type: 'json' };
 import type { Stay } from './trip';
 

@@ -1,5 +1,5 @@
 import { isThereAndBack, maxRidingDays, orderedRoutePoints, type Stay } from './trip';
-export { allStay, isThereAndBack, maxRidingDays, orderedRoutePoints, partDays, planTitle, type Stay } from './trip';
+export { allStay, isThereAndBack, knownStay, maxRidingDays, orderedRoutePoints, partDays, planTitle, type Stay } from './trip';
 import { movingSecondsAt, pacedLine, progressAtSeconds, type RoutingLine } from './routing';
 import { profileAscent, profileDescent } from './profile-data';
 import { ridingProfiles } from './riding-profiles';
