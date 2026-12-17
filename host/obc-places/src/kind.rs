@@ -45,6 +45,7 @@ const KINDS: &[(&str, &str, &str)] = &[
     ("amenity", "shelter", "shelter"),
     ("amenity", "toilets", "toilets"),
     ("amenity", "shower", "shower"),
+    ("amenity", "public_bath", "shower"),
     ("amenity", "pharmacy", "pharmacy"),
     ("tourism", "picnic_site", "picnic_site"),
     ("tourism", "viewpoint", "viewpoint"),
