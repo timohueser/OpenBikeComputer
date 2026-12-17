@@ -21,13 +21,18 @@ export function observe(files) {
   const db = federate({groups:() => [names], run(_,sql,params) {
     if (!work) return conn.prepare(sql).all(...params);
     const branch = sql.includes('.fuzzy ') ? 'trigram'
-      : sql.includes('.terms ') ? (sql.includes('p.lon>=') ? 'localFTS' : 'globalFTS')
-      : sql.includes('.spatial ') ? 'category'
-      : sql.includes('.addresses ') ? 'house'
+      : sql.includes('.terms ') ? 'globalFTS'
+      : sql.includes(' AS _distance') ? 'category'
+      : sql.includes(' AS _score') ? 'score'
+      : sql.includes('.spatial') ? 'local'
+      : sql.includes('category_lookup') ? 'geographic'
+      : sql.includes('p.aliases') ? 'localNames'
+      : sql.includes('.addresses') ? 'house'
       : sql.includes('p.*') ? 'hydrate'
-      : sql.includes('SELECT 1') ? 'probe'
-      : (sql.includes('.compact_names ') ? 'compact' : 'name') +
-        (sql.includes('n.term>=') ? 'Prefix' : sql.includes('n.term IN') ? 'Local' : 'Exact');
+      : sql.includes('AS term FROM json_each') ? 'variants'
+      : sql.includes('.names ') || sql.includes('SELECT 1') ? 'probe'
+      : sql.includes('n.term>=') ? 'compactPrefix'
+      : sql.includes('WHERE term=') ? 'compactExact' : 'spelling';
     statements.push([branch,sql,params]);
     const entry = work[branch] ??= {queries:0, scored:0, rows:0, plans:[]};
     const plan = [...new Set(conn.prepare('EXPLAIN QUERY PLAN '+sql).all(...params)
@@ -71,7 +76,7 @@ print(json.dumps(counts))
   return {db, reset() { statements = []; return work = {}; }, steps, close:() => conn.close()};
 }
 
-export function fixture(size) {
+export function fixture(size, local=6) {
   const dir = mkdtempSync(join(tmpdir(),'search-cost-'));
   const close = () => rmSync(dir,{recursive:true,force:true});
   try {
@@ -80,12 +85,13 @@ from pathlib import Path
 import sys
 from writer import Writer
 w = Writer('cost', Path(sys.argv[1]), 'pois')
-for i in range(int(sys.argv[2]) + 6):
-    x, y = (8 + .001*i, 47) if i < 6 else (10 + i/100000, 49)
+local = int(sys.argv[3])
+for i in range(int(sys.argv[2]) + local):
+    x, y = (8 + min(.001,.018/local)*i, 47) if i < local else (10 + i/100000, 49)
     name = f'Steinberg{i:04}'
     w.place(f'n{i+1}', name, name, 'hotel', x, y, '', '', 0, [x,y,x,y], '', '', 'de')
 w.finish({'time_zone':'Europe/Berlin'})
-`,dir,String(size)],{cwd:new URL('../',import.meta.url)});
+`,dir,String(size),String(local)],{cwd:new URL('../',import.meta.url)});
     return {dir, files:[join(dir,'cost.sqlite')],close};
   } catch (error) { close(); throw error; }
 }
