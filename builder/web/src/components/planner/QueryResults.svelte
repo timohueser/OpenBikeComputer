@@ -4,7 +4,7 @@
     import { tick } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import PlaceRow from './PlaceRow.svelte';
-    import { asPlace } from '../../lib/planner/search/presentation';
+    import { asPlace, resultFacts } from '../../lib/planner/search/presentation';
     import { dayColor } from '../../lib/planner/day-colors';
     import type { SearchPlace, SearchState } from '../../lib/planner/search/types';
     import type { Place } from '../../lib/planner/editor';
@@ -29,7 +29,6 @@
     } = $props();
     const answer = $derived(state.answer);
     const results = $derived(answer?.type === 'places' ? answer.results ?? [] : []);
-    const showKind = $derived(new Set(results.map(result => result.kind)).size > 1);
     // A place at a day end belongs to the day that ends there.
     const dayIndex = (along: number) => { const index = days.findIndex(day => along <= day.to); return index < 0 ? days.length - 1 : index; };
     const alongs = $derived(results.flatMap(({ position }) => position ? [position.along] : []));
@@ -111,14 +110,17 @@
             {#if applyError}<p class="obc-line obc-warn" role="alert"><Icon name="warning" size={18} />{applyError}</p>{/if}
             {@render heading(results.length)}
             {#each results as result, index (result.source)}
+                {@const facts = resultFacts(result)}
                 {#if grouped && resultDays[index] !== resultDays[index - 1]}
                     <h3 class="day-head"><span style:background={dayColor(resultDays[index] + 1, theme)}></span>Day {days[resultDays[index]].number}</h3>
                 {/if}
                 {#if index === firstOff}<p class="reason" id="action-reason"><Icon name="info" size={14} />{reasons}</p>{/if}
                 <div class="result" class:planned={!!checks[index].point}>
-                    <PlaceRow place={asPlace(result)} distance={distanceOf(result)} detail={result.precision === 'street' ? 'Street location only' : ''} {showKind} selected={selectedId === result.source} hovered={hoveredId === result.source} {onHover} {onSelect} />
+                    <PlaceRow place={asPlace(result)} distance={distanceOf(result)} {facts} selected={selectedId === result.source} hovered={hoveredId === result.source} {onHover} {onSelect} />
                     {#if checks[index].point}<span class="point" in:rise>{checks[index].point}</span>
-                    {:else if action}<button type="button" class="act obc-key obc-small" class:obc-amber={index === lead} aria-label="{action.button}: {result.name}"
+                    {:else if action}
+                        {@const detail = [facts.kind, facts.locality].filter(Boolean).join(' · ')}
+                        <button type="button" class="act obc-key obc-small" class:obc-amber={index === lead} aria-label="{action.button}: {[result.name, detail].filter(Boolean).join(', ')}"
                         aria-describedby={checks[index].reason ? 'action-reason' : undefined} disabled={applying || state.loading || !!checks[index].reason} onclick={() => act(result)}
                         onmouseenter={() => onHover?.(result.source)} onmouseleave={() => onHover?.(null)} onfocus={() => onHover?.(result.source)} onblur={() => onHover?.(null)}>{action.button}</button>{/if}
                 </div>
@@ -161,7 +163,7 @@
     .act:disabled:not([aria-describedby]) { transition: all 0s var(--open); }
     .point { color: var(--ink); font-size: 13px; font-weight: 700; }
     /* A place that is in the plan already. */
-    .planned :global(.place-icon) { background: var(--ink); color: var(--panel); }
+    .planned :global(.place-icon) { border-color: var(--ink); background: var(--ink); color: var(--panel); }
     .reason { display: flex; gap: 6px; margin: 8px 0 6px; }
     .reason > :global(svg) { flex: none; margin-top: 2px; color: var(--ink-soft); }
     .note { margin-top: 12px; }

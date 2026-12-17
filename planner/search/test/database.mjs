@@ -54,7 +54,7 @@ records.forEach(([source,name,kind,lon,lat,city,importance,aliases='',cuisine=''
   if (!include(source)) return;
   const bounds=kind==='city'?[lon-.1,lat-.1,lon+.1,lat+.1]:[lon,lat,lon,lat];
   conn.prepare('INSERT INTO place_contexts VALUES (?,?,?,?,?,?)').run(i+1,city,'','',city,'de');
-  conn.prepare('INSERT INTO place_records VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(i+1,source,name,aliases===name?null:aliases,kind,lon,lat,i+1,importance,...bounds,cuisine,'','','','',null);
+  conn.prepare('INSERT INTO place_records VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(i+1,source,name,aliases?name+';'+aliases:null,kind,lon,lat,i+1,importance,...bounds,cuisine,'','','','',null);
   const mapped=new Set([name,...aliases.split(';')].map(exact).filter(Boolean));
   const forms=new Set(mapped);
   for(const key of mapped) {

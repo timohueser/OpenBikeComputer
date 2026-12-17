@@ -139,6 +139,16 @@ transliteration or dictionary segmentation. FTS uses the Unicode 6.1 tokenizer w
 included in words. Spelling distance counts code points, so one visible character can
 cost several edits.
 
+Use [searchNames](web/text.mjs) for name evidence. In `place_records`, a NULL alias list
+means the single mapped name. An empty list means the name is a display label only.
+The [indexer](index.py) skips those labels in the server and phone indexes. Category
+and source lookups still return the places.
+
+Whole settlement names and their translations get the full proximity allowance.
+A closer pass or summit can still win. Business importance carries no weight.
+Before paging, a train station represents stops and platforms with the same name
+and locality within 250 m, enough to include the platform at Engelberg.
+
 [Search](web/engine.mjs) uses [one candidate selector](web/retrieval.mjs) on the server and
 phone. Probe one past a limit and discard incomplete posting lists. An arbitrary rowid sample
 can lose the closest place on a cell boundary. The 640 slots cover both the name and token

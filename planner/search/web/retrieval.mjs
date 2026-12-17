@@ -1,4 +1,4 @@
-import {compact, exact, hasSpelling, norm, prefixEnd, streetNorm, spans, editBudget, editDistance} from './text.mjs';
+import {compact, exact, hasSpelling, norm, prefixEnd, searchNames, streetNorm, spans, editBudget, editDistance} from './text.mjs';
 import {compare} from '../federation.mjs';
 
 // Probe one past the budget. An incomplete list is evidence of a common key,
@@ -136,7 +136,7 @@ export function retrieval(db,view) {
       fallback ??= [...nearby(db,view),...geographic(db,view)];
       const tokens = normalized.split(' ');
       for (const p of fallback) {
-        for (const name of [p.name,...(p.aliases||'').split(';')]) {
+        for (const name of searchNames(p)) {
           const text = p.kind==='street' ? streetNorm(name) : norm(name);
           const x = text.replaceAll(' ','');
           if (x===folded || !correction && p.kind==='street' && x===streetKey) {

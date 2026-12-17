@@ -13,6 +13,12 @@ export const compact=s=>norm(s).replaceAll(' ','');
 // All indexed characters sort below this scalar in SQLite's UTF-8 BINARY order.
 export const prefixEnd=key=>key+'\u{10ffff}';
 
+// The places view expands NULL to the sole name. An empty list means display text only.
+export function searchNames({name,aliases}) {
+  if (aliases==='') return [];
+  return !aliases || aliases===name ? [name] : [name,...aliases.split(';')];
+}
+
 function dictionary(rows) {
   const entries=new Map();
   for(const row of rows)for(const word of row) {
@@ -44,7 +50,7 @@ export function spelling(name,kind) {
 
 export function hasSpelling(p,q) {
   const typed=spelling(q,p.kind);
-  return [p.name,...(p.aliases||'').split(';')].some(n=>spelling(n,p.kind)===typed);
+  return searchNames(p).some(n=>spelling(n,p.kind)===typed);
 }
 
 export function editDistance(a,b) {

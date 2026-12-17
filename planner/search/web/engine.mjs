@@ -1,4 +1,4 @@
-import {norm,compact,spelling,hasSpelling,streetNorm} from './text.mjs';
+import {norm,compact,spelling,hasSpelling,searchNames,streetNorm} from './text.mjs';
 import {retrieval,corrections} from './retrieval.mjs';
 import vocabulary from '../query/lexicon/kinds.json' with {type:'json'};
 export {norm} from './text.mjs';
@@ -8,6 +8,7 @@ const CUISINES = {
   pizza: ['pizza', 'pizzas', 'pizzen', 'pizzeria', 'pizzerias', 'pizzerien'],
   kebab: ['kebab', 'kebap', 'doner', 'doner kebab', 'doner kebap', 'doener'],
 };
+const STATION_PARTS = ['stop','stop_position','platform'];
 
 // Owner policy: geographic prominence may break close matches; business prominence is zero.
 const PROMINENT = ['country','state','city','town','village','hamlet','summit','pass','volcano',
@@ -82,7 +83,7 @@ export function routePositions(route, ds) {
 
 function score(p,q,focus,fuzzy=false,preferred) {
   const normalize=p.kind==='street'?streetNorm:norm;
-  const ns=[p.name,...p.aliases.split(';')].filter(Boolean).map(normalize);
+  const ns=searchNames(p).filter(Boolean).map(normalize);
   const text=normalize(q),tokens=text.split(' '), key=compact(text);
   let match=ns.includes(text)?100:ns.some(n=>n.startsWith(text))?88:
     ns.some(n=>tokens.every(t=>n.split(' ').some(x=>x.startsWith(t))))?74:58;
@@ -99,13 +100,16 @@ function score(p,q,focus,fuzzy=false,preferred) {
   if(['city','town','village'].includes(p.kind)&&ns.some(n=>n.startsWith(text+' ')))match=Math.max(match,98);
   // A folded alternative counts as a word match when the typed spelling is itself mapped.
   if(match===100 && preferred && !hasSpelling(p,preferred))match=74;
+  // A whole settlement name (including a translation) outweighs the full proximity
+  // range. A nearby mountain or pass can still win an ambiguous destination.
+  const destination=STATION_PARTS.includes(p.kind) || p.kind==='information' ? -12 :
+    match===100 && ['city','town','village','hamlet'].includes(p.kind) ? 12 :
+    match===100 && ['summit','pass'].includes(p.kind) ? 8 : 0;
   if (fuzzy) match-=8*fuzzy;
   const km=distance([p.lon,p.lat],focus);
   const proximity=12/(1+km/20), importance=PROMINENT.includes(p.kind)?Math.min(1,Math.max(0,p.importance))*8:0;
-  // A small outdoor preference breaks close matches; proximity can still favour a town.
-  const outdoor=match>=99&&['summit','pass'].includes(p.kind)?3:0;
-  return {...p, distance:km, score:match+proximity+importance+outdoor,
-    why:{match,proximity,importance,outdoor,correction:fuzzy}, precision:p.kind==='street'?'street':'place'};
+  return {...p, distance:km, score:match+proximity+importance+destination,
+    why:{match,proximity,importance,destination,correction:fuzzy}, precision:p.kind==='street'?'street':'place'};
 }
 
 function named(db,q,view) {
@@ -140,20 +144,25 @@ export function rank(results) { return [...results].sort(order); }
 export function servesCuisine(p,cuisine) {
   if(String(p.cuisine||'').split(';').some(t=>cuisineOf(t)===cuisine))return true;
   // Business names recover useful matches where OSM has no cuisine tag.
-  return (cuisine==='pizza'?/\bpizz(?:a|eri)/:/\b(?:doner|doener|kebab|kebap)/).test(norm(p.name+' '+p.aliases));
+  return (cuisine==='pizza'?/\bpizz(?:a|eri)/:/\b(?:doner|doener|kebab|kebap)/).test(norm(searchNames(p).join(' ')));
 }
 
 export function distinct(results) {
   const seen=new Set(), nearby=new Map(), landmarks=new Set();
+  const stations=results.filter(p=>p.kind==='train_station' && p.city);
+  const close=(a,b,km)=>distance([a.lon,a.lat],[b.lon,b.lat])<km;
   return results.filter(p=>{
     if(seen.has(p.source) || p.landmark_id && landmarks.has(p.landmark_id))return false;
     if(p.landmark_id)landmarks.add(p.landmark_id);
     seen.add(p.source);
-    if(p.kind==='summit' && p.content)return true;
-    const key=spelling(p.name,p.kind)+'|'+p.kind, others=nearby.get(key)||[];
+    if(STATION_PARTS.includes(p.kind))
+      return !stations.some(s=>s.city===p.city && s.region===p.region && s.country===p.country &&
+        close(s,p,.25) && spelling(s.name,s.kind)===spelling(p.name,p.kind));
+    if(p.kind!=='street' && p.kind!=='address')return true;
     // One street can have separate address groups across postcodes and municipal borders.
-    const radius=p.kind==='street'?1:.02;
-    if(others.some(o=>distance([o.lon,o.lat],[p.lon,p.lat])<radius))return false;
+    const street=p.kind==='street';
+    const key=street?spelling(p.name,p.kind):p.street_id+'|'+p.house, others=nearby.get(key)||[];
+    if(others.some(o=>close(o,p,street?1:.02)))return false;
     others.push(p);nearby.set(key,others);return true;
   });
 }

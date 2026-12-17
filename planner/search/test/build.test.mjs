@@ -56,6 +56,39 @@ test('the POI builder retains contact aliases and descriptions for named and unn
   } finally {db?.close();connection?.close();rmSync(directory,{recursive:true,force:true});}
 });
 
+test('only mapped names reach the server and regenerated cell name indexes',async t=>{
+  const directory=mkdtempSync(join(tmpdir(),'obc-poi-names-'));
+  t.after(()=>rmSync(directory,{recursive:true,force:true}));
+  writePlaces(directory,[
+    {object_id:1,osm_value:'restaurant'},
+    {object_id:2,osm_value:'restaurant',name:{name:'Restaurant'}},
+    {object_id:3,osm_value:'drinking_water'},
+  ].map(p=>({object_type:'N',osm_key:'amenity',centroid:[8,48],...p}))).close();
+  execFileSync('python3',['-c',`import sys
+from pathlib import Path
+from tools.planner_grid_search import search_lookup,search_shard,search_metadata
+root=Path(sys.argv[1])
+source,lookup=root/'test.sqlite',root/'lookup.sqlite'
+search_lookup(source,lookup)
+search_shard(source,lookup,root/'cell.sqlite',[7,47,9,49],search_metadata(source))
+`,directory],{cwd:new URL('../../..',import.meta.url)});
+  for(const file of ['test.sqlite','cell.sqlite']) {
+    const db=openCells([join(directory,file)]),view=[7.99,47.99,8.01,48.01];
+    try {
+      for(const index of ['names','compact_names'])
+        assert.deepEqual(db.rows({sql:`SELECT place_id,term FROM {c}.${index}`}).map(p=>[p.place_id,p.term]),[[2,'restaurant']]);
+      assert.deepEqual(db.rows({sql:'SELECT term FROM {c}.lexicon'}).map(p=>p.term),['restaurant']);
+      assert.deepEqual(db.rows({sql:"SELECT rowid FROM {c}.terms WHERE terms MATCH 'name:restaurant OR name:water'"}).map(p=>p.rowid),[2]);
+      for(const q of ['Restaurant','Restau rant','Restaurrant','Re'])
+        assert.deepEqual(search(db,{q,view}).results.map(p=>p.source),['n2'],q);
+      assert.deepEqual(search(db,{q:'drinking water',view}).results,[]);
+      const category=async kind=>(await answerQuery(db,{q:kind,view,request:{type:'places',what:[kind]}},{},hours)).results;
+      assert.deepEqual((await category('restaurant')).map(p=>p.source),['n1','n2']);
+      assert.deepEqual((await category('water')).map(p=>[p.source,p.name]),[['n3','drinking water']]);
+    } finally {db.close();}
+  }
+});
+
 test('a place keeps the tag ele as its height only when the tag is a plain number of metres',()=>{
   const directory=mkdtempSync(join(tmpdir(),'obc-heights-'));
   const heights=[['1234',1234],[' 1234.5 ',1234.5],['1234 m',null],['-12',null],['+12',null],['1234,5',null],
