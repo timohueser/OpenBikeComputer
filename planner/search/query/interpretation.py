@@ -1,0 +1,136 @@
+"""Diagnostic parser and submitted planner scores on the same development tasks."""
+import json
+import math
+import subprocess
+from collections import Counter, defaultdict
+from hashlib import sha256
+
+from development import cases
+from evaluate import HERE
+from schema import canonical, validate
+
+MODEL = {
+    "labels.json": "f0f50354f70c53a1868d8143abc271145d7d4bb968b7e690fb1a0fb9d428215a",
+    "tokenizer.json": "d4d69ce59d919e367d1718870255d514cd682b73e4cd17bc17bc874b36abb939",
+    "model.int8.onnx": "c15f8c01a0d2e1f2a286b87091b91bc6e8c45c549020b172e2e3e9da6fbd3d43",
+}
+
+
+def missing(gold, actual, prefix=""):
+    for key, value in gold.items():
+        if key == "type" or key == "ignored" and not value:
+            continue
+        if key not in actual or key == "ignored" and not actual[key]:
+            yield prefix + key
+        elif isinstance(value, dict):
+            yield from missing(value, actual[key], prefix + key + ".")
+
+
+def score(row, result):
+    expected = row["request"]
+    gold = canonical(expected)
+    parser = row.get("parsed")
+    standalone = canonical(parser) == gold if parser else None
+    answer = result.get("submitted", {})
+    actual = result.get("request", {})
+    final = canonical(actual) if actual else {}
+    invoked = result.get("invoked", False)
+    fallback = bool(answer.get("notice"))
+    unsupported = gold["type"] == "none"
+    changes = answer.get("changes", [])
+    refused = fallback and invoked and parser is not None and parser["type"] == "none"
+    exact = gold == final
+    ignored = " ".join(actual.get("ignored", [])).casefold()
+    flagged = all(s.casefold() in ignored for s in expected.get("ignored", []))
+    crash = bool(result.get("crash") or invoked and row.get("parserError"))
+    correct = not crash and (refused if unsupported else exact and flagged)
+    accepted = bool(actual) and not fallback and not ignored and actual["type"] != "none"
+    split = gold["type"] == "split"
+    edit_ok = (split and len(changes) == 1 and changes[0]["op"] == "split"
+               and changes[0]["count"] == gold["days"] and changes == result["resolved"].get("changes"))
+    wrong_edit = bool(changes) and not (correct and edit_ok)
+    if crash:
+        stage = "crash"
+    elif not correct:
+        if not invoked:
+            stage = "length" if len(row["text"]) > 80 else "bypass"
+        elif row["overflow"]:
+            stage = "overflow"
+        elif standalone:
+            stage = "afterParser"
+        else:
+            stage = "parser"
+    elif wrong_edit or split and not changes:
+        stage = "edit"
+    elif result.get("top1") is False or unsupported and answer["count"]:
+        stage = "destination"
+    else:
+        stage = "ok"
+    return dict(standalone=standalone, invoked=invoked, fallback=fallback, exact=exact,
+                dropped=list(missing(gold, final)), ignoredMismatch=not flagged,
+                unsupported=unsupported, acceptedUnsupported=unsupported and accepted,
+                silent=not correct and accepted, wrongEdit=wrong_edit, silentEdit=wrong_edit and accepted, crash=crash,
+                interpreted=correct, passed=stage == "ok", stage=stage)
+
+
+def wilson(success, n):
+    z = 1.96
+    mid = success + z*z/2
+    delta = z * math.sqrt(success*(n-success)/n + z*z/4)
+    return [round(v/(n+z*z), 4) for v in (mid-delta, mid+delta)]
+
+
+def summarize(rows):
+    groups = defaultdict(list)
+    for row in rows:
+        lang, family = row["lang"], row["family"]
+        for key in (lang, "family/"+family, lang+"/"+family):
+            groups[key].append(row)
+    for key, items in groups.items():
+        counts = {field: sum(bool(r[field]) for r in items) for field in (
+            "standalone", "invoked", "fallback", "exact", "dropped", "ignoredMismatch",
+            "unsupported", "acceptedUnsupported", "silent", "wrongEdit", "silentEdit", "crash", "interpreted", "passed")}
+        counts["parserN"] = sum(r["standalone"] is not None or "parserError" in r for r in items)
+        counts["parserCrashes"] = sum("parserError" in r for r in items)
+        counts["stages"] = Counter(r["stage"] for r in items)
+        if "/" not in key:
+            tasks = {r["group"] for r in items}
+            passed = len(tasks - {r["group"] for r in items if not r["passed"]})
+            counts.update(tasks=[passed, len(tasks)], illustrative95=wilson(passed, len(tasks)))
+        yield dict(group=key, n=len(items), **counts)
+
+
+def main():
+    from runtime import Parser
+
+    model = Parser(HERE.parent / "data/model")
+    if model.identity != MODEL:
+        raise ValueError("Expected the pinned query-parser-v2 int8 export")
+    rows = list(cases())
+    for row in rows:
+        validate(row["request"])
+        text = row["text"]
+        row["overflow"] = bool(model.tokenizer.encode(text).overflowing)
+        if len(text) <= 80:
+            try:
+                row["parsed"] = model.parse(text)["request"]
+            except Exception as error:
+                row["parserError"] = repr(error)
+    runner = HERE.parent / "test/interpretation.mjs"
+    lines = subprocess.check_output(["node", runner], input=json.dumps(rows), text=True).splitlines()
+    print(json.dumps({**json.loads(lines[0]), "model": model.identity, "sample": "synthetic unreviewed development",
+                      "schema": sha256((HERE / "contract.json").read_bytes()).hexdigest()}))
+    for row, line in zip(rows, lines[1:], strict=True):
+        result = json.loads(line)
+        if result["id"] != row["id"]:
+            raise ValueError("Mismatched fixture results")
+        row.update(score(row, result))
+        print(json.dumps({**row, "planner": result}, ensure_ascii=False))
+    for counts in summarize(rows):
+        print(json.dumps(counts))
+    if any(r["crash"] or "parserError" in r for r in rows):
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

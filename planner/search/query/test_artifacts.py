@@ -50,3 +50,42 @@ def test_sentence_overlap_keeps_language_substrings_and_decoder_gold_separate():
     assert (hits['exact'], hits['normalized'], hits['sameExact'], hits['sameNormalized']) == (2, 3, 1, 1)
     assert hits['ids'] == [0, 1, 2] and hits['substringOnly'] == 1
     assert list(decoder_inputs('("place", "[A|NAME]", {"name": "B"})')) == ['A']
+
+
+def test_development_tasks_are_matched_and_counted_once_per_language():
+    from development import LANGS, cases
+    from interpretation import score, summarize
+
+    rows = list(cases())
+    assert len({r['id'] for r in rows}) == len(rows)
+    for row in rows:
+        schema.validate(row['request'])
+        row.update(score(row, {'crash': 'fixture failure'}))
+    reports = [r for r in summarize(rows) if r['group'] in LANGS]
+    assert len(reports) == len(LANGS)
+    for report in reports:
+        assert report['n'] == report['crash'] == len(rows) // len(LANGS)
+        assert report['tasks'] == [0, len({r['group'] for r in rows})]
+
+
+def test_correct_diagnostic_or_top_hit_cannot_hide_a_lost_limiter():
+    from interpretation import score
+
+    gold = {'type': 'places', 'what': ['restaurant'], 'where': {'day': 2, 'part': 'end'}}
+    row = dict(text='dinner', request=gold, parsed=gold)
+    result = score(row, dict(invoked=False, request={**gold, 'where': {'day': 2}}, top1=True))
+    assert result['standalone'] and result['stage'] == 'bypass'
+    assert result['dropped'] == ['where.part'] and result['silent'] and not result['passed']
+
+
+def test_refusal_excludes_parser_crashes_and_silent_edits():
+    from interpretation import score
+
+    none = {'type': 'none'}
+    row = dict(text='x', request=none, parsed=none, overflow=False)
+    fallback = dict(invoked=True, request={'type': 'place', 'name': 'x'}, submitted={'notice': 'fallback', 'count': 0})
+    assert score(row, fallback)['passed']
+    assert score({**row, 'parsed': None, 'parserError': 'invalid'}, fallback)['stage'] == 'crash'
+    edit = {'type': 'reverse'}
+    result = score({**row, 'parsed': edit}, dict(invoked=True, request=edit, submitted={'changes': [{'op': 'reverse'}]}))
+    assert result['acceptedUnsupported'] and result['silentEdit'] and result['wrongEdit']

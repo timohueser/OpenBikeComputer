@@ -2,15 +2,18 @@
 
 Run these commands from this folder. The [parent setup](../README.md#setup) installs the runtime.
 
-## Audit the training archive
+## Audit and evaluate without training
 
 The audit only needs the release data tarball and the Git tag (fetch it if absent).
 It checks the SHA-256 and reads the members directly, independent of any local generation.
+The two model runs need the pinned export in `../data/model` from setup.
 
 ```sh
 git fetch origin tag spike/query-parser-v2
 gh release download spike/query-parser-v2 -R timohueser/OpenBikeComputer -D ../data/training -p query-parser-v2-data.tar.gz
 python3 audit.py
+npm run test:model --prefix ..
+UV_PROJECT_ENVIRONMENT="$PWD/../.venv" uv run --locked --project ../../.. --group search-runtime python interpretation.py
 ```
 
 [audit.py](audit.py) emits JSON lines. The release tag pins the generator, templates, spike
@@ -33,6 +36,27 @@ decodes it as `none`. Unsupported counts check archived requests against today's
   request names. Vocabulary checks use whole domain tokens and place entries. The vocabulary
   cut also uses six FrequencyWords lists with case and elision variants. Timing queries serve
   as tokenizer checks and, followed by Tatoeba up to 200 rows, select fp32 exceptions for int8.
+
+`test:model` retains the legacy diagnostic, including its whole-text place fallback and partial
+credit outside scope. The [spike README](https://github.com/timohueser/OpenBikeComputer/blob/spike/query-parser-v2/spike/query-parser/README.md)
+records test-driven fixes. Neither that suite nor [development.py](development.py) is unseen.
+Keep both out of template and lexicon work.
+
+[interpretation.py](interpretation.py) runs the pinned parser once per eligible text and
+replays its output only if the [fixture](../test/interpretation.mjs) receives an inference
+call from `searchRuntime.query`. Each JSON line includes the raw diagnostic, submitted request,
+ignored words, destination and direct controls. Text over 80 characters stays in the planner
+denominator. Overflow is measured with the actual tokenizer. The summaries count by language,
+family and their intersection.
+
+- `exact` compares final canonical requests. `interpreted` also checks the specified ignored
+  phrase and credits a deliberate `none` with a fallback notice on unsupported input.
+  `dropped` lists absent fields. A wrong value also fails equality. A silent error has
+  neither ignored words nor a notice, including a silent bypass.
+- `passed` additionally requires the allowed first destination, an empty refusal or the
+  specified split proposal. `wrongEdit` and `silentEdit` count proposed changes. Nothing
+  is applied. Task counts require all variants to pass, with illustrative Wilson 95% intervals.
+  Synthetic stress cases cannot estimate rider accuracy.
 
 ## Training
 

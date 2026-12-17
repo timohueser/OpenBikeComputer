@@ -9,6 +9,7 @@ import unicodedata
 from collections import Counter
 
 import schema
+from development import LANGS, cases
 from evaluate import HERE, load_testset
 from speed.common import HELDOUT, QUERIES, SPEED, load_sentences
 from words import split
@@ -16,9 +17,6 @@ from words import split
 ARCHIVE = HERE.parent / "data/training/query-parser-v2-data.tar.gz"
 SHA256 = "9fb041bc59907010a9df979fc63b30f66a30b5e2b5b7c7d8e632fc711e521141"
 SPIKE = "9cae63a535c43544823f0c5415253e15ffcdbc35:spike/query-parser/"
-
-
-LANGS = ("en", "de", "fr", "it")
 
 
 def archive():
@@ -156,8 +154,8 @@ def main():
         for lang in LANGS:
             print(json.dumps({"part": part, "lang": lang, **profile([r for r in rows if r["lang"] == lang])},
                              sort_keys=True))
-    samples = {"dev": parts["dev"], "test": test}
-    for key, source in sources(parts):
+    samples = {"dev": parts["dev"], "test": test, "development": list(cases())}
+    for key, source in sources({**parts, "test": test}):
         for label, rows in samples.items():
             if label == key or label == "dev" and key != "train":
                 continue
