@@ -53,7 +53,8 @@ const KINDS: &[(&str, &str, &str)] = &[
 /// Shelters with a roof over a table: a rest stop.
 const REST_SHELTERS: [&str; 6] = ["picnic_shelter", "gazebo", "pavilion", "pergola", "roof", "sun_shelter"];
 /// Shelters that give a rider no shelter, such as a bus shelter.
-const OTHER_SHELTERS: [&str; 6] = ["public_transport", "field_shelter", "smoking", "changing_rooms", "parking", "wildlife_hide"];
+const OTHER_SHELTERS: [&str; 6] =
+    ["public_transport", "field_shelter", "smoking", "changing_rooms", "parking", "wildlife_hide"];
 
 /// The place kind of the object whose tag values `tag` gives (empty when it lacks the tag), or `None` for no place.
 /// `on_lift` says that an `aerialway=station` lies on a line of [`rider_lift`].
@@ -134,7 +135,8 @@ mod tests {
 
     #[test]
     fn riders_take_cable_cars_gondolas_and_chairlifts() {
-        let lift = |tags: &[(&str, &str)]| rider_lift(|key| tags.iter().find(|(k, _)| *k == key).map_or("", |&(_, v)| v));
+        let lift =
+            |tags: &[(&str, &str)]| rider_lift(|key| tags.iter().find(|(k, _)| *k == key).map_or("", |&(_, v)| v));
         assert!(lift(&[("aerialway", "chair_lift")]));
         assert!(lift(&[("aerialway", "gondola")]));
         assert!(!lift(&[("aerialway", "t-bar")]));

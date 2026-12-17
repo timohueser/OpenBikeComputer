@@ -35,12 +35,12 @@ def prepare(archive, output):
         with tarfile.open(archive) as bundle:
             bundle.extractall(root, filter="data")
         source, = root.iterdir()
-        patch(source)
         tiles = source / "tiles"
         pom = ET.parse(tiles / "pom.xml")
         planetiler = pom.findtext("{*}properties/{*}planetiler.version")
         if not planetiler or "SNAPSHOT" in planetiler or not re.fullmatch(r"\d+\.\d+\.\d+(?:[.-][A-Za-z0-9]+)*", planetiler):
             raise ValueError("The basemap tool must pin a Planetiler release")
+        patch(source)
         # The assembly plugin cannot load Maven's HTTP transport on Debian's Maven, so a download
         # during `package` fails; every download happens before it.
         subprocess.run(["mvn", "-B", "-q", "dependency:go-offline"], cwd=tiles, check=True)

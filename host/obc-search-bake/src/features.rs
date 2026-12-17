@@ -449,10 +449,19 @@ mod tests {
 
     #[test]
     fn stations_on_a_lift_that_riders_take_are_marked() {
-        let station = |id, x: f64| feature(OsmId::Node(NodeId(id)), &[("aerialway", "station")], Point::new(x, 0.).into());
+        let station =
+            |id, x: f64| feature(OsmId::Node(NodeId(id)), &[("aerialway", "station")], Point::new(x, 0.).into());
         let mut features = vec![
-            feature(OsmId::Way(WayId(1)), &[("aerialway", "chair_lift")], line_string![(x: 0., y: 0.), (x: 1., y: 1.)].into()),
-            feature(OsmId::Way(WayId(2)), &[("aerialway", "t-bar")], line_string![(x: 5., y: 0.), (x: 6., y: 1.)].into()),
+            feature(
+                OsmId::Way(WayId(1)),
+                &[("aerialway", "chair_lift")],
+                line_string![(x: 0., y: 0.), (x: 1., y: 1.)].into(),
+            ),
+            feature(
+                OsmId::Way(WayId(2)),
+                &[("aerialway", "t-bar")],
+                line_string![(x: 5., y: 0.), (x: 6., y: 1.)].into(),
+            ),
             station(1, 0.),
             station(2, 5.),
             station(3, 0.5),

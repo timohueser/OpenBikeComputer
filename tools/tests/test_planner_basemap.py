@@ -11,20 +11,30 @@ from unittest.mock import patch
 from tools import basemap_tool as tool, planner_basemap as basemap
 
 
+ROADS = "basemaps-pinned/tiles/src/main/java/com/protomaps/basemap/layers/Roads.java"
+
+
+def source(archive, roads):
+    with tarfile.open(archive, "w:gz") as bundle:
+        pom = b"<project><properties><planetiler.version>0.10.2</planetiler.version></properties></project>"
+        for name, data in (("basemaps-pinned/tiles/pom.xml", pom), (ROADS, roads.encode())):
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            bundle.addfile(info, io.BytesIO(data))
+
+
 class BasemapTest(unittest.TestCase):
     def test_preparation_packages_the_pinned_planetiler_and_keeps_only_the_jar(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             archive, jar = root / "source.tar.gz", root / "basemap.jar"
-            with tarfile.open(archive, "w:gz") as bundle:
-                pom = b"<project><properties><planetiler.version>0.10.2</planetiler.version></properties></project>"
-                info = tarfile.TarInfo("basemaps-pinned/tiles/pom.xml")
-                info.size = len(pom)
-                bundle.addfile(info, io.BytesIO(pom))
+            source(archive, "    rule(\n" + tool.LIFTS[0] + "\n    ),\n")
 
             def package(argv, *, cwd, check):
                 self.assertTrue(check)
                 if argv == ["mvn", "-B", "-q", "dependency:go-offline"]:
+                    # The upstream rule keeps the lifts that riders take.
+                    self.assertIn(tool.LIFTS[1], (cwd.parent / ROADS.removeprefix("basemaps-pinned/")).read_text())
                     return
                 # Every download happens before `package`, which runs offline.
                 self.assertEqual(argv[:5], ["mvn", "-B", "-q", "-o", "package"])
@@ -48,6 +58,16 @@ class BasemapTest(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "pin a Planetiler release"):
                             tool.prepare(archive, jar)
                         run.assert_not_called()
+
+    def test_an_upstream_change_of_the_cable_car_rule_stops_the_preparation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / "source.tar.gz"
+            source(archive, 'rule(with("aerialway", "cable_car", "gondola"))')
+            with patch.object(tool.subprocess, "run") as run:
+                with self.assertRaisesRegex(ValueError, "no longer has the cable car rule"):
+                    tool.prepare(archive, root / "basemap.jar")
+                run.assert_not_called()
 
     def test_the_bake_has_every_store_input_and_disables_downloads(self):
         with tempfile.TemporaryDirectory() as directory:
