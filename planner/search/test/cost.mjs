@@ -73,7 +73,7 @@ async function direct({dir,region,files,cases},parser) {
       const answer = await counted.query(c.input);
       const instrumentedMs = performance.now()-start;
       assert.deepEqual(answer.results,first.results,c.id);
-      print({direct:c.id,ms:stats(times),nodeCpuMs:stats(cpu),inferenceMs:stats(inference),waitMs:stats(wait),instrumentedMs,work});
+      print({direct:c.id,ms:stats(times),nodeCpuMs:stats(cpu),inferenceMs:stats(inference),waitMs:stats(wait),instrumentedMs,vmSteps:probe.steps(),work});
     }
   } finally { db.close(); probe.close(); }
 }

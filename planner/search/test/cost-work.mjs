@@ -14,7 +14,7 @@ export function observe(files) {
     conn.prepare(`ATTACH DATABASE ? AS c${i}`).run(pathToFileURL(file).href+'?mode=ro');
     return 'c'+i;
   });
-  let work;
+  let work, statements;
   // SQLite can evaluate the key again when it copies a row into the sorter.
   const scored = names.map(()=>new Set());
   conn.function('tally', (file,id,value) => { scored[file].add(id); return value; });
@@ -28,6 +28,7 @@ export function observe(files) {
       : sql.includes('SELECT 1') ? 'probe'
       : (sql.includes('.compact_names ') ? 'compact' : 'name') +
         (sql.includes('n.term>=') ? 'Prefix' : sql.includes('n.term IN') ? 'Local' : 'Exact');
+    statements.push([branch,sql,params]);
     const entry = work[branch] ??= {queries:0, scored:0, rows:0, plans:[]};
     const plan = [...new Set(conn.prepare('EXPLAIN QUERY PLAN '+sql).all(...params)
       .map(row => row.detail).filter(detail => /SEARCH|B-TREE|VIRTUAL|SCAN [pln]$/.test(detail)))].join(' / ');
@@ -43,7 +44,31 @@ export function observe(files) {
     entry.rows += rows.length;
     return rows;
   }});
-  return {db, reset:() => work = {}, close:() => conn.close()};
+  // Node does not expose sqlite3_stmt_status. Replay the original SQL separately,
+  // including filters and probes that never produce a score or cross the bridge.
+  function steps() {
+    const counts = JSON.parse(execFileSync('python3',['-c',`
+import json, sqlite3, sys
+from pathlib import Path
+files, statements = json.load(sys.stdin)
+db = sqlite3.connect(':memory:', uri=True)
+for i, path in enumerate(files):
+    db.execute(f'ATTACH DATABASE ? AS c{i}', (Path(path).absolute().as_uri()+'?mode=ro',))
+def tick():
+    global steps
+    steps += 100
+counts = {}
+for branch, sql, args in statements:
+    steps = 0
+    db.set_progress_handler(tick, 100)
+    db.execute(sql, args).fetchall()
+    counts[branch] = counts.get(branch, 0) + steps
+print(json.dumps(counts))
+`],{input:JSON.stringify([files,statements])}));
+    for (const [branch,n] of Object.entries(counts)) work[branch].vmSteps = n;
+    return Object.values(counts).reduce((a,b)=>a+b,0);
+  }
+  return {db, reset() { statements = []; return work = {}; }, steps, close:() => conn.close()};
 }
 
 export function fixture(size) {
