@@ -1,6 +1,41 @@
 # Query model development
 
-Run these commands from this folder. The parent setup command installs the runtime.
+Run these commands from this folder. The [parent setup](../README.md#setup) installs the runtime.
+
+## Audit the training archive
+
+The audit only needs the release data tarball and the Git tag (fetch it if absent).
+It checks the SHA-256 and reads the members directly, independent of any local generation.
+
+```sh
+git fetch origin tag spike/query-parser-v2
+gh release download spike/query-parser-v2 -R timohueser/OpenBikeComputer -D ../data/training -p query-parser-v2-data.tar.gz
+python3 audit.py
+```
+
+[audit.py](audit.py) emits JSON lines. The release tag pins the generator, templates, spike
+decoder tests and export recipe. The generator filters clean examples through the decoder,
+then adds noise and shuffles before splitting. Both partitions share templates and name pools.
+The current generator omits rerouting. The runtime keeps `reroute` at intent index 10 and
+decodes it as `none`. Unsupported counts check archived requests against today's schema.
+
+- Counts are rows. Short means at most two words containing letters or digits, compound means
+  a request name with a space or hyphen. Noise flags are absent. Possible swaps are a proxy
+  using rare words (at most two occurrences) one adjacent swap from a common word (at least
+  five letters and twenty occurrences in that language and split).
+- Exact compares complete strings. Normalized uses NFC, case folding and collapsed whitespace.
+  Both span languages unless prefixed with `same`. Decoder fixtures have no language field.
+  IDs identify full normalized matches, with one-based lines for archived rows. Substring-only
+  counts the entire normalized query inside a longer source after excluding full matches.
+  Short substrings have one whitespace-delimited word.
+- Shared patterns mask request names and numbers within language and request type. These
+  approximate repeated phrasing since the archive lacks template IDs. Shared entities compare
+  request names. Vocabulary checks use whole domain tokens and place entries. The vocabulary
+  cut also uses six FrequencyWords lists with case and elision variants. Timing queries serve
+  as tokenizer checks and, followed by Tatoeba up to 200 rows, select fp32 exceptions for int8.
+
+## Training
+
 Training needs a separate environment with PyTorch:
 
 ```sh

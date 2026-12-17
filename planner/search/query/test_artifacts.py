@@ -38,3 +38,15 @@ def test_runtime_identity_names_the_opened_model_files(tmp_path):
     (tmp_path / 'tokenizer.json').unlink()
     with pytest.raises(FileNotFoundError):
         model_identity(tmp_path)
+
+
+def test_sentence_overlap_keeps_language_substrings_and_decoder_gold_separate():
+    from audit import compare, decoder_inputs
+
+    source = [('en', 'Straße   1'), ('de', 'am Straßenrand')]
+    rows = [dict(id=i, lang='de', text=s, request={'type': 'none'})
+            for i, s in enumerate(['STRASSE 1', 'Straße   1', 'am Straßenrand', 'Rand'])]
+    hits = compare(rows, source)
+    assert (hits['exact'], hits['normalized'], hits['sameExact'], hits['sameNormalized']) == (2, 3, 1, 1)
+    assert hits['ids'] == [0, 1, 2] and hits['substringOnly'] == 1
+    assert list(decoder_inputs('("place", "[A|NAME]", {"name": "B"})')) == ['A']
