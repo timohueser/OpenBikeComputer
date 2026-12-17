@@ -51,6 +51,43 @@ The first two suites run in CI without large downloads. The last two use local p
 weights. Model evaluation uses the hand-written EN, DE, FR and IT testsets. For the shared BW
 cache, pass `OBC_SEARCH_DATA` and `OBC_SEARCH_REGIONS=baden-wuerttemberg` to the data suite.
 
+### Relevance baseline
+
+Run from the checkout root with Node 24. The fixture uses an unavailable parser stand-in.
+It needs no release, Python or weights. The Swiss run needs the installed Central Switzerland
+release `fb3b44e197b9` and the Python environment from Setup. Point at its absolute `search`
+directory containing `pois/`, `addresses/` and `model/` (query-parser-v2 int8). The
+[cases](test/relevance-cases.mjs) pin both database hashes. A missing or different database
+or unavailable model stops the regional run. Nothing is downloaded by the benchmark.
+
+```sh
+npm ci --prefix planner/search
+npm run --silent benchmark --prefix planner/search
+export OBC_SEARCH_DATA=/absolute/path/to/RELEASE/search
+npm run --silent benchmark --prefix planner/search -- --swiss
+npm run --silent benchmark --prefix planner/search -- --swiss --sweep > /tmp/settlements.jsonl
+```
+
+JSON lines give the revision, data and model identities, then the cases and a summary.
+Each case compares the submitted runtime answer with `resolve` of the intended request and
+literal `search`. `invoked` says whether the runtime called the parser. For short Swiss text
+cases outside the sweep, `parsed` also shows what a bypassed parser would have returned.
+The [browser journey](../../builder/web/tests/browser/planner/planner-search.test.js)
+checks which slots and requests survive edits with stub replies.
+
+Rates are [count, eligible cases] per family and ambiguity class. Interpretation compares
+request fields apart from ignored text. Top one and five require an allowed source, kind,
+precision and, for the return leg, kilometre range. Restaurant cases allow mapped restaurants
+within 3 km of the specified centre. Negative cases have no rank. A misleading answer leads
+with a disallowed result or proposes an edit. A tolerated alternative is legitimate but
+doesn't earn preferred rank. Empty includes expected misses. These measurements set no gate.
+
+The sweep groups cities, towns, villages and hamlets by full `norm(name)` before querying.
+It excludes empty keys and groups with multiple records. Aliases and namesake businesses
+don't affect eligibility. Each remaining source gets a 3 km view around it and one around
+the farther of Meiringen and Engelberg. Compare each view separately with the proposed 99%
+top-one reference. The population counts each place once.
+
 ## Reference
 
 | Setting | Default |
