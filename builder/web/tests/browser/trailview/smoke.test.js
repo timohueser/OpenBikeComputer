@@ -1,9 +1,7 @@
 import { readdirSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { DIST, errorsOf, redPixels, routeFixture, screenPixels } from './harness.js';
+import { DIST, DOWN, errorsOf, redPixels, routeFixture, screenPixels } from './harness.js';
 
-// Down onto the middle of the fixture, so that only known terrain fills the frame and several levels meet.
-const DOWN = '?lat=46.797500&lon=8.415000&heading=20.0&pitch=-60.0&alt=2500.0&date=2026-08-15&time=15:00&weather=sunny';
 // Straight down onto the roads of Engelberg from 100 m, where the finest level shows them, then onto Trübsee from 2 km.
 const VILLAGE = '?lat=46.818000&lon=8.405000&heading=0.0&pitch=-89.0&alt=1100.0&date=2026-08-15&time=15:00&weather=sunny';
 const LAKE = { lat: 46.7825, lon: 8.391, heading: 0, pitch: -35, mode: 'fly', height: 2400 };

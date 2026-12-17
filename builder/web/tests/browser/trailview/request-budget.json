@@ -1,0 +1,6 @@
+{
+  "build": "7a089dc04ed2dddec365981bad9aeab6aee0c0b5",
+  "basis": "Engelberg at 960 x 600 on Chromium with SwiftShader and local debug Wasm. Per host, multiply the highest of three cold starts by 1.25, round up and add 2.",
+  "measured": { "127.0.0.1": [18, 18, 18], "maps.test": [33, 34, 34] },
+  "limits": { "127.0.0.1": 25, "maps.test": 45 }
+}

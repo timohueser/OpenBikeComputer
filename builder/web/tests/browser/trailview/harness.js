@@ -21,6 +21,10 @@ export function launch(gpu, window) {
     if (process.env.OBC_BROWSER_WS) return chromium.connect(process.env.OBC_BROWSER_WS);
     return chromium.launch(launchOptions(gpu, window));
 }
+
+// Down onto the middle of the fixture, so that only known terrain fills the frame and several levels meet.
+export const DOWN = '?lat=46.797500&lon=8.415000&heading=20.0&pitch=-60.0&alt=2500.0&date=2026-08-15&time=15:00&weather=sunny';
+
 export const DIST = new URL('../../../dist/trailview/', import.meta.url).pathname;
 const FIXTURE = new URL('./fixture/terrain/', import.meta.url).pathname;
 const FEATURES = new URL('./fixture/features/', import.meta.url).pathname;
@@ -58,7 +62,7 @@ function virtualArchive(rows, read, metadata, gzip) {
     });
 }
 
-export function looseArchive(dir, metadata) {
+export function looseTiles(dir) {
     const rows = [];
     for (const file of readdirSync(dir, { recursive: true })) {
         const tile = /^(\d+)[\\/](\d+)[\\/](\d+)\.(bin|webp)$/.exec(file);
@@ -66,7 +70,11 @@ export function looseArchive(dir, metadata) {
         const path = join(dir, file);
         rows.push({ z: +tile[1], x: +tile[2], y: +tile[3], path, length: statSync(path).size });
     }
-    return virtualArchive(rows, row => readFileSync(row.path), metadata, !!metadata);
+    return rows;
+}
+
+export function looseArchive(dir, metadata) {
+    return virtualArchive(looseTiles(dir), row => readFileSync(row.path), metadata, !!metadata);
 }
 
 async function mbtiles(file) {
@@ -92,6 +100,14 @@ export async function sceneFiles(tiles, ground, colour = 'webp-12', features = F
 /** Refuse all public hosts outside the fixture. */
 export async function routeFixture(page, tiles, ground, colour, features) {
     await routeTiles(page, await sceneFiles(tiles, ground, colour, features));
+    const active = JSON.parse(readFileSync(new URL('./fixture/config.json', import.meta.url), 'utf8'));
+    if (!ground) {
+        delete active.layers['trailview-ground'];
+        delete active.trailview_rules;
+    }
+    await page.route('https://maps.test/planner/catalog.json', route => route.fulfill({
+        json: { format: 2, active }, headers: { 'access-control-allow-origin': '*' },
+    }));
 }
 
 async function routeTiles(page, answer) {
