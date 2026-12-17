@@ -13,17 +13,20 @@
      * `header` with a `.glyph`, the title and a `.meta` line, `.facts`, `.subs` of second actions, `.rows` of a list, and
      * a `.dock` at the bottom with the `.hint` line and the `.tiles`, which are tile keys. The part marked `data-aim` is
      * straight over the point of the popup. A part with `data-hint` gives its text to `children` while the pointer or the
-     * focus is on it, and one with `data-key` takes that key; Enter takes the `.go` tile. */
+     * focus is on it, and one with `data-key` takes that key; Enter takes the `.go` tile. Left and Right give `children` a
+     * shift, by which a row moves its `.go` along its tiles; with no `.go`, they choose the next radio, past a radio
+     * marked `data-asks`, whose choice opens a question of its own. */
     let { label, onClose, takeFocus = true, children }: {
         label: string;
         onClose: () => void;
         takeFocus?: boolean;
-        children: Snippet<[Hint | null]>;
+        children: Snippet<[Hint | null, number]>;
     } = $props();
 
     let root: HTMLDivElement;
     let opener: HTMLElement | null = null;
     let hint = $state<Hint | null>(null);
+    let shift = $state(0);
 
     onMount(() => {
         opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
@@ -51,6 +54,20 @@
             close();
             return;
         }
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            // The arrows on a part are its own, as in a radio group.
+            if (target !== root) return;
+            const step = event.key === 'ArrowRight' ? 1 : -1;
+            const radios = [...root.querySelectorAll<HTMLElement>('[role="radio"]:not(:disabled, [data-asks])')];
+            if (root.querySelector('.go')) shift += step;
+            else if (radios.length) {
+                const at = radios.findIndex(radio => radio.getAttribute('aria-checked') === 'true');
+                radios[at < 0 ? (step > 0 ? 0 : radios.length - 1) : (at + step + radios.length) % radios.length].click();
+            } else return;
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
         // Enter on a button is the click of that button.
         if (event.key === 'Enter' && target !== root) return;
         const name = event.key === 'Backspace' ? 'delete' : event.key.toLowerCase();
@@ -68,10 +85,12 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="callout" bind:this={root} tabindex="-1" role="dialog" aria-label={label} onkeydown={key}
+<!-- The keys are taken on the popup itself: a delegated handler would see them after the map, which pans with the arrows. -->
+<div class="callout" bind:this={root} tabindex="-1" role="dialog" aria-label={label}
+    {@attach node => { node.addEventListener('keydown', key); return () => node.removeEventListener('keydown', key); }}
     onpointerover={aim} onfocusin={aim} onpointerleave={() => hint = null} onfocusout={() => hint = null}>
     <button type="button" class="close" onclick={close} aria-label="Close"><Icon name="close" size={16} /></button>
-    {@render children(hint)}
+    {@render children(hint, shift)}
 </div>
 
 <style>

@@ -1006,7 +1006,8 @@
             <MapOverlayDetails selection={overlaySelection} {theme} onclose={() => overlaySelection = null} />
         {:else}{@render popup()}{/if}
     </div></div>
-    {#if routeHint && !overlaySelection}
+    <!-- A popup on the map is the one thing the rider reads there: the note waits until it closes. -->
+    {#if routeHint && !calloutAt}
         <!-- The note starts from the pointer, or from the edge of the free area when the pointer is beyond it. -->
         {@const right = frameWidth - controlsWidth}
         {@const x = Math.min(routeHint.point.x, right)}

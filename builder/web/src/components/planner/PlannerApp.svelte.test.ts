@@ -215,6 +215,8 @@ describe('planner app transitions', () => {
         button('Pick map location').click(); await tick();
         button('Visit').click(); await tick();
         await vi.waitFor(() => expect(finish).toBeDefined());
+        expect(document.querySelector('.callout')).toBeNull();
+        if (action !== 'leave') { button('Map point: Waypoint 1').click(); await tick(); }
         if (action === 'rename') {
             button('Rename point').click(); await tick();
             const input = document.querySelector<HTMLInputElement>('[aria-label="Point name"]')!;
@@ -225,6 +227,40 @@ describe('planner app transitions', () => {
         finish({ ok: true, json: async () => ({ label: 'Late address' }) });
         await tick(); await tick();
         expect(written()).toBe(snapshot);
+    });
+
+    it('moves the amber tile of a new point with the arrow keys, adds that kind with Enter, and leaves the map clear', async () => {
+        await startApp(); await tick();
+        button('Pick map location').click(); await tick();
+        const callout = document.querySelector<HTMLElement>('.callout')!;
+        const press = (key: string) => callout.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        const amber = () => callout.querySelector('.go')?.getAttribute('aria-label');
+        expect(amber()).toBe('Shape');
+        press('ArrowRight'); await tick();
+        expect([amber(), callout.querySelector('.hint')?.textContent]).toEqual(['Visit', 'A stop on the route.Enter']);
+        press('ArrowLeft'); await tick();
+        press('ArrowLeft'); await tick();
+        expect(amber()).toBe('Marker');
+        press('Enter'); await tick();
+        expect(JSON.parse(written()!).points).toContainEqual(expect.objectContaining({ kind: 'marker' }));
+        expect(document.querySelector('.callout')).toBeNull();
+    });
+
+    it('changes the type of a selected point with the arrow keys, past the night, whose day is a question of its own', async () => {
+        const saved = { ...JSON.parse(stored.get('trip')!), mode: 'trip' };
+        stored.set('trip', JSON.stringify(saved));
+        await startApp(); await tick();
+        button('Pick map location').click(); await tick();
+        button('Marker').click(); await tick();
+        button('Map point: Marker').click(); await tick();
+        const press = (key: string) => document.querySelector('.callout')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        const added = () => JSON.parse(written()!).points.filter((p: { id: string }) => !saved.points.some((old: { id: string }) => old.id === p.id)).map((p: { kind: string }) => p.kind);
+        expect(document.querySelector('[role="radiogroup"]')?.textContent).toContain('Sleep');
+        press('ArrowLeft'); await tick();
+        expect(added()).toEqual(['waypoint']);
+        press('ArrowRight'); await tick();
+        expect(added()).toEqual(['marker']);
+        expect(document.querySelector('.callout [aria-checked="true"]')?.textContent?.trim()).toBe('Marker');
     });
 
     it('keeps a resolved address on reload when search is unavailable', async () => {
