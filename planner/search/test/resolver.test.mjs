@@ -128,3 +128,7 @@ test('route pages cover the route while an endpoint request stays near its endpo
   assert.ok(end.results.length);
   assert.ok(end.results.every(p=>p.distance <= 3 && p.position.along > total*.9));
 });
+
+test('an unresolved name does not imply the package lacks that place',()=>{
+  assert.throws(()=>resolvePoint(db,{name:'Atlantis'},context),/Could not locate “Atlantis”/);
+});

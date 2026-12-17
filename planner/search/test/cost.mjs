@@ -73,7 +73,7 @@ async function direct({dir,region,files,cases},parser) {
       const answer = await counted.query(c.input);
       const instrumentedMs = performance.now()-start;
       assert.deepEqual(answer.results,first.results,c.id);
-      print({direct:c.id,ms:stats(times),nodeCpuMs:stats(cpu),inferenceMs:stats(inference),waitMs:stats(wait),instrumentedMs,work});
+      print({direct:c.id,ms:stats(times),nodeCpuMs:stats(cpu),inferenceMs:stats(inference),waitMs:stats(wait),instrumentedMs,vmSteps:probe.steps(),work});
     }
   } finally { db.close(); probe.close(); }
 }
@@ -160,12 +160,14 @@ async function regional() {
 }
 
 if (swiss || germany) await regional();
-else for (const size of [1500,6000]) {
-  const data = fixture(size);
+else for (const [size,local] of [[1500,6],[6000,6],[6000,2000]]) {
+  const data = fixture(size,local);
   try {
-    print({distant:size,...await identity(data.files[0])});
+    print({distant:size,local,...await identity(data.files[0])});
     const cases = ['St','Steinbergmatte'].map(q=>({id:q,input:{...explicit(q),view:[7.98,46.98,8.02,47.02]},
       check:r=>q==='St'?r.map(p=>p.source).join() === 'n1,n2,n3,n4,n5,n6':!r.length}));
+    if (local===6) cases.push({...cases[0],id:'empty-view',
+      input:{...explicit('St'),view:[7.88,46.98,7.92,47.02]}});
     await direct({...data,region:'cost',cases},{parse(){throw Error('Unexpected inference');}});
   } finally { data.close(); }
 }

@@ -67,3 +67,31 @@ test('the server names the formats that it reads, without search data', async ()
     {cwd: new URL('..', import.meta.url), env}, (error, out) => error ? reject(error) : resolve(out)));
   assert.deepEqual(JSON.parse(stdout), {'planner/search': SCHEMA});
 });
+
+test('common prefixes preserve exact, nearby and prominent places across partitions and insertion orders', t=>{
+  const aliases = Array.from({length:700},(_,i)=>'Star alias '+i).join(';');
+  const records = [
+    ['n500','Unrelated','hotel',8.04,47,'',0,aliases],
+    ...Array.from({length:24},(_,i)=>['n'+(600+i),'Star '+i,'hotel',8+.001*i,47,'',1]),
+    ['n700','Star','hotel',10,49,'',0],
+    ...Array.from({length:128},(_,i)=>['n'+(800+i),'Other '+i,'city',12,50,'',1]),
+    ['n701','Star City','city',12,50,'',1],
+  ];
+  const fixtures = [database(records), database([...records].reverse()),
+    database(records,s=>Number(s.slice(1))%2===1 || s==='n500'),
+    database(records,s=>Number(s.slice(1))%2===0)];
+  const cells = openCells(fixtures.slice(2).map(f=>f.file));
+  t.after(()=>{
+    cells.close();
+    for (const {db,conn} of fixtures) { db.close(); conn.close(); }
+  });
+  const view = [7.95,46.95,8.05,47.05];
+  for (const db of [fixtures[0].db,fixtures[1].db,cells]) {
+    const sources = (limit,area=view) => search(db,{q:'Star',view:area,limit}).results.map(p=>p.source);
+    const all = sources(100);
+    assert.deepEqual(all,['n701','n700',...Array.from({length:24},(_,i)=>'n'+(600+i)),'n500']);
+    assert.deepEqual(sources(6),all.slice(0,6));
+    assert.deepEqual(sources(20),all.slice(0,20));
+    assert.deepEqual(sources(2,[7,44,7.01,44.01]),['n701','n700']);
+  }
+});

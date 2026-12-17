@@ -68,7 +68,7 @@ export function resolvePoint(db, point, context, focus = centre(context.view)) {
       view: around(focus, 10),
     }).results;
     if (!found.length)
-      throw new Error(`“${point.name}” is not in this data package.`);
+      throw new Error(`Could not locate “${point.name}”. Try a more specific name.`);
     const p = found[0];
     return pointResult([p.lon, p.lat], p.name, {
       source: p.source,
