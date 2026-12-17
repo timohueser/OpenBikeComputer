@@ -119,6 +119,9 @@
     /** The usual tile of a place: the missing end, the night at a place to sleep, else the visit. */
     const usual = $derived(!hasEndpoints ? (hasStart ? 'finish' : 'start') : sleeps && sleepFirst ? 'sleep' : place ? 'visit' : 'sleep');
 
+    /** The amber tile of a row: its usual tile, moved along the row by the arrow keys. */
+    const chosen = <T,>(tiles: T[], usual: number, shift: number) => tiles[((usual + shift) % tiles.length + tiles.length) % tiles.length];
+
     function rename(label: string) {
         if (!label.trim()) return;
         onRename(label.trim());
@@ -165,7 +168,7 @@
     {/if}
 {/snippet}
 <Callout label="Map details" {onClose} {takeFocus}>
-    {#snippet children(hint)}
+    {#snippet children(hint, shift)}
         {#if kind === 'add'}
             <header>
                 <span class="glyph"><Icon name={hasEndpoints ? 'plus' : 'pin'} size={18} /></span>
@@ -174,10 +177,11 @@
             {@render extra?.()}
             <div class="dock">
                 {#if hasEndpoints}
-                    {@render says(hint, { text: types[0].note, key: 'Enter' })}
+                    {@const go = chosen(types, 0, shift)}
+                    {@render says(hint, { text: go.note, key: 'Enter' })}
                     <div class="tiles" style:--n={types.length}>
                         {#each types as type, i (type.value)}
-                            {@render tile({ id: type.value, label: type.label, icon: type.icon, note: type.note, go: i === 0, aim: i === 0, run: () => onAddHere(type.value) }, type.value)}
+                            {@render tile({ id: type.value, label: type.label, icon: type.icon, note: type.note, go: type === go, aim: i === 0, run: () => onAddHere(type.value) }, type.value)}
                         {/each}
                     </div>
                     {#if onEndpoint}
@@ -187,10 +191,11 @@
                         </div>
                     {/if}
                 {:else if onEndpoint}
-                    {@render says(hint, { text: hasStart ? 'The route ends here.' : 'The route starts here.', key: 'Enter' })}
+                    {@const ends = [startTile(false), finishTile(false)]}
+                    {@const go = chosen(ends, hasStart ? 1 : 0, shift)}
+                    {@render says(hint, { text: go.note, key: 'Enter' })}
                     <div class="tiles" style:--n={2}>
-                        {@render tile({ ...startTile(false), go: !hasStart, aim: !hasStart })}
-                        {@render tile({ ...finishTile(false), go: hasStart, aim: hasStart })}
+                        {#each ends as t, i (t.id)}{@render tile({ ...t, go: t === go, aim: i === (hasStart ? 1 : 0) })}{/each}
                     </div>
                 {/if}
             </div>
@@ -207,13 +212,15 @@
                     </button>
                 {/each}
             </div>
+            {@const legTiles = [
+                { id: 'insert', label: 'Add point here', icon: 'plus', note: 'A new point on this leg.', run: onInsert },
+                ...canMoveLoopStart(trip) ? [{ id: 'loop', label: 'Start loop here', icon: 'loop', note: 'The start moves here. The stops keep their order.', run: () => onLoopStart?.() }] : [],
+            ]}
+            {@const go = chosen(legTiles, 0, shift)}
             <div class="dock">
-                {@render says(hint, { text: 'A new point on this leg.', key: 'Enter' })}
-                <div class="tiles" style:--n={canMoveLoopStart(trip) ? 2 : 1}>
-                    {@render tile({ id: 'insert', label: 'Add point here', icon: 'plus', note: 'A new point on this leg.', go: true, aim: true, run: onInsert })}
-                    {#if canMoveLoopStart(trip)}
-                        {@render tile({ id: 'loop', label: 'Start loop here', icon: 'loop', note: 'The start moves here. The stops keep their order.', run: () => onLoopStart?.() })}
-                    {/if}
+                {@render says(hint, { text: go.note, key: 'Enter' })}
+                <div class="tiles" style:--n={legTiles.length}>
+                    {#each legTiles as t, i (t.id)}{@render tile({ ...t, go: t === go, aim: i === 0 })}{/each}
                 </div>
             </div>
         {:else if kind === 'dayend'}
@@ -222,11 +229,15 @@
                 <span class="glyph day" style:--day={dayColor(night)}>{night}</span>
                 <div><h2>Day {night} ends here</h2><p class="meta">For now{day ? ` · ${figures(day)}` : ''}</p></div>
             </header>
+            {@const nightTiles = [
+                { id: 'town', label: 'Choose a town', icon: 'camp', note: 'Towns with a place to sleep near here.', run: onChooseNight },
+                { id: 'pick', label: 'Pick on the map', icon: 'map', note: 'Click the spot of the night on the map.', run: onPick },
+            ]}
+            {@const go = chosen(nightTiles, 0, shift)}
             <div class="dock">
-                {@render says(hint, { text: 'Towns with a place to sleep near here.', key: 'Enter' })}
+                {@render says(hint, { text: go.note, key: 'Enter' })}
                 <div class="tiles" style:--n={2}>
-                    {@render tile({ id: 'town', label: 'Choose a town', icon: 'camp', note: 'Towns with a place to sleep near here.', go: true, aim: true, run: onChooseNight })}
-                    {@render tile({ id: 'pick', label: 'Pick on the map', icon: 'map', note: 'Click the spot of the night on the map.', run: onPick })}
+                    {#each nightTiles as t, i (t.id)}{@render tile({ ...t, go: t === go, aim: i === 0 })}{/each}
                 </div>
             </div>
         {:else if kind === 'stay' && place}
@@ -254,11 +265,12 @@
                 </div>
             {/if}
             {#if placeTiles.length}
-                {@const first = placeTiles.find(t => t.id === usual) ?? placeTiles[0]}
+                {@const first = Math.max(0, placeTiles.findIndex(t => t.id === usual))}
+                {@const go = chosen(placeTiles, first, shift)}
                 <div class="dock">
-                    {@render says(hint, { text: first.note, key: 'Enter' })}
+                    {@render says(hint, { text: go.note, key: 'Enter' })}
                     <div class="tiles" style:--n={placeTiles.length}>
-                        {#each placeTiles as t (t.id)}{@render tile({ ...t, go: t === first, aim: t === first })}{/each}
+                        {#each placeTiles as t, i (t.id)}{@render tile({ ...t, go: t === go, aim: i === first })}{/each}
                     </div>
                 </div>
             {/if}
@@ -284,7 +296,7 @@
                         <div class="track obc-join" role="radiogroup" aria-label="Point type" style:--n={types.length}>
                             {#each types as type, i (type.value)}
                                 <button type="button" class="obc-key obc-tile" role="radio" aria-checked={point.kind === type.value} tabindex={point.kind === type.value || (i === 0 && !types.some(t => t.value === point.kind)) ? 0 : -1}
-                                    data-hint={type.note} data-aim={point.kind === type.value ? '' : undefined}
+                                    data-hint={type.note} data-aim={point.kind === type.value ? '' : undefined} data-asks={type.value === 'night' ? '' : undefined}
                                     onclick={() => onKind(type.value)} onkeydown={(event) => radioKey(event, i, types.length, next => onKind(types[next].value))}>
                                     <Icon name={type.icon} size={20} />{type.label}
                                 </button>

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
 import { afterEach, expect, it } from 'vitest';
-import Callout from './Callout.svelte';
+import Callout, { type Hint } from './Callout.svelte';
 
 let shown: ReturnType<typeof mount> | undefined;
 afterEach(() => {
@@ -40,4 +40,27 @@ it('gives a key to the part that names it, Enter to the amber tile, and leaves a
     expect(clicked).toEqual([]);
     for (const key of ['Delete', 'Backspace', 'v', 'Enter']) press(callout, key);
     expect(clicked).toEqual(['Remove', 'Remove', 'Sleep']);
+});
+
+it('takes Left and Right on itself only while a tile is amber, and keeps them from the map', () => {
+    const map = document.body.appendChild(document.createElement('div'));
+    const panned: string[] = [];
+    map.addEventListener('keydown', event => panned.push(event.key));
+    const shifts: number[] = [];
+    const mountWith = (html: string) => mount(Callout, { target: map, props: { label: 'Spot', onClose: () => {}, children: createRawSnippet<[Hint | null, number]>((_hint, shift) => ({
+        render: () => html, setup: () => { $effect(() => { shifts.push(shift()); }); } })) } });
+    shown = mountWith('<div><button class="go">Shape</button><button>Visit</button></div>');
+    flushSync();
+    const callout = map.querySelector<HTMLElement>('.callout')!;
+    const press = (target: Element, key: string) => target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    press(callout, 'ArrowRight'); flushSync();
+    press(callout, 'ArrowLeft'); flushSync();
+    press(callout, 'ArrowLeft'); flushSync();
+    press(callout.querySelector('button')!, 'ArrowRight'); flushSync();
+    expect([shifts, panned]).toEqual([[0, 1, 0, -1], ['ArrowRight']]);
+    unmount(shown);
+    shown = mountWith('<p>Body</p>');
+    flushSync();
+    press(map.querySelector('.callout')!, 'ArrowLeft');
+    expect(panned).toEqual(['ArrowRight', 'ArrowLeft']);
 });

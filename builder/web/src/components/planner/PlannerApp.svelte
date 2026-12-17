@@ -1082,7 +1082,6 @@
         const point = newPoint(coordinate, kind);
         commit(addClickedPoint(trip, session.line, point));
         clearSelection();
-        selectedId = point.id;
         if (kind === 'via') showRoute = true;
         else reveal(point.id, dayOf(point.coordinate));
         void session.nameVisit(point);
