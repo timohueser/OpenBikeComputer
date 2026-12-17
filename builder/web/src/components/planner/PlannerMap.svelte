@@ -992,7 +992,7 @@
 <svelte:window onmouseup={(event) => { if (event.target !== map?.getCanvas()) cancelGesture(); }}
     onblur={cancelGesture} onkeydowncapture={escape} />
 
-<div class="map-frame" data-map-theme={theme} bind:clientWidth={frameWidth} bind:clientHeight={frameHeight}>
+<div class="map-frame" class:dragging-pin={draggingPin} data-map-theme={theme} bind:clientWidth={frameWidth} bind:clientHeight={frameHeight}>
     <div class="map-canvas" bind:this={container} aria-label="Route map" aria-busy={loading && !failure}></div>
     {#if map}
         <PlaceMarks {map} {ready} {theme} url={config.places} kinds={placeKinds} highlight={highlightedKind} pinned={pinnedPlaces} still={!!drawing || !!onPick} onOpen={openMark} />
@@ -1031,6 +1031,8 @@
 <style>
     /* No stacking context of its own, so a callout of the map can stand over the notes of the planner. */
     .map-frame { position: relative; min-height: 240px; height: 100%; background: var(--parchment); }
+    /* The callout follows a dragged pin and can come under the pointer: the release must reach the map to end the drag. */
+    .map-frame.dragging-pin :global(.map-callout .maplibregl-popup-content) { pointer-events: none; }
     .map-canvas { user-select: none; -webkit-user-select: none; width: 100%; height: 100%; min-height: 240px; }
     .popup-storage { display: none; }
     .overlay-status { position: absolute; left: 12px; max-width: calc(100% - 80px); padding: 6px 10px; border: 1.5px solid var(--ink); border-radius: var(--radius-frame); color: var(--ink); background: var(--panel); font-size: 13px; }
