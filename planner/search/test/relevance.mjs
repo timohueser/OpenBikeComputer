@@ -38,8 +38,8 @@ export function score(c, answer, candidates, parsed, anchor) {
     misleading, empty, stage, candidate, rank:rank || null};
 }
 
-function outcome({type, results=[], area, notice, note}) {
-  return {type, area, notice:notice || undefined, note:note || undefined, count:results.length,
+function outcome({type, results=[], area, notice, note, changes}) {
+  return {type, area, changes, notice:notice || undefined, note:note || undefined, count:results.length,
     first:results.slice(0,5).map(({source,kind,precision,name,lon,lat,position}) =>
       ({source,kind,precision,name,lon,lat,along:position?.along}))};
 }
