@@ -14,7 +14,9 @@ folder: `obc data publish prod` publishes it.
 SSH and print each missing step with its command: the user `obc-data`, `/opt/obc-data`, Rust,
 uv and the uv Python of [`.python-version`](../../.python-version) of that user, `build-essential`,
 Node of [`data/planner-runtime.toml`](../../data/planner-runtime.toml), the unit, and after the
-first deploy the Caddy route. The site block imports `/etc/caddy/planner/*.caddy`.
+first deploy the Caddy route. The site block imports `/etc/caddy/planner/*.caddy`. Caddy comes from
+Debian's backports, 2.7 or later: an older Caddy keeps the old certificate for HTTP/3 after a
+reload, and once it expires, Firefox and other HTTP/3 clients cannot reach the API.
 
 The machine that deploys logs in as root with an SSH key, without a prompt. `obc data deploy` shows
 the line of its public key to add on the VPS, and the fingerprint of the host key to compare with
@@ -93,8 +95,8 @@ attack.
 
 Turn it on in this order:
 
-1. Caddy takes the client address from Cloudflare; `caddy version` must say 2.7 or later. Add the
-   `servers` lines to the one global options block at the top of `/etc/caddy/Caddyfile`, with the
+1. Caddy takes the client address from Cloudflare. Add the `servers` lines to the one global
+   options block at the top of `/etc/caddy/Caddyfile`, with the
    IPv4 and IPv6 ranges of <https://www.cloudflare.com/ips/>:
 
    ```caddyfile

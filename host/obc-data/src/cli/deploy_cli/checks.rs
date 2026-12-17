@@ -153,6 +153,7 @@ echo "node=$(node -p 'process.versions.node.split(".").slice(0, 2).join(".")' 2>
 command -v npm >/dev/null && echo npm
 systemctl is-enabled obc-data-serve >/dev/null 2>&1 && echo unit
 [ -f /etc/caddy/planner/obc-data-serve.caddy ] && echo caddy
+echo "caddy-version=$(caddy version 2>/dev/null | cut -d' ' -f1)"
 true"#;
 
 /// The options of every SSH check: no prompt, no host key that this machine does not know, and an
@@ -233,7 +234,26 @@ fn setup(said: &str, host: &str, (python, node): (&str, &str)) -> Vec<Check> {
     if let Some(caddy) = checks.last_mut() {
         caddy.blocks = false;
     }
+    checks.push(caddy_version(&has, host));
     checks
+}
+
+/// Caddy 2.7 or newer: an older Caddy keeps the certificate of its first config for HTTP/3 after a
+/// reload, so HTTP/3 clients such as Firefox fail once that certificate expires. The follower runs
+/// without it.
+fn caddy_version(has: &BTreeSet<&str>, host: &str) -> Check {
+    let name = "Caddy 2.7 or newer";
+    let said = has.iter().find_map(|line| line.strip_prefix("caddy-version=")).unwrap_or_default();
+    let version: Vec<u32> = said.trim_start_matches('v').split('.').map_while(|part| part.parse().ok()).collect();
+    if version.len() >= 2 && (version[0], version[1]) >= (2, 7) {
+        return Check::passed(name);
+    }
+    let problem = match said {
+        "" => "the VPS has no Caddy".to_string(),
+        _ => format!("the VPS runs Caddy {said}"),
+    };
+    let install = format!("ssh {host} 'apt-get install -y -t trixie-backports caddy'");
+    Check { blocks: false, ..Check::failed(name, problem, "Run on this machine:", vec![install]) }
 }
 
 /// The check of a login that `ssh` refused with `stderr`, and how to give this machine access.
@@ -433,6 +453,20 @@ mod tests {
         assert!(
             check.commands.is_empty() && check.action.is_none() && check.fix.unwrap().starts_with("Check the host")
         );
+    }
+
+    #[test]
+    fn a_caddy_before_2_7_fails_its_check_without_holding_back_the_deploy() {
+        let check = |said: &str| setup(said, "root@vps.test", ("3.12", "22.12")).pop().unwrap();
+        for old in ["caddy-version=2.6.2", "caddy-version=v2.6.4", "caddy-version=", "caddy-version=v1.0.4"] {
+            let check = check(old);
+            assert!(!check.ok() && !check.blocks, "{old}");
+            assert_eq!(check.commands, ["ssh root@vps.test 'apt-get install -y -t trixie-backports caddy'"]);
+        }
+        assert_eq!(check("caddy-version=").problem.as_deref(), Some("the VPS has no Caddy"));
+        for new in ["caddy-version=v2.7.0", "caddy-version=2.11.2", "caddy-version=v3.0.0-beta.1"] {
+            assert!(check(new).ok(), "{new}");
+        }
     }
 
     #[test]
