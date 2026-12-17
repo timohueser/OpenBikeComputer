@@ -150,10 +150,12 @@ test('short prefixes also match a word inside a nearby name', t=>{
 });
 
 test('a saturated three-character index still finds longer local word prefixes', t=>{
-  const common=Array.from({length:641},(_,i)=>['n'+(100+i),'Alpine '+i,'hotel',10,49,'',0]);
-  const {db,conn}=database([...common,['n900','Alpenhotel Berg','hotel',8,47,'',0]]);
+  const common=Array.from({length:641},(_,i)=>['n'+(100+i),'Alpine '+i,'hotel',10,49,'Luzern',0]);
+  const {db,conn}=database([...common,['n900','Alpenhotel Berg','hotel',8,47,'',0],
+    ['n901','Hotel Luzernerhof','hotel',10,49,'',0]]);
   t.after(()=>{db.close();conn.close();});
   assert.equal(search(db,{q:'Berg Alpenho',view:[7.95,46.95,8.05,47.05]}).results[0].source,'n900');
+  assert.equal(search(db,{q:'Luzerner',view:[7.95,46.95,8.05,47.05]}).results[0].source,'n901');
 });
 
 test('street abbreviations keep the full canonical match ahead of nearby prefixes', t=>{

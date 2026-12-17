@@ -12,12 +12,13 @@ const MAX_TERM = 80; // lexicon in index.py
 function expression(db,text) {
   const tokens = text.split(' ').slice(0,16);
   const last = [...tokens.at(-1)];
+  // A common locality in the context column must not saturate a name-only probe.
+  const scope = tokens.length===1 ? 'name : ' : '';
   const prefix = last.length===3 || last.length>3 && db.rows({
     sql:'SELECT rowid AS id FROM {c}.terms WHERE terms MATCH ?',
-    params:['"'+last.slice(0,3).join('')+'"*'],limit:POSTINGS+1,
+    params:[scope+'"'+last.slice(0,3).join('')+'"*'],limit:POSTINGS+1,
   }).length<=POSTINGS;
-  const match = (tokens.length===1 ? 'name : ' : '') +
-    tokens.map(t=>'"'+t+'"').join(' AND ') + (prefix ? '*' : '');
+  const match = scope + tokens.map(t=>'"'+t+'"').join(' AND ') + (prefix ? '*' : '');
   return {match,prefix};
 }
 
