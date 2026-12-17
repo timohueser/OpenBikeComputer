@@ -1,4 +1,4 @@
-import {norm,compact,streetNorm} from './text.mjs';
+import {norm,compact,spelling,hasSpelling,streetNorm} from './text.mjs';
 import {retrieval,corrections} from './retrieval.mjs';
 import vocabulary from '../query/lexicon/kinds.json' with {type:'json'};
 export {norm} from './text.mjs';
@@ -80,7 +80,7 @@ export function routePositions(route, ds) {
   };
 }
 
-function score(p,q,focus,fuzzy=false) {
+function score(p,q,focus,fuzzy=false,preferred) {
   const normalize=p.kind==='street'?streetNorm:norm;
   const ns=[p.name,...p.aliases.split(';')].filter(Boolean).map(normalize);
   const text=normalize(q),tokens=text.split(' '), key=compact(text);
@@ -97,6 +97,8 @@ function score(p,q,focus,fuzzy=false) {
     if(remainder&&context.some(c=>compact(c).startsWith(remainder)))match=Math.max(match,98);
   }
   if(['city','town','village'].includes(p.kind)&&ns.some(n=>n.startsWith(text+' ')))match=Math.max(match,98);
+  // A folded alternative counts as a word match when the typed spelling is itself mapped.
+  if(match===100 && preferred && !hasSpelling(p,preferred))match=74;
   if (fuzzy) match-=8*fuzzy;
   const km=distance([p.lon,p.lat],focus);
   const proximity=12/(1+km/20), importance=PROMINENT.includes(p.kind)?Math.min(1,Math.max(0,p.importance))*8:0;
@@ -109,6 +111,7 @@ function score(p,q,focus,fuzzy=false) {
 function named(db,q,view) {
   const candidates = retrieval(db,view);
   const [x,y]=centre(view), scale=Math.cos(y*Math.PI/180);
+  let preferred;
   function lookup(text,correction) {
     const limit=correction?64:400;
     const groups=candidates(text,correction?.term,limit);
@@ -117,7 +120,8 @@ function named(db,q,view) {
         WHERE p.id IN (SELECT value FROM json_each(?))`,
       params:[x,x,scale*scale,y,y,JSON.stringify(ids)],order:['-_score','source'],limit,
     })));
-    return places.map(p=>score(p,text,[x,y],correction?.edits));
+    if(text===q && places.some(p=>hasSpelling(p,q)))preferred=q;
+    return places.map(p=>score(p,text,[x,y],correction?.edits,preferred));
   }
   const results=lookup(q);
   if(/[aou]e/i.test(q)) {
@@ -146,7 +150,7 @@ export function distinct(results) {
     if(p.landmark_id)landmarks.add(p.landmark_id);
     seen.add(p.source);
     if(p.kind==='summit' && p.content)return true;
-    const key=compact(p.kind==='street'?streetNorm(p.name):p.name)+'|'+p.kind, others=nearby.get(key)||[];
+    const key=spelling(p.name,p.kind)+'|'+p.kind, others=nearby.get(key)||[];
     // One street can have separate address groups across postcodes and municipal borders.
     const radius=p.kind==='street'?1:.02;
     if(others.some(o=>distance([o.lon,o.lat],[p.lon,p.lat])<radius))return false;

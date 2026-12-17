@@ -164,3 +164,27 @@ test('street abbreviations keep the full canonical match ahead of nearby prefixe
   t.after(()=>{db.close();conn.close();});
   assert.equal(search(db,{q:'Bergstr',view:[7.95,46.95,8.05,47.05]}).results[0].source,'s900');
 });
+
+test('a mapped spelling beats a closer keyboard alternative in either direction',t=>{
+  for(const [a,b] of [['Bodo','Bodø'],['Müller','Mueller'],['Cafe','Café']]) {
+    const {db,conn}=database([['n100',a,'village',8,48,'',0],['n101',b,'city',11,49,'',1]]);
+    t.after(()=>{db.close();conn.close();});
+    assert.equal(search(db,{q:a,view:[10,48,12,50],limit:1}).results[0]?.source,'n100',a);
+    assert.equal(search(db,{q:b,view,limit:1}).results[0]?.source,'n101',b);
+  }
+});
+
+test('a full shortlist of folded matches keeps a place for the typed spelling',t=>{
+  for(const size of [450,640]) {
+    const nearby=Array.from({length:size},(_,i)=>['n'+(100+i),'Bodø','hotel',8,47,'',0]);
+    const {db,conn}=database([...nearby,['n900','Bodo','hotel',11,49,'',0]]);
+    t.after(()=>{db.close();conn.close();});
+    assert.equal(search(db,{q:'Bodo',view:[7.95,46.95,8.05,47.05],limit:1}).results[0]?.source,'n900');
+  }
+});
+
+test('a short accented prefix still finds distant keyboard spellings',t=>{
+  const {db,conn}=database([['n100','Mueller','hotel',11,49,'',0]]);
+  t.after(()=>{db.close();conn.close();});
+  for(const q of ['Mü','Mu'])assert.ok(search(db,{q,view}).results.some(p=>p.source==='n100'),q);
+});

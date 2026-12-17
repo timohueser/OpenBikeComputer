@@ -3,8 +3,16 @@ export const SCHEMA = 7;
 
 const overlaps = (a, b) => !a || !b || a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
 const typeOrder = value => value === null || value === undefined ? 0 : typeof value === 'number' ? 1 : 2;
-// SQLite order: NULL, numbers, text. UTF-16 code-unit order equals BINARY order below U+E000.
-const compare = (a, b) => typeOrder(a) - typeOrder(b) || (a < b ? -1 : a > b ? 1 : 0);
+// SQLite BINARY on UTF-8 orders text by scalar value, including across cell boundaries.
+export function compare(a,b) {
+  if (a===b) return 0;
+  if (typeof a!=='string' || typeof b!=='string') return typeOrder(a)-typeOrder(b) || (a<b?-1:1);
+  for (let i=0; i<Math.min(a.length,b.length); i++) {
+    const difference = a.codePointAt(i)-b.codePointAt(i);
+    if (difference) return difference;
+  }
+  return a.length-b.length;
+}
 
 /**
  * Search cells keep their own indexes. `groups()` lists the attached cell schemas of each

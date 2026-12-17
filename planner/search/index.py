@@ -8,10 +8,26 @@ ROOT = Path(__file__).parent
 ADDRESS_TERMS = json.loads((ROOT / 'web/address-terms.json').read_text())
 
 
+def exact(s):
+    s = unicodedata.normalize('NFC', s.lower())
+    if s.isascii():
+        return re.sub(r'[\W_]+', ' ', s).strip()
+    return ' '.join(''.join(c if unicodedata.category(c)[0] in 'LNM' else ' ' for c in s).split())
+
+
+LATIN = str.maketrans({'ß': 'ss', 'ø': 'o', 'ł': 'l', 'æ': 'ae', 'đ': 'd', 'œ': 'oe'})
+
+
+def fold(key):
+    if key.isascii():
+        return key
+    # Only Latin keyboard alternatives. Marks can be vowels or change a consonant.
+    s = unicodedata.normalize('NFD', key.translate(LATIN))
+    return unicodedata.normalize('NFC', re.sub(r'([a-z])[\u0300-\u036f]+', r'\1', s))
+
+
 def norm(s):
-    s = s.lower().replace('ß', 'ss')
-    s = ''.join(c for c in unicodedata.normalize('NFKD', s) if not unicodedata.combining(c))
-    return re.sub(r'[\W_]+', ' ', s).strip()
+    return fold(exact(s))
 
 
 def dictionary(rows):
@@ -28,9 +44,9 @@ SUFFIXES = sorted(((k, v) for k, v in dictionary(ADDRESS_TERMS['suffixes']).item
                    if len(k) >= 2 and v), key=lambda pair: -len(pair[0]))
 
 
-def street_norm(s):
+def street_norm(text):
     out = []
-    for word in norm(s).split():
+    for word in text.split():
         if WORDS.get(word):
             out.append(WORDS[word])
             continue
@@ -43,12 +59,12 @@ def street_norm(s):
 
 
 def index_search(db):
-    db.executescript('''
+    db.executescript("""
       CREATE TABLE names(term TEXT,place_id INTEGER,PRIMARY KEY(term,place_id)) WITHOUT ROWID;
       CREATE TABLE compact_names(term TEXT,place_id INTEGER,PRIMARY KEY(term,place_id)) WITHOUT ROWID;
       CREATE VIRTUAL TABLE terms USING fts5(name,context,content='',detail=column,
-        tokenize='unicode61 remove_diacritics 2',prefix='3');
-    ''')
+        tokenize='unicode61 remove_diacritics 2 categories ''L* N* M*''',prefix='3');
+    """)
     name_rows, compact_rows, text_rows = [], [], []
 
     def flush():
@@ -60,17 +76,20 @@ def index_search(db):
         text_rows.clear()
 
     for pid, name, aliases, kind, context in db.execute('SELECT id,name,aliases,kind,context FROM places'):
-        forms = set()
-        for s in [name, *aliases.split(';')]:
-            if not s:
-                continue
-            for variant in [s, s.lower().replace('ä', 'ae').replace('ö', 'oe').replace('ü', 'ue')]:
-                forms.add(norm(variant))
-                if kind == 'street':
-                    forms.add(street_norm(variant))
+        # A common keyboard spelling can exhaust the compact lookup. Keep a literal-only index.
+        mapped = {exact(s) for s in {name, *aliases.split(';')}}
+        mapped.discard('')
+        name_rows.extend((term, pid) for term in sorted(mapped))
+        forms = set(mapped)
+        for key in mapped:
+            forms.add(fold(key))
+            german = key.replace('ä', 'ae').replace('ö', 'oe').replace('ü', 'ue')
+            if german != key:
+                forms.add(fold(german))
+        if kind == 'street':
+            forms.update(street_norm(fold(term)) for term in list(forms))
         # In sorted order: the order of a set changes with the hash seed, and the pages with it.
         forms = sorted(forms)
-        name_rows.extend((term, pid) for term in forms)
         compact_rows.extend((term.replace(' ', ''), pid) for term in forms)
         text_rows.append((pid, ' '.join(forms), norm(context)))
         if len(text_rows) >= 10000:

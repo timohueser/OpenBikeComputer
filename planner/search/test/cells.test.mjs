@@ -95,3 +95,11 @@ test('common prefixes preserve exact, nearby and prominent places across partiti
     assert.deepEqual(sources(2,[7,44,7.01,44.01]),['n701','n700']);
   }
 });
+
+test('the cell merge takes the same spelling neighbours as SQLite across the BMP boundary',t=>{
+  const parts=['𠀀','﨑'].map(name=>database([['n100',name,'village',8,48,'',0]]));
+  const db=openCells(parts.map(p=>p.file));
+  t.after(()=>{db.close();for(const p of parts){p.db.close();p.conn.close();}});
+  const rows=db.rows({sql:'SELECT term FROM {c}.compact_names WHERE term>=?',params:['﨑'],order:['term'],limit:1});
+  assert.equal(rows[0].term,'﨑');
+});

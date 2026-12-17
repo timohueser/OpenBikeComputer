@@ -128,11 +128,24 @@ requests run here.
 
 ### Named retrieval
 
+The [writer](index.py) and [reader](web/text.mjs) keep a lowercase NFC key with letters,
+numbers and marks. Separate keys cover Latin keyboard spellings and German umlauts. A
+mapped spelling wins a collision. Results display the primary name even when an alias
+matched. Search indexes names in the supported languages everywhere, plus regional names
+where they are used. [records.py](records.py) selects these tags by the place's country,
+independently of the rider's language. [Shared examples](test/name-cases.mjs) cover both
+directions of multilingual lookup. There is no automatic
+transliteration or dictionary segmentation. FTS uses the Unicode 6.1 tokenizer with marks
+included in words. Spelling distance counts code points, so one visible character can
+cost several edits.
+
 [Search](web/engine.mjs) uses [one candidate selector](web/retrieval.mjs) on the server and
 phone. Probe one past a limit and discard incomplete posting lists. An arbitrary rowid sample
 can lose the closest place on a cell boundary. The 640 slots cover both the name and token
-lists for the Swiss sweep’s broad `Gross` case. Compact spans share another 640. An overflowing
-prefix still gets a full-name probe. For broad matches, narrow the R-tree view until the
+lists for the Swiss sweep’s broad `Gross` case. Compact spans share another 640. Probe both
+the typed and keyboard prefixes when they differ. An overflowing prefix still gets a full-name
+probe. If even the full compact spelling overflows, `names` holds just the mapped spellings
+with their word boundaries. For broad matches, narrow the R-tree view until the
 names fit (1,536 covers the cost fixture’s Swiss view) and seek geographic names on either
 side of the centre longitude. When FTS cannot expand the final prefix within budget,
 check local names too. When proximity could fill the page, exact names, geographic

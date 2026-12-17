@@ -8,12 +8,13 @@ use osmpbfreader::{OsmId, Tags};
 use rayon::prelude::*;
 use rstar::{Envelope, RTree, AABB};
 use std::collections::{BTreeMap, BTreeSet};
-use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 pub type Address = BTreeMap<String, String>;
 
 fn normalized(s: &str) -> String {
-    s.nfkd().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>().replace('ß', "ss")
+    // Keep distinct parent streets apart even when their names differ only by a vowel mark.
+    s.to_lowercase().nfc().filter(|&c| c.is_alphanumeric() || is_combining_mark(c)).collect()
 }
 
 fn fuzzy_area(p: Point, search: u8) -> AABB<[f64; 2]> {
@@ -811,6 +812,22 @@ mod tests {
         let street = index.address(3).0;
         assert_eq!(street["street"], "Main");
         assert_eq!(street["postcode"], "987-6543");
+    }
+
+    #[test]
+    fn a_nearer_street_with_a_different_voicing_mark_cannot_take_the_house() {
+        let input = input(vec![
+            feature(1, coordinates([[8., 48.], [8.01, 48.]]).into(), &[("highway", "residential"), ("name", "か")]),
+            feature(
+                2,
+                coordinates([[8., 48.001], [8.01, 48.001]]).into(),
+                &[("highway", "residential"), ("name", "が")],
+            ),
+            feature(3, Point::new(8.005, 48.).into(), &[("addr:street", "か\u{3099}"), ("addr:housenumber", "2")]),
+        ]);
+        let policy = super::super::policy::Policy::test_policy();
+        let index = Index::new(&input, &["jp"; 3], &policy);
+        assert_eq!(index.parent(2, index.tags(2)), Some(1));
     }
 
     #[test]
