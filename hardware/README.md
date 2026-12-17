@@ -59,7 +59,6 @@ python3 hardware/bom.py --schematics   # also one PDF per board with all sheets
 python3 hardware/bom.py --order 3      # prepare local supplier lists for three devices
 python3 -m unittest tools.tests.test_hardware_bom
 python3 -m unittest tools.tests.test_enclosure_export   # the manifest of enclosure/export/ against its files
-python3 docs/build_docs.py --hardware --check-links   # the site page, as published
 ```
 
 `bom.py` uses the Python standard library and KiCad 10's `kicad-cli` from PATH, the macOS
@@ -67,9 +66,7 @@ application or Flatpak. `--kicad-cli PATH` and `--output PATH` override the defa
 `kicad-cli`, so they run without KiCad. No `obc` task covers hardware, and no CI job runs ERC
 or DRC: run them by hand from the main board README.
 
-The site publishes the report, the CSV files and the schematic PDFs from `develop`. A change
-under `hardware/` starts the site build, which installs KiCad and sets `OBC_BUILD_HARDWARE=1`.
-See [docs/README.md](../docs/README.md#run-and-test) for the preview.
+The exports stay local: the site publishes no BOM or schematics.
 
 ## Simulate the antennas
 
