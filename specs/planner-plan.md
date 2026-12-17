@@ -41,11 +41,11 @@ The web planner requires `points`, `routeOrder` and `days`. The companion app al
 | `startDate` | Optional valid calendar date in `YYYY-MM-DD` form |
 | `loop` | Optional `true`; the start also ends the route |
 | `splits` | Optional object from night numbers to progress from 0 to 1 |
-| `stay` | Optional stay array: the kinds of place that the suggested nights look for. Without it, all five kinds apply. |
+| `stay` | Optional stay array: the kinds of place that the suggested nights look for. Without it, all four kinds apply. |
 | `nightStay` | Optional object from night numbers to stay arrays: the kinds of place for that night only, instead of `stay` |
 
-A stay array has at least one of `camp`, `hut`, `hostel`, `hotel` and `shelter`, each at most one
-time.
+A stay array holds one or more strings, each at most one time: the kinds `camp`, `hut`, `hostel` and `hotel`.
+A reader ignores a kind it does not know; with no known kind left, all four kinds apply.
 
 A night number N, from 1 to `days - 1`, is the end of riding day N in `night-N`, `splits` and
 `nightStay`.

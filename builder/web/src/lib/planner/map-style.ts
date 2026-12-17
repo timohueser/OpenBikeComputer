@@ -104,8 +104,8 @@ function cliffAndFerryLayers(dark: boolean): LayerSpecification[] {
     ];
 }
 
-/** Cable cars, which the theme does not draw: a thin line with a tick at each step, over the roads and bridges they
- * hang above. The basemap build keeps only `aerialway=cable_car`, so gondolas and chair lifts are not in the tiles. */
+/** The lifts that riders take, which the theme does not draw: a thin line with a tick at each step, over the roads and
+ * bridges they hang above. The basemap build keeps cable cars, gondolas, mixed lifts and chairlifts (`tools/basemap_tool.py`). */
 function cableCarLayers(dark: boolean): LayerSpecification[] {
     const color = dark ? "#b5afa3" : "#5b5750";
     const filter: ExpressionSpecification = ["==", ["get", "kind"], "aerialway"];

@@ -5,13 +5,13 @@
     import { dayColor } from '../../lib/planner/day-colors';
     import { allStay, duration, planView, provisionalDays, type Day, type Trip } from '../../lib/planner/editor';
     import type { NightChoices, NightPreview } from '../../lib/planner/night-stops.svelte';
-    import { placeCategories } from '../../lib/planner/poi-kinds';
+    import { categoryLabel } from '../../lib/planner/poi-kinds';
     import type { RoutingLine } from '../../lib/planner/routing';
-    import { kindLabel, sleepIcon, stayIcon, stayKind } from '../../lib/planner/search/presentation';
+    import { kindLabel, sleepIcon, stayIcon } from '../../lib/planner/search/presentation';
     import { daysAround, evenStop, proposal, stayNouns, stopCounts, suitable, type Stop, type StopPlace } from '../../lib/planner/stops';
     import { clock, distanceIn } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
-    import { speed, still, unfold } from '../../lib/ui/motion';
+    import { speed, still } from '../../lib/ui/motion';
 
     let { trip, line, day, theme, nights, hoveredId = null, onHover, onEnd }: {
         trip: Trip;
@@ -53,26 +53,23 @@
     const counts = (places: StopPlace[]) => icons.map(icon => ({ icon, count: places.filter(p => sleepIcon(p.place.placeKind) === icon).length }))
         .filter(({ count }) => count);
 
-    const kindOf = (p: StopPlace) => p.place.placeKind ? kindLabel(p.place.placeKind) : placeCategories[p.place.category].label.toLowerCase();
+    const kindOf = (p: StopPlace) => p.place.placeKind ? kindLabel(p.place.placeKind) : categoryLabel(p.place.category).toLowerCase();
     // Search names an unnamed place after its kind.
     const named = (p: StopPlace) => p.place.label.toLowerCase() !== kindOf(p);
     const nameOf = (p: StopPlace) => named(p) ? p.place.label : `Unnamed ${kindOf(p)}`;
     const about = (p: StopPlace, where: string | false) => [named(p) && kindOf(p), where].filter(Boolean).join(' · ');
     const near = ({ stop, lone }: Row) => about(lone!, stop.name !== lone!.place.label && `near ${stop.name}`);
     const away = (p: StopPlace) => about(p, p.off < .15 ? 'on the route' : `${distanceIn(p.off * 1000).toFixed(1)} ${settings.units} off the route`);
-    const isShelter = (p: StopPlace) => stayKind(p.place.placeKind) === 'shelter';
     const length = (km: number) => distanceIn(km * 1000).toFixed(1);
 
     const id = $props.id();
     // The selected place of the open stop; no place selects its town.
     let picked = $state<string | null>(null);
-    let sheltersOpen = $state(false);
     const open = $derived(rows.find(row => row.stop.id === nights.stopId));
-    // The list or the map opens a stop: it opens with its town selected and its shelters folded.
+    // The list or the map opens a stop: it opens with its town selected.
     $effect.pre(() => {
         void nights.stopId;
         picked = null;
-        sheltersOpen = false;
     });
     const selected = $derived(open && (open.lone ?? open.places.find(p => p.place.id === picked)));
     // A place of the open stop picked on the map selects it here too; a closed callout keeps the selection.
@@ -80,9 +77,6 @@
         const shown = nights.shownId;
         if (shown && open?.places.some(p => p.place.id === shown)) picked = shown;
     });
-    const shelters = $derived(open?.places.filter(isShelter) ?? []);
-    // Shelters fold into one row beside other places.
-    const folded = $derived(shelters.length > 1 && shelters.length < (open?.places.length ?? 0));
 
     // The stop of the day end of the trip: the suggestion, or the stop that holds the place or the town that the rider set.
     const current = $derived.by(() => {
@@ -168,14 +162,7 @@
                                     <button type="button" class="close obc-key obc-small obc-quiet obc-square" aria-label={`Close ${title}`} onclick={() => close(row)}><Icon name="up" size={16} /></button>
                                 </div>
                                 {#if !lone}
-                                    {#each folded ? row.places.filter(p => !isShelter(p)) : row.places as p (p.place.id)}{@render option(p)}{/each}
-                                    {#if folded}
-                                        {@const shown = sheltersOpen || (!!selected && isShelter(selected))}
-                                        <button type="button" class="row place fold" aria-expanded={shown} onclick={() => sheltersOpen = !shown}>
-                                            <Icon name={stayIcon('shelter')} size={16} /><span class="text">{shelters.length} shelters</span><Icon name={shown ? 'up' : 'chevron'} size={14} />
-                                        </button>
-                                        {#if shown}<div transition:unfold>{#each shelters as p (p.place.id)}{@render option(p)}{/each}</div>{/if}
-                                    {/if}
+                                    {#each row.places as p (p.place.id)}{@render option(p)}{/each}
                                 {/if}
                                 <div class="foot">
                                     <button type="button" class="confirm obc-key obc-amber" onclick={() => selected ? nights.stay(night, selected.place) : nights.endHere(night, stop)}>
@@ -369,8 +356,6 @@
     /* The place under the pointer, here or on the map: lighter than the selected one. */
     .place.lit:not(.at) { background: color-mix(in srgb, var(--tan-1) 50%, transparent); }
     .place.at { box-shadow: inset 3px 0 var(--day); }
-    .fold { color: var(--ink-soft); font: 600 14px var(--sans); }
-    .fold > :global(svg:last-child) { color: var(--ink-faint); }
     /* Sticky inside the scrolling side panel, so the one way to confirm stays in view, over the rows that scroll under it. */
     .foot {
         position: sticky;

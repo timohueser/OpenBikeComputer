@@ -2,7 +2,7 @@
      is chosen, or one fact of the route, with "At least" for a fact that has a size. An action is on a place, so with one
      the facts do not show. A press on the chosen row removes it. -->
 <script lang="ts">
-    import { placeCategories } from '../../lib/planner/poi-kinds';
+    import { placeIcon } from '../../lib/planner/poi-kinds';
     import { category, contract } from '../../lib/planner/search/presentation';
     import { ACTS, factIcon, factWord, kindsUnder, kindWord, topKind, type Act, type Find } from '../../lib/planner/search/slots';
     import Segmented from '../../lib/ui/Segmented.svelte';
@@ -37,7 +37,7 @@
         {#each PLACES as one (one)}
             {@const on = !!kind && topKind(kind) === one}
             {@const under = kindsUnder(one)}
-            <QueryChoice label={kindWord(one)} path={placeCategories[category(one)].icon} {on} onclick={() => onchange(on ? undefined : { kind: one })}>
+            <QueryChoice label={kindWord(one)} path={placeIcon(category(one))} {on} onclick={() => onchange(on ? undefined : { kind: one })}>
                 {#if under.length}
                     <Segmented label="Which {kindWord(one).toLowerCase()}" wrap value={kind ?? one} onChange={sub => onchange({ kind: sub })}
                         options={[{ value: one, label: 'Any' }, ...under.map(sub => ({ value: sub, label: kindWord(sub) }))]} />

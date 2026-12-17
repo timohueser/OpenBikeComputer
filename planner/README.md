@@ -70,8 +70,10 @@ Cloudflare can stand in front of the planner server: [the shield](../tools/vps/R
 - The one-way, cycleway and barrier rules live in `obc_places::routing::access`
   (`host/obc-places/src/routing/access.rs`). The device map graph reads them too, so a change
   there changes device routes and the OBCM maps.
-- The category in `search/place-kinds.json` is presentation only. The search and place-tile
-  builds read only the union of its kinds, so a category can be split without a data release.
+- `search/place-kinds.json` is the one list of place categories: the map, search groups
+  (`search/query/schema.py`), night stops and the iPhone app read it. `obc_places::kind`
+  (`host/obc-places/src/kind.rs`) gives each OSM place its kind. The search and place-tile builds read
+  only the union of the kinds, so a category can be split without a data release; a new kind needs one.
 - Content that a client reads and no service reads changes with the `revision` of its layer
   (`host/obc-data-steps/src/planner/`), not its format, so the services start the old and the new
   release alike. The web deploy and the data publish must then land together.

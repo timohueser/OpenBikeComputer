@@ -19,7 +19,7 @@ ZOOM = 11
 
 def rider_kinds():
     """The rider-place kinds included in the archive."""
-    return {kind for kinds in json.loads(KINDS.read_text()).values() for kind in kinds}
+    return {kind for category in json.loads(KINDS.read_text())["categories"].values() for kind in category["kinds"]}
 
 
 def tile(places):

@@ -28,7 +28,7 @@ test('a mark opens the popup of its place, or a list of its places, under the pi
   expect(tiles).toEqual([['/places/9-268-176.pmtiles', true], ['/places/9-268-176.pmtiles', false]]);
 
   // The keyboard reaches the marks inside the map, north to south and west to east, and not the café in the margin.
-  const restaurants = marks.getByRole('button', { name: '2 places, Eating' });
+  const restaurants = marks.getByRole('button', { name: '2 places, Cafés & restaurants' });
   const tap = marks.getByRole('button', { name: 'Square tap, Water tap' });
   await page.locator('.maplibregl-canvas').focus();
   await page.keyboard.press('Tab');
@@ -92,16 +92,16 @@ test('a mark opens the popup of its place, or a list of its places, under the pi
   // The control of the kinds chooses the marks of the map.
   await page.getByRole('button', { name: 'Kinds of places' }).click();
   const kinds = page.getByRole('dialog', { name: 'Kinds of places' });
-  await kinds.getByRole('checkbox', { name: 'Eating' }).uncheck();
+  await kinds.getByRole('checkbox', { name: 'Cafés & restaurants' }).uncheck();
   await expect(bistro).toHaveCount(0);
-  await kinds.getByRole('checkbox', { name: 'Eating' }).check();
+  await kinds.getByRole('checkbox', { name: 'Cafés & restaurants' }).check();
   await expect(bistro).toBeVisible();
   await expect(marks.locator('.disc')).toHaveCount(0);
   const water = kinds.getByRole('button', { name: 'Highlight Water' });
   await water.hover();
   await expect(fountain).toHaveClass(/disc/);
   await expect(water).toHaveAttribute('aria-pressed', 'false');
-  await kinds.getByRole('checkbox', { name: 'Eating' }).hover();
+  await kinds.getByRole('checkbox', { name: 'Cafés & restaurants' }).hover();
   await expect(marks.locator('.disc')).toHaveCount(0);
   await water.click();
   await expect(marks.locator('.disc')).not.toHaveCount(0);

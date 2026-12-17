@@ -14,3 +14,6 @@ obc-render = { workspace = true }
 unicode-normalization = { workspace = true }
 obc-map-core = { workspace = true }
 obc-elevation = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

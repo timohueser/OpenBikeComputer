@@ -219,10 +219,10 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
   await expect(page.locator('menu')).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 1100 });
 
-  // With Food, each place is a dot on the map. The pointer on a place in the row turns its dot into a disc; on a group,
+  // With cafés and restaurants, each place is a dot on the map. The pointer on a place in the row turns its dot into a disc; on a group,
   // each dot of the group.
   await page.getByRole('button', { name: 'Places', exact: true }).click();
-  await page.getByRole('button', { name: 'Food', exact: true }).click();
+  await page.getByRole('button', { name: 'Café or restaurant', exact: true }).click();
   await lanes.locator('.places').scrollIntoViewIfNeeded();
   const places = lanes.locator('.place > button'), discs = page.locator('.route-map .route-disc');
   const popup = page.locator('.route-map .map-callout');
@@ -358,7 +358,7 @@ test('the rows of a route of two days: a day, the pointer, a part, a climb, the 
   await page.goto('/planner.html#/route/two');
   await expect(page.getByRole('button', { name: 'Show the map large' })).toBeVisible();
   await page.getByRole('button', { name: 'Places', exact: true }).click();
-  await page.getByRole('button', { name: 'Food', exact: true }).click();
+  await page.getByRole('button', { name: 'Café or restaurant', exact: true }).click();
   await lanes.locator('.places').scrollIntoViewIfNeeded();
   await places.last().click();
   await lanes.locator('.list button').first().click();

@@ -43,7 +43,7 @@
     import { router } from '../../lib/router.svelte';
     import { ROUTES } from '../../lib/routes';
     import {
-        dayStage, joinDays, splitDay, addClickedPoint, addPointNear, allStay, closeLoop, releaseNight, multiDay, hasEndpoints as endpointsChosen,
+        dayStage, joinDays, splitDay, addClickedPoint, addPointNear, knownStay, closeLoop, releaseNight, multiDay, hasEndpoints as endpointsChosen,
         insertPoint, maxRidingDays, partDays, nightOrderConflicts, dragPointOut,
         orderedRoutePoints, pinNight, pinNights, planView, daySegments, reorderPoint, replacePoint, startLoopHere,
         setDrawnLeg, setLegMode, setSplit, setEndpoint, removeRoutePoint, endpointLabel,
@@ -397,7 +397,7 @@
         kinds: night => nightKinds(trip, night),
         setKinds: (night, kinds) => {
             if (calloutKind === 'stay') clearSelection();
-            const { [night]: _, ...others } = trip.nightStay ?? {}, stay = trip.stay ?? allStay;
+            const { [night]: _, ...others } = trip.nightStay ?? {}, stay = knownStay(trip.stay);
             const same = !kinds || (kinds.length === stay.length && kinds.every(kind => stay.includes(kind)));
             commit({ ...trip, nightStay: same ? others : { ...others, [night]: kinds } });
         },

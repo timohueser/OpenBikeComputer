@@ -211,16 +211,16 @@ describe('planner day views', () => {
         expect(confirm().textContent?.trim()).toBe('End day in Bern');
     });
 
-    it('opens a place on its own with that place selected, folds the shelters of a town, and marks the stop of a set night', async () => {
+    it('opens a place on its own with that place selected, lists the places of a town, and marks the stop of a set night', async () => {
         const props = itineraryProps(null), total = props.days.at(-1)!.to * planView(props.trip, props.line).total;
-        const huts = (name: string, km: number) => [1, 2, 3].map(n => sleep(name, `${name} shelter ${n}`, 'shelter', km + n / 10));
+        const huts = (name: string, km: number) => [1, 2, 3].map(n => sleep(name, `${name} hut ${n}`, 'hut', km + n / 10));
         const laufen = town('Laufen', total * .2), bern = town('Bern', total * .45, ...huts('Bern', total * .45));
         const olten = { ...town('Olten', total * .3), sleep: huts('Olten', total * .3) };
         const stay = vi.fn();
         const nights: NightChoices = $state(nightChoices({ choosing: 1, found: () => ({ state: 'ready', stops: [laufen, olten, bern] }), window: () => [0, total * .6],
             open: id => { nights.stopId = id; }, stay }));
         props.nights = nights;
-        props.days = props.days.map(day => day.number === 1 ? { ...day, pinned: { id: 'night-1', kind: 'night', night: 1, coordinate: [7.6, 47.2], label: 'Bern shelter 2', placeId: 'Bern-Bern shelter 2' } } : day);
+        props.days = props.days.map(day => day.number === 1 ? { ...day, pinned: { id: 'night-1', kind: 'night', night: 1, coordinate: [7.6, 47.2], label: 'Bern hut 2', placeId: 'Bern-Bern hut 2' } } : day);
         mounted.push(mount(Itinerary, { target: document.body, props }));
         await settle();
         const shown = () => [...seam().querySelectorAll('label.place strong')].map(name => name.textContent);
@@ -233,15 +233,10 @@ describe('planner day views', () => {
         confirm().click();
         expect(stay).toHaveBeenCalledWith(1, laufen.sleep[0].place);
 
-        // A stop of shelters only lists them; beside other places they fold into one row.
         stopRows()[0].click(); await settle();
-        expect(shown()).toEqual(['Olten shelter 1', 'Olten shelter 2', 'Olten shelter 3']);
+        expect(shown()).toEqual(['Olten hut 1', 'Olten hut 2', 'Olten hut 3']);
         stopRows()[1].click(); await settle();
-        expect(shown()).toEqual(['Bern camping']);
-        const fold = button('3 shelters');
-        expect(fold.getAttribute('aria-expanded')).toBe('false');
-        fold.click(); await settle();
-        expect([fold.getAttribute('aria-expanded'), shown()]).toEqual(['true', ['Bern camping', 'Bern shelter 1', 'Bern shelter 2', 'Bern shelter 3']]);
+        expect(shown()).toEqual(['Bern camping', 'Bern hut 1', 'Bern hut 2', 'Bern hut 3']);
     });
 
     it('keeps the scroll position of the day list under an open night, but not of an open day', async () => {

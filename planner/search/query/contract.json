@@ -18,10 +18,10 @@
    "category": "water",
    "data": [
     "drinking_water",
+    "water_tap",
     "water_point",
-    "fountain",
     "spring",
-    "water_tap"
+    "fountain"
    ]
   },
   "drinking_water": {
@@ -58,8 +58,6 @@
    "category": "hotel",
    "data": [
     "campsite",
-    "shelter",
-    "chalet",
     "hotel",
     "hostel",
     "guest_house",
@@ -75,7 +73,7 @@
    ]
   },
   "shelter": {
-   "parent": "sleep",
+   "parent": null,
    "category": "shelter",
    "data": [
     "shelter"
@@ -85,7 +83,6 @@
    "parent": "sleep",
    "category": "hotel",
    "data": [
-    "chalet",
     "hotel",
     "hostel",
     "guest_house",
@@ -134,8 +131,9 @@
    "data": [
     "supermarket",
     "convenience",
-    "bakery",
+    "greengrocer",
     "butcher",
+    "deli",
     "marketplace",
     "fuel"
    ]
@@ -152,13 +150,6 @@
    "category": "shop",
    "data": [
     "convenience"
-   ]
-  },
-  "bakery": {
-   "parent": "resupply",
-   "category": "shop",
-   "data": [
-    "bakery"
    ]
   },
   "butcher": {
@@ -186,12 +177,14 @@
    "parent": null,
    "category": "food",
    "data": [
-    "cafe",
     "restaurant",
+    "cafe",
     "fast_food",
-    "bar",
     "pub",
-    "ice_cream"
+    "biergarten",
+    "ice_cream",
+    "bakery",
+    "pastry"
    ]
   },
   "cafe": {
@@ -215,12 +208,11 @@
     "fast_food"
    ]
   },
-  "bar": {
+  "bakery": {
    "parent": "food",
    "category": "food",
    "data": [
-    "bar",
-    "pub"
+    "bakery"
    ]
   },
   "ice_cream": {
@@ -228,6 +220,14 @@
    "category": "food",
    "data": [
     "ice_cream"
+   ]
+  },
+  "bar": {
+   "parent": null,
+   "category": null,
+   "data": [
+    "bar",
+    "pub"
    ]
   },
   "pharmacy": {
@@ -239,7 +239,7 @@
   },
   "medical": {
    "parent": null,
-   "category": "pharmacy",
+   "category": null,
    "data": [
     "hospital",
     "doctor",
@@ -248,14 +248,14 @@
   },
   "hospital": {
    "parent": "medical",
-   "category": "pharmacy",
+   "category": null,
    "data": [
     "hospital"
    ]
   },
   "doctor": {
    "parent": "medical",
-   "category": "pharmacy",
+   "category": null,
    "data": [
     "doctor",
     "clinic"
@@ -266,8 +266,7 @@
    "category": "bike",
    "data": [
     "bike_shop",
-    "repair_station",
-    "charging"
+    "repair_station"
    ]
   },
   "bike_shop": {
@@ -285,8 +284,8 @@
    ]
   },
   "charging": {
-   "parent": "bike",
-   "category": "bike",
+   "parent": null,
+   "category": null,
    "data": [
     "charging"
    ]
@@ -295,7 +294,8 @@
    "parent": null,
    "category": "toilets",
    "data": [
-    "toilets"
+    "toilets",
+    "shower"
    ]
   },
   "shower": {
@@ -307,7 +307,7 @@
   },
   "laundry": {
    "parent": null,
-   "category": "toilets",
+   "category": null,
    "data": [
     "laundry"
    ]
@@ -324,7 +324,6 @@
    "category": "station",
    "data": [
     "train_station",
-    "bus_stop",
     "ferry"
    ]
   },
@@ -336,8 +335,8 @@
    ]
   },
   "bus_stop": {
-   "parent": "transport",
-   "category": "station",
+   "parent": null,
+   "category": null,
    "data": [
     "bus_stop"
    ]
@@ -447,7 +446,7 @@
   },
   "pass": {
    "parent": "sight",
-   "category": "peak",
+   "category": "pass",
    "data": [
     "pass"
    ]
@@ -492,7 +491,6 @@
   "water_tap": "water_tap",
   "campsite": "campsite",
   "shelter": "shelter",
-  "chalet": "lodging",
   "hotel": "hotel",
   "hostel": "hostel",
   "guest_house": "guest_house",
@@ -500,16 +498,16 @@
   "hut": "hut",
   "supermarket": "supermarket",
   "convenience": "convenience",
-  "bakery": "bakery",
   "butcher": "butcher",
   "marketplace": "marketplace",
   "fuel": "fuel",
   "cafe": "cafe",
   "restaurant": "restaurant",
   "fast_food": "fast_food",
+  "bakery": "bakery",
+  "ice_cream": "ice_cream",
   "bar": "bar",
   "pub": "bar",
-  "ice_cream": "ice_cream",
   "pharmacy": "pharmacy",
   "hospital": "hospital",
   "doctor": "doctor",
@@ -541,7 +539,11 @@
   "city": "town",
   "town": "town",
   "village": "town",
-  "hamlet": "town"
+  "hamlet": "town",
+  "greengrocer": "resupply",
+  "deli": "resupply",
+  "biergarten": "food",
+  "pastry": "food"
  },
  "categories": {
   "water": [
@@ -563,16 +565,14 @@
    "food"
   ],
   "pharmacy": [
-   "pharmacy",
-   "medical"
+   "pharmacy"
   ],
   "bike": [
    "bike"
   ],
   "toilets": [
    "toilets",
-   "shower",
-   "laundry"
+   "shower"
   ],
   "station": [
    "transport"
@@ -580,8 +580,10 @@
   "viewpoint": [
    "viewpoint"
   ],
+  "pass": [
+   "pass"
+  ],
   "peak": [
-   "pass",
    "summit"
   ]
  },

@@ -97,7 +97,8 @@ On a device, accept the Local Network alert (Settings › Privacy & Security ›
   pairing link then opens the browser, not the app. A paid team adds the entitlement of
   `specs/ble-interface.md` §9.6 to `project.yml`.
 - The map styles, `poi-kinds.json` and `contract.json` under `OBCUI/Resources/Map/` are
-  generated and ignored. Edit the web planner sources (`builder/web/src/lib/planner/`).
+  generated and ignored. Edit the web planner sources (`builder/web/src/lib/planner/`) and the
+  place categories (`planner/search/place-kinds.json`).
 - The Rust store client builds and decodes the v4 frames; Swift checks only the record framing.
 - The Terminus glyphs are a copy of the firmware's; `PixelTextTests` fails when the copy drifts.
 - Each request of `OBCPlanner` goes through `retryingRefusals`

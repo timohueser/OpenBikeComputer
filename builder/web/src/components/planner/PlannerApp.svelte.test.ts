@@ -754,8 +754,8 @@ describe('planner app transitions', () => {
         await openPreferences();
         button('Campsites').click(); await tick();
         expect(openTitle()).not.toContain('Tile town');
-        expect(JSON.parse(written()!).stay).toEqual(['hut', 'hostel', 'hotel', 'shelter']);
-        expect(preferencesLine().textContent?.trim()).toBe('Route preferences: Touring bike · Balanced · Moderate pace · Huts, Hostels, Hotels, Shelters');
+        expect(JSON.parse(written()!).stay).toEqual(['hut', 'hostel', 'hotel']);
+        expect(preferencesLine().textContent?.trim()).toBe('Route preferences: Touring bike · Balanced · Moderate pace · Huts, Hostels, Hotels');
         // All kinds on is any place: the plan stores no choice, and the line names none.
         button('Campsites').click(); await tick();
         expect('stay' in JSON.parse(written()!)).toBe(false);

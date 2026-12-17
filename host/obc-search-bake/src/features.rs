@@ -185,6 +185,10 @@ fn address_tags(mut tags: Tags) -> Tags {
                         | "ele"
                         | "tents"
                         | "shelter_type"
+                        | "drinking_water"
+                        | "drinking_water:legal"
+                        | "automated"
+                        | "access"
                 )
         })
         .collect()
@@ -376,6 +380,7 @@ pub fn read(path: &Path) -> Result<Input, Box<dyn std::error::Error>> {
         })
         .collect();
     input.features.extend(pois);
+    mark_lift_stations(&mut input.features);
     input.features.sort_by_key(|f| f.source);
     let buildings = RTree::bulk_load(
         input
@@ -405,4 +410,69 @@ pub fn read(path: &Path) -> Result<Input, Box<dyn std::error::Error>> {
     let mut keep = keep.into_iter();
     input.features.retain(|_| keep.next().unwrap());
     Ok(input)
+}
+
+/// Tag each `aerialway=station` on a lift that riders take with `_lift=yes`: a station node of the line, or a station
+/// area that a node of the line lies in.
+fn mark_lift_stations(features: &mut [Feature]) {
+    let points: Vec<[f64; 2]> = features
+        .iter()
+        .filter(|f| obc_places::kind::rider_lift(|key| f.tag(key)))
+        .filter_map(|f| match &f.geometry {
+            Geometry::LineString(line) => Some(line.0.iter().map(|c| [c.x, c.y])),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let lifts = RTree::bulk_load(points);
+    for f in features.iter_mut().filter(|f| f.tag("aerialway") == "station") {
+        let envelope = super::geometry::envelope(&f.geometry);
+        if lifts.locate_in_envelope_intersecting(&envelope).any(|&[x, y]| f.geometry.intersects(&Point::new(x, y))) {
+            f.tags.insert("_lift".into(), "yes".into());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use geo::{line_string, polygon};
+    use osmpbfreader::{NodeId, WayId};
+
+    fn feature(source: OsmId, tags: &[(&str, &str)], geometry: Geometry) -> Feature {
+        let mut all = Tags::new();
+        for (key, value) in tags {
+            all.insert((*key).into(), (*value).into());
+        }
+        Feature { source, tags: all, geometry }
+    }
+
+    #[test]
+    fn stations_on_a_lift_that_riders_take_are_marked() {
+        let station =
+            |id, x: f64| feature(OsmId::Node(NodeId(id)), &[("aerialway", "station")], Point::new(x, 0.).into());
+        let mut features = vec![
+            feature(
+                OsmId::Way(WayId(1)),
+                &[("aerialway", "chair_lift")],
+                line_string![(x: 0., y: 0.), (x: 1., y: 1.)].into(),
+            ),
+            feature(
+                OsmId::Way(WayId(2)),
+                &[("aerialway", "t-bar")],
+                line_string![(x: 5., y: 0.), (x: 6., y: 1.)].into(),
+            ),
+            station(1, 0.),
+            station(2, 5.),
+            station(3, 0.5),
+            feature(
+                OsmId::Way(WayId(3)),
+                &[("aerialway", "station")],
+                polygon![(x: 0.9, y: 0.9), (x: 1.1, y: 0.9), (x: 1.1, y: 1.1), (x: 0.9, y: 1.1)].into(),
+            ),
+        ];
+        mark_lift_stations(&mut features);
+        let marked: Vec<_> = features.iter().map(|f| f.tag("_lift") == "yes").collect();
+        assert_eq!(marked, [false, false, true, false, false, true]);
+    }
 }

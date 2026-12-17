@@ -12,7 +12,7 @@ enum NativePlaceKind {
         return "\(["n", "w", "r", "Q"][Int(type) - 1])\(identity)"
     }
     struct Entry: Decodable { let category: String; let label: String }
-    /// Basemap `pois` kinds (builder/web/src/lib/planner/poi-kinds.json).
+    /// The place kinds of the map categories (planner/search/place-kinds.json).
     static let entries: [String: Entry] = resource("poi-kinds") ?? [:]
     /// The search query language (planner/search/query/contract.json).
     struct Contract: Decodable {

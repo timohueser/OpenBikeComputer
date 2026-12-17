@@ -8,6 +8,7 @@
 <script lang="ts">
     import { tick, type Snippet } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
+    import { sleepCategories } from '../../lib/planner/poi-kinds';
     import Callout, { type Hint } from './Callout.svelte';
     import PlaceDetails from './PlaceDetails.svelte';
     import { radioKey } from '../../lib/ui/Segmented.svelte';
@@ -96,7 +97,7 @@
     ] as { value: EditableKind; label: string; icon: string; note: string; key: string }[]).filter(type => multi || type.value !== 'night'));
     const sleeps = $derived(hasEndpoints && sleepNights.length > 0);
     /** A spot picked for the night, or a place with beds or pitches: the night is its likely use. */
-    const sleepFirst = $derived(!place || ['camp', 'hotel', 'shelter'].includes(place.category));
+    const sleepFirst = $derived(!place || sleepCategories.some(category => category === place.category));
     const preview = $derived(sleeps ? provisionalDays(trip, line, sleepDay, progress!)[sleepDay - 1] : null);
     const removeTile: Tile = { id: 'remove', label: 'Remove', name: 'Remove point', icon: 'trash', note: 'Removes this point.', key: 'Delete', danger: true, run: () => onRemove() };
     const figures = (day: { distance: number; ascent: number }) => `${distanceIn(day.distance * 1000).toFixed(1)} ${settings.units} ↑ ${Math.round(heightIn(day.ascent))} ${heightUnit()}`;

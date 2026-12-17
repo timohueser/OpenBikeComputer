@@ -96,7 +96,7 @@ route, with a dotted marker. "Let the planner choose" makes the night a suggesti
 with next day" on a night makes its two days one; a kept night there stays on the route as a
 point that shapes it. "Split day" on an open day adds a moved night halfway through its riding
 time. The days after count on, and the planner suggests the free nights again. The night
-sets other kinds for itself only. A night of one kind only (campsites, huts or shelters) ends at a
+sets other kinds for itself only. A night of one kind only (campsites or huts) ends at a
 place of that kind. Other nights end in the town, as "Sleep near Ulrichen", because the planner
 cannot pick a hotel in the rider's price range.
 

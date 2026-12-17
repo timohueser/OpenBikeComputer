@@ -1,24 +1,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PMTiles } from 'pmtiles';
 import { PbfWriter } from 'pbf';
-import membership from '../../../../../planner/search/place-kinds.json';
-import presentation from './poi-kinds.json';
+import table from '../../../../../planner/search/place-kinds.json';
 import { corridorTiles, placeSource, poiPlace } from './place-index';
 import { kmPerDegree } from './geo';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.resetModules(); });
 
 describe('place identities', () => {
-    it('gives every rider-place kind one category and a presentation label', () => {
-        const kinds = Object.values(membership).flat();
+    it('gives every rider-place kind one category and a label, and every place to sleep a stay', () => {
+        const kinds = Object.values(table.categories).flatMap(category => Object.keys(category.kinds));
         expect(new Set(kinds).size).toBe(kinds.length);
-        expect(Object.keys(presentation.categories).sort()).toEqual(Object.keys(membership).sort());
-        for (const kind of presentation.on) expect(Object.keys(membership)).toContain(kind);
-        expect(Object.keys(presentation.labels).sort()).toEqual(kinds.sort());
-        for (const [category, values] of Object.entries(membership)) {
-            for (const kind of values) expect(poiPlace('n1', kind, undefined, [8, 48])).toMatchObject({ category,
-                label: presentation.labels[kind as keyof typeof presentation.labels] });
+        for (const kind of table.on) expect(Object.keys(table.categories)).toContain(kind);
+        for (const [category, { kinds }] of Object.entries(table.categories)) {
+            for (const [kind, label] of Object.entries(kinds)) expect(poiPlace('n1', kind, undefined, [8, 48])).toMatchObject({ category, label });
+            const stays = Object.keys(kinds).filter(kind => Object.hasOwn(table.stay, kind));
+            expect([0, Object.keys(kinds).length]).toContain(stays.length);
         }
+        for (const kind of Object.keys(table.stay)) expect(kinds).toContain(kind);
     });
     it('keeps OSM elements and curated Wikidata identities distinct for detail lookup', () => {
         for (const [type, letter] of [[1,'n'],[2,'w'],[3,'r'],[4,'Q']] as const) {

@@ -211,12 +211,14 @@ struct PlannerPreviewMap: UIViewRepresentable {
                 (map.style?.layer(withIdentifier: "planner-poi-icons") as? MLNSymbolStyleLayer)?.predicate = predicate
             }
             let source = parent.source
-            let categories = highlighted.intersection(shown)
+            // A category with no query kind, such as cable cars, is ringed on the map's own places only: a search
+            // without kinds would look for a place named "places".
+            let kinds = NativePlaceKind.searchKinds(in: highlighted.intersection(shown))
             places.status = { [weak self] in self?.reportLayerStatus($0) }
-            places.update(map, key: categories.isEmpty ? nil : categories.sorted().joined(separator: ","),
+            places.update(map, key: kinds.isEmpty ? nil : kinds.joined(separator: ","),
                           release: map.selectedRelease, maximumZoom: 13) { bounds, _, release in
                 var query = PlannerSearchQuery(text: "places", view: bounds)
-                query.kinds = NativePlaceKind.searchKinds(in: categories)
+                query.kinds = kinds
                 return try await NativePlaceKind.geoJSON(source.search(query, release: release))
             }
             if highlighted != poiHighlights || visibilityChanged {

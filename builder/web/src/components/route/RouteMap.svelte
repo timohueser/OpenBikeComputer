@@ -11,7 +11,7 @@
     import PlaceDisc from '../planner/PlaceDisc.svelte';
     import { mapCallout, type MapCallout } from '../../lib/planner/map-callout';
     import type { RoutePlace } from '../../lib/planner/place-index';
-    import { placeCategories } from '../../lib/planner/poi-kinds';
+    import { placeIcon } from '../../lib/planner/poi-kinds';
     import { basemapStyle } from '../../lib/planner/map-style';
     import { styleConfig, useMapProtocols } from '../../lib/planner/map-setup';
     import { showRelief, terrainRetry } from '../../lib/planner/map-terrain';
@@ -238,7 +238,7 @@
             });
             shownDiscs = discs.flatMap(({ id, category, coordinate }) => {
                 const { x, y } = shown.project(coordinate);
-                return inside({ x, y }) ? [{ id, icon: placeCategories[category].icon, x, y }] : [];
+                return inside({ x, y }) ? [{ id, icon: placeIcon(category), x, y }] : [];
             });
         };
         place();

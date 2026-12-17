@@ -12,7 +12,7 @@ const reply = (request: QueryRequest) => ({ok:true,json:async()=>({type:'places'
 const READ: Record<string, QueryRequest> = {
     'drinking water in the middle of day 1': { type: 'places', what: ['drinking_water'], where: { day: 1, part: 'middle' } },
     'supermarket': { type: 'places', what: ['supermarket'] },
-    'sunny cafe or bakery': { type: 'places', what: ['cafe', 'bakery'], ignored: ['sunny'] },
+    'sunny cafe or supermarket': { type: 'places', what: ['cafe', 'supermarket'], ignored: ['sunny'] },
     'water today': { type: 'places', what: ['water'], where: { day: 'today' } },
     'route to the next supermarket': { type: 'route', to: { kind: 'supermarket' } },
 };
@@ -81,10 +81,10 @@ describe('the planner search',()=>{
         const fetch = server();
         vi.stubGlobal('fetch', fetch);
         const { target, input, enter, words } = await setup();
-        await enter('sunny cafe or bakery');
+        await enter('sunny cafe or supermarket');
         expect(input.value).toBe('sunny');
         expect(words('find')).toBe('Cafe');
-        expect(target.querySelector('[role="status"]')?.textContent).toBe('One thing at a time: bakery was left out.');
+        expect(target.querySelector('[role="status"]')?.textContent).toBe('One thing at a time: supermarket was left out.');
         expect(sent(fetch).at(-1).request).toEqual({ type: 'places', what: ['cafe'] });
     });
 

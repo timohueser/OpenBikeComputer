@@ -5,7 +5,7 @@
     import Select from './PlannerSelect.svelte';
     import { onMount } from 'svelte';
     import { paces, planPace, planPreset, ridingProfiles, servedPresets, type BikeType } from '../../lib/planner/riding-profiles';
-    import { allStay, multiDay, type Stay, type Trip } from '../../lib/planner/editor';
+    import { allStay, knownStay, multiDay, type Stay, type Trip } from '../../lib/planner/editor';
     import { regionProfiles } from '../../lib/planner/routing';
     import { stayIcon, stayOptions } from '../../lib/planner/search/presentation';
     import { unfold } from '../../lib/ui/motion';
@@ -20,7 +20,7 @@
     const activities = $derived(Object.entries(ridingProfiles).filter(([value]) => value === bike || servedPresets(value as BikeType, profiles).length));
     // The suggested nights of a trip look for these kinds; a route of one day has no night.
     const sleeps = $derived(multiDay(trip));
-    const stay = $derived(trip.stay ?? allStay);
+    const stay = $derived(knownStay(trip.stay));
     const stayLabels = (kinds: Stay[]) => stayOptions.filter(option => kinds.includes(option.kind)).map(option => option.label).join(', ');
     const summary = $derived(`${ridingProfiles[bike].label} · ${planPreset(bike, trip.preset)} · ${paces[planPace(trip)].label} pace${sleeps ? ` · ${trip.stay ? stayLabels(stay) : 'All stays'}` : ''}`);
     let open = $state(false);

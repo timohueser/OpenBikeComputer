@@ -4,7 +4,7 @@
 import marks from '../../../../../../planner/search/query/marks.json' with { type: 'json' };
 import { capital } from '../../format';
 import { fold, scan, type Table, type Value } from '../../ui/search-bar/read';
-import { placeCategories } from '../poi-kinds';
+import { placeIcon } from '../poi-kinds';
 import { category } from './presentation';
 import { ACTS, factIcon, factWord, kindWord, NEAREST, openWords, whereWords, withAct, type Act, type SlotId, type Slots } from './slots';
 import type { QueryDay, Where } from './types';
@@ -14,7 +14,7 @@ import type { QueryDay, Where } from './types';
 export interface Mark extends Value { slot: SlotId; kind?: 'place' | 'day' | 'part' | 'scope' | 'open'; set: (slots: Slots) => Slots }
 
 export const kindMark = (kind: string): Mark =>
-    ({ label: kindWord(kind), slot: 'find', kind: 'place', icon: 'search', path: placeCategories[category(kind)].icon, set: slots => ({ ...slots, find: { kind } }) });
+    ({ label: kindWord(kind), slot: 'find', kind: 'place', icon: 'search', path: placeIcon(category(kind)), set: slots => ({ ...slots, find: { kind } }) });
 export const factMark = (fact: string): Mark => ({ label: factWord(fact), slot: 'find', icon: factIcon(fact), set: slots => ({ ...slots, find: { fact } }) });
 const actMark = (act: Act): Mark => ({ label: ACTS[act].label, slot: 'find', icon: ACTS[act].icon, set: slots => withAct(slots, act) });
 
