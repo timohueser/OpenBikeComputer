@@ -41,7 +41,7 @@ class Writer:
         if not usable(p):
             return
         a = p.get('address', {})
-        ns = names(p.get('name', {}))
+        ns = names(p)
         lon, lat = p['centroid']
         country_code = p.get('country_code', '')
         region = a.get('state', '')

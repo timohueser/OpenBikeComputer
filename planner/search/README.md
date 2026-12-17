@@ -131,8 +131,10 @@ requests run here.
 The [writer](index.py) and [reader](web/text.mjs) keep a lowercase NFC key with letters,
 numbers and marks. Separate keys cover Latin keyboard spellings and German umlauts. A
 mapped spelling wins a collision. Results display the primary name even when an alias
-matched. [Shared examples](test/name-cases.mjs) cover the name tags selected by
-[records.py](records.py) independently of the sentence languages. There is no automatic
+matched. Search indexes names in the supported languages everywhere, plus regional names
+where they are used. [records.py](records.py) selects these tags by the place's country,
+independently of the rider's language. [Shared examples](test/name-cases.mjs) cover both
+directions of multilingual lookup. There is no automatic
 transliteration or dictionary segmentation. FTS uses the Unicode 6.1 tokenizer with marks
 included in words. Spelling distance counts code points, so one visible character can
 cost several edits.

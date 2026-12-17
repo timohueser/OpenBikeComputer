@@ -13,9 +13,22 @@ def values(d, keys):
     return list(dict.fromkeys(str(v) for v in out if v))
 
 
-def names(d):
-    return values(d, ['name', 'name:de', 'name:en', 'name:fr', 'name:it', 'name:es',
-                      'name:nl', 'alt_name', 'loc_name', 'short_name', 'official_name', 'int_name'])
+NAME_TAGS = ('name', 'name:de', 'name:en', 'name:fr', 'name:it', 'name:es', 'name:nl',
+             'alt_name', 'loc_name', 'short_name', 'official_name', 'int_name')
+LOCAL_NAME_TAGS = {
+    'ch': ('name:rm', 'name:gsw'),
+    'de': ('name:gsw',),
+    'fr': ('name:gsw',),
+    'gb': ('name:ga', 'name:gd', 'name:cy'),
+    'ie': ('name:ga',),
+    'it': ('name:lld',),
+    'li': ('name:gsw',),
+}
+
+
+def names(p):
+    local = LOCAL_NAME_TAGS.get(p.get('country_code'), ())
+    return values(p.get('name', {}), NAME_TAGS + local)
 
 
 SETTLEMENTS = ('city', 'town', 'village', 'hamlet', 'suburb', 'district', 'state', 'country')
@@ -57,15 +70,15 @@ def has_addresses(p):
     if not usable(p):
         return False
     street = p.get('address', {}).get('street', '')
-    if category(p) == 'street' and names(p.get('name', {})):
-        street = names(p.get('name', {}))[0]
-    return bool(street and (p.get('housenumber') or category(p) == 'street'))
+    if category(p) == 'street':
+        return bool(street or names(p))
+    return bool(street and p.get('housenumber'))
 
 
 def has_poi(p):
     if not usable(p):
         return False
-    kind, ns = category(p), names(p.get('name', {}))
+    kind, ns = category(p), names(p)
     # A rider cannot pitch a tent at a caravan site, and a bus shelter gives no shelter. The place tiles read this
     # database, so they leave both out too.
     if kind in ('caravan_site', 'other_shelter'):

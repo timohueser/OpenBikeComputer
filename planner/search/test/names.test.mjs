@@ -17,14 +17,17 @@ const view=[7.9,47.9,8.1,48.1];
 
 test('the writer and offline packer serve the same mapped names in each script',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'obc-names-'));
-  const records=names.map(([name,,,tags],i)=>({object_id:i+1,osm_key:'place',osm_value:'city',
+  const records=names.map(([name,,,tags,country_code],i)=>({object_id:i+1,country_code,osm_key:'place',osm_value:'city',
     address_type:'city',name:{name,...tags}}));
   const address={city:'नई दिल्ली','city:en':'New Delhi',street:'चाँदनी चौक'};
   records.push(
-    {object_id:20,osm_key:'shop',osm_value:'bakery',name:{name:'Lotus'},address},
+    {object_id:30,osm_key:'shop',osm_value:'bakery',name:{name:'Lotus'},address},
     {object_id:21,object_type:'W',osm_key:'highway',osm_value:'residential',address_type:'street',
       name:{name:address.street,'name:en':'Chandni Chowk'},address},
-    {object_id:22,osm_key:'building',osm_value:'yes',address,housenumber:'12'});
+    {object_id:22,osm_key:'building',osm_value:'yes',address,housenumber:'12'},
+    {object_id:23,object_type:'W',country_code:'ie',osm_key:'highway',osm_value:'residential',address_type:'street',
+      name:{name:'Shop Street','name:ga':'Sráid na Siopaí'}},
+    {object_id:24,country_code:'ie',osm_key:'building',osm_value:'yes',address:{street:'Shop Street'},housenumber:'7'});
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   execFileSync('python3',['-c',`import json,sys
 from pathlib import Path
@@ -60,7 +63,7 @@ for component in ('pois','addresses'):
       for(const q of [name,...queries])check(q,source,name,'city');
     }
     assert.equal(check('New Delhi','n1','नई दिल्ली','city').aliases,'नई दिल्ली;New Delhi');
-    for(const alias of ['Tavau','Historical','Metadata','Beograd'])
+    for(const alias of ['Мюнхен','Historical','Metadata','Beograd'])
       assert.ok(!keys.some(r=>r.term===norm(alias)),alias);
     assert.deepEqual(db.rows({sql:'SELECT rowid AS id FROM {c}.terms WHERE terms MATCH ?',
       params:['name : "दिल्"*']}).map(r=>r.id),[1]);
@@ -70,10 +73,12 @@ for component in ('pois','addresses'):
     check('Chandni Chowk','s49e528f4a300a16c786e',address.street,'street');
     for(const street of [address.street,'Chandni Chowk'])
       check(street+' 12','n22',address.street+' 12','address');
+    for(const street of ['Shop Street','Sráid na Siopaí'])
+      check(street+' 7','n24','Shop Street 7','address');
     for(const q of localQueries) {
       const reply=await answerQuery(db,{q,view},{},openingHours('Europe/Berlin'));
       assert.equal(reply.request.near?.name,'नई दिल्ली',q);
-      assert.equal(reply.results[0]?.source,'n20',q);
+      assert.equal(reply.results[0]?.source,'n30',q);
     }
   }
 });
