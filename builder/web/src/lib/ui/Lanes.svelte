@@ -8,9 +8,9 @@
      * the rows; the pointer's `chip` stands at the end of the header bar. Without one, the rows are bare, with the chip
      * at the foot of the pointer and the scale after the rows. A row with `open` has its name as a button. With
      * `onpart`, a drag, a drag of a handle of the part, or Shift with an arrow key selects a part of the axis, as an
-     * amber tint with ink edges; Escape, or Backspace on the axis, clears it. Without it, the part is only lit, as a quiet tint. On a phone the
-     * names stand above their rows, and `corner` stands under the ticks. A row with `grow` takes the free height of a
-     * parent that is a flex column. */
+     * amber tint with ink edges; Escape, or Backspace on the axis, clears it. Without it, the part is only lit, as a
+     * quiet tint. On a phone the names stand above their rows, and `corner` stands under the ticks. A row with `grow`
+     * takes the free height of a parent that is a flex column. */
     let { rows, ticks, ticksAfter, header, label, pointer, onpointer, chip, part = null, onpart, onclick, corner, marks, describedby }: {
         rows: { label: string; draw: Snippet; height?: number; note?: string; color?: string; scale?: [high: string, low: string]; grow?: boolean;
             /** The value at the pointer, such as "143 bpm". */
