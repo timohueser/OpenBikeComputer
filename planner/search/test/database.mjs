@@ -3,7 +3,7 @@ import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {norm} from '../web/engine.mjs';
-import {streetNorm,compact} from '../web/text.mjs';
+import {streetNorm,exact} from '../web/text.mjs';
 import {openCells} from '../cells.mjs';
 
 const root=mkdtempSync(path.join(os.tmpdir(),'planner-search-'));
@@ -18,7 +18,8 @@ conn.exec(readFileSync(new URL('../schema.sql',import.meta.url),'utf8'));
 conn.exec(`CREATE TABLE names(term TEXT,place_id INTEGER,PRIMARY KEY(term,place_id)) WITHOUT ROWID;
   CREATE TABLE compact_names(term TEXT,place_id INTEGER,PRIMARY KEY(term,place_id)) WITHOUT ROWID;
   CREATE TABLE lexicon(term TEXT);
-  CREATE VIRTUAL TABLE terms USING fts5(name,context,content='',detail=column,prefix='3');
+  CREATE VIRTUAL TABLE terms USING fts5(name,context,content='',detail=column,
+    tokenize='unicode61 remove_diacritics 2 categories ''L* N* M*''',prefix='3');
   CREATE VIRTUAL TABLE fuzzy USING fts5(term,content='lexicon',detail=none,tokenize='trigram');`);
 const records=[
   ['n1','Bäckerei Müller','bakery',7.85,47.99,'Freiburg',.1],
@@ -54,14 +55,20 @@ records.forEach(([source,name,kind,lon,lat,city,importance,aliases='',cuisine=''
   const bounds=kind==='city'?[lon-.1,lat-.1,lon+.1,lat+.1]:[lon,lat,lon,lat];
   conn.prepare('INSERT INTO place_contexts VALUES (?,?,?,?,?,?)').run(i+1,city,'','',city,'de');
   conn.prepare('INSERT INTO place_records VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(i+1,source,name,aliases===name?null:aliases,kind,lon,lat,i+1,importance,...bounds,cuisine,'','','','',null);
-  const forms=new Set([name,...aliases.split(';')].filter(Boolean).flatMap(n=>kind==='street'?[norm(n),streetNorm(n)]:[norm(n)]));
+  const forms=new Set();
+  for(const key of [name,...aliases.split(';')].map(exact).filter(Boolean)) {
+    forms.add(key);
+    forms.add(norm(key));
+    forms.add(norm(key.replaceAll('ä','ae').replaceAll('ö','oe').replaceAll('ü','ue')));
+  }
+  if(kind==='street')for(const term of [...forms])forms.add(streetNorm(term));
   conn.prepare('INSERT INTO terms(rowid,name,context) VALUES (?,?,?)').run(i+1,[...forms].join(' '),norm(city));
   for(const t of forms) {
     conn.prepare('INSERT INTO names VALUES (?,?)').run(t,i+1);
-    conn.prepare('INSERT OR IGNORE INTO compact_names VALUES (?,?)').run(compact(t),i+1);
+    conn.prepare('INSERT OR IGNORE INTO compact_names VALUES (?,?)').run(t.replaceAll(' ',''),i+1);
   }
 });
-conn.exec("INSERT INTO lexicon SELECT DISTINCT term FROM compact_names; INSERT INTO fuzzy(fuzzy) VALUES('rebuild')");
+conn.exec("INSERT INTO lexicon SELECT DISTINCT term FROM compact_names WHERE length(term) BETWEEN 5 AND 80; INSERT INTO fuzzy(fuzzy) VALUES('rebuild')");
 conn.exec("INSERT INTO addresses VALUES (10,'12',7.851,47.991,'w123')");
 conn.exec("INSERT INTO addresses VALUES (14,'10',7.854,48.01,'w14'),(14,'10',7.854,48.03,'w141'),(15,'10',11.57,48.13,'w15')");
 conn.exec(readFileSync(new URL('../indexes.sql',import.meta.url),'utf8'));

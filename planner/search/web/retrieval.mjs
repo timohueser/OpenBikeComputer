@@ -1,4 +1,5 @@
-import {compact, norm, streetNorm, spans, editBudget, editDistance} from './text.mjs';
+import {compact, exact, hasSpelling, norm, prefixEnd, streetNorm, spans, editBudget, editDistance} from './text.mjs';
+import {compare} from '../federation.mjs';
 
 // Probe one past the budget. An incomplete list is evidence of a common key,
 // never a sample of places (rowids depend on the bake and on the partition).
@@ -40,8 +41,12 @@ function nearby(db,view) {
     scale = high ? (low+high)/2 : scale*4;
   }
   if (!ids.length) return [];
+  return nameRows(db,ids.map(p=>p.id));
+}
+
+function nameRows(db,ids) {
   return db.rows({sql:`SELECT p.id,p.name,p.aliases,p.kind FROM {c}.place_records p
-    WHERE p.id IN (SELECT value FROM json_each(?))`,params:[JSON.stringify(ids.map(p=>p.id))]});
+    WHERE p.id IN (SELECT value FROM json_each(?))`,params:[JSON.stringify(ids)]});
 }
 
 function geographic(db,view) {
@@ -74,17 +79,19 @@ export function retrieval(db,view) {
   let fallback;
   return function candidates(q, correction, limit) {
     const normalized = norm(q);
-    const key = correction || compact(q);
+    const folded = correction || normalized.replaceAll(' ','');
+    const key = correction || exact(q).replaceAll(' ','');
     if (!key) return [];
-    const ids = new Set(), exact = new Set(), cities = new Set();
+    const ids = new Set(), cities = new Set();
+    let full = new Set();
     const prefix = db.rows({sql:`SELECT n.term,n.place_id FROM {c}.compact_names n
-      WHERE n.term>=? AND n.term<?`,params:[key,key+'\uffff'],limit:POSTINGS+1});
+      WHERE n.term>=? AND n.term<?`,params:[key,prefixEnd(key)],limit:POSTINGS+1});
     let broad = prefix.length>POSTINGS;
     const names = broad ? db.rows({sql:'SELECT term,place_id FROM {c}.compact_names WHERE term=?',
       params:[key],limit:POSTINGS+1}) : prefix;
     if (names.length<=POSTINGS) for (const n of names) {
       ids.add(n.place_id);
-      if (n.term===key) exact.add(n.place_id);
+      if (n.term===key) full.add(n.place_id);
     }
 
     const keys = new Set();
@@ -97,17 +104,23 @@ export function retrieval(db,view) {
         if (matches.length>share) broad = true;
         else for (const n of matches) {
           ids.add(n.place_id);
-          if (term===streetKey) exact.add(n.place_id);
+          if (term===streetKey || term===folded) full.add(n.place_id);
         }
       }
       // A common single token would expand the FTS dictionary again.
       if (!broad || normalized.includes(' ')) {
-        const forms = [...new Set([normalized,street])].map(text=>expression(db,text));
-        if (forms.some(form=>!form.prefix)) broad = true;
-        const exp = forms.map(form=>`(${form.match})`).join(' OR ');
-        const matches = db.rows({sql:'SELECT rowid AS id FROM {c}.terms WHERE terms MATCH ?',params:[exp],limit:POSTINGS+1});
-        if (matches.length>POSTINGS) broad = true;
-        else for (const n of matches) ids.add(n.id);
+        try {
+          const forms = [...new Set([normalized,street])].map(text=>expression(db,text));
+          if (forms.some(form=>!form.prefix)) broad = true;
+          const exp = forms.map(form=>`(${form.match})`).join(' OR ');
+          const matches = db.rows({sql:'SELECT rowid AS id FROM {c}.terms WHERE terms MATCH ?',params:[exp],limit:POSTINGS+1});
+          if (matches.length>POSTINGS) broad = true;
+          else for (const n of matches) ids.add(n.id);
+        } catch (error) {
+          // A cached schema-7 cell can tokenize a vowel mark as a word break.
+          if (!error.message.includes('phrase queries are not supported')) throw error;
+          broad = true;
+        }
       }
     }
     if (broad) {
@@ -117,12 +130,12 @@ export function retrieval(db,view) {
         for (const name of [p.name,...(p.aliases||'').split(';')]) {
           const text = p.kind==='street' ? streetNorm(name) : norm(name);
           const x = text.replaceAll(' ','');
-          if (x===key || !correction && p.kind==='street' && x===streetKey) {
-            exact.add(p.id);
+          if (x===folded || !correction && p.kind==='street' && x===streetKey) {
+            full.add(p.id);
             ids.add(p.id);
             break;
           }
-          if (x.startsWith(key) || keys.has(x) || !correction &&
+          if (x.startsWith(folded) || keys.has(x) || !correction &&
             tokens.every(t => text.split(' ').some(word => word.startsWith(t)))) {
             ids.add(p.id);
             if (CITIES.includes(p.kind)) cities.add(p.id);
@@ -133,23 +146,30 @@ export function retrieval(db,view) {
     // Keep an independent chance for an exact name or a distant city
     // when the proximity sort could fill every slot with local prefixes.
     if (ids.size<=limit) return ids.size ? [[...ids]] : [];
-    for (const id of exact) { cities.delete(id); ids.delete(id); }
+    // Full keyboard matches can themselves fill the proximity shortlist.
+    if (!correction && full.size>limit) {
+      const literal = nameRows(db,[...full]).filter(p=>hasSpelling(p,q));
+      if (literal.length) full = new Set(literal.map(p=>p.id));
+    }
+    for (const id of full) { cities.delete(id); ids.delete(id); }
     for (const id of cities) ids.delete(id);
-    return [[...exact],[...cities],[...ids]].filter(group=>group.length);
+    return [[...full],[...cities],[...ids]].filter(group=>group.length);
   };
 }
 
 export function corrections(db,q) {
-  const parts = spans(q).filter(p=>editBudget(p.term) && p.term.length<=MAX_TERM+editBudget(p.term));
+  const parts = spans(q).filter(p=>editBudget(p.length) && p.length<=MAX_TERM+editBudget(p.length));
   if (!parts.length) return [];
   const key = compact(q);
-  const grams = [...new Set(Array.from({length:key.length-2},(_,i)=>key.slice(i,i+3)))];
+  const chars = [...key];
+  const grams = [...new Set(chars.slice(2).map((_,i)=>chars.slice(i,i+3).join('')))];
   // Every trigram of a common name can overflow. Test deletions and
   // transpositions by equality, independently of the size of their postings.
   const variants = new Set();
-  for (let i=0; i<key.length && key.length<=MAX_TERM+1; i++) {
-    variants.add(key.slice(0,i)+key.slice(i+1));
-    if (i+1<key.length) variants.add(key.slice(0,i)+key[i+1]+key[i]+key.slice(i+2));
+  for (let i=0; i<chars.length && chars.length<=MAX_TERM+1; i++) {
+    const start=chars.slice(0,i).join(''), end=chars.slice(i+1).join('');
+    variants.add(start+end);
+    if (i+1<chars.length) variants.add(start+chars[i+1]+chars[i]+chars.slice(i+2).join(''));
   }
   const terms = new Set(db.rows({sql:`SELECT value AS term FROM json_each(?) v
     WHERE EXISTS (SELECT 1 FROM {c}.compact_names n WHERE n.term=v.value)`,
@@ -166,14 +186,15 @@ export function corrections(db,q) {
       params:[key],order:after?['term']:['-term'],limit:32});
     for (const {term} of rows) terms.add(term);
   }
-  const ranked = [...terms].filter(term=>term.length>=5 && term.length<=MAX_TERM &&
-    parts.some(p=>Math.abs(p.term.length-term.length)<=editBudget(p.term)))
-    .map(term=>({term,hits:grams.filter(g=>term.includes(g)).length}))
-    .sort((a,b)=>b.hits-a.hits || a.term.length-b.term.length || (a.term<b.term?-1:1));
+  const ranked = [...terms].map(term=>({term,length:[...term].length}))
+    .filter(({length})=>length>=5 && length<=MAX_TERM &&
+      parts.some(p=>Math.abs(p.length-length)<=editBudget(p.length)))
+    .map(t=>({...t,hits:grams.filter(g=>t.term.includes(g)).length}))
+    .sort((a,b)=>b.hits-a.hits || a.length-b.length || compare(a.term,b.term));
   const corrections = [];
-  for (const {term} of ranked.slice(0,256)) for (const part of parts) {
-    const budget = editBudget(part.term);
-    if (Math.abs(term.length-part.term.length)>budget) continue;
+  for (const {term,length} of ranked.slice(0,256)) for (const part of parts) {
+    const budget = editBudget(part.length);
+    if (Math.abs(length-part.length)>budget) continue;
     const edits = editDistance(term,part.term);
     if (edits>0 && edits<=budget) corrections.push({term,text:part.replace(term),edits});
   }
