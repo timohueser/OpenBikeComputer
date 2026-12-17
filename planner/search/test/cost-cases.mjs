@@ -1,4 +1,4 @@
-import {around, norm} from '../web/engine.mjs';
+import {around, distance, norm} from '../web/engine.mjs';
 import {lengths} from '../web/geography.mjs';
 import {swissCases} from './relevance-cases.mjs';
 import {now, score} from './relevance.mjs';
@@ -33,7 +33,8 @@ export function workload(db,germany) {
   if (germany) for (const [id,q,match] of [
     ['rare','Deutsches Museum München',p=>p?.name==='Deutsches Museum' && p.kind==='museum'],
     ['typo','Freibug',p=>p?.name==='Freiburg im Breisgau'],
-    ['address','Habsburgerstr. 10, 79104 Freiburg',p=>p?.precision==='house' && p.city==='Freiburg im Breisgau'],
+    ['address','Habsburgerstr. 10, 79104 Freiburg',p=>p?.precision==='house' &&
+      p.city==='Freiburg im Breisgau' && distance([p.lon,p.lat],[7.85434,48.01003])<.02 && / 10$/.test(p.name)],
     ['ambiguous','Kandel',p=>p?.kind==='summit'],
   ]) {
     for (const mode of ['explicit','free']) add(id+'-'+mode,mode==='explicit'?explicit(q):{q},r=>match(r[0]));
@@ -50,8 +51,9 @@ export function workload(db,germany) {
       if (c.meaning.type==='place') add(c.id+'-explicit',{...c.input,...explicit(c.input.q)},check);
     }
   }
-  for (const q of ['St','Eng','Frei','Dorfstrasse'])
+  for (const q of ['St','Eng','Frei'])
     add(q,explicit(q),r=>r.some(p=>norm(p.name).startsWith(norm(q))));
+  add('Dorfstrasse',explicit('Dorfstrasse'),r=>r.some(p=>norm(p.name)==='dorfstrasse' && p.kind==='street'));
   add('Frei-free',{q:'Frei'},r=>r.some(p=>norm(p.name).startsWith('frei')));
   add('empty-free',{q:'xqzvw'},r=>!r.length);
   const miss = germany ? 'Steinbergmattenhof' : 'Steinbergmatte';
@@ -61,10 +63,12 @@ export function workload(db,germany) {
   add('dense',{q:'restaurant',view:dense,limit:20},restaurants);
   add('open',{q:'restaurant',view:dense,limit:20,request:{...restaurant,open}},
     r=>restaurants(r) && r.every(p=>p.opening==='open'));
-  add('section',{q:'restaurant',plan,request:{...restaurant,where:{day:7}}},
-    r=>restaurants(r) && r.every(p=>p.position?.along>=plan.days[6].from && p.position.along<=plan.days[6].to));
-  add('long',{q:'restaurant',plan,request:{...restaurant,where:route}},restaurants);
-  add('sentence',{q:'restaurants at the end',plan},(r,a)=>restaurants(r) && a.request.where?.part==='end','smart');
+  const corridor = ({from,to}) => r=>restaurants(r) && r.every(({position:p})=>
+    p?.distance<=1 && p.along>=from && p.along<=to);
+  add('section',{q:'restaurant',plan,request:{...restaurant,where:{day:7}}},corridor(plan.days[6]));
+  add('long',{q:'restaurant',plan,request:{...restaurant,where:route}},corridor({from:0,to:plan.km.at(-1)}));
+  add('sentence',{q:'restaurants at the end',plan},(r,a)=>restaurants(r) && a.request.where?.part==='end' &&
+    r.every(p=>distance([p.lon,p.lat],city)<=3),'smart');
 
   const context = {view,plan,q:'restaurant',limit:20,now};
   const typing = ['St',miss.slice(0,-2),miss].map(q => ({q,view,limit:6,plan:{coordinates:[],km:[],days:[],points:[]},now}));

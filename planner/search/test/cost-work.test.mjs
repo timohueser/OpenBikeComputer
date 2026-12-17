@@ -52,3 +52,16 @@ test('the Germany replay sends valid requests and a changed plan to every unpinn
   assert.equal(new Set(nights.map(i=>JSON.stringify(i.request.where))).size,13);
   for (const input of edited) assert.notDeepEqual(input.plan.coordinates,nights[0].plan.coordinates);
 });
+
+test('replay checks the house and route location as well as result kinds', () => {
+  const {cases} = workload(null,true);
+  const check = id => cases.find(c=>c.id===id).check;
+  const house = {precision:'house',name:'Habsburgerstraße 10',city:'Freiburg im Breisgau',lon:7.85434,lat:48.01003};
+  assert.ok(check('address-free')([house]));
+  assert.equal(check('address-free')([{...house,lon:7.85}]),false);
+  const restaurant = {kind:'restaurant',position:{distance:.2,along:10}};
+  assert.ok(check('long')([restaurant]));
+  assert.equal(check('section')([restaurant]),false);
+  assert.equal(check('long')([{kind:'restaurant'}]),false);
+  assert.equal(check('long')([{...restaurant,position:{distance:2,along:10}}]),false);
+});
