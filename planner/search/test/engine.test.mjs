@@ -134,3 +134,16 @@ test('a late exact name keeps a slot behind a full page of nearer prefixes', t=>
   assert.equal(result.results[0].source,'n600');
   assert.equal(result.hasMore,true);
 });
+
+test('geographic prefixes cannot fill the shortlist for an exact name', t=>{
+  const nearby=Array.from({length:700},(_,i)=>['n'+(100+i),'Linde'+i,'village',8+.00001*i,47,'',0]);
+  const {db,conn}=database([...nearby,['n900','Linde','hotel',10,49,'',0]]);
+  t.after(()=>{db.close();conn.close();});
+  assert.equal(search(db,{q:'Linde',view:[7.95,46.95,8.05,47.05]}).results[0].source,'n900');
+});
+
+test('short prefixes also match a word inside a nearby name', t=>{
+  const {db,conn}=database([['n100','Hotel Steinberg','hotel',8,47,'',0]]);
+  t.after(()=>{db.close();conn.close();});
+  assert.equal(search(db,{q:'St',view:[7.95,46.95,8.05,47.05]}).results[0].source,'n100');
+});

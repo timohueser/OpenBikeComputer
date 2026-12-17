@@ -134,7 +134,9 @@ can lose the closest place on a cell boundary. The 640 slots cover both the name
 lists for the Swiss sweep’s broad `Gross` case. Compact spans share another 640. An overflowing
 prefix still gets a full-name probe. For broad matches, narrow the R-tree view until the
 names fit (1,536 covers the cost fixture’s Swiss view) and seek geographic names on either
-side of the centre longitude. Reserve a separate shortlist for exact and geographic matches.
+side of the centre longitude. Short final words also use the local names because FTS indexes
+prefixes from three characters. When proximity could fill the page, exact names, geographic
+matches and other prefixes get separate shortlists.
 
 Spelling checks at most 16 trigram lists of 64 terms, spelling neighbours and direct edits.
 Up to 256 spellings reach edit distance. Each of eight retries gets 64 places per shortlist

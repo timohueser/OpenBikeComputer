@@ -48,9 +48,22 @@ function geographic(db,view,kinds=CITIES) {
   // on both sides so a dense business prefix cannot displace a city.
   for (const kind of kinds) for (const east of [true,false]) {
     const direction = east ? '' : '-';
-    found.push(...db.rows({sql:`SELECT p.id,p.name,p.aliases,p.kind,p.lon,p.lat
+    const rows = db.rows({sql:`SELECT p.id,p.name,p.aliases,p.kind,p.lon,p.lat
       FROM {c}.place_records p INDEXED BY category_lookup WHERE kind=? AND lon${east?'>=':'<'}?`,
-      params:[kind,(view[0]+view[2])/2],order:[direction+'lon',direction+'lat'],limit:128}));
+      params:[kind,(view[0]+view[2])/2],order:[direction+'lon',direction+'lat'],limit:129});
+    // At a shared coordinate the index breaks ties by rowid. Keep the whole
+    // group if it fits so neither insertion order nor cell order picks a winner.
+    if (rows.length===129) {
+      const {lon,lat} = rows.pop();
+      const start = rows.findIndex(p=>p.lon===lon && p.lat===lat);
+      if (start>=0) {
+        rows.length = start;
+        const tied = db.rows({sql:`SELECT p.id,p.name,p.aliases,p.kind FROM {c}.place_records p
+          WHERE kind=? AND lon=? AND lat=?`,params:[kind,lon,lat],limit:POSTINGS+1});
+        if (tied.length<=POSTINGS) rows.push(...tied);
+      }
+    }
+    found.push(...rows);
   }
   return found;
 }
@@ -72,7 +85,7 @@ export function retrieval(db,view) {
     const normalized = norm(q);
     const key = correction || compact(q);
     if (!key) return [];
-    const ids = new Set(), reserved = new Set();
+    const ids = new Set(), exact = new Set(), cities = new Set();
     const prefix = db.rows({sql:`SELECT n.term,n.place_id FROM {c}.compact_names n
       WHERE n.term>=? AND n.term<?`,params:[key,key+'\uffff'],limit:POSTINGS+1});
     let broad = prefix.length>POSTINGS;
@@ -80,7 +93,7 @@ export function retrieval(db,view) {
       params:[key],limit:POSTINGS+1}) : prefix;
     if (names.length<=POSTINGS) for (const n of names) {
       ids.add(n.place_id);
-      if (n.term===key) reserved.add(n.place_id);
+      if (n.term===key) exact.add(n.place_id);
     }
 
     const keys = new Set();
@@ -101,28 +114,31 @@ export function retrieval(db,view) {
         if (matches.length>POSTINGS) broad = true;
         else for (const n of matches) ids.add(n.id);
       }
+      // FTS can only check whole words below its three-character prefix index.
+      if ([...normalized.split(' ').at(-1)].length<3) broad = true;
     }
     if (broad) {
       fallback ??= [...nearby(db,view),...geographic(db,view)];
       const tokens = normalized.split(' ');
       for (const p of fallback) {
-        if ([p.name,...(p.aliases||'').split(';')].some(name => {
+        for (const name of [p.name,...(p.aliases||'').split(';')]) {
           const text = p.kind==='street' ? streetNorm(name) : norm(name);
           const x = text.replaceAll(' ','');
-          if (x===key) reserved.add(p.id);
-          return x.startsWith(key) || keys.has(x) || !correction &&
-            tokens.every(t => text.split(' ').some(word => word.startsWith(t)));
-        })) {
-          ids.add(p.id);
-          if (CITIES.includes(p.kind)) reserved.add(p.id);
+          if (x===key) exact.add(p.id);
+          if (x.startsWith(key) || keys.has(x) || !correction &&
+            tokens.every(t => text.split(' ').some(word => word.startsWith(t)))) {
+            ids.add(p.id);
+            if (CITIES.includes(p.kind)) cities.add(p.id);
+          }
         }
       }
     }
     // Keep an independent chance for an exact name or a distant city
     // when the proximity sort could fill every slot with local prefixes.
-    if (ids.size<=limit || !reserved.size) return ids.size ? [[...ids]] : [];
-    for (const id of reserved) ids.delete(id);
-    return ids.size ? [[...reserved],[...ids]] : [[...reserved]];
+    if (ids.size<=limit) return ids.size ? [[...ids]] : [];
+    for (const id of exact) { cities.delete(id); ids.delete(id); }
+    for (const id of cities) ids.delete(id);
+    return [[...exact],[...cities],[...ids]].filter(group=>group.length);
   };
 }
 

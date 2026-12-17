@@ -74,6 +74,7 @@ test('common prefixes preserve exact, nearby and prominent places across partiti
     ['n500','Unrelated','hotel',8.04,47,'',0,aliases],
     ...Array.from({length:24},(_,i)=>['n'+(600+i),'Star '+i,'hotel',8+.001*i,47,'',1]),
     ['n700','Star','hotel',10,49,'',0],
+    ...Array.from({length:128},(_,i)=>['n'+(800+i),'Other '+i,'city',12,50,'',1]),
     ['n701','Star City','city',12,50,'',1],
   ];
   const fixtures = [database(records), database([...records].reverse()),
