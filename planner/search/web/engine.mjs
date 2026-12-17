@@ -184,8 +184,8 @@ export function search(db,input) {
         precision:'house',score:ranked.score+25,why:{...ranked.why,house:'Exact mapped house number'}});
     }
     if(!results.length && streets.length) {
-      results=streets.map(s=>({...s,precision:'street',why:{...s.why,house:'House number not mapped; street only'}}));
-      note='House number not found. These are street-level results.';
+      results=streets.map(s=>({...s,precision:'street',why:{...s.why,house:'House number not found on this street'}}));
+      note='House number not found on the streets checked. Showing street locations.';
     }
   }
   if(!results.length) results=named(db,text,view);

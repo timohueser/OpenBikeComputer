@@ -90,15 +90,16 @@ test('a dense view narrows before scoring and keeps the nearest page', t=>{
   assert.equal(work.hydrate.rows,400);
 });
 
-test('locality, street and house probes stay bounded across repeated names', t=>{
+test('a distant locality stays known and the selected streets share one house probe', t=>{
   const streets = Array.from({length:800},(_,i)=>['s'+(100+i),'Alpine','street',10,49,'',0]);
-  const fixture = database([...streets,['n901','Alpine','city',11,49,'',1],
+  const cities = Array.from({length:129},(_,i)=>['n'+(1000+i),'Town '+i,'city',9+i*.001,49,'',0]);
+  const fixture = database([...streets,...cities,['n901','Alpine','city',11,49,'',1],
     ['s902','Alpine','street',8,47,'',0],['s903','Alpine','street',8.01,47,'',0]]);
   fixture.conn.exec("INSERT INTO addresses SELECT id,'10',lon,lat,'w'||source FROM places WHERE kind='street'");
   const probe = observe([fixture.file]);
   t.after(()=>{probe.close();fixture.db.close();fixture.conn.close();});
   const work = probe.reset();
-  assert.equal(localQuery(probe.db,'restaurant in Alpine',view).where.near[0].name,'Alpine');
+  assert.equal(localQuery(probe.db,'restaurant in Alpine').where.near[0].name,'Alpine');
   const result = search(probe.db,{q:'Alpine 10',view});
   assert.equal(result.results[0].source,'ws902');
   assert.equal(work.house.queries,1);

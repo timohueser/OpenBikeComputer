@@ -31,7 +31,8 @@ test('free-form addresses retain house precision and label fallback',()=>{
   assert.equal(house.results[0].precision,'house');
   const missing=search(db,{q:'Kaiser Joseph Str 999 Freiburg',view});
   assert.equal(missing.results[0].precision,'street');
-  assert.match(missing.note,/House number not found/);
+  assert.match(missing.note,/House number not found on the streets checked/);
+  assert.match(missing.results[0].why.house,/not found on this street/);
 });
 test('SQL-looking input stays data',()=>{
   assert.doesNotThrow(()=>search(db,{q:'" OR 1=1; DROP TABLE places --',view}));
@@ -146,4 +147,18 @@ test('short prefixes also match a word inside a nearby name', t=>{
   const {db,conn}=database([['n100','Hotel Steinberg','hotel',8,47,'',0]]);
   t.after(()=>{db.close();conn.close();});
   assert.equal(search(db,{q:'St',view:[7.95,46.95,8.05,47.05]}).results[0].source,'n100');
+});
+
+test('a saturated three-character index still finds longer local word prefixes', t=>{
+  const common=Array.from({length:641},(_,i)=>['n'+(100+i),'Alpine '+i,'hotel',10,49,'',0]);
+  const {db,conn}=database([...common,['n900','Alpenhotel Berg','hotel',8,47,'',0]]);
+  t.after(()=>{db.close();conn.close();});
+  assert.equal(search(db,{q:'Berg Alpenho',view:[7.95,46.95,8.05,47.05]}).results[0].source,'n900');
+});
+
+test('street abbreviations keep the full canonical match ahead of nearby prefixes', t=>{
+  const streets=Array.from({length:450},(_,i)=>['s'+(100+i),'Bergstrasse '+i,'street',8,47,'',0]);
+  const {db,conn}=database([...streets,['s900','Bergstraße','street',10,49,'',0]]);
+  t.after(()=>{db.close();conn.close();});
+  assert.equal(search(db,{q:'Bergstr',view:[7.95,46.95,8.05,47.05]}).results[0].source,'s900');
 });

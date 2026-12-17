@@ -16,8 +16,9 @@ function expression(db,text) {
     sql:'SELECT rowid AS id FROM {c}.terms WHERE terms MATCH ?',
     params:['"'+last.slice(0,3).join('')+'"*'],limit:POSTINGS+1,
   }).length<=POSTINGS;
-  return (tokens.length===1 ? 'name : ' : '') +
+  const match = (tokens.length===1 ? 'name : ' : '') +
     tokens.map(t=>'"'+t+'"').join(' AND ') + (prefix ? '*' : '');
+  return {match,prefix};
 }
 
 // Seek a complete neighbourhood around the rider. The R-tree
@@ -42,11 +43,11 @@ function nearby(db,view) {
     WHERE p.id IN (SELECT value FROM json_each(?))`,params:[JSON.stringify(ids.map(p=>p.id))]});
 }
 
-function geographic(db,view,kinds=CITIES) {
+function geographic(db,view) {
   const found = [];
   // The category index orders each kind by longitude, then latitude. Seek
   // on both sides so a dense business prefix cannot displace a city.
-  for (const kind of kinds) for (const east of [true,false]) {
+  for (const kind of CITIES) for (const east of [true,false]) {
     const direction = east ? '' : '-';
     const rows = db.rows({sql:`SELECT p.id,p.name,p.aliases,p.kind,p.lon,p.lat
       FROM {c}.place_records p INDEXED BY category_lookup WHERE kind=? AND lon${east?'>=':'<'}?`,
@@ -68,17 +69,6 @@ function geographic(db,view,kinds=CITIES) {
   return found;
 }
 
-export function knownLocality(db,text,view) {
-  const kinds = ['city','town','village','hamlet','district','suburb','locality'];
-  const term = norm(text);
-  const rows = db.rows({sql:'SELECT place_id FROM {c}.names WHERE term=?',params:[term],limit:POSTINGS+1});
-  if (!rows.length) return false;
-  if (rows.length>POSTINGS) return geographic(db,view,kinds).some(p=>
-    [p.name,...(p.aliases||'').split(';')].some(name=>norm(name)===term));
-  return db.rows({sql:`SELECT 1 FROM {c}.place_records WHERE id IN (SELECT value FROM json_each(?))
-    AND kind IN (${kinds.map(()=>'?').join(',')})`,params:[JSON.stringify(rows.map(r=>r.place_id)),...kinds],limit:1}).length>0;
-}
-
 export function retrieval(db,view) {
   let fallback;
   return function candidates(q, correction, limit) {
@@ -97,25 +87,27 @@ export function retrieval(db,view) {
     }
 
     const keys = new Set();
+    const street = streetNorm(q), streetKey = street.replaceAll(' ','');
     if (!correction) {
-      const street = streetNorm(q);
       for (const {term} of [...spans(q),...spans(street)]) if (term!==key) keys.add(term);
       const share = Math.floor(POSTINGS/Math.max(1,keys.size));
       for (const term of keys) {
         const matches = db.rows({sql:'SELECT place_id FROM {c}.compact_names WHERE term=?',params:[term],limit:share+1});
         if (matches.length>share) broad = true;
-        else for (const n of matches) ids.add(n.place_id);
+        else for (const n of matches) {
+          ids.add(n.place_id);
+          if (term===streetKey) exact.add(n.place_id);
+        }
       }
       // A common single token would expand the FTS dictionary again.
       if (!broad || normalized.includes(' ')) {
-        let exp = expression(db,normalized);
-        if (street!==normalized) exp = `(${exp}) OR (${expression(db,street)})`;
+        const forms = [...new Set([normalized,street])].map(text=>expression(db,text));
+        if (forms.some(form=>!form.prefix)) broad = true;
+        const exp = forms.map(form=>`(${form.match})`).join(' OR ');
         const matches = db.rows({sql:'SELECT rowid AS id FROM {c}.terms WHERE terms MATCH ?',params:[exp],limit:POSTINGS+1});
         if (matches.length>POSTINGS) broad = true;
         else for (const n of matches) ids.add(n.id);
       }
-      // FTS can only check whole words below its three-character prefix index.
-      if ([...normalized.split(' ').at(-1)].length<3) broad = true;
     }
     if (broad) {
       fallback ??= [...nearby(db,view),...geographic(db,view)];
@@ -124,7 +116,11 @@ export function retrieval(db,view) {
         for (const name of [p.name,...(p.aliases||'').split(';')]) {
           const text = p.kind==='street' ? streetNorm(name) : norm(name);
           const x = text.replaceAll(' ','');
-          if (x===key) exact.add(p.id);
+          if (x===key || !correction && p.kind==='street' && x===streetKey) {
+            exact.add(p.id);
+            ids.add(p.id);
+            break;
+          }
           if (x.startsWith(key) || keys.has(x) || !correction &&
             tokens.every(t => text.split(' ').some(word => word.startsWith(t)))) {
             ids.add(p.id);

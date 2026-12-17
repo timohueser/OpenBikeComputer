@@ -134,8 +134,8 @@ can lose the closest place on a cell boundary. The 640 slots cover both the name
 lists for the Swiss sweep’s broad `Gross` case. Compact spans share another 640. An overflowing
 prefix still gets a full-name probe. For broad matches, narrow the R-tree view until the
 names fit (1,536 covers the cost fixture’s Swiss view) and seek geographic names on either
-side of the centre longitude. Short final words also use the local names because FTS indexes
-prefixes from three characters. When proximity could fill the page, exact names, geographic
+side of the centre longitude. When FTS cannot expand the final prefix within budget,
+check local names too. When proximity could fill the page, exact names, geographic
 matches and other prefixes get separate shortlists.
 
 Spelling checks at most 16 trigram lists of 64 terms, spelling neighbours and direct edits.
@@ -145,7 +145,9 @@ text. A model fallback or another named reference can repeat the search. These a
 budgets, independent of page size. Broad terms can miss distant businesses, secondary word
 prefixes and names outside the sampled area. Counts describe the retrieved matches.
 
-Every selected cell still runs the probes. Work also depends on alias lengths, FTS posting
+Every selected cell still runs the probes. The model-free parser checks locality existence
+by exact name and kind. It may inspect all homonyms, without scoring or sorting them.
+Work also depends on alias lengths, FTS posting
 intersections, R-tree overlap and the number of mapped houses on selected streets. Category
 and corridor queries have their own spatial search in [the resolver](resolver.mjs).
 

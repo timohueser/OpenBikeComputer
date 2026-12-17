@@ -14,7 +14,7 @@ export async function answerQuery(db, input, parser, hours) {
     }))};
   }
   let canRetry = false;
-  const local = !input.request && input.q.length <= 80 ? localQuery(db, input.q, input.view) : null;
+  const local = !input.request && input.q.length <= 80 ? localQuery(db, input.q) : null;
   let ordinary;
   let request = input.request || local || simpleRequest(input.q),
     notice = '',
