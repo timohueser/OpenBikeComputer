@@ -62,10 +62,10 @@ or unavailable model stops the regional run. Nothing is downloaded by the benchm
 
 ```sh
 npm ci --prefix planner/search
-npm run --silent benchmark --prefix planner/search
+node planner/search/test/benchmark.mjs
 export OBC_SEARCH_DATA=/absolute/path/to/RELEASE/search
-npm run --silent benchmark --prefix planner/search -- --swiss
-npm run --silent benchmark --prefix planner/search -- --swiss --sweep > /tmp/settlements.jsonl
+node planner/search/test/benchmark.mjs --swiss
+node planner/search/test/benchmark.mjs --swiss --sweep > /tmp/settlements.jsonl
 ```
 
 JSON lines give the revision, data and model identities, then the cases and a summary.

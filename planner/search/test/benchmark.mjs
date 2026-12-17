@@ -30,7 +30,7 @@ async function regional() {
 
 const {db,cases} = swiss ? await regional() : fixture();
 const parser = swiss
-  ? parserProcess(process.env.OBC_SEARCH_PYTHON || resolve('.venv/bin/python'),
+  ? parserProcess(process.env.OBC_SEARCH_PYTHON || resolve(import.meta.dirname,'../.venv/bin/python'),
     resolve(process.env.OBC_SEARCH_DATA,'model'), message => console.error(message))
   : {parse() { throw new Error('Fixture parser unavailable'); }};
 try {

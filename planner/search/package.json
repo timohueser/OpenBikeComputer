@@ -10,7 +10,6 @@
     "test": "node --test test/*.test.mjs",
     "test:query": "UV_PROJECT_ENVIRONMENT=\"$PWD/.venv\" uv run --locked --project ../.. --group search-test python -m pytest -q query/test_decode.py query/test_artifacts.py",
     "test:data": "node test/data.mjs",
-    "benchmark": "node test/benchmark.mjs",
     "test:model": "UV_PROJECT_ENVIRONMENT=\"$PWD/.venv\" uv run --locked --project ../.. --group search-runtime python query/evaluate.py runtime:data/model"
   },
   "dependencies": {
