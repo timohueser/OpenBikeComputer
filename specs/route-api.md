@@ -105,6 +105,11 @@ and the direction of travel on it. Where a point is not a turnaround, the `end` 
 the `start` of the next leg. A client compares positions only for equality and sends them back
 unchanged.
 
+A point keeps its direction, but the line never rides past a point and back over it. Where the
+way on from a point would come back over the point, the line turns back at the point, as at a
+turnaround, and the positions still name the direction of the way on. So a shaping point on a dead
+end turns there.
+
 A pinned point keeps only the road candidate at that position. Thus a request for some legs of a
 trip joins the legs before and after it in the same direction. The service ignores a position that
 is not a candidate of the point, for example a position from a different `package`.

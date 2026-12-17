@@ -161,9 +161,15 @@ impl<H: Host> Router<H> {
                     - curve.prefix(piece.from).map_err(Error::InvalidData)?;
                 cost = cost.checked_add(part).ok_or(Error::Limit)?;
             }
-            let mut roads: Vec<u32> = std::iter::once(leg.start.road)
+            // A leg turns off its start road and onto its end road only at a node. Where its line
+            // begins or ends inside another road, the line turned back at the point (`trim`).
+            let first = leg.pieces.first().is_none_or(|piece| piece.from == 0.0);
+            let last = leg.pieces.last().is_none_or(|piece| piece.to == 1.0);
+            let mut roads: Vec<u32> = first
+                .then_some(leg.start.road)
+                .into_iter()
                 .chain(leg.pieces.iter().map(|piece| piece.road))
-                .chain([leg.end.road])
+                .chain(last.then_some(leg.end.road))
                 .collect();
             roads.dedup();
             for pair in roads.windows(2) {
@@ -191,6 +197,8 @@ impl<H: Host> Router<H> {
         let mut queries = 0usize;
         let bounds = self.package.bounds();
         let mut candidates = Vec::new();
+        // The candidates of each point before a pin keeps one: the line may turn back onto another.
+        let mut unpinned = Vec::new();
         let mut truncated = false;
         for (index, &[lon, lat]) in request.points.iter().enumerate() {
             if (control.cancelled)() {
@@ -231,6 +239,7 @@ impl<H: Host> Router<H> {
                 last if last + 1 == request.points.len() => request.end_position.as_ref(),
                 _ => None,
             };
+            unpinned.push(found.retained.clone());
             if let Some(pinned) = pin.and_then(|pin| found.retained.iter().find(|c| c.position.id() == *pin)) {
                 found.retained = vec![pinned.clone()];
             }
@@ -306,7 +315,7 @@ impl<H: Host> Router<H> {
         // continues from; they differ only at a turnaround.
         let mut chosen = Vec::new();
         for (index, stage) in stages.into_iter().enumerate().rev() {
-            let end = candidates[index + 1][selected].position;
+            let end = &candidates[index + 1][selected];
             let (previous, source, path) = stage.into_iter().nth(selected).flatten().ok_or(Error::NoPath(index))?;
             chosen.push((&candidates[index][source], end, path));
             selected = previous;
@@ -319,8 +328,18 @@ impl<H: Host> Router<H> {
             .collect();
         let mut unpacked = self.package.unpack(&request.profile, &found, control)?.into_iter();
         let mut paths = Vec::with_capacity(chosen.len());
-        for (start, end, path) in &chosen {
-            let slices = match path {
+        // The road positions of point `k` at the place where `candidate` attaches it.
+        let here = |k: usize, candidate: &Candidate| -> Vec<Position> {
+            let at = candidate.projected;
+            unpinned[k]
+                .iter()
+                .filter(|c| (c.projected.lat, c.projected.lon) == (at.lat, at.lon))
+                .map(|c| c.position)
+                .collect()
+        };
+        let mut trimmed = false;
+        for (k, &(start, end, ref path)) in chosen.iter().enumerate() {
+            let mut slices = match path {
                 Path::Road(slice) => vec![slice.clone()],
                 Path::Search(_) => {
                     let roads = unpacked.next().ok_or_else(|| Error::InvalidData("A leg without its roads".into()))?;
@@ -328,12 +347,13 @@ impl<H: Host> Router<H> {
                     if let Some(first) = slices.first_mut() {
                         first.from = start.position.fraction;
                     }
-                    slices.push(Slice { road: end.road, from: 0.0, to: end.fraction });
+                    slices.push(Slice { road: end.position.road, from: 0.0, to: end.position.fraction });
                     slices.retain(|slice| slice.from < slice.to);
                     slices
                 }
             };
-            paths.push((*start, *end, slices));
+            trimmed |= trim(&mut slices, &here(k, start), &here(k + 1, end));
+            paths.push((start, end.position, slices));
         }
         let (points, elapsed, legs) = self.line(request, &profile, control, &paths)?;
         let mut identity = request.profile.as_bytes().to_vec();
@@ -342,7 +362,7 @@ impl<H: Host> Router<H> {
             identity.extend(point.lon.to_le_bytes());
             identity.extend(point.lat.to_le_bytes());
         }
-        Ok(Route {
+        let mut route = Route {
             id: digest(&identity),
             package: self.package.identity().to_owned(),
             profile: request.profile.clone(),
@@ -351,7 +371,13 @@ impl<H: Host> Router<H> {
             elapsed,
             legs,
             snap_truncated: truncated,
-        })
+        };
+        // The program costed the way past the point and back that `trim` cut.
+        if trimmed {
+            route.cost =
+                self.cost(&route, &request.profile)?.ok_or_else(|| Error::InvalidData("An excluded road".into()))?;
+        }
+        Ok(route)
     }
 
     /// The points, moving seconds and legs of the chosen paths. Each path is a leg from its start
@@ -528,4 +554,25 @@ impl<H: Host> Router<H> {
         }
         Ok(best)
     }
+}
+
+/// Cuts from `slices` where they ride past their start or end point and come back over it, so that
+/// the line turns back at the point. `starts` and `ends` are the road positions at the two points:
+/// a point keeps its direction, unless the way on in it comes back over the point. Whether it cut.
+fn trim(slices: &mut Vec<Slice>, starts: &[Position], ends: &[Position]) -> bool {
+    let over = |slice: &Slice, at: &[Position]| {
+        at.iter().find(|p| p.road == slice.road && slice.from < p.fraction && p.fraction < slice.to).map(|p| p.fraction)
+    };
+    let mut cut = false;
+    if let Some((k, fraction)) = slices.iter().enumerate().rev().find_map(|(k, s)| Some((k, over(s, starts)?))) {
+        slices.drain(..k);
+        slices[0].from = fraction;
+        cut = true;
+    }
+    if let Some((k, fraction)) = slices.iter().enumerate().find_map(|(k, s)| Some((k, over(s, ends)?))) {
+        slices.truncate(k + 1);
+        slices[k].to = fraction;
+        cut = true;
+    }
+    cut
 }

@@ -354,9 +354,7 @@ fn via_direction_pace_and_failure_states_are_explicit() {
         assert_eq!(surfaces[leg.to_index - 1], json!(roads[leg.pieces.last().unwrap().road as usize].surface));
     }
     for pair in route.legs.windows(2) {
-        let (a, b) = (pair[0].pieces.last().unwrap(), pair[1].pieces.first().unwrap());
-        assert_eq!(a.road, b.road);
-        assert_eq!(a.to, b.from);
+        assert_eq!(pair[0].end.id(), pair[1].start.id());
     }
     request.pace.personal_multiplier = 1.5;
     let slower = router.route(&request, &Control::default()).unwrap();
@@ -407,30 +405,97 @@ fn a_point_without_a_road_nearby_attaches_to_the_nearest_road_within_reach() {
     assert!(matches!(router.route(&request, &Control::default()), Err(Error::NoSnap(1))));
 }
 
-#[test]
-fn a_shape_keeps_direction_and_only_an_explicit_visit_can_reverse() {
-    let mut graph = fixture();
-    edit_roads(&mut graph, |roads| roads.retain(|r| (r.from == 0 && r.to == 1) || (r.from == 1 && r.to == 0)));
-    graph.forbidden = Default::default();
-    graph.forbidden_foot = Default::default();
-    let mut router = router_of(&mut graph);
-    let road = &roads(&graph)[0];
-    let mut request = Request {
-        points: vec![coordinate(road, 0.2), coordinate(road, 0.8), coordinate(road, 0.2)],
+/// A route on `graph` through the points at `fractions` of `road`.
+fn along_road(road: &Road, fractions: &[f64]) -> Request {
+    Request {
+        points: fractions.iter().map(|&f| coordinate(road, f)).collect(),
         profile: "touring".into(),
         pace: Pace::default(),
         turnarounds: vec![],
         start_position: None,
         end_position: None,
+    }
+}
+
+#[test]
+fn a_shaping_point_on_a_dead_end_turns_there_as_a_visit_does() {
+    let mut graph = fixture();
+    edit_roads(&mut graph, |roads| roads.retain(|r| (r.from == 0 && r.to == 1) || (r.from == 1 && r.to == 0)));
+    graph.forbidden = Default::default();
+    graph.forbidden_foot = Default::default();
+    let mut router = router_of(&mut graph);
+    let request = along_road(&roads(&graph)[0], &[0.2, 0.8, 0.2]);
+    let shaped = router.route(&request, &Control::default()).unwrap();
+    let visit = router.route(&Request { turnarounds: vec![1], ..request.clone() }, &Control::default()).unwrap();
+    assert_eq!(shaped.points, visit.points);
+    assert_eq!((shaped.cost, shaped.totals().distance_m), (visit.cost, visit.totals().distance_m));
+    assert_eq!(router.cost(&shaped, "touring").unwrap(), Some(shaped.cost));
+    // The shaping point keeps one position for both legs, so a client joins them as before.
+    assert_eq!(shaped.legs[0].end.id(), shaped.legs[1].start.id());
+    assert_ne!(visit.legs[0].end.id(), visit.legs[1].start.id());
+    assert!(shaped.elapsed.is_sorted_by(|a, b| a <= b));
+    assert!((shaped.elapsed.last().unwrap() - shaped.totals().seconds).abs() < 1e-6);
+    // A leg pinned to that position turns at the point too, at either end.
+    let leg = |route: &Route, k: usize| route.points[route.legs[k].from_index..=route.legs[k].to_index].to_vec();
+    let after = Request {
+        points: request.points[1..].to_vec(),
+        start_position: Some(shaped.legs[1].start.id()),
+        ..request.clone()
+    };
+    assert_eq!(leg(&router.route(&after, &Control::default()).unwrap(), 0), leg(&shaped, 1));
+    let back = Request { start_position: Some(visit.legs[1].start.id()), ..after.clone() };
+    let before = Request {
+        points: request.points[..2].to_vec(),
+        end_position: Some(visit.legs[1].start.id()),
+        ..request.clone()
+    };
+    let before = router.route(&before, &Control::default()).unwrap();
+    assert_eq!(leg(&before, 0), leg(&shaped, 0));
+    assert_eq!(before.legs[0].end.id(), visit.legs[1].start.id());
+    assert_eq!(router.cost(&before, "touring").unwrap(), Some(before.cost));
+    assert_eq!(leg(&router.route(&back, &Control::default()).unwrap(), 0), leg(&shaped, 1));
+}
+
+#[test]
+fn a_shaping_point_keeps_its_direction_where_the_way_on_does_not_come_back() {
+    // Two parallel roads, 4-5-6 below 0-1-2, joined at 0, 1 and 2. A shaping point on 1-2 just
+    // past 1 takes the route along 1-2, although the route back through 1 is shorter.
+    let mut graph = fixture();
+    let points: Vec<Point> = graph.points.values().to_vec();
+    let at = |i: u32| points[i as usize];
+    let rungs: Vec<Road> = [(1, 5), (5, 1)]
+        .into_iter()
+        .enumerate()
+        .map(|(k, (from, to))| Road {
+            from,
+            to,
+            way: 1_000 + k as i64,
+            reversed: from > to,
+            length_m: at(from).distance(at(to)).round() as u32,
+            shape: vec![at(from), at(to)],
+            ..roads(&graph)[0].clone()
+        })
+        .collect();
+    let kept = [0, 1, 2, 4, 5, 6];
+    edit_roads(&mut graph, |roads| {
+        roads.retain(|r| kept.contains(&r.from) && kept.contains(&r.to));
+        roads.extend(rungs);
+    });
+    graph.forbidden = Default::default();
+    graph.forbidden_foot = Default::default();
+    let mut router = router_of(&mut graph);
+    let road = |from: u32, to: u32| {
+        roads(&graph).into_iter().find(|r| (r.shape[0], r.shape[1]) == (at(from), at(to))).unwrap()
+    };
+    let request = Request {
+        points: vec![coordinate(&road(4, 5), 0.5), coordinate(&road(1, 2), 0.1), coordinate(&road(5, 6), 0.5)],
+        ..along_road(&road(4, 5), &[])
     };
     let shaped = router.route(&request, &Control::default()).unwrap();
-    request.turnarounds = vec![1];
-    let visit = router.route(&request, &Control::default()).unwrap();
-    assert!(shaped.totals().distance_m > visit.totals().distance_m + 400);
-    assert_ne!(visit.legs[1].start.road, visit.legs[0].end.road);
-    assert_eq!(visit.points.len(), visit.elapsed.len());
-    assert!(visit.elapsed.is_sorted_by(|a, b| a <= b));
-    assert!((visit.elapsed.last().unwrap() - visit.totals().seconds).abs() < 1e-6);
+    let visit = router.route(&Request { turnarounds: vec![1], ..request.clone() }, &Control::default()).unwrap();
+    assert!(shaped.points.contains(&at(2)));
+    assert!(shaped.totals().distance_m > visit.totals().distance_m + 500);
+    assert_eq!(router.cost(&shaped, "touring").unwrap(), Some(shaped.cost));
 }
 
 #[test]
