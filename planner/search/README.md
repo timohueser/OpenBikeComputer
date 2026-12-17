@@ -88,6 +88,42 @@ don't affect eligibility. Each remaining source gets a 3 km view around it and o
 the farther of Meiringen and Engelberg. Compare each view separately with the proposed 99%
 top-one reference. The population counts each place once.
 
+### Cost baseline
+
+From the checkout root after `npm ci --prefix planner/search`, run the two generated sizes
+with Node 24 and Python with SQLite FTS5 and R-tree support. No release or model is needed.
+Regional runs need Linux with procfs, an installed release (including its `installed` marker),
+and the Python runtime from Setup. Set `OBC_SEARCH_PYTHON` for another environment. The Swiss
+databases must match the relevance cases. Compare the printed model hashes with the pinned
+export in [interpretation.py](query/interpretation.py).
+
+```sh
+obc exec node planner/search/test/cost.mjs
+export OBC_SEARCH_DATA=/absolute/path/to/RELEASE/search
+obc exec node planner/search/test/cost.mjs --swiss
+# On a compatible Germany install, after estimating runtime from the short run
+obc exec node planner/search/test/cost.mjs --germany
+obc exec node planner/search/test/cost.mjs --germany --replay
+```
+
+[Cases](test/cost-cases.mjs) and synthetic trips use fixed inputs. JSON lines report bytes,
+milliseconds, checks and process RSS in KiB. Direct cold means a fresh SQLite connection,
+warm means one untimed call before five samples. File hashing warms the OS cache.
+[Work counters](test/cost-work.mjs) reissue the query separately with a JS function around
+each SQL sort key. `scored` counts distinct place IDs or lexicon terms per file per statement
+before the limit. It excludes rejected rows that never reach scoring. `rows` counts the SQL
+output before federation, including full records under `hydrate`. The instrumented time
+includes plan inspection, statement preparation and callbacks. Keep it out of latency samples.
+
+The client replays request bodies serially against fresh loopback servers after model readiness.
+Session CPU covers the Node and Python main threads. For query timings the server clock runs
+from HTTP request start through response finish. The client clock includes response transfer.
+The first pass primes each case. `--replay` replaces five warm passes with 1,000 requests,
+varying the view and interleaving 200 nearby village lookups. Inspect the checks, memory
+every 100 requests and nearest-rank p95 for groups of at least 20. The separate overlap
+probe sends a cheap query five milliseconds after a heavy one. No browser, follower or map
+requests run here.
+
 ## Reference
 
 | Setting | Default |
