@@ -84,27 +84,36 @@ export function retrieval(db,view) {
     if (!key) return [];
     const ids = new Set(), cities = new Set();
     let full = new Set();
-    const prefix = db.rows({sql:`SELECT n.term,n.place_id FROM {c}.compact_names n
-      WHERE n.term>=? AND n.term<?`,params:[key,prefixEnd(key)],limit:POSTINGS+1});
-    let broad = prefix.length>POSTINGS;
-    const names = broad ? db.rows({sql:'SELECT term,place_id FROM {c}.compact_names WHERE term=?',
-      params:[key],limit:POSTINGS+1}) : prefix;
-    if (names.length<=POSTINGS) for (const n of names) {
-      ids.add(n.place_id);
-      if (n.term===key) full.add(n.place_id);
+    let broad = false;
+    for (const term of new Set([key,folded])) {
+      let names = db.rows({sql:`SELECT n.term,n.place_id FROM {c}.compact_names n
+        WHERE n.term>=? AND n.term<?`,params:[term,prefixEnd(term)],limit:POSTINGS+1});
+      if (names.length>POSTINGS) {
+        broad = true;
+        names = db.rows({sql:'SELECT term,place_id FROM {c}.compact_names WHERE term=?',
+          params:[term],limit:POSTINGS+1});
+      }
+      if (names.length>POSTINGS && !correction && term===key) {
+        names = db.rows({sql:'SELECT term,place_id FROM {c}.names WHERE term=?',
+          params:[exact(q)],limit:POSTINGS+1});
+      }
+      if (names.length<=POSTINGS) for (const n of names) {
+        ids.add(n.place_id);
+        if (n.term.replaceAll(' ','')===term) full.add(n.place_id);
+      }
     }
 
     const keys = new Set();
     const street = streetNorm(q), streetKey = street.replaceAll(' ','');
     if (!correction) {
-      for (const {term} of [...spans(q),...spans(street)]) if (term!==key) keys.add(term);
+      for (const {term} of [...spans(q),...spans(street)]) if (term!==folded) keys.add(term);
       const share = Math.floor(POSTINGS/Math.max(1,keys.size));
       for (const term of keys) {
         const matches = db.rows({sql:'SELECT place_id FROM {c}.compact_names WHERE term=?',params:[term],limit:share+1});
         if (matches.length>share) broad = true;
         else for (const n of matches) {
           ids.add(n.place_id);
-          if (term===streetKey || term===folded) full.add(n.place_id);
+          if (term===streetKey) full.add(n.place_id);
         }
       }
       // A common single token would expand the FTS dictionary again.

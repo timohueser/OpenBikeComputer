@@ -76,20 +76,20 @@ def index_search(db):
         text_rows.clear()
 
     for pid, name, aliases, kind, context in db.execute('SELECT id,name,aliases,kind,context FROM places'):
-        forms = set()
-        for s in {name, *aliases.split(';')}:
-            key = exact(s)
-            forms.add(key)
+        # A common keyboard spelling can exhaust the compact lookup. Keep a literal-only index.
+        mapped = {exact(s) for s in {name, *aliases.split(';')}}
+        mapped.discard('')
+        name_rows.extend((term, pid) for term in sorted(mapped))
+        forms = set(mapped)
+        for key in mapped:
             forms.add(fold(key))
             german = key.replace('ä', 'ae').replace('ö', 'oe').replace('ü', 'ue')
             if german != key:
                 forms.add(fold(german))
-        forms.discard('')
         if kind == 'street':
             forms.update(street_norm(fold(term)) for term in list(forms))
         # In sorted order: the order of a set changes with the hash seed, and the pages with it.
         forms = sorted(forms)
-        name_rows.extend((term, pid) for term in forms)
         compact_rows.extend((term.replace(' ', ''), pid) for term in forms)
         text_rows.append((pid, ' '.join(forms), norm(context)))
         if len(text_rows) >= 10000:

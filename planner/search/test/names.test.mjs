@@ -50,6 +50,7 @@ for component in ('pois','addresses'):
   t.after(()=>{whole.close();cells.close();});
   for(const db of [whole,cells]) {
     const keys=db.rows({sql:'SELECT term,source FROM {c}.names JOIN {c}.places ON id=place_id'});
+    const compact=db.rows({sql:'SELECT term,source FROM {c}.compact_names JOIN {c}.places ON id=place_id'});
     const check=(q,source,name,kind)=>{
       const result=search(db,{q,view}).results[0];
       assert.deepEqual([result?.source,result?.name,result?.kind],[source,name,kind],q);
@@ -59,7 +60,10 @@ for component in ('pois','addresses'):
       const source='n'+(i+1);
       const terms=keys.filter(r=>r.source===source).map(r=>r.term);
       assert.equal(norm(name),folded);
-      for(const key of [exact(name),folded])assert.ok(terms.includes(key),key);
+      assert.ok(terms.includes(exact(name)),name);
+      for(const key of [exact(name),folded])
+        assert.ok(compact.some(r=>r.source===source&&r.term===key.replaceAll(' ','')),key);
+      if(exact(name)!==folded)assert.ok(!terms.includes(folded),folded);
       for(const q of [name,...queries])check(q,source,name,'city');
     }
     assert.equal(check('New Delhi','n1','नई दिल्ली','city').aliases,'नई दिल्ली;New Delhi');

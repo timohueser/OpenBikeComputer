@@ -55,16 +55,16 @@ records.forEach(([source,name,kind,lon,lat,city,importance,aliases='',cuisine=''
   const bounds=kind==='city'?[lon-.1,lat-.1,lon+.1,lat+.1]:[lon,lat,lon,lat];
   conn.prepare('INSERT INTO place_contexts VALUES (?,?,?,?,?,?)').run(i+1,city,'','',city,'de');
   conn.prepare('INSERT INTO place_records VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(i+1,source,name,aliases===name?null:aliases,kind,lon,lat,i+1,importance,...bounds,cuisine,'','','','',null);
-  const forms=new Set();
-  for(const key of [name,...aliases.split(';')].map(exact).filter(Boolean)) {
-    forms.add(key);
+  const mapped=new Set([name,...aliases.split(';')].map(exact).filter(Boolean));
+  const forms=new Set(mapped);
+  for(const key of mapped) {
+    conn.prepare('INSERT INTO names VALUES (?,?)').run(key,i+1);
     forms.add(norm(key));
     forms.add(norm(key.replaceAll('ä','ae').replaceAll('ö','oe').replaceAll('ü','ue')));
   }
   if(kind==='street')for(const term of [...forms])forms.add(streetNorm(term));
   conn.prepare('INSERT INTO terms(rowid,name,context) VALUES (?,?,?)').run(i+1,[...forms].join(' '),norm(city));
   for(const t of forms) {
-    conn.prepare('INSERT INTO names VALUES (?,?)').run(t,i+1);
     conn.prepare('INSERT OR IGNORE INTO compact_names VALUES (?,?)').run(t.replaceAll(' ',''),i+1);
   }
 });
