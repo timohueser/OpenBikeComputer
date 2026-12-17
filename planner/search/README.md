@@ -91,7 +91,8 @@ top-one reference. The population counts each place once.
 ### Cost baseline
 
 From the checkout root after `npm ci --prefix planner/search`, run the two generated sizes
-with Node 24 and Python with SQLite FTS5 and R-tree support. No release or model is needed.
+and the dense variant with Node 24 and Python with SQLite FTS5 and R-tree support.
+No release or model is needed.
 Regional runs need Linux with procfs, an installed release (including its `installed` marker),
 and the Python runtime from Setup. Set `OBC_SEARCH_PYTHON` for another environment. The Swiss
 databases must match the relevance cases. Compare the printed model hashes with the pinned
@@ -110,10 +111,11 @@ obc exec node planner/search/test/cost.mjs --germany --replay
 milliseconds, checks and process RSS in KiB. Direct cold means a fresh SQLite connection,
 warm means one untimed call before five samples. File hashing warms the OS cache.
 [Work counters](test/cost-work.mjs) reissue the query separately with a JS function around
-each SQL sort key. `scored` counts distinct place IDs or lexicon terms per file per statement
-before the limit. It excludes rejected rows that never reach scoring. `rows` counts the SQL
-output before federation, including full records under `hydrate`. The instrumented time
-includes plan inspection, statement preparation and callbacks. Keep it out of latency samples.
+each SQL sort key. `scored` counts distinct place IDs per file per statement before the limit.
+`rows` counts SQL output before federation, including discarded probes, spelling inputs and full
+records under `hydrate`. For `vmSteps`, Python's SQLite replays the original SQL and counts instructions
+in batches of 100. This includes rejected rows but misses work inside virtual tables and
+JavaScript. Keep both instrumented passes out of latency samples.
 
 The client replays request bodies serially against fresh loopback servers after model readiness.
 Session CPU covers the Node and Python main threads. For query timings the server clock runs
@@ -123,6 +125,27 @@ varying the view and interleaving 200 nearby village lookups. Inspect the checks
 every 100 requests and nearest-rank p95 for groups of at least 20. The separate overlap
 probe sends a cheap query five milliseconds after a heavy one. No browser, follower or map
 requests run here.
+
+### Named retrieval
+
+[Search](web/engine.mjs) uses [one candidate selector](web/retrieval.mjs) on the server and
+phone. Probe one past a limit and discard incomplete posting lists. An arbitrary rowid sample
+can lose the closest place on a cell boundary. The 640 slots cover both the name and token
+lists for the Swiss sweep’s broad `Gross` case. Compact spans share another 640. An overflowing
+prefix still gets a full-name probe. For broad matches, narrow the R-tree view until the
+names fit (1,536 covers the cost fixture’s Swiss view) and seek geographic names on either
+side of the centre longitude. Reserve a separate shortlist for exact and geographic matches.
+
+Spelling checks at most 16 trigram lists of 64 terms, spelling neighbours and direct edits.
+Up to 256 spellings reach edit distance. Each of eight retries gets 64 places per shortlist
+versus 400 for each literal or alternate spelling. A numbered query can also try the full
+text. A model fallback or another named reference can repeat the search. These are candidate
+budgets, independent of page size. Broad terms can miss distant businesses, secondary word
+prefixes and names outside the sampled area. Counts describe the retrieved matches.
+
+Every selected cell still runs the probes. Work also depends on alias lengths, FTS posting
+intersections, R-tree overlap and the number of mapped houses on selected streets. Category
+and corridor queries have their own spatial search in [the resolver](resolver.mjs).
 
 ## Reference
 

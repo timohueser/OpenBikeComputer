@@ -10,7 +10,7 @@ const root=mkdtempSync(path.join(os.tmpdir(),'planner-search-'));
 process.on('exit',()=>rmSync(root,{recursive:true,force:true}));
 let files=0;
 // One search cell file; `conn` writes it and `db` reads it through the cell federation.
-export function database(extra = []) {
+export function database(extra = [], include = () => true) {
 const file=path.join(root,`${files++}.sqlite`);
 const conn=new DatabaseSync(file);
 conn.exec('PRAGMA synchronous=OFF; BEGIN');
@@ -50,6 +50,7 @@ const records=[
   ...extra,
 ];
 records.forEach(([source,name,kind,lon,lat,city,importance,aliases='',cuisine=''],i)=>{
+  if (!include(source)) return;
   const bounds=kind==='city'?[lon-.1,lat-.1,lon+.1,lat+.1]:[lon,lat,lon,lat];
   conn.prepare('INSERT INTO place_contexts VALUES (?,?,?,?,?,?)').run(i+1,city,'','',city,'de');
   conn.prepare('INSERT INTO place_records VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(i+1,source,name,aliases===name?null:aliases,kind,lon,lat,i+1,importance,...bounds,cuisine,'','','','',null);

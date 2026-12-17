@@ -1,4 +1,5 @@
-import {norm,compact,streetNorm,editDistance,editBudget,spans} from './text.mjs';
+import {norm,compact,streetNorm} from './text.mjs';
+import {retrieval,corrections} from './retrieval.mjs';
 import vocabulary from '../query/lexicon/kinds.json' with {type:'json'};
 export {norm} from './text.mjs';
 
@@ -37,7 +38,6 @@ export function around(point, km) {
   const dy = km / 111.2, dx = dy / Math.cos(point[1] * Math.PI / 180);
   return [point[0] - dx, point[1] - dy, point[0] + dx, point[1] + dy];
 }
-const pointBoundsSQL = 'p.lon>=? AND p.lat>=? AND p.lon<=? AND p.lat<=?';
 
 // `ds` holds the kilometre of each route point. A position equals a scan of every segment
 // (the first nearest segment wins): a block is skipped only when its box is farther than the best.
@@ -80,11 +80,6 @@ export function routePositions(route, ds) {
   };
 }
 
-function expression(q) {
-  const ts = norm(q).split(' ').filter(Boolean).slice(0,16);
-  return ts.map((t,i)=>`"${t}"${i===ts.length-1?'*':''}`).join(' AND ');
-}
-
 function score(p,q,focus,fuzzy=false) {
   const normalize=p.kind==='street'?streetNorm:norm;
   const ns=[p.name,...p.aliases.split(';')].filter(Boolean).map(normalize);
@@ -111,74 +106,26 @@ function score(p,q,focus,fuzzy=false) {
     why:{match,proximity,importance,outdoor,correction:fuzzy}, precision:p.kind==='street'?'street':'place'};
 }
 
-// Candidate queries select place ids by their score; the records load once.
-function candidates(view, from, params, limit, {bounds, distinct = false} = {}) {
-  const [x,y]=centre(view), scale=Math.cos(y*Math.PI/180);
-  return {sql:`SELECT ${distinct?'DISTINCT ':''}p.id,${candidateScore} AS _score,p.source ${from}`,
-    params:[x,x,scale*scale,y,y,...params],order:['-_score','source'],limit,bounds};
-}
-
-function textCandidates(db, q, view) {
-  let exp=expression(q);
-  if(!exp) return [];
-  if(!norm(q).includes(' '))exp='name : '+exp;
-  if(streetNorm(q)!==norm(q))exp=`(${exp}) OR (${expression(streetNorm(q))})`;
-  const names='FROM {c}.names n JOIN {c}.place_records p ON p.id=n.place_id';
-  const terms='FROM {c}.terms JOIN {c}.place_records p ON p.id=terms.rowid WHERE terms MATCH ?';
-  const keys=[...new Set([...spans(q),...spans(streetNorm(q))].map(p=>p.term))];
-  return db.places([
-    candidates(view,`${names} WHERE n.term=?`,[norm(q)],400),
-    candidates(view,`${names} WHERE n.term>=? AND n.term<?`,[norm(q),norm(q)+'\uffff'],100,{distinct:true}),
-    // Both branches precede ranking: a local candidate survives a common global name.
-    candidates(view,terms,[exp],400),
-    candidates(view,`${terms} AND ${pointBoundsSQL}`,[exp,...view],800,{bounds:view}),
-    ...compactQueries(keys,compact(q),view),
-  ]);
-}
-
-function compactQueries(keys,prefix,view) {
-  const from='FROM {c}.compact_names n JOIN {c}.place_records p ON p.id=n.place_id';
-  // A common query fragment must not exhaust the budget for the complete name.
-  return [
-    ...keys.map(key=>candidates(view,`${from} WHERE n.term=?`,[key],400)),
-    candidates(view,`${from} WHERE n.term IN (${keys.map(()=>'?').join(',')}) AND ${pointBoundsSQL}`,[...keys,...view],800,
-      {bounds:view,distinct:true}),
-    candidates(view,`${from} WHERE n.term>=? AND n.term<?`,[prefix,prefix+'\uffff'],100,{distinct:true}),
-  ];
-}
-
 function named(db,q,view) {
-  const results=textCandidates(db,q,view).map(p=>score(p,q,centre(view)));
+  const candidates = retrieval(db,view);
+  const [x,y]=centre(view), scale=Math.cos(y*Math.PI/180);
+  function lookup(text,correction) {
+    const limit=correction?64:400;
+    const groups=candidates(text,correction?.term,limit);
+    const places=db.places(groups.map(ids=>({
+      sql:`SELECT p.id,${candidateScore} AS _score,p.source FROM {c}.place_records p
+        WHERE p.id IN (SELECT value FROM json_each(?))`,
+      params:[x,x,scale*scale,y,y,JSON.stringify(ids)],order:['-_score','source'],limit,
+    })));
+    return places.map(p=>score(p,text,[x,y],correction?.edits));
+  }
+  const results=lookup(q);
   if(/[aou]e/i.test(q)) {
     const alt=norm(q).replace(/ae/g,'a').replace(/oe/g,'o').replace(/ue/g,'u');
-    results.push(...textCandidates(db,alt,view).map(p=>score(p,alt,centre(view))));
+    if(alt!==norm(q)) results.push(...lookup(alt));
   }
-  if(!results.some(p=>p.why.match>=96)) {
-    const parts=spans(q).filter(p=>editBudget(p.term));
-    const key=compact(q), grams=[...new Set(Array.from({length:Math.max(0,key.length-2)},(_,i)=>key.slice(i,i+3)))];
-    if(grams.length) {
-      // Trigrams retrieve candidates only; edit distance decides whether a correction is allowed.
-      const lengths=[...new Set(parts.flatMap(p=>Array.from({length:2*editBudget(p.term)+1},(_,i)=>p.term.length-editBudget(p.term)+i)))];
-      // No index statistics order the terms, so the cell layout cannot change the candidates.
-      const terms=lengths.length?db.rows({sql:`SELECT l.term,${grams.map(()=>'(instr(l.term,?)>0)').join('+')} AS hits,
-        length(l.term) AS _length FROM {c}.fuzzy JOIN {c}.lexicon l ON l.rowid=fuzzy.rowid WHERE fuzzy MATCH ?
-        AND length(l.term) IN (${lengths.map(()=>'?').join(',')})`,
-        params:[...grams,grams.map(t=>`"${t}"`).join(' OR '),...lengths],order:['-hits','_length','term'],limit:256}):[];
-      const corrections=[];
-      for(const c of terms)for(const part of parts) {
-        const budget=editBudget(part.term);
-        if(Math.abs(c.term.length-part.term.length)>budget)continue;
-        const edits=editDistance(c.term,part.term);
-        if(edits>0&&edits<=budget)corrections.push({term:c.term,text:part.replace(c.term),edits});
-      }
-      const seen=new Set();
-      for(const c of corrections.sort((a,b)=>a.edits-b.edits).filter(c=>{
-        if(seen.has(c.text))return false;seen.add(c.text);return true;
-      }).slice(0,8)) {
-        results.push(...db.places(compactQueries([c.term],c.term,view)).map(p=>score(p,c.text,centre(view),c.edits)));
-      }
-    }
-  }
+  if(!results.some(p=>p.why.match>=96))
+    for(const c of corrections(db,q)) results.push(...lookup(c.text,c));
   return rank(results.filter(p=>p.why.match>=66));
 }
 
@@ -224,14 +171,17 @@ export function search(db,input) {
   if(number) {
     const streetQuery=(text.slice(0,number.index)+' '+text.slice(number.index+number[0].length)).trim();
     const streets=named(db,streetQuery,view).filter(p=>p.kind==='street');
-    for(const s of streets) {
-      const homes=db.rows({sql:'SELECT * FROM {c}.addresses WHERE street_id=? AND house=?',params:[s.id,norm(number[0])]});
-      for(const h of homes) {
-        const km=distance([h.lon,h.lat],centre(view)), proximity=12/(1+km/20);
-        const ranked={...s,distance:km,score:s.score-s.why.proximity+proximity,why:{...s.why,proximity}};
-        results.push({...ranked,...h,name:`${s.name} ${number[0]}`,kind:'address',
-          precision:'house',score:ranked.score+25,why:{...ranked.why,house:'Exact mapped house number'}});
-      }
+    const byId=new Map();
+    for(const s of streets) if(!byId.has(s.id)) byId.set(s.id,s);
+    const homes=byId.size?db.rows({sql:`SELECT * FROM {c}.addresses
+      WHERE street_id IN (SELECT value FROM json_each(?)) AND house=?`,
+      params:[JSON.stringify([...byId.keys()]),norm(number[0])]}):[];
+    for(const h of homes) {
+      const s=byId.get(h.street_id);
+      const km=distance([h.lon,h.lat],centre(view)), proximity=12/(1+km/20);
+      const ranked={...s,distance:km,score:s.score-s.why.proximity+proximity,why:{...s.why,proximity}};
+      results.push({...ranked,...h,name:`${s.name} ${number[0]}`,kind:'address',
+        precision:'house',score:ranked.score+25,why:{...ranked.why,house:'Exact mapped house number'}});
     }
     if(!results.length && streets.length) {
       results=streets.map(s=>({...s,precision:'street',why:{...s.why,house:'House number not mapped; street only'}}));

@@ -125,3 +125,12 @@ test('route positions equal a scan of every segment and read only nearby segment
   for(const point of near.slice(0,50).map(([x,y],i)=>[x+(i%3-1)*.3,y+(i%4-1.5)*.2]))
     assert.deepEqual(position(point),scan(point));
 });
+
+test('a late exact name keeps a slot behind a full page of nearer prefixes', t=>{
+  const nearby=Array.from({length:450},(_,i)=>['n'+(100+i),'Linde'+i,'hotel',8+.00001*i,47,'',1]);
+  const {db,conn}=database([...nearby,['n600','Linde','hotel',11,49,'',0]]);
+  t.after(()=>{db.close();conn.close();});
+  const result=search(db,{q:'Linde',view:[7.95,46.95,8.05,47.05]});
+  assert.equal(result.results[0].source,'n600');
+  assert.equal(result.hasMore,true);
+});
