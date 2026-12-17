@@ -73,7 +73,9 @@ export function mapCallout(map: maplibregl.Map, content: HTMLElement, { free, of
             // Callout manages focus. A place preview must leave the arrow keys in the overnight list.
             popup ??= new maplibregl.Popup({ focusAfterOpen: false, closeButton: false, closeOnClick: false, offset, maxWidth: 'none', anchor: 'bottom', className: 'map-callout' })
                 .setDOMContent(content);
-            popup.setLngLat(at).addTo(map);
+            // Adding an open popup again takes it out of the page first, and the focus in it with it.
+            popup.setLngLat(at);
+            if (!popup.isOpen()) popup.addTo(map);
             refit(false);
             settle();
         },

@@ -135,6 +135,28 @@ test('a point preview leaves the saved trip alone and Visit reuses its route', a
   expect(routes).toHaveLength(2);
 });
 
+test('the selected point keeps its keys after a drag of its pin, and Backspace removes it', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await start(page);
+  await importFile(page, planFile('Drag'));
+  await expect(page.getByLabel('Route map')).toHaveAttribute('aria-busy', 'false');
+  const map = await page.locator('.map-area').boundingBox();
+  await page.mouse.click(map.x + map.width * .32, map.y + map.height * .25);
+  await dialog(page).getByRole('button', { name: 'Visit', exact: true }).click();
+  const pin = page.locator('.planner-map-pin.waypoint');
+  await pin.click();
+  await expect(dialog(page).getByRole('button', { name: 'Remove point' })).toBeVisible();
+  const { x, y, width, height } = await pin.boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2 + 30, y + height / 2 + 20, { steps: 4 });
+  await page.mouse.move(x + width / 2 + 60, y + height / 2 + 40, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(async () => (await pin.boundingBox())?.x).toBeGreaterThan(x + 30);
+  await page.keyboard.press('Backspace');
+  await expect(pin).toHaveCount(0);
+});
+
 test('GPX files open as a new trip and leave the open plan in the library', async ({ page }) => {
   const gpx = (name, line) => ({ name, mimeType: 'application/gpx+xml', buffer: Buffer.from(`<gpx><trk><name>${name.replace('.gpx', '')} ride</name><trkseg>${
     line.map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`).join('')}</trkseg></trk></gpx>`) });

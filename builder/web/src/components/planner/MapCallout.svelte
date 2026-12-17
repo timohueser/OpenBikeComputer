@@ -90,11 +90,11 @@
     const sleepDay = $derived([stepped, night].find(n => n !== undefined && sleepNights.includes(n))
         ?? sleepNights.reduce((a, b) => Math.abs(days[b - 1].to - progress!) < Math.abs(days[a - 1].to - progress!) ? b : a, sleepNights[0]));
     const types = $derived(([
-        { value: 'via', label: 'Shape', icon: 'route', note: 'The route passes here.', key: 'S' },
-        { value: 'waypoint', label: 'Visit', icon: 'flag', note: 'A stop on the route.', key: 'V' },
-        { value: 'night', label: 'Sleep', icon: 'camp', note: sleepDay ? `Day ${sleepDay} ends here.` : 'The end of a day.', key: 'N' },
-        { value: 'marker', label: 'Marker', icon: 'pin', note: 'Leaves the route unchanged.', key: 'M' },
-    ] as { value: EditableKind; label: string; icon: string; note: string; key: string }[]).filter(type => multi || type.value !== 'night'));
+        { value: 'via', label: 'Shape', icon: 'route', note: 'The route passes here.' },
+        { value: 'waypoint', label: 'Visit', icon: 'flag', note: 'A stop on the route.' },
+        { value: 'night', label: 'Sleep', icon: 'camp', note: sleepDay ? `Day ${sleepDay} ends here.` : 'The end of a day.' },
+        { value: 'marker', label: 'Marker', icon: 'pin', note: 'Leaves the route unchanged.' },
+    ] as { value: EditableKind; label: string; icon: string; note: string }[]).filter(type => multi || type.value !== 'night'));
     const sleeps = $derived(hasEndpoints && sleepNights.length > 0);
     /** A spot picked for the night, or a place with beds or pitches: the night is its likely use. */
     const sleepFirst = $derived(!place || sleepCategories.some(category => category === place.category));
@@ -111,8 +111,8 @@
         const ends = place && onEndpoint ? [startTile(true), finishTile(true)] : [];
         if (!hasEndpoints) return ends;
         return [
-            ...place ? [{ id: 'visit', label: over ? 'Pass it' : 'Visit', name: over ? undefined : 'Add visit', icon: 'flag', note: 'A stop on the route.', key: 'V', run: () => onAddVisit(place) }] : [],
-            ...sleeps ? [{ id: 'sleep', label: 'Sleep', name: 'Sleep here', icon: 'camp', note: `Day ${sleepDay} ends here.`, key: 'N', run: () => onStay(sleepDay) }] : [],
+            ...place ? [{ id: 'visit', label: over ? 'Pass it' : 'Visit', name: over ? undefined : 'Add visit', icon: 'flag', note: 'A stop on the route.', run: () => onAddVisit(place) }] : [],
+            ...sleeps ? [{ id: 'sleep', label: 'Sleep', name: 'Sleep here', icon: 'camp', note: `Day ${sleepDay} ends here.`, run: () => onStay(sleepDay) }] : [],
             ...ends,
         ];
     });
@@ -174,10 +174,10 @@
             {@render extra?.()}
             <div class="dock">
                 {#if hasEndpoints}
-                    {@render says(hint, { text: types[0].note, key: types[0].key })}
+                    {@render says(hint, { text: types[0].note, key: 'Enter' })}
                     <div class="tiles" style:--n={types.length}>
                         {#each types as type, i (type.value)}
-                            {@render tile({ id: type.value, label: type.label, icon: type.icon, note: type.note, key: type.key, go: i === 0, aim: i === 0, run: () => onAddHere(type.value) }, type.value)}
+                            {@render tile({ id: type.value, label: type.label, icon: type.icon, note: type.note, go: i === 0, aim: i === 0, run: () => onAddHere(type.value) }, type.value)}
                         {/each}
                     </div>
                     {#if onEndpoint}
@@ -256,7 +256,7 @@
             {#if placeTiles.length}
                 {@const first = placeTiles.find(t => t.id === usual) ?? placeTiles[0]}
                 <div class="dock">
-                    {@render says(hint, { text: first.note, key: first.key ?? 'Enter' })}
+                    {@render says(hint, { text: first.note, key: 'Enter' })}
                     <div class="tiles" style:--n={placeTiles.length}>
                         {#each placeTiles as t (t.id)}{@render tile({ ...t, go: t === first, aim: t === first })}{/each}
                     </div>
