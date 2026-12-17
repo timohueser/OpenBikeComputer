@@ -32,7 +32,7 @@ test('the POI builder retains contact aliases and descriptions for named and unn
       'contact:website':'https://other.example',phone:' +49 123 ','contact:phone':'+49 999',description:'Tents welcome.','description:en':'Other text'}},
     {object_id:2,osm_key:'natural',osm_value:'spring',extra:{'website':' ','contact:website':'water.example',
       'contact:phone':'+33 456','description:fr':'Petite source avec robinet.'}},
-    {object_id:3,osm_key:'tourism',osm_value:'camp_site',extra:{'description:en':'Small tents only.\nAsk at the farm.','description:de':'Nur kleine Zelte.'}},
+    {object_id:3,osm_key:'tourism',osm_value:'camp_site',kind:'campsite',extra:{'description:en':'Small tents only.\nAsk at the farm.','description:de':'Nur kleine Zelte.'}},
     {object_id:4,osm_key:'amenity',osm_value:'drinking_water',extra:{}},
   ].map(p=>({object_type:'N',centroid:[8,48],...p}));
   let connection,db;
@@ -60,7 +60,7 @@ test('a place keeps the tag ele as its height only when the tag is a plain numbe
   const directory=mkdtempSync(join(tmpdir(),'obc-heights-'));
   const heights=[['1234',1234],[' 1234.5 ',1234.5],['1234 m',null],['-12',null],['+12',null],['1234,5',null],
     ['1234;1240',null],['1.2.3',null],['35000',null],['1'.repeat(21),null],['',null],[undefined,null]];
-  const records=heights.map(([ele],i)=>({object_type:'N',object_id:i+1,centroid:[8,48],osm_key:'natural',osm_value:'peak',
+  const records=heights.map(([ele],i)=>({object_type:'N',object_id:i+1,centroid:[8,48],osm_key:'natural',osm_value:'peak',kind:'summit',
     name:{name:`Peak ${i}`},extra:ele===undefined?{}:{ele}}));
   let connection;
   try {
@@ -69,32 +69,17 @@ test('a place keeps the tag ele as its height only when the tag is a plain numbe
   } finally {connection?.close();rmSync(directory,{recursive:true,force:true});}
 });
 
-test('shelters that give a rider no shelter get no record; a picnic roof becomes a rest place',()=>{
-  const directory=mkdtempSync(join(tmpdir(),'obc-shelters-'));
-  const shelter=(object_id,shelter_type,name)=>({object_type:'N',object_id,centroid:[8,48],osm_key:'amenity',osm_value:'shelter',
-    ...(name?{name:{name}}:{}),extra:shelter_type?{shelter_type}:{}});
-  const records=[shelter(1,'basic_hut'),shelter(2,'public_transport'),shelter(3,'public_transport','Church'),
-    shelter(4,'picnic_shelter','Barbecue site'),shelter(5,undefined,'Forest hut'),shelter(6,'gazebo')];
+test('caravan sites and shelters that give a rider no shelter get no record',()=>{
+  const directory=mkdtempSync(join(tmpdir(),'obc-unusable-'));
+  const place=(object_id,osm_key,osm_value,kind)=>({object_type:'N',object_id,centroid:[8,48],osm_key,osm_value,kind,
+    name:{name:`Place ${object_id}`}});
+  const records=[place(1,'tourism','caravan_site','caravan_site'),place(2,'tourism','camp_site','caravan_site'),
+    place(3,'amenity','shelter','other_shelter'),place(4,'tourism','camp_site','campsite'),place(5,'amenity','shelter','shelter')];
   let connection;
   try {
     connection=writePlaces(directory,records);
     assert.deepEqual(connection.prepare('SELECT kind,name FROM places ORDER BY id').all().map(row=>({...row})),[
-      {kind:'shelter',name:'shelter'},{kind:'picnic_site',name:'Barbecue site'},
-      {kind:'shelter',name:'Forest hut'},{kind:'picnic_site',name:'picnic site'},
-    ]);
-  } finally {connection?.close();rmSync(directory,{recursive:true,force:true});}
-});
-
-test('caravan sites and camp sites that take no tents get no record',()=>{
-  const directory=mkdtempSync(join(tmpdir(),'obc-caravans-'));
-  const camp=(object_id,osm_value,extra)=>({object_type:'N',object_id,centroid:[8,48],osm_key:'tourism',osm_value,
-    name:{name:`Camp ${object_id}`},extra});
-  const records=[camp(1,'caravan_site',{}),camp(2,'camp_site',{tents:'no'}),camp(3,'camp_site',{}),camp(4,'camp_site',{tents:'yes'})];
-  let connection;
-  try {
-    connection=writePlaces(directory,records);
-    assert.deepEqual(connection.prepare('SELECT kind,name FROM places ORDER BY id').all().map(row=>({...row})),[
-      {kind:'campsite',name:'Camp 3'},{kind:'campsite',name:'Camp 4'},
+      {kind:'campsite',name:'Place 4'},{kind:'shelter',name:'Place 5'},
     ]);
   } finally {connection?.close();rmSync(directory,{recursive:true,force:true});}
 });
@@ -134,7 +119,7 @@ sys.path.insert(0,sys.argv[1])
 from build import build
 root=Path(sys.argv[1])
 records=[{'type':'NominatimDumpFile','content':{'data_timestamp':'2026-01-01T00:00:00Z'}},
- {'type':'Place','content':[{'object_type':'N','object_id':1,'osm_key':'tourism','osm_value':'camp_site',
+ {'type':'Place','content':[{'object_type':'N','object_id':1,'osm_key':'tourism','osm_value':'camp_site','kind':'campsite',
   'centroid':[8,48],'country_code':'de','address':{'street':'Main','city':'Town'},'housenumber':'12'}]}]
 dump=root/'source.jsonl.zst'
 dump.write_bytes(zstandard.ZstdCompressor().compress(('\\n'.join(map(json.dumps,records))+'\\n').encode()))
@@ -249,7 +234,7 @@ test('the search step reads the landmark and peak content of every step that hol
     execFileSync('uv',[...python,'-c',`import json,sys,zstandard
 from pathlib import Path
 records=[{'type':'NominatimDumpFile','content':{'data_timestamp':'2026-01-01T00:00:00Z'}},
- {'type':'Place','content':[{'object_type':'N','object_id':2,'osm_key':'natural','osm_value':'peak',
+ {'type':'Place','content':[{'object_type':'N','object_id':2,'osm_key':'natural','osm_value':'peak','kind':'summit',
   'name':{'name':'Peak'},'centroid':[8.01,48.01],'country_code':'de'}]}]
 Path(sys.argv[1]).write_bytes(zstandard.ZstdCompressor().compress(('\\n'.join(map(json.dumps,records))+'\\n').encode()))`,join(directory,'pois.jsonl.zst')]);
     const request={step:'planner/search/pois',snapshots:{},layer_files:{},

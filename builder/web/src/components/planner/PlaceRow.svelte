@@ -2,7 +2,7 @@
     import Icon from '../../lib/ui/Icon.svelte';
     import OpeningStatus from './OpeningStatus.svelte';
     import { kindLabel } from '../../lib/planner/search/presentation';
-    import { placeCategories } from '../../lib/planner/poi-kinds';
+    import { placeIcon, categoryLabel } from '../../lib/planner/poi-kinds';
     import type { Place } from '../../lib/planner/editor';
 
     let { place, distance, detail = '', showKind = true, selected = false, hovered = false, onHover, onSelect }: {
@@ -17,14 +17,14 @@
         onHover?: (id: string | null) => void;
         onSelect: (place: Place) => void;
     } = $props();
-    const facts = $derived([showKind && (place.placeKind ? kindLabel(place.placeKind) : placeCategories[place.category].label), place.locality, detail].filter(Boolean).join(' · '));
+    const facts = $derived([showKind && (place.placeKind ? kindLabel(place.placeKind) : categoryLabel(place.category)), place.locality, detail].filter(Boolean).join(' · '));
 </script>
 
 <!-- A row that the map lights scrolls into view. The pointer on the row, or on its action beside it, lights it too, and
      must not move it. -->
 <button type="button" class="place-row" class:selected class:hovered onmouseenter={() => onHover?.(place.id)} onmouseleave={() => onHover?.(null)} onfocus={() => onHover?.(place.id)} onblur={() => onHover?.(null)} onclick={() => onSelect(place)}
     {@attach row => { if (hovered && !row.parentElement?.matches(':hover')) row.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }}>
-    <span class="place-icon"><Icon path={placeCategories[place.category].icon} size={16} /></span>
+    <span class="place-icon"><Icon path={placeIcon(place.category)} size={16} /></span>
     <span class="name">
         <strong>{place.label}</strong>
         {#if facts}<small>{facts}</small>{/if}

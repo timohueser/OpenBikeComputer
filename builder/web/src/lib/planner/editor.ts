@@ -42,7 +42,8 @@ export interface RoutePoint {
     legEnd?: string;
 }
 export type Place = RoutePoint & {
-    category: PlaceCategory;
+    /** Undefined for a place of no category, such as a river that search found. */
+    category?: PlaceCategory;
     description: string;
     openingHours?: string;
     website?: string;

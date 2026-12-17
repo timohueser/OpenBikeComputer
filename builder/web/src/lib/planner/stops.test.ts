@@ -32,10 +32,10 @@ describe('stops', () => {
         ]);
         expect(suitable(stop, ['camp']).map(p => p.place.label)).toEqual(['Seecamping']);
         expect(suitable(stop, ['hostel'])).toEqual([]);
-        expect(stopCounts(stop, allStay)).toBe('1 campsite · 1 hut · 2 hotels · 1 shelter');
-        expect(stopCounts(stop, ['camp', 'shelter'])).toBe('1 campsite · 1 shelter');
-        expect(stopCounts(stop, allStay, true)).toBe('5 places to sleep');
-        expect(stopCounts(stop, ['camp', 'shelter'], true)).toBe('1 campsite · 1 shelter');
+        expect(stopCounts(stop, allStay)).toBe('1 campsite · 1 hut · 2 hotels');
+        expect(stopCounts(stop, ['camp', 'hut'])).toBe('1 campsite · 1 hut');
+        expect(stopCounts(stop, allStay, true)).toBe('4 places to sleep');
+        expect(stopCounts(stop, ['camp', 'hut'], true)).toBe('1 campsite · 1 hut');
     });
 
     it('offers stops half a day either side of the even day end, with both days around each', () => {

@@ -9,24 +9,25 @@ enum PlannerPreviewNetwork: String, CaseIterable {
     }
 }
 
-// The groups and names match builder/web/src/lib/planner/poi-kinds.json.
+// The ids and names match planner/search/place-kinds.json.
 enum PlannerPreviewPlaceCategory: String, CaseIterable, Identifiable {
-    case hotel, camp, shelter, rest, shop, food, water, toilets, bike, pharmacy, station, viewpoint, peak, pass
+    case hotel, camp, shelter, rest, shop, food, water, toilets, bike, pharmacy, station, lift, viewpoint, peak, pass
 
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .hotel: "Lodging"
+        case .hotel: "Hotels & huts"
         case .camp: "Campsites"
         case .shelter: "Shelters"
         case .rest: "Rest stops"
-        case .shop: "Food shops"
-        case .food: "Eating"
+        case .shop: "Groceries"
+        case .food: "Cafés & restaurants"
         case .water: "Water"
-        case .toilets: "Toilets"
-        case .bike: "Bike"
-        case .pharmacy: "Pharmacy & hospital"
-        case .station: "Stations"
+        case .toilets: "Toilets & showers"
+        case .bike: "Bike repair"
+        case .pharmacy: "Pharmacies"
+        case .station: "Trains & ferries"
+        case .lift: "Cable cars"
         case .viewpoint: "Viewpoints"
         case .peak: "Peaks"
         case .pass: "Passes"
@@ -45,6 +46,7 @@ enum PlannerPreviewPlaceCategory: String, CaseIterable, Identifiable {
         case .bike: "bicycle"
         case .pharmacy: "cross.case"
         case .station: "tram"
+        case .lift: "cablecar"
         case .viewpoint: "eye"
         case .peak: "triangle"
         case .pass: "mountain.2"
@@ -52,10 +54,10 @@ enum PlannerPreviewPlaceCategory: String, CaseIterable, Identifiable {
     }
 
     static let groups: [(title: String, categories: [Self])] = [
-        ("Sleep", [.hotel, .camp, .shelter]),
+        ("Sleep", [.hotel, .camp]),
         ("Eat & drink", [.shop, .food, .rest]),
-        ("Water", [.water, .toilets]),
-        ("Fix & go", [.bike, .pharmacy, .station]),
+        ("Water & shelter", [.water, .toilets, .shelter]),
+        ("Fix & go", [.bike, .pharmacy, .station, .lift]),
         ("See", [.viewpoint, .peak, .pass]),
     ]
 

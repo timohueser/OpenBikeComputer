@@ -134,7 +134,8 @@ pub fn record(f: &Feature, i: usize, index: &Index<'_>) -> Option<Value> {
     } else {
         key
     };
-    Some(json!({"object_type":object_type,"object_id":object_id,"osm_key":key,"osm_value":value,
+    let kind = obc_places::kind::kind(|key| f.tag(key), f.tag("_lift") == "yes");
+    Some(json!({"object_type":object_type,"object_id":object_id,"osm_key":key,"osm_value":value,"kind":kind,
         "address_type":address_type,"country_code":country,
         "centroid":[f64::from(obc_places::to_udeg(point.x())) / 1e6, f64::from(obc_places::to_udeg(point.y())) / 1e6],
         "bbox":[extent.lower()[0],extent.lower()[1],extent.upper()[0],extent.upper()[1]],

@@ -43,7 +43,7 @@ export function groupStops(sleep: SearchPlace[]): Stop[] {
 }
 
 /** The singular noun of each kind of place to sleep. */
-export const stayNouns: Record<Stay, string> = { camp: 'campsite', hut: 'hut', hostel: 'hostel', hotel: 'hotel', shelter: 'shelter' };
+export const stayNouns: Record<Stay, string> = { camp: 'campsite', hut: 'hut', hostel: 'hostel', hotel: 'hotel' };
 
 /** The places of a stop of one of `kinds`. */
 export const suitable = (stop: Stop, kinds: Stay[]): StopPlace[] => stop.sleep.filter(p => {
@@ -107,9 +107,9 @@ export const nightKinds = (trip: Trip, night: number): Stay[] => trip.nightStay?
 export interface Proposal { stop: Stop; place?: StopPlace; km: number }
 
 // The planner names no hotel or hostel: it cannot pick one in the rider's price range.
-const namedKinds: Stay[] = ['camp', 'hut', 'shelter'];
+const namedKinds: Stay[] = ['camp', 'hut'];
 
-/** A night of only campsites, huts or shelters ends at the place of that kind nearest `km`; any other night ends in the
+/** A night of only campsites or huts ends at the place of that kind nearest `km`; any other night ends in the
  * town. */
 export function proposal(stop: Stop, kinds: Stay[], km = stop.km): Proposal {
     const kind = kinds.length === 1 && namedKinds.includes(kinds[0]) ? kinds[0] : undefined;

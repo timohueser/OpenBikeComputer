@@ -18,33 +18,24 @@ def names(d):
                       'name:nl', 'alt_name', 'loc_name', 'short_name', 'official_name', 'int_name'])
 
 
-# OSM shelters that are no place to sleep. A roof over a picnic table is a rest place; a bus shelter, field shelter
-# and the like get no record.
-REST_SHELTERS = {'picnic_shelter', 'gazebo', 'pavilion', 'pergola', 'roof', 'sun_shelter'}
-OTHER_SHELTERS = {'public_transport', 'field_shelter', 'smoking', 'changing_rooms', 'parking', 'wildlife_hide'}
+SETTLEMENTS = ('city', 'town', 'village', 'hamlet', 'suburb', 'district', 'state', 'country')
 
 
 def category(p):
+    """The kind of a record: its settlement type, else the place kind that the search dump gives it
+    (`host/obc-places/src/kind.rs`), else a kind from its OSM tag."""
     k, v = p['osm_key'], p['osm_value']
-    if v == 'shelter':
-        shelter = p.get('extra', {}).get('shelter_type')
-        if shelter in REST_SHELTERS:
-            return 'picnic_site'
-    if k == 'mountain_pass':
-        return 'pass'
+    if p.get('address_type') in SETTLEMENTS:
+        return p['address_type']
+    if p.get('kind'):
+        return p['kind']
     if v == 'yes':
         return k
-    if p.get('address_type') in ('city', 'town', 'village', 'hamlet', 'suburb', 'district', 'state', 'country'):
-        return p['address_type']
     if k == 'boundary':
         return 'locality'
     if p.get('address_type') == 'street':
         return 'street'
-    return {'peak': 'summit', 'saddle': 'pass', 'camp_site': 'campsite',
-            'alpine_hut': 'hut', 'wilderness_hut': 'hut', 'bicycle': 'bike_shop',
-            'bicycle_repair_station': 'repair_station', 'station': 'train_station',
-            'water': 'lake', 'doctors': 'doctor', 'charging_station': 'charging',
-            'ferry_terminal': 'ferry', 'public_bath': 'shower'}.get(v, v)
+    return {'water': 'lake', 'doctors': 'doctor', 'charging_station': 'charging'}.get(v, v)
 
 
 @cache
@@ -54,7 +45,7 @@ def unnamed_kinds():
     contract = json.loads((root / 'query/contract.json').read_text())
     rider = json.loads((root / 'place-kinds.json').read_text())
     return (set(contract['data']) - set(contract['kinds']['town']['data'])) | {
-        kind for kinds in rider.values() for kind in kinds}
+        kind for category in rider['categories'].values() for kind in category['kinds']}
 
 
 def usable(p):
@@ -75,12 +66,9 @@ def has_poi(p):
     if not usable(p):
         return False
     kind, ns = category(p), names(p.get('name', {}))
-    # A rider cannot pitch a tent at a caravan site or at a camp site with tents=no. The place tiles read this
+    # A rider cannot pitch a tent at a caravan site, and a bus shelter gives no shelter. The place tiles read this
     # database, so they leave both out too.
-    if kind == 'caravan_site' or (kind == 'campsite' and p.get('extra', {}).get('tents') == 'no'):
-        return False
-    # A bus shelter, a smoking shelter and the like give a rider no shelter.
-    if kind == 'shelter' and p.get('extra', {}).get('shelter_type') in OTHER_SHELTERS:
+    if kind in ('caravan_site', 'other_shelter'):
         return False
     return kind != 'street' and (bool(ns) or kind in unnamed_kinds()) and not (
         p['osm_key'] == 'building' and p.get('housenumber') and not ns)

@@ -45,18 +45,18 @@ KINDS: dict[str, str | None] = {
     "water": None, "drinking_water": "water", "fountain": "water", "spring": "water",
     "water_tap": "water",
     "sleep": None,
-    "campsite": "sleep", "shelter": "sleep",
+    "campsite": "sleep", "shelter": None,
     "lodging": "sleep", "hotel": "lodging", "hostel": "lodging", "guest_house": "lodging",
     "motel": "lodging", "hut": "lodging",
     "resupply": None, "supermarket": "resupply", "convenience": "resupply",
-    "bakery": "resupply", "butcher": "resupply", "marketplace": "resupply", "fuel": "resupply",
-    "food": None, "cafe": "food", "restaurant": "food", "fast_food": "food", "bar": "food",
-    "ice_cream": "food",
+    "butcher": "resupply", "marketplace": "resupply", "fuel": "resupply",
+    "food": None, "cafe": "food", "restaurant": "food", "fast_food": "food", "bakery": "food",
+    "ice_cream": "food", "bar": None,
     "pharmacy": None,
     "medical": None, "hospital": "medical", "doctor": "medical",
-    "bike": None, "bike_shop": "bike", "repair_station": "bike", "charging": "bike",
+    "bike": None, "bike_shop": "bike", "repair_station": "bike", "charging": None,
     "toilets": None, "shower": None, "laundry": None, "atm": None,
-    "transport": None, "train_station": "transport", "bus_stop": "transport",
+    "transport": None, "train_station": "transport", "bus_stop": None,
     "ferry": "transport",
     "swimming": None, "lake": "swimming", "beach": "swimming", "swimming_pool": "swimming",
     "sight": None, "viewpoint": "sight", "castle": "sight", "church": "sight",
@@ -65,19 +65,28 @@ KINDS: dict[str, str | None] = {
     "town": None,
 }
 
-# The map category (builder/web/src/lib/planner/poi-kinds.json) whose icon and layer show a
-# kind. A kind without an entry takes its parent's; a kind that gets none shows on no layer.
+# The place categories, their kinds and the places to sleep: one table for the map, search and the device.
+TABLE = json.loads((Path(__file__).parents[1] / "place-kinds.json").read_text())
+
+# Kinds that mean the places of map categories, such as `sleep`: their search-data kinds are exactly
+# the kinds of these categories in the table.
+GROUPS = {
+    "water": ["water"], "sleep": ["camp", "hotel"], "resupply": ["shop"], "food": ["food"],
+    "transport": ["station"], "bike": ["bike"], "toilets": ["toilets"], "pharmacy": ["pharmacy"],
+}
+
+# The map category whose icon and layer show a kind. A kind without an entry takes its parent's; a
+# kind that gets none shows on no layer.
 CATEGORIES = {
     "water": "water", "sleep": "hotel", "campsite": "camp", "shelter": "shelter",
-    "resupply": "shop", "food": "food", "pharmacy": "pharmacy", "medical": "pharmacy",
-    "bike": "bike", "toilets": "toilets", "shower": "toilets", "laundry": "toilets",
-    "transport": "station", "viewpoint": "viewpoint", "summit": "peak", "pass": "peak",
+    "resupply": "shop", "food": "food", "pharmacy": "pharmacy",
+    "bike": "bike", "toilets": "toilets", "shower": "toilets",
+    "transport": "station", "viewpoint": "viewpoint", "summit": "peak", "pass": "pass",
 }
 
 # Search-data kinds (records.category) of a kind other than its own id. A parent kind finds the
 # data kinds of its children.
 DATA_KINDS = {
-    "lodging": ["chalet"],
     "drinking_water": ["drinking_water", "water_point"], "doctor": ["doctor", "clinic"],
     "bar": ["bar", "pub"], "town": ["city", "town", "village", "hamlet"],
 }
@@ -394,13 +403,24 @@ def contract() -> dict:
     own = {k: DATA_KINDS.get(k, [] if children[k] else [k]) for k in KINDS}
     kinds = {k: {"parent": parent, "category": _category(k),
                  "data": [d for c in tree(k) for d in own[c]]} for k, parent in KINDS.items()}
+    data = {d: k for k in KINDS for d in own[k]}
+    for group, categories in GROUPS.items():
+        places = [kind for c in categories for kind in TABLE["categories"][c]["kinds"]]
+        for k in tree(group):
+            if not set(kinds[k]["data"]) <= set(places):
+                raise ValueError(f"{k} finds places that are not {group}")
+        kinds[group]["data"] = places
+        for kind in places:
+            data.setdefault(kind, group)
+    if not set(CATEGORIES.values()) <= set(TABLE["categories"]):
+        raise ValueError("a kind shows in a map category that the table lacks")
     within = lambda k, category: k is not None and all(_category(c) == category for c in tree(k))
     categories: dict[str, list[str]] = {}
     for k, parent in KINDS.items():
         category = _category(k)
         if category and within(k, category) and not within(parent, category):
             categories.setdefault(category, []).append(k)
-    return {"types": list(FIELDS), "kinds": kinds, "data": {d: k for k in KINDS for d in own[k]},
+    return {"types": list(FIELDS), "kinds": kinds, "data": data,
             "categories": categories, "cuisines": CUISINES, "stretches": STRETCH_KINDS,
             "bikes": BIKES, "goals": GOALS, "parts": PARTS, "weekdays": WEEKDAYS,
             "point_kinds": POINT_KINDS, "scopes": SCOPES, "refs": REFS, "units": UNITS,

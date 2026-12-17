@@ -7,8 +7,8 @@ export const partDays = 32;
 export const maxRidingDays = 2 * partDays;
 
 /** A kind of place to sleep. */
-export type Stay = 'camp' | 'hut' | 'hostel' | 'hotel' | 'shelter';
-export const allStay: Stay[] = ['camp', 'hut', 'hostel', 'hotel', 'shelter'];
+export type Stay = 'camp' | 'hut' | 'hostel' | 'hotel';
+export const allStay: Stay[] = ['camp', 'hut', 'hostel', 'hotel'];
 
 /** The title of a plan: the name of its signed route, else its start and finish. */
 export function planTitle(trip: Trip): string {

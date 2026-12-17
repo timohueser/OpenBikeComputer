@@ -9,6 +9,24 @@ import tarfile
 import tempfile
 import xml.etree.ElementTree as ET
 
+# The planner draws the lifts that riders take (`obc_places::kind::rider_lift`); the upstream rule keeps
+# only cable cars.
+LIFTS = ("""      with("aerialway", "cable_car"),
+      use("kind", "aerialway"),
+      use("kindDetail", "cable_car"),""", """      with("aerialway", "cable_car", "gondola", "mixed_lift", "chair_lift"),
+      use("kind", "aerialway"),
+      use("kindDetail", fromTag("aerialway")),""")
+
+
+def patch(source):
+    """Apply the planner's changes to the upstream rules; an upstream change that moves a rule fails here."""
+    roads = source / "tiles/src/main/java/com/protomaps/basemap/layers/Roads.java"
+    text = roads.read_text()
+    old, new = LIFTS
+    if text.count(old) != 1:
+        raise ValueError(f"{roads.name} no longer has the cable car rule that the planner widens")
+    roads.write_text(text.replace(old, new))
+
 
 def prepare(archive, output):
     """Only tool preparation runs Maven, which can download packages."""
@@ -17,6 +35,7 @@ def prepare(archive, output):
         with tarfile.open(archive) as bundle:
             bundle.extractall(root, filter="data")
         source, = root.iterdir()
+        patch(source)
         tiles = source / "tiles"
         pom = ET.parse(tiles / "pom.xml")
         planetiler = pom.findtext("{*}properties/{*}planetiler.version")

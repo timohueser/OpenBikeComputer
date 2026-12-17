@@ -41,7 +41,7 @@ w=Writer('test',Path(sys.argv[2]),'pois')
 for identity,kind,qid,wiki in [(1,'castle','Q1',''),(2,'attraction','Q9',''),(3,'peak','',''),(4,'peak','',''),
                               (5,'castle','','de:Alte_Burg'),(6,'castle','','https://de.wikipedia.org/wiki/Burg%20am%20See'),
                               (7,'castle','','de:Other castle')]:
- w.add({'object_type':'N','object_id':identity,'osm_key':'natural' if kind=='peak' else 'tourism','osm_value':kind,
+ w.add({'object_type':'N','object_id':identity,'osm_key':'natural' if kind=='peak' else 'tourism','osm_value':kind,**({'kind':'summit'} if kind=='peak' else {}),
         'centroid':[8.03001,48.03001] if identity==4 else [8+identity/100,48+identity/100],'name':{'name':'Castle' if qid or wiki else 'Peak'},'extra':{'wikidata':qid,'wikipedia':wiki}})
 add(w,[Path(sys.argv[2])/'landmarks.json'],[Path(sys.argv[2])/'peaks.json'],[7,47,9,49])
 w.finish({'bounds':[7,47,9,49],'osm_sha256':'a'*64})
