@@ -313,7 +313,7 @@
     {/snippet}
     <div class="plot-rows" class:searchable={!!onPart} bind:this={rows}>
         <Lanes label="Profile" rows={[{ label: '', draw: profile, grow: true }]} {ticks} pointer={hover === null ? undefined : share(hover)}
-            onpointer={point} part={seen && [share(seen[0]), share(seen[1])]} onpart={onPart && select} onclick={() => { if (seen) select(null); }}
+            onpointer={point} part={seen && [share(seen[0]), share(seen[1])]} onpart={onPart && select} onclick={(_, row) => { if (row === null && zoom.canZoom) zoom.apply(); else if (seen) select(null); }}
             describedby={seen ? partId : undefined} />
     </div>
     <Surface {words} line={lineData} {total} from={shown.from} to={shown.to} bind:lit={surface} onHover={inspect} />

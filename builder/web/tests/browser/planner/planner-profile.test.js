@@ -101,6 +101,14 @@ test('the planner profile: a drag selects a part that is the search area, a pres
   const searchView = page.getByRole('button', { name: 'Search this map view' });
   await page.waitForTimeout(500);
   await expect(searchView).toHaveCount(0);
+  // The drag leaves the focus on the profile: Enter zooms to the part, Backspace clears it and the zoom.
+  await page.keyboard.press('Enter');
+  await expect(profile.locator('.ticks span').first()).toHaveText('6.0 km');
+  await page.keyboard.press('Backspace');
+  await expect(part).toHaveCount(0);
+  await expect(profile.locator('.ticks span').first()).toHaveText('0 km');
+  await drag(page, plot, 0.4, 0.6);
+  await expect(part).toContainText(/^km\s6\.0 to km\s9\.2/);
   await profile.getByRole('button', { name: 'Zoom to selection' }).click();
   await expect(profile.locator('.ticks span').first()).toHaveText('6.0 km');
   await expect(profile.locator('.ticks span').last()).toHaveText('9.2 km');
