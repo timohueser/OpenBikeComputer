@@ -15,6 +15,7 @@ import '../../../test-support/planner/animations';
 import { testTrip } from '../../../test-support/planner/trip';
 import { testConfig } from '../../../test-support/planner/config';
 vi.mock('./PlannerMap.svelte', async () => ({ default: (await import('../../../test-support/planner/MapStub.svelte')).default }));
+vi.mock('../../lib/planner/place-index', async original => ({ ...await original<typeof import('../../lib/planner/place-index')>(), placeAt: async () => null }));
 
 let app: ReturnType<typeof mount> | undefined;
 const stored = new Map<string, string>();
@@ -213,6 +214,7 @@ describe('planner app transitions', () => {
         await startApp(); await tick();
         button('Pick map location').click(); await tick();
         button('Visit').click(); await tick();
+        await vi.waitFor(() => expect(finish).toBeDefined());
         if (action === 'rename') {
             button('Rename point').click(); await tick();
             const input = document.querySelector<HTMLInputElement>('[aria-label="Point name"]')!;

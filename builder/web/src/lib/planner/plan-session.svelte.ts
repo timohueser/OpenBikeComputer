@@ -1,12 +1,12 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { initCore } from '../core/bridge';
-import { anchorMarker, emptyTrip, endpointLabel, guessedTrip, hasEndpoints, pinNight, planTitle, routeLegsAround, type RoutePoint, type Trip } from './editor';
+import { anchorMarker, emptyTrip, endpointLabel, guessedTrip, hasEndpoints, isWaypointLabel, pinNight, planTitle, routeLegsAround, waypointLabel, type PlaceRef, type RoutePoint, type Trip } from './editor';
 import type { Coordinate } from './geo';
 import { importedTrip, planOnRoads, readTracks, type ImportedLine } from './gpx-import';
 import type { RouteListing, RouteSummary } from '../library/records';
 import { OUTDATED, type Library, type Restore } from '../library/store';
 import { downloadPlan, importPlan, isPlan, newPlan, planSummary, type Plan } from './library';
-import { coordinateName, visitName } from './point-names';
+import { visitName } from './point-names';
 import { LegCache } from './route-legs';
 import { routePreview } from './route-preview';
 import { calculateLine, profileId, requestShape, routingKey, type RoutingLine } from './routing';
@@ -67,13 +67,13 @@ function unstored(trip: Trip): Plan {
 }
 
 // A moved night keeps its number, and a moved marker takes the leg nearest to it. A moved point no longer stands for its
-// mapped place, and an automatic label is the coordinate, "Start" or "Finish" until the page names the point again. Moving a
-// point routes its drawn legs again.
+// mapped place, and an automatic label is the number of the waypoint, "Start" or "Finish" until the page names the point
+// again. Moving a point routes its drawn legs again.
 function movedPoint(trip: Trip, line: RoutingLine | undefined, id: string, coordinate: Coordinate): Trip {
     const point = trip.points.find(p => p.id === id);
     if (!point) return trip;
     if (point.kind === 'night') return routeLegsAround(pinNight(trip, line, point.night!, coordinate, point.label), id);
-    const label = !point.autoLabel ? point.label : point.kind === 'start' || point.kind === 'finish' ? endpointLabel(point.kind) : coordinateName(coordinate);
+    const label = !point.autoLabel || isWaypointLabel(point.label) ? point.label : point.kind === 'start' || point.kind === 'finish' ? endpointLabel(point.kind) : waypointLabel(trip.points);
     const moved = { ...point, coordinate, label, stages: point.coordinate.every((v, i) => v === coordinate[i]) ? point.stages : undefined, placeId: undefined, placeKind: undefined };
     return routeLegsAround({ ...trip, points: trip.points.map(p => p !== point ? p : p.kind === 'marker' ? anchorMarker(trip, line, moved) : moved) }, id);
 }
@@ -232,20 +232,21 @@ export class PlanSession {
         this.commit(moved, preview && routingKey(preview.trip) === routingKey(moved) ? preview.line : undefined);
     }
 
-    /** Names a visit whose label is still its coordinate after the nearest address. A name is metadata: no Undo step. */
+    /** Names a visit whose label is still its number after the mapped place it is on, else the nearest address. A name is
+     * metadata: no Undo step. */
     async nameVisit(point: RoutePoint): Promise<void> {
-        if (!point.autoLabel || point.kind !== 'waypoint' || point.label !== coordinateName(point.coordinate)) return;
+        if (!point.autoLabel || point.kind !== 'waypoint' || !isWaypointLabel(point.label)) return;
         const coordinate: Coordinate = [...point.coordinate];
-        const label = await visitName(coordinate);
-        if (label) this.autoName(point.id, coordinate, label);
+        const name = await visitName(coordinate);
+        if (name) this.autoName(point.id, coordinate, name.label, name.place);
     }
 
     /** Writes a found name on point `id` while it keeps its automatic label at `coordinate`, so a late answer names no point
-     * that moved. A name is metadata: no Undo step. */
-    autoName(id: string, coordinate: Coordinate, label: string): void {
+     * that moved. A `place` makes the point stand for that mapped place. A name is metadata: no Undo step. */
+    autoName(id: string, coordinate: Coordinate, label: string, place?: PlaceRef): void {
         const current = this.trip.points.find(p => p.id === id);
         if (this.closed || !current?.autoLabel || current.coordinate[0] !== coordinate[0] || current.coordinate[1] !== coordinate[1]) return;
-        const named = { ...this.trip, points: this.trip.points.map(p => p.id === id ? { ...p, label } : p) };
+        const named = { ...this.trip, points: this.trip.points.map(p => p.id === id ? { ...p, label, ...place } : p) };
         this.show(this.history.map((step, i) => i === this.at ? { ...step, trip: named } : step), this.at);
         if (this.changed) this.keepDraft();
     }

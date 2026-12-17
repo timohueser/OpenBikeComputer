@@ -1,22 +1,31 @@
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
-import { planTitle, type RoutePoint, type Trip } from './editor';
+import { isWaypointLabel, planTitle, type PlaceRef, type RoutePoint, type Trip } from './editor';
 import { kilometres, kmPerDegree, type Coordinate } from './geo';
 import { openSource, requestSignal, type Source } from './layers/archive';
 import { config } from './map-data';
-import { tileColumn, tileRow } from './place-index';
+import { placeAt, tileColumn, tileRow } from './place-index';
 import { releaseFetch } from './release';
-
-export const coordinateName = (coordinate: Coordinate) => `${coordinate[1].toFixed(5)}, ${coordinate[0].toFixed(5)}`;
 
 /** The name that the first save of a route offers: its title, or '' while its start or finish has no place name. */
 export function offeredName(trip: Trip): string {
-    const unnamed = (point?: RoutePoint) => !point || ['Start', 'Finish', coordinateName(point.coordinate)].includes(point.label);
+    const unnamed = (point?: RoutePoint) => !point || ['Start', 'Finish'].includes(point.label) || isWaypointLabel(point.label);
     const [start, finish] = (['start', 'finish'] as const).map(kind => trip.points.find(p => p.kind === kind));
     return trip.name || (unnamed(start) || (!trip.loop && unnamed(finish)) ? '' : planTitle(trip));
 }
 
-export async function visitName(coordinate: Coordinate): Promise<string | null> {
+/** A visit is on a mapped place within this distance of it. */
+const PLACE_M = 30;
+
+/** The name of a visit at `coordinate`: the named place it is on, else the nearest address, else null. */
+export async function visitName(coordinate: Coordinate): Promise<{ label: string; place?: PlaceRef } | null> {
+    const place = await placeAt(config.places, coordinate, PLACE_M).catch(() => null);
+    if (place) return { label: place.label, place: { placeId: place.id, placeKind: place.placeKind } };
+    const label = await addressName(coordinate);
+    return label ? { label } : null;
+}
+
+async function addressName(coordinate: Coordinate): Promise<string | null> {
     try {
         const response = await releaseFetch(`${config.search}/reverse`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ coordinate }), signal: AbortSignal.timeout(2000) });
