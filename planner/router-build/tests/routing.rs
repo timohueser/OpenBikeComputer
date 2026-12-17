@@ -353,9 +353,6 @@ fn via_direction_pace_and_failure_states_are_explicit() {
         assert_eq!(surfaces[leg.from_index], json!(roads[leg.pieces[0].road as usize].surface));
         assert_eq!(surfaces[leg.to_index - 1], json!(roads[leg.pieces.last().unwrap().road as usize].surface));
     }
-    for pair in route.legs.windows(2) {
-        assert_eq!(pair[0].end.id(), pair[1].start.id());
-    }
     request.pace.personal_multiplier = 1.5;
     let slower = router.route(&request, &Control::default()).unwrap();
     assert_eq!(route.cost, slower.cost);

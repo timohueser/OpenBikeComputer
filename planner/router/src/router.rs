@@ -147,8 +147,8 @@ impl<H: Host> Router<H> {
     }
 
     /// The cost of a route with `metric`, or none when the metric excludes one of its roads or turns:
-    /// the cost of its pieces and of the turns of each leg between its start road, the roads of its
-    /// pieces and its end road. With the profile of the route, it is the cost of the route.
+    /// the cost of its pieces and of the turns of each leg between its roads. With the profile of
+    /// the route, it is the cost of the route.
     pub fn cost(&self, route: &Route, metric: &str) -> Result<Option<u64>> {
         let mut cost = 0u64;
         for leg in &route.legs {
