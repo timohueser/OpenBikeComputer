@@ -6,6 +6,7 @@ import { initCore } from '../core/bridge';
 import { Library } from '../library/store';
 import { newPlan } from './library';
 import { PlanSession } from './plan-session.svelte';
+import { placeAt } from './place-index';
 import * as routing from './routing';
 import { routeService } from '../../../test-support/planner/route-service';
 import { testLine } from '../../../test-support/planner/trip';
@@ -16,6 +17,7 @@ vi.mock('../core/bridge', async original => {
     return { ...bridge, initCore: vi.fn(bridge.initCore) };
 });
 const coreLoads = vi.mocked(initCore);
+vi.mock('./place-index', async original => ({ ...await original<typeof import('./place-index')>(), placeAt: vi.fn(async () => null) }));
 
 const point = (id: string, kind: RoutePoint['kind'], coordinate: Coordinate): RoutePoint => ({ id, kind, label: id, coordinate });
 // A route whose day count the rider set, so the planner does not guess it.
@@ -639,7 +641,7 @@ describe('save and draft', () => {
         expect(state()).toEqual([true, false, false]);
         session.commit(moved(plan, 8.2));
         expect(state()).toEqual([true, true, true]);
-        const visit = { ...point('visit', 'waypoint', [8.05, 48.02]), autoLabel: true, label: '48.02000, 8.05000' };
+        const visit = { ...point('visit', 'waypoint', [8.05, 48.02]), autoLabel: true, label: 'Waypoint 1' };
         const named: Trip = { ...plan, points: [...plan.points, visit], routeOrder: ['visit'] };
         await library.saveRoute({ ...session.plan, id: 'named', name: 'Named', trip: named });
         const drafts = vi.spyOn(library, 'saveDraft');
@@ -647,6 +649,17 @@ describe('save and draft', () => {
         await session.nameVisit(visit);
         await vi.waitFor(() => expect(session.line).toBeDefined());
         expect([session.trip.points.at(-1)!.label, state(), drafts.mock.calls.length]).toEqual(['Dorfstraße 12', [true, false, false], 0]);
+    });
+
+    it('names a numbered visit after the mapped place it is on before an address, and numbers it again when it moves off', async () => {
+        const { session } = await open();
+        const visit = { ...point('visit', 'waypoint', [8.05, 48.02]), autoLabel: true as const, label: 'Waypoint 1' };
+        session.commit({ ...plan, points: [...plan.points, visit], routeOrder: ['visit'] });
+        vi.mocked(placeAt).mockResolvedValueOnce({ id: 'n7', kind: 'place', placeKind: 'restaurant', label: 'Krone', coordinate: [8.05, 48.02], description: '' });
+        await session.nameVisit(visit);
+        expect(session.trip.points.at(-1)).toMatchObject({ label: 'Krone', placeId: 'n7', placeKind: 'restaurant', autoLabel: true });
+        session.movePoint('visit', [8.06, 48.02]);
+        expect(session.trip.points.at(-1)).toMatchObject({ label: 'Waypoint 1', placeId: undefined, autoLabel: true });
     });
 
     it('shows a save that fails while the rider asks for another route: the route stays open and changed, with the error', async () => {

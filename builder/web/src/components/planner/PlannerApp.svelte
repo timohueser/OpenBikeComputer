@@ -46,7 +46,7 @@
         dayStage, joinDays, splitDay, addClickedPoint, addPointNear, knownStay, closeLoop, releaseNight, multiDay, hasEndpoints as endpointsChosen,
         insertPoint, maxRidingDays, partDays, nightOrderConflicts, dragPointOut,
         orderedRoutePoints, pinNight, pinNights, planView, daySegments, reorderPoint, replacePoint, startLoopHere,
-        setDrawnLeg, setLegMode, setSplit, setEndpoint, removeRoutePoint, endpointLabel,
+        setDrawnLeg, setLegMode, setSplit, setEndpoint, removeRoutePoint, endpointLabel, isWaypointLabel, waypointLabel,
         type Day, type LegMode, type Place, type PlaceRef, type RoutePoint, type Trip,
     } from '../../lib/planner/editor';
     import { coordinateAt, nearestProgress, routeSlice, type Coordinate } from '../../lib/planner/geo';
@@ -54,7 +54,7 @@
     import { placeChoice } from '../../lib/planner/place-choice.svelte';
     import { config } from '../../lib/planner/map-data';
     import { beforeReload } from '../../lib/planner/release';
-    import { coordinateName, townName } from '../../lib/planner/point-names';
+    import { townName } from '../../lib/planner/point-names';
     import { dayColor } from '../../lib/planner/day-colors';
     import { dayEnds, nightTowns } from '../../lib/planner/day-names';
     import { profileSamples, sampleIndex } from '../../lib/planner/profile-data';
@@ -607,6 +607,13 @@
         trip.points.filter(point => point.autoLabel).forEach(point => { void session.nameVisit(point); void nameEndpoint(point); });
     }
 
+    /** Commits `next`, and names the points whose automatic label it reset. */
+    function commitNamed(next: Trip) {
+        const labels = new Map(trip.points.map(p => [p.id, p.label]));
+        commit(next);
+        nameVisits({ ...next, points: next.points.filter(p => labels.get(p.id) !== p.label) });
+    }
+
     /** Names a start or finish that still has its placeholder after the nearest place in the tiles that the map has loaded,
      * else after the nearest town in the basemap tiles around it. A found name stays: the two lookups can disagree, so a
      * second lookup could rename the point by itself. */
@@ -997,7 +1004,7 @@
 
     function reorder(id: string, offset: number) {
         const next = reorderPoint(trip, id, offset);
-        if (next !== trip) commit(next);
+        if (next !== trip) commitNamed(next);
     }
 
     function keepCampsites() {
@@ -1065,8 +1072,9 @@
     const placeRef = (place: Place): PlaceRef => ({ placeKind: place.placeKind, placeId: place.id, locality: place.locality });
 
     function newPoint(coordinate: Coordinate, kind: EditableKind, label?: string): RoutePoint {
-        const autoLabel = kind === 'waypoint' && label === undefined;
-        return { id: crypto.randomUUID(), coordinate: [...coordinate], label: label ?? (autoLabel ? coordinateName(coordinate) : defaultLabels[kind]),
+        // A visit's name is the planner's, even a mapped place's: it follows the point until the rider renames it.
+        const autoLabel = kind === 'waypoint';
+        return { id: crypto.randomUUID(), coordinate: [...coordinate], label: label ?? (autoLabel ? waypointLabel(trip.points) : defaultLabels[kind]),
             autoLabel: autoLabel || undefined, kind };
     }
 
@@ -1101,10 +1109,9 @@
         if (point) { void session.nameVisit(point); void nameEndpoint(point); }
     }
 
-    function removePoint() {
-        if (!selectedPoint) return;
-        commit(removeRoutePoint(trip, selectedPoint.id, coordinate => map?.placeName(coordinate)));
-        clearSelection();
+    function removePoint(id: string) {
+        commitNamed(removeRoutePoint(trip, id, coordinate => map?.placeName(coordinate)));
+        if (selectedId === id) clearSelection();
     }
 
     function chooseEndpoint(kind: 'start' | 'finish') {
@@ -1122,11 +1129,8 @@
         libraryOpen = false;
     }
 
-    function rename(label: string) {
-        if (!selectedPoint) return;
-        const next = { ...trip };
-        next.points = next.points.map(p => p.id === selectedId ? { ...p, label, autoLabel: undefined } : p);
-        commit(next);
+    function rename(id: string, label: string) {
+        commit({ ...trip, points: trip.points.map(p => p.id === id ? { ...p, label, autoLabel: undefined } : p) });
     }
 
     function changeKind(kind: EditableKind) {
@@ -1141,7 +1145,7 @@
         // A night point takes a fresh id, so its `night-N` id stays free for pinning.
         const id = point.kind === 'night' ? crypto.randomUUID() : point.id;
         const autoLabel = kind === 'waypoint' && (point.kind === 'via' || point.autoLabel);
-        const label = autoLabel ? coordinateName(point.coordinate) : point.label;
+        const label = autoLabel && !isWaypointLabel(point.label) ? waypointLabel(trip.points) : point.label;
         const next = replacePoint(trip, session.line, point.id, { ...point, id, kind, stages: undefined, night: undefined, label, autoLabel: autoLabel || undefined,
             ...kind === 'via' && { placeId: undefined, placeKind: undefined } });
         commit(next);
@@ -1364,8 +1368,8 @@
                             onSplit={session.line ? splitDayAt : undefined}
                         />
                     {:else}
-                        <RouteList {stops} loop={!!trip.loop} {hoveredId} onHover={(id) => hoveredId = id} measured={!!currentRoute} onInspect={inspectPoint}
-                            onReorder={reorder} />
+                        <RouteList {stops} loop={!!trip.loop} {selectedId} {hoveredId} onHover={(id) => hoveredId = id} measured={!!currentRoute} onInspect={inspectPoint}
+                            onReorder={reorder} onRename={rename} onRemove={removePoint} />
                     {/if}
                 </div>
             {/if}
@@ -1404,9 +1408,9 @@
                                     onChooseNight={() => nights.choose(night)}
                                     onStay={stayHere}
                                     onAddVisit={addVisit}
-                                    onRename={rename}
+                                    onRename={label => rename(selectedPoint!.id, label)}
                                     onKind={changeKind}
-                                    onRemove={removePoint}
+                                    onRemove={() => removePoint(selectedPoint!.id)}
                                 >
                                     {#snippet extra()}
                                         {#if dataLayer && calloutKind === 'add'}

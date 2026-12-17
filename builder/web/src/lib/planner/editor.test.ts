@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dayStage, joinDays, splitDay, releaseNight, reverseTrip, repartitionDays, closeLoop, isThereAndBack, loopTrip, oneWay, startLoopHere, thereAndBack, emptyTrip, setEndpoint, removeRoutePoint, maxRidingDays, reorderPoint, addClickedPoint, addPointNear, dayStops, guessDays, guessedTrip, insertPoint, nightOrderConflicts, orderedRoutePoints, overnightWindow, pinNight, pinNights, planTitle, planView, replacePoint, routeLegsAround, dragPointOut, fewerDays, multiDay, routeToTrip, setDrawnLeg, setDays, setLegMode, setSplit, spotNights, type RoutePoint, type Trip } from './editor';
+import { dayStage, joinDays, splitDay, releaseNight, reverseTrip, repartitionDays, closeLoop, isThereAndBack, loopTrip, oneWay, startLoopHere, thereAndBack, emptyTrip, setEndpoint, removeRoutePoint, maxRidingDays, reorderPoint, addClickedPoint, addPointNear, dayStops, guessDays, guessedTrip, insertPoint, nightOrderConflicts, orderedRoutePoints, overnightWindow, pinNight, pinNights, planTitle, planView, replacePoint, routeLegsAround, dragPointOut, fewerDays, multiDay, routeToTrip, setDrawnLeg, setDays, setLegMode, setSplit, spotNights, waypointLabel, type RoutePoint, type Trip } from './editor';
 import { coordinateAt, kilometres, type Coordinate } from './geo';
 import { calculateLine, type RoutingLine } from './routing';
 import { LegCache } from './route-legs';
@@ -190,7 +190,7 @@ describe('single-route stop order', () => {
         expect(changed.points.find(point => point.id === 'finish')?.drawn).toEqual(points.at(-1)!.drawn);
         expect(reorderPoint(trip,'shape-b',1)).toBe(trip);
     });
-    it('moves a stop across multiple positions without moving places and keeps both endpoints fixed', () => {
+    it('moves a stop across multiple positions without moving places', () => {
         const initial = testTrip();
         const trip: Trip = { ...initial, routeOrder: ['stop-0', 'stop-1', 'stop-2'], points: [...initial.points, ...[.2, .4, .6].map((fraction, index) => ({
             id: `stop-${index}`, label: `Stop ${index}`, kind: 'waypoint' as const, coordinate: along(fraction),
@@ -199,9 +199,31 @@ describe('single-route stop order', () => {
         expect(planView(moved, undefined).stops.map(stop => stop.point.id)).toEqual(['start', 'stop-1', 'stop-2', 'stop-0', 'finish']);
         expect(moved.points).toEqual(trip.points);
         expect(planView(reorderPoint(moved, 'stop-0', -2), undefined).stops.map(stop => stop.point.id)).toEqual(['start', 'stop-0', 'stop-1', 'stop-2', 'finish']);
-        expect(reorderPoint(trip, 'stop-0', -1)).toBe(trip);
-        expect(reorderPoint(trip, 'stop-0', 3)).toBe(trip);
-        expect(reorderPoint(trip, 'finish', -1)).toBe(trip);
+        expect(reorderPoint(trip, 'stop-0', -2)).toBe(trip);
+        expect(reorderPoint(trip, 'finish', 1)).toBe(trip);
+    });
+
+    it('makes a point moved to an end that end, and the end it replaces a visit with the next free number', () => {
+        const point = (id: string, kind: RoutePoint['kind'], lon: number, label: string, autoLabel?: true): RoutePoint => ({ id, kind, label, autoLabel, coordinate: [lon, 48] });
+        const trip: Trip = { ...emptyTrip(), routeOrder: ['cafe', 'w2'], points: [point('start', 'start', 8, 'Start', true),
+            point('cafe', 'waypoint', 8.1, 'Café'), point('w2', 'waypoint', 8.2, 'Waypoint 2', true),
+            { ...point('finish', 'finish', 8.3, 'Titisee', true), leg: 'drawn', drawn: [[8.25, 48.1]] }] };
+        const first = reorderPoint(trip, 'cafe', -1);
+        expect(orderedRoutePoints(first).map(p => [p.id, p.kind, p.label])).toEqual([
+            ['cafe', 'start', 'Café'], ['start', 'waypoint', 'Waypoint 3'], ['w2', 'waypoint', 'Waypoint 2'], ['finish', 'finish', 'Titisee']]);
+        const last = reorderPoint(trip, 'w2', 1);
+        expect(orderedRoutePoints(last).map(p => [p.id, p.kind, p.label])).toEqual([
+            ['start', 'start', 'Start'], ['cafe', 'waypoint', 'Café'], ['finish', 'waypoint', 'Titisee'], ['w2', 'finish', 'Finish']]);
+        // The leg into the old finish no longer joins the same two points.
+        expect(last.points.find(p => p.id === 'finish')?.drawn).toBeUndefined();
+        const nights = { ...trip, points: [...trip.points, { ...point('night-1', 'night', 8.15, 'Hut'), night: 1 }], routeOrder: ['cafe', 'night-1', 'w2'] };
+        expect(reorderPoint(nights, 'cafe', -1)).toBe(nights);
+    });
+
+    it('numbers waypoints one past the highest number', () => {
+        const named = (label: string): RoutePoint => ({ id: label, kind: 'waypoint', label, coordinate: [8, 48] });
+        expect(waypointLabel([])).toBe('Waypoint 1');
+        expect(waypointLabel(['Waypoint 1', 'Waypoint 3', 'Café', 'Waypoint 12b'].map(named))).toBe('Waypoint 4');
     });
 });
 
@@ -459,14 +481,14 @@ describe('route endpoints', () => {
     it('keeps a promoted visit a visit when the loop start moves away from it', () => {
         const point = (id: string, kind: RoutePoint['kind'], lon: number, label = id): RoutePoint => ({ id, kind, label, coordinate: [lon, 48] });
         const trip: Trip = { ...emptyTrip(), routeOrder: ['v'], points: [point('a', 'start', 8),
-            { ...point('v', 'waypoint', 8.1, 'Bahnhofstrasse 1, Sempach'), autoLabel: true }, point('f', 'finish', 8.2)] };
+            { ...point('v', 'waypoint', 8.1, 'Krone'), autoLabel: true, placeId: 'n7' }, point('f', 'finish', 8.2)] };
         const promoted = removeRoutePoint(trip, 'a');
-        expect(promoted.points.find(p => p.id === 'v')).toMatchObject({ kind: 'start', label: 'Bahnhofstrasse 1, Sempach', autoLabel: undefined });
+        expect(promoted.points.find(p => p.id === 'v')).toMatchObject({ kind: 'start', label: 'Krone', autoLabel: true });
         expect(startLoopHere(closeLoop(promoted), 'f', [8.15, 48]).points.find(p => p.id === 'v')?.kind).toBe('waypoint');
     });
 
     it('gives a pinned overnight its explicit name when it comes from an automatically named visit', () => {
-        const visit: RoutePoint = { id: 'visit', kind: 'waypoint', autoLabel: true, label: '48.00000, 7.84000', coordinate: [7.84, 48] };
+        const visit: RoutePoint = { id: 'visit', kind: 'waypoint', autoLabel: true, label: 'Waypoint 1', coordinate: [7.84, 48] };
         const trip = addPointNear(testTrip(), undefined, visit);
         const pinned = pinNight(trip, undefined, 1, visit.coordinate, visit.label, visit.id);
         expect(pinned.points.find(p => p.night === 1)?.autoLabel).toBeUndefined();
@@ -509,6 +531,10 @@ describe('loops', () => {
         const reordered = reorderPoint(shaped, 'a', 1);
         expect(ids(reordered)).toEqual(['start', 'b', 'a', 'finish', back, 'start']);
         expect(ids(reorderPoint(shaped, 'finish', -2))).toEqual(['start', 'finish', 'a', 'b', 'start']);
+        // The start moved to the last place turns the loop: every leg, the closing one too, keeps its shape.
+        const turned = reorderPoint(shaped, 'start', 3);
+        expect(ids(turned)).toEqual(['a', 'b', 'shape', 'finish', back, 'start', 'a']);
+        expect(turned.points.filter(p => p.kind === 'start').map(p => p.id)).toEqual(['a']);
         const removed = removeRoutePoint(reordered, 'a');
         expect(ids(removed)).toEqual(['start', 'b', 'finish', back, 'start']);
         expect([reordered, removed].map(isTrip)).toEqual([true, true]);

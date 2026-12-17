@@ -21,8 +21,9 @@ export interface RoutePoint {
     id: string;
     coordinate: Coordinate;
     label: string;
-    /** The planner made the label and may replace it: a visit's address or coordinate, or an endpoint's "Start", "Finish" or
-     * nearest town. The label follows the point when it moves. */
+    /** The planner made the label and may replace it: the mapped place, the address or the number of a visit, or an
+     * endpoint's mapped place, "Start", "Finish" or nearest town. The label follows the point when it moves; only a name
+     * that the rider gives stays. */
     autoLabel?: boolean;
     kind: PointKind;
     night?: number;
@@ -116,6 +117,21 @@ const shapeLabel = 'Shaping point';
 /** The label of a start or a finish that has no name yet. */
 export const endpointLabel = (kind: 'start' | 'finish') => kind === 'start' ? startLabel : 'Finish';
 
+const numbered = /^Waypoint (\d+)$/;
+/** A waypoint with no name of a place is numbered in the order the rider makes it: one past the highest number of `points`. */
+export const waypointLabel = (points: RoutePoint[]) => `Waypoint ${Math.max(0, ...points.map(p => Number(numbered.exec(p.label)?.[1] ?? 0))) + 1}`;
+export const isWaypointLabel = (label: string) => numbered.test(label);
+
+/** The label is one the planner gave while it knew no name: "Start", "Finish" or a waypoint's number. */
+const placeholder = (point: RoutePoint) => !!point.autoLabel && ([startLabel, 'Finish'].includes(point.label) || isWaypointLabel(point.label));
+
+/** `point` as `kind`. A placeholder becomes the placeholder of the new kind, which the page names again. */
+function asKind(points: RoutePoint[], point: RoutePoint, kind: PointKind): RoutePoint {
+    if (point.kind === kind) return point;
+    const label = !placeholder(point) ? point.label : kind === 'start' || kind === 'finish' ? endpointLabel(kind) : waypointLabel(points);
+    return { ...point, kind, label };
+}
+
 /** A start, and a finish or a loop: enough points for a route. */
 export function hasEndpoints(trip: Trip): boolean {
     return trip.points.some(p => p.kind === 'start') && (!!trip.loop || trip.points.some(p => p.kind === 'finish'));
@@ -123,7 +139,8 @@ export function hasEndpoints(trip: Trip): boolean {
 
 /** A finish opens a loop: the route ends at the new finish instead of returning to the start. */
 export function setEndpoint(trip: Trip, kind: 'start' | 'finish', coordinate: Coordinate, label?: string, place?: PlaceRef): Trip {
-    const name = label === undefined ? { label: endpointLabel(kind), autoLabel: true } : { label, ...place };
+    // The name of a mapped place is the planner's too: it goes when the point moves off the place.
+    const name = label === undefined ? { label: endpointLabel(kind), autoLabel: true } : { label, ...place, ...place && { autoLabel: true } };
     if (kind === 'finish' && trip.loop) {
         const point: RoutePoint = { id: crypto.randomUUID(), kind, coordinate: [...coordinate], ...name };
         return { ...trip, loop: undefined, splits: undefined, routeOrder: orderedRoutePoints(trip).slice(1, -1).map(p => p.id),
@@ -134,7 +151,7 @@ export function setEndpoint(trip: Trip, kind: 'start' | 'finish', coordinate: Co
         if (previous.coordinate[0] === coordinate[0] && previous.coordinate[1] === coordinate[1]) return trip;
         const point: RoutePoint = { id: crypto.randomUUID(), kind, coordinate: [...coordinate], ...name };
         const order = orderedRoutePoints(trip).slice(1).map(p => p.id);
-        return { ...trip, points: [...trip.points.map(p => p.id === previous.id ? { ...p, kind: 'waypoint' as const, stages: undefined } : p), point], routeOrder: order };
+        return { ...trip, points: [...trip.points.map(p => p.id === previous.id ? { ...asKind(trip.points, p, 'waypoint'), stages: undefined } : p), point], routeOrder: order };
     }
     const point: RoutePoint = { id: previous?.id ?? crypto.randomUUID(), kind, coordinate: [...coordinate], ...name,
         ...previous?.stages && previous.coordinate.every((v, i) => v === coordinate[i]) && { stages: previous.stages } };
@@ -143,8 +160,8 @@ export function setEndpoint(trip: Trip, kind: 'start' | 'finish', coordinate: Co
 }
 
 /**
- * Removing an endpoint promotes its neighbour in route order. A promoted shaping point takes the name of the nearest
- * place from `placeName`, else the endpoint name. Markers never become endpoints.
+ * Removing an endpoint promotes its neighbour in route order. A promoted shaping point or numbered waypoint takes the name
+ * of the nearest place from `placeName`, else the endpoint name. Markers never become endpoints.
  */
 export function removeRoutePoint(trip: Trip, id: string, placeName?: (coordinate: Coordinate) => string | undefined): Trip {
     const removed = trip.points.find(p => p.id === id);
@@ -156,9 +173,8 @@ export function removeRoutePoint(trip: Trip, id: string, placeName?: (coordinate
     const promoted = neighbour && neighbour.kind !== 'start' && neighbour.kind !== 'finish' ? neighbour : undefined;
     const points = trip.points.filter(p => p.id !== id).map(p => p !== promoted ? p : {
         ...p, id: p.kind === 'night' ? crypto.randomUUID() : p.id, kind: removed.kind,
-        label: p.kind === 'via' ? placeName?.(p.coordinate) ?? (removed.kind === 'start' ? startLabel : 'Finish') : p.label,
-        // An endpoint with a name of its own, such as a visit's address, is no longer the planner's to replace.
-        autoLabel: p.kind === 'via' || p.label === (removed.kind === 'start' ? startLabel : 'Finish') ? p.autoLabel : undefined,
+        label: p.kind === 'via' || placeholder(p) ? placeName?.(p.coordinate) ?? endpointLabel(removed.kind as 'start' | 'finish') : p.label,
+        autoLabel: p.kind === 'via' || p.autoLabel || undefined,
         night: undefined,
         leg: removed.kind === 'start' ? undefined : p.leg, drawn: removed.kind === 'start' ? undefined : p.drawn,
     });
@@ -196,13 +212,20 @@ export function reverseTrip(trip: Trip): Trip {
     };
 }
 
+/**
+ * Moves route point `id` by `offset` places among the points of the list. The first point is the start and, unless the
+ * route is a loop, the last the finish: a point that moves to an end takes its kind, and an end that moves off becomes a
+ * visit. A trip with nights keeps its ends, because its day ends follow the route order.
+ */
 export function reorderPoint(trip: Trip, id: string, offset: number): Trip {
     const route = orderedRoutePoints(trip);
-    const points = route.filter(point => point.kind !== 'via');
-    const index = points.findIndex(p => p.id === id);
-    const target = index + offset;
-    if (!Number.isInteger(offset) || !offset || index <= 0 || index >= points.length - 1 || target <= 0 || target >= points.length - 1) return trip;
+    const points = route.slice(0, trip.loop ? -1 : undefined).filter(point => point.kind !== 'via');
+    const fixed = trip.points.some(p => p.kind === 'night') ? 1 : 0, last = points.length - 1 - (trip.loop ? 0 : fixed);
+    const index = points.findIndex(p => p.id === id), target = index + offset;
+    if (!Number.isInteger(offset) || !offset || index < fixed || index > last || target < fixed || target > last) return trip;
     points.splice(target, 0, ...points.splice(index, 1));
+    // In a loop the start also ends the route, and holds the closing leg.
+    const order = trip.loop ? [...points, points[0]] : points;
     const before = new Map<string, string>();
     const shapes = new Map<string, RoutePoint[]>();
     let previous = route[0];
@@ -214,13 +237,18 @@ export function reorderPoint(trip: Trip, id: string, offset: number): Trip {
         pending = [];
         previous = point;
     }
-    const changed = new Set(points.slice(1).filter((point, i) => before.get(point.id) !== points[i].id).map(point => point.id));
-    // In a loop the start's shapes belong to the closing leg, at the end.
-    const reordered = points.flatMap((point, i) => [...(!i || changed.has(point.id) ? [] : shapes.get(point.id) ?? []), point]);
+    // A leg whose two points are no longer neighbours goes. The start of a route that is not a loop ends no leg.
+    const changed = new Set(order.slice(1).filter((point, i) => before.get(point.id) !== order[i].id).map(point => point.id));
+    if (!trip.loop) changed.add(order[0].id);
+    const reordered = order.flatMap((point, i) => [...(!i || changed.has(point.id) ? [] : shapes.get(point.id) ?? []), point]);
     const retained = new Set(reordered.map(point => point.id));
+    const kind = (point: RoutePoint): PointKind => point.id === order[0].id ? 'start' : !trip.loop && point.id === order.at(-1)!.id ? 'finish'
+        : point.kind === 'start' || point.kind === 'finish' ? 'waypoint' : point.kind;
     return { ...trip, routeOrder: reordered.slice(1, -1).map(point => point.id), splits: undefined,
-        points: trip.points.filter(point => point.kind !== 'via' || retained.has(point.id)).map(point =>
-            changed.has(point.id) && (point.leg || point.drawn) ? { ...point, leg: undefined, drawn: undefined } : point) };
+        points: trip.points.filter(point => point.kind !== 'via' || retained.has(point.id)).map(point => {
+            const moved = point.kind === 'via' ? point : asKind(trip.points, point, kind(point));
+            return changed.has(point.id) && (point.leg || point.drawn) ? { ...moved, leg: undefined, drawn: undefined } : moved;
+        }) };
 }
 
 type Stop = { point: RoutePoint; distance: number };
@@ -745,13 +773,13 @@ export function canMoveLoopStart(trip: Trip): boolean {
 }
 
 // Makes the route point `id` the start. The points keep their order around the loop, and no leg changes.
-// The old start becomes a visit when it has a name of its own, and a shaping point otherwise.
+// The old start becomes a visit when it has a name of its own or stands for a mapped place, and a shaping point otherwise.
 function startLoopAt(trip: Trip, id: string): Trip {
     const route = orderedRoutePoints(trip).slice(0, -1);
     const index = route.findIndex(p => p.id === id);
     if (!canMoveLoopStart(trip) || index < 1) return trip;
     const old = route[0];
-    const unnamed = old.autoLabel || old.label === startLabel || old.label === shapeLabel;
+    const unnamed = old.autoLabel && !old.placeId || old.label === startLabel || old.label === shapeLabel;
     return { ...trip, splits: undefined, routeOrder: [...route.slice(index + 1), old, ...route.slice(1, index)].map(p => p.id),
         points: trip.points.map(p => p.id === id ? { ...p, kind: 'start' as const }
             : p.id === old.id ? { ...p, kind: unnamed ? 'via' as const : 'waypoint' as const } : p) };

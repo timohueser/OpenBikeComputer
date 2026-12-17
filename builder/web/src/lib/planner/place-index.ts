@@ -1,7 +1,7 @@
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import type { Place } from './editor';
-import { kmPerDegree, routeDistance, type Coordinate } from './geo';
+import { kilometres, kmPerDegree, routeDistance, type Coordinate } from './geo';
 import { openArchive } from './layers/archive';
 import type { TilePlace } from './place-groups';
 import { placeCategories, poiKinds, type PlaceCategory } from './poi-kinds';
@@ -83,6 +83,18 @@ export async function placeTileKeys(url: string, [west, south, east, north]: [nu
         for (let y = clamp(tileRow(north, zoom)); y <= clamp(tileRow(south, zoom)); y++) keys.push(`${zoom}/${x}/${y}`);
     }
     return keys;
+}
+
+/** The nearest named place of the place tiles within `reachM` of `coordinate`, or null. */
+export async function placeAt(url: string, coordinate: Coordinate, reachM: number): Promise<Place | null> {
+    const [lon, lat] = coordinate, dLat = reachM / 1000 / kmPerDegree, dLon = dLat / Math.cos(lat * Math.PI / 180);
+    const keys = await placeTileKeys(url, [lon - dLon, lat - dLat, lon + dLon, lat + dLat]);
+    let best: { place: Place; m: number } | undefined;
+    for (const { id, kind, name, lon, lat } of (await Promise.all(keys.map(key => placeTile(url, key)))).flat()) {
+        const m = kilometres([lon, lat], coordinate) * 1000, place = name && m <= reachM && (!best || m < best.m) && poiPlace(id, kind, name, [lon, lat]);
+        if (place) best = { place, m };
+    }
+    return best?.place ?? null;
 }
 
 export type CorridorPlace = { place: Place; offM: number };

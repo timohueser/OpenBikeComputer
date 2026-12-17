@@ -1,10 +1,10 @@
 {
-  "basis": "Host, basemap and overlay limits for direct reads on #4467 over 1e223e43 use the highest of three planner-requests.test.js runs times 1.25, rounded up, plus 2. Other category limits carry over. The planning session loads no catalog file, so routes is 0. It shows no layer of the ways, so ways is 0.",
+  "basis": "Host, basemap and overlay limits for direct reads on #4467 over 1e223e43 use the highest of three planner-requests.test.js runs times 1.25, rounded up, plus 2. Other category limits carry over. Places is 3, measured on #4875 at edf9e087: the visit of the session reads the place tile it is on for its name. The planning session loads no catalog file, so routes is 0. It shows no layer of the ways, so ways is 0.",
   "maps": 146,
   "api": 24,
   "limits": {
     "basemap": 76,
-    "places": 2,
+    "places": 3,
     "terrain": 40,
     "glyphs": 2,
     "sprites": 5,

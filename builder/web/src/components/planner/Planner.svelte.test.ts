@@ -80,58 +80,86 @@ describe('route stop handles', () => {
         distance: index * 10,
     }));
 
-    it('commits one move on drop and leaves a cancelled drag unchanged', async () => {
+    const props = (more: object = {}) => ({ stops, onReorder: vi.fn(), onInspect: vi.fn(), onRename: vi.fn(), onRemove: vi.fn(), ...more });
+    const signs = () => [...document.querySelectorAll('li .sign')].map(sign => sign.classList[1]);
+
+    it('lets a dragged row pass the start, shows the signs of the new order, and commits one move on drop', async () => {
         const onReorder = vi.fn();
         const shaped = [...stops.slice(0,2), {point:{...stops[1].point,id:'shape',label:'Shaping point',kind:'via' as const},distance:15}, ...stops.slice(2)];
-        mounted.push(mount(RouteList, { target: document.body, props: { stops: shaped, onReorder, onInspect: vi.fn() } }));
+        mounted.push(mount(RouteList, { target: document.body, props: props({ stops: shaped, onReorder }) }));
         await tick();
         expect(document.querySelectorAll('li')).toHaveLength(stops.length);
         expect(document.querySelector('ol')?.textContent).not.toContain('Shaping point');
-        const rect = (top: number, height: number) => ({ top, bottom: top + height, left: 0, right: 360, width: 360, height, x: 0, y: top, toJSON: () => ({}) });
-        vi.spyOn(document.querySelector('ol')!, 'getBoundingClientRect').mockReturnValue(rect(0, 250));
-        document.querySelectorAll('li').forEach((row, index) => vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(rect(index * 50, 50)));
-        const handle = button('Reorder First');
-        handle.setPointerCapture = vi.fn();
-        const pointer = async (type: string, clientY: number) => {
-            handle.dispatchEvent(new PointerEvent(type, { button: 0, pointerId: 1, clientX: 340, clientY, bubbles: true }));
+        document.querySelectorAll('li').forEach((row, index) => Object.defineProperties(row, { offsetTop: { value: index * 50 }, offsetHeight: { value: 50 } }));
+        const pointer = async (target: EventTarget, type: string, clientY: number) => {
+            target.dispatchEvent(new PointerEvent(type, { button: 0, pointerId: 1, clientY, bubbles: true }));
             await tick();
         };
-        await pointer('pointerdown', 75);
-        await pointer('pointermove', 175);
-        expect(onReorder).not.toHaveBeenCalled();
-        await pointer('pointerup', 175);
-        expect(onReorder).toHaveBeenCalledExactlyOnceWith('First', 2);
-        expect(document.querySelector('[role="status"]')?.textContent).toBe('First moved to stop 3 of 3. Changed legs follow roads.');
+        await pointer(button('Move First'), 'pointerdown', 75);
+        await pointer(window, 'pointermove', 10);
+        expect(signs()).toEqual(['visit', 'start', 'visit', 'visit', 'finish']);
+        await pointer(window, 'pointerup', 10);
+        expect(onReorder).toHaveBeenCalledExactlyOnceWith('First', -1);
+        expect(document.querySelector('[role="status"]')?.textContent).toBe('First moved to place 1 of 5.');
         onReorder.mockClear();
-        await pointer('pointerdown', 75);
-        await pointer('pointermove', 175);
+        await pointer(button('Move First'), 'pointerdown', 75);
+        await pointer(window, 'pointermove', 400);
+        // Past the finish, the dragged row shows the finish flag and the finish a visit.
+        expect(signs()).toEqual(['start', 'finish', 'visit', 'visit', 'visit']);
         window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-        await pointer('pointerup', 175);
+        await pointer(window, 'pointerup', 400);
         expect(onReorder).not.toHaveBeenCalled();
     });
 
-    it('supports arrow keys without moving a stop past either endpoint', async () => {
-        const onReorder = vi.fn();
-        mounted.push(mount(RouteList, { target: document.body, props: { stops, onReorder, onInspect: vi.fn() } }));
+    it('moves the selected row with the arrow keys, past either end too, and removes it with Backspace', async () => {
+        const onReorder = vi.fn(), onRemove = vi.fn();
+        const shown = mount(RouteList, { target: document.body, props: props({ onReorder, onRemove, selectedId: 'Start' }) });
+        mounted.push(shown);
         await tick();
-        button('Reorder First').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
-        button('Reorder Third').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-        expect(onReorder).not.toHaveBeenCalled();
-        button('Reorder Second').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
-        expect(onReorder).toHaveBeenCalledExactlyOnceWith('Second', -1);
+        const press = (key: string, target: EventTarget = document.body) => target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        press('ArrowUp');
+        press('ArrowDown');
+        expect(onReorder.mock.calls).toEqual([['Start', 1]]);
+        press('Backspace');
+        expect(onRemove).toHaveBeenCalledExactlyOnceWith('Start');
+        const field = document.body.appendChild(document.createElement('input'));
+        press('ArrowDown', field);
+        field.remove();
+        expect(onReorder).toHaveBeenCalledTimes(1);
+        expect(document.querySelector('li.selected')?.textContent).toContain('Start');
+    });
+
+    it('renames a point in place, and removes it with its bin', async () => {
+        const onRename = vi.fn(), onRemove = vi.fn();
+        mounted.push(mount(RouteList, { target: document.body, props: props({ onRename, onRemove }) }));
+        await tick();
+        const rename = async (key: string) => {
+            button('Rename Second').click(); await tick();
+            const field = document.querySelector<HTMLInputElement>('[aria-label="Point name"]')!;
+            field.value = ' Picnic ';
+            field.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+            await tick();
+        };
+        await rename('Escape');
+        expect(onRename).not.toHaveBeenCalled();
+        await rename('Enter');
+        expect(onRename).toHaveBeenCalledExactlyOnceWith('Second', 'Picnic');
+        expect(document.querySelector('[aria-label="Point name"]')).toBeNull();
+        button('Remove Third').click();
+        expect(onRemove).toHaveBeenCalledExactlyOnceWith('Third');
     });
 
     it('ends a route that returns with its start, marks where it turns back, and offers a stop on a route with none', async () => {
         const [start, first, second] = stops;
         const back = [start, first, { ...second, point: { ...second.point, turnaround: true as const } }, { point: start.point, distance: 40 }];
-        mounted.push(mount(RouteList, { target: document.body, props: { stops: back, loop: true, onReorder: vi.fn(), onInspect: vi.fn() } }));
+        mounted.push(mount(RouteList, { target: document.body, props: props({ stops: back, loop: true }) }));
         await tick();
         const rows = [...document.querySelectorAll('.stop')].map(row => [row.querySelector('.sign')!.classList[1], row.querySelector('.name')!.textContent, row.querySelector('.along')!.textContent]);
         expect(rows).toEqual([['start', 'Start', 'Start'], ['visit', 'First', formatAlong(10_000)], ['turn', 'SecondTurns back here', formatAlong(20_000)], ['finish', 'Start', formatAlong(40_000)]]);
         expect(document.querySelector('.hint')).toBeNull();
         unmount(mounted.pop()!);
 
-        mounted.push(mount(RouteList, { target: document.body, props: { stops: [stops[0], stops[4]], onReorder: vi.fn(), onInspect: vi.fn() } }));
+        mounted.push(mount(RouteList, { target: document.body, props: props({ stops: [stops[0], stops[4]] }) }));
         await tick();
         expect(document.querySelector('.hint')?.textContent).toBe('To add a stop, click the map or search');
     });
