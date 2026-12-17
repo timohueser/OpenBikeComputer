@@ -8,9 +8,9 @@
      * the rows; the pointer's `chip` stands at the end of the header bar. Without one, the rows are bare, with the chip
      * at the foot of the pointer and the scale after the rows. A row with `open` has its name as a button. With
      * `onpart`, a drag, a drag of a handle of the part, or Shift with an arrow key selects a part of the axis, as an
-     * amber tint with ink edges; Escape clears it. Without it, the part is only lit, as a quiet tint. On a phone the
-     * names stand above their rows, and `corner` stands under the ticks. A row with `grow` takes the free height of a
-     * parent that is a flex column. */
+     * amber tint with ink edges; Escape, or Backspace on the axis, clears it. Without it, the part is only lit, as a
+     * quiet tint. On a phone the names stand above their rows, and `corner` stands under the ticks. A row with `grow`
+     * takes the free height of a parent that is a flex column. */
     let { rows, ticks, ticksAfter, header, label, pointer, onpointer, chip, part = null, onpart, onclick, corner, marks, describedby }: {
         rows: { label: string; draw: Snippet; height?: number; note?: string; color?: string; scale?: [high: string, low: string]; grow?: boolean;
             /** The value at the pointer, such as "143 bpm". */
@@ -97,11 +97,14 @@
         (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
     }
 
+    // The press moved the focus to the page, and the pointer stayed; the slider takes the focus back, so that its keys
+    // act on the part.
     function end() {
         if (down && !down.moved) {
             if (onclick) onclick(down.x, down.row);
             else onpart?.(null);
         }
+        if (down) layer?.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
         down = null;
     }
 
@@ -114,6 +117,7 @@
     function key(event: KeyboardEvent) {
         const at = pointer ?? 0, step = event.key === 'ArrowRight' ? KEY_STEP : event.key === 'ArrowLeft' ? -KEY_STEP : 0;
         if (event.key === 'Enter') onclick?.(at, null);
+        if (event.key === 'Backspace' && part && onpart) onpart(null);
         if (!step) return;
         event.preventDefault();
         const next = Math.min(1, Math.max(0, at + step));
@@ -180,7 +184,7 @@
          at the pointer. -->
     <div class="over" bind:this={layer} style:grid-row={`1 / span ${split < rows.length ? rows.length + 1 : rows.length}`}
         role="slider" tabindex="0" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((pointer ?? 0) * 100)} aria-describedby={describedby}
-        onkeydown={key} onblur={() => onpointer(null)}>
+        onkeydown={key} onblur={() => { if (!down) onpointer(null); }}>
         {#if part}
             <!-- An end beyond the shown stretch has no edge and no handle. -->
             <b class="selection" class:quiet={!onpart} class:from={part[0] > 0} class:to={part[1] < 1} style:left={`${part[0] * 100}%`} style:width={`${(part[1] - part[0]) * 100}%`}>

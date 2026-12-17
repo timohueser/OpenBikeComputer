@@ -9,7 +9,7 @@ const target = (source, kind, precision='place') => ({source, kind, precision});
 const named = (id, family, lang, q, view, ...allow) =>
   ({id, family, lang, input:{q, view}, meaning:place(q), allow});
 
-export function fixture() {
+export function fixture(extra = []) {
   const scripts = [
     ['no','Bodø'], ['pl','Łódź'], ['hi','नई दिल्ली'], ['ta','தமிழ்நாடு'],
   ];
@@ -20,6 +20,7 @@ export function fixture() {
     ['n105','München','restaurant',7.85,48,'Freiburg',0],
     ['n106','München','train_station',11.576,48.14,'München',0],
     ['n107','Station','hamlet',7.85,48,'Station',.1],
+    ...extra,
   ]);
   conn.prepare("INSERT INTO addresses VALUES (?, '17',7.85,48,'w104')").run(
     conn.prepare("SELECT id FROM places WHERE source='s104'").get().id);

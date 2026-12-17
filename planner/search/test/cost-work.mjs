@@ -1,0 +1,66 @@
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {pathToFileURL} from 'node:url';
+import {federate} from '../federation.mjs';
+
+// Keep the production UNION, per-file order/limit and hydration. Count distinct inputs to
+// the sort key, including rows discarded by DISTINCT or LIMIT.
+export function observe(files) {
+  const conn = new DatabaseSync(':memory:');
+  const names = files.map((file,i) => {
+    conn.prepare(`ATTACH DATABASE ? AS c${i}`).run(pathToFileURL(file).href+'?mode=ro');
+    return 'c'+i;
+  });
+  let work;
+  // SQLite can evaluate the key again when it copies a row into the sorter.
+  const scored = names.map(()=>new Set());
+  conn.function('tally', (file,id,value) => { scored[file].add(id); return value; });
+  const db = federate({groups:() => [names], run(_,sql,params) {
+    if (!work) return conn.prepare(sql).all(...params);
+    const branch = sql.includes('.fuzzy ') ? 'trigram'
+      : sql.includes('.terms ') ? (sql.includes('p.lon>=') ? 'localFTS' : 'globalFTS')
+      : sql.includes('.spatial ') ? 'category'
+      : sql.includes('.addresses ') ? 'house'
+      : sql.includes('p.*') ? 'hydrate'
+      : sql.includes('SELECT 1') ? 'probe'
+      : (sql.includes('.compact_names ') ? 'compact' : 'name') +
+        (sql.includes('n.term>=') ? 'Prefix' : sql.includes('n.term IN') ? 'Local' : 'Exact');
+    const entry = work[branch] ??= {queries:0, scored:0, rows:0, plans:[]};
+    const plan = [...new Set(conn.prepare('EXPLAIN QUERY PLAN '+sql).all(...params)
+      .map(row => row.detail).filter(detail => /SEARCH|B-TREE|VIRTUAL|SCAN [pln]$/.test(detail)))].join(' / ');
+    if (!entry.plans.includes(plan)) entry.plans.push(plan);
+    let file = 0;
+    const counted = sql.replace(/(SELECT (?:DISTINCT )?(p\.id|l\.term),)(.*?) AS (_score|_distance|hits)/gs,
+      (_,select,key,expr,alias) => `${select}tally(${file++},${key},${expr}) AS ${alias}`);
+    if (!file && / AS (_score|_distance|hits)\b/.test(sql)) throw Error('Unrecognized score in '+branch);
+    for (const set of scored) set.clear();
+    const rows = conn.prepare(counted).all(...params);
+    entry.queries++;
+    for (const set of scored) entry.scored += set.size;
+    entry.rows += rows.length;
+    return rows;
+  }});
+  return {db, reset:() => work = {}, close:() => conn.close()};
+}
+
+export function fixture(size) {
+  const dir = mkdtempSync(join(tmpdir(),'search-cost-'));
+  const close = () => rmSync(dir,{recursive:true,force:true});
+  try {
+    execFileSync('python3',['-c',`
+from pathlib import Path
+import sys
+from writer import Writer
+w = Writer('cost', Path(sys.argv[1]), 'pois')
+for i in range(int(sys.argv[2]) + 6):
+    x, y = (8 + .001*i, 47) if i < 6 else (10 + i/100000, 49)
+    name = f'Steinberg{i:04}'
+    w.place(f'n{i+1}', name, name, 'hotel', x, y, '', '', 0, [x,y,x,y], '', '', 'de')
+w.finish({'time_zone':'Europe/Berlin'})
+`,dir,String(size)],{cwd:new URL('../',import.meta.url)});
+    return {dir, files:[join(dir,'cost.sqlite')],close};
+  } catch (error) { close(); throw error; }
+}
