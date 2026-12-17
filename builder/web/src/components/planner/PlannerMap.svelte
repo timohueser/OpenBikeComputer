@@ -947,6 +947,8 @@
                     draggingPin = false;
                 });
             }
+            // A press on a pin can take the focus from the callout, as Safari does: the callout of the dragged pin takes it back for its keys.
+            marker.on("dragend", () => { if (point.id === selectedId) popupContent.querySelector<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true }); });
             pins.set(point.id, { marker, button, key, point, draggable, title });
         }
         madePins = [...pins.values()];

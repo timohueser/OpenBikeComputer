@@ -149,6 +149,8 @@ test('the selected point keeps its keys after a drag of its pin, and Backspace r
   const { x, y, width, height } = await pin.boundingBox();
   await page.mouse.move(x + width / 2, y + height / 2);
   await page.mouse.down();
+  // Safari takes the focus from the callout at the press on the pin; Chromium leaves it there.
+  await page.evaluate(() => (document.activeElement)?.blur());
   await page.mouse.move(x + width / 2 + 30, y + height / 2 + 20, { steps: 4 });
   await page.mouse.move(x + width / 2 + 60, y + height / 2 + 40, { steps: 4 });
   await page.mouse.up();
