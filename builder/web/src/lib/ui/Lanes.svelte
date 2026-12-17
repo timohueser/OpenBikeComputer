@@ -97,7 +97,8 @@
         (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
     }
 
-    // The press moved the focus to the page; the slider takes it back, so that its keys act on the part.
+    // The press moved the focus to the page, and the pointer stayed; the slider takes the focus back, so that its keys
+    // act on the part.
     function end() {
         if (down && !down.moved) {
             if (onclick) onclick(down.x, down.row);
@@ -183,7 +184,7 @@
          at the pointer. -->
     <div class="over" bind:this={layer} style:grid-row={`1 / span ${split < rows.length ? rows.length + 1 : rows.length}`}
         role="slider" tabindex="0" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((pointer ?? 0) * 100)} aria-describedby={describedby}
-        onkeydown={key} onblur={() => onpointer(null)}>
+        onkeydown={key} onblur={() => { if (!down) onpointer(null); }}>
         {#if part}
             <!-- An end beyond the shown stretch has no edge and no handle. -->
             <b class="selection" class:quiet={!onpart} class:from={part[0] > 0} class:to={part[1] < 1} style:left={`${part[0] * 100}%`} style:width={`${(part[1] - part[0]) * 100}%`}>
