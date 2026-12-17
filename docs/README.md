@@ -30,7 +30,6 @@ contracts (`specs/`), and the code of the landing-page demo (`sim/web-demo`).
 obc check-docs                               # python3 docs/build_docs.py --check-links
 python3 docs/serve.py "$PWD/docs" 8090       # then open http://127.0.0.1:8090/docs/
 trunk serve --config docs/Trunk.toml         # the whole site with the live demo, on :8080
-python3 docs/build_docs.py --hardware --check-links   # with the parts list; needs KiCad 10
 ```
 
 `serve.py` does not build the landing-page demo. `obc site` builds the web planner, not this site.
@@ -40,7 +39,7 @@ see `src:` links or pages that `nav.json` leaves out; `tools/check_paths.py` che
 the relative links of every other Markdown file.
 
 `.github/workflows/deploy-site.yml` deploys the Worker `obc-site` on a push to `develop`: this
-site, the hardware exports and the web planner under `/plan/`. It uses the secret
+site and the web planner under `/plan/`. It uses the secret
 `CLOUDFLARE_SITE_TOKEN`, an Account API token with two policies (Entire Account: Workers Scripts
 Edit; `openbikecomputer.com`: Workers Routes Edit), and the variable `CLOUDFLARE_ACCOUNT_ID`.
 The token page of a user token cannot hold both policies. The suite `ci.docs` runs
@@ -97,12 +96,11 @@ change, check the rendered page at desktop and phone width.
   match a rule there: a fixed name would stay stale in the browsers for a year. Every other file
   is asked for again on each visit; HTML pages carry no ETag, so they come whole each time.
 - The host sends no COOP or COEP headers, so no page has `SharedArrayBuffer`.
-- The host sends `text/plain` and `text/csv` without a charset. A text file with non-ASCII
+- The host sends `text/plain` without a charset. A text file with non-ASCII
   characters needs a `Content-Type` rule in `_headers`.
 - Trunk publishes only what `index.html` names with a `data-trunk` `copy-file` or `copy-dir`
   link. A new file of the landing page needs one.
 - A folder without its slash, and `index.html`, redirect with 307 to the folder with its slash.
-- The hardware export runs only with `--hardware` or `OBC_BUILD_HARDWARE=1`. The deploy sets it.
 - A blog post needs `title:` and an ISO `date:` in its front matter, or the build stops.
 - The renderer gives each heading its slug as an `id`. A raw HTML element with the same `id`
   loses to the heading in `getElementById`.
