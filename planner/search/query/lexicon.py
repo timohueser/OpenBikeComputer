@@ -382,6 +382,9 @@ def local_json() -> str:
         "at": sorted(set(terms("prep", "at")) | {"de", "di", "of", "von"}),
         "here": terms("scope", "here"),
         "endpoint": {fold(t): part for t, part in pairs("plan") if len(t.split()) == 1},
+        "beforeEnd": terms("qualifier", "before_end"),
+        "last": terms("qualifier", "last"),
+        "day": terms("day_noun", "day"),
         "next": sorted(set(terms("qualifier", "next")) | set(NEAREST_MARKS) | {"nachster", "nachstes"}),
     }, ensure_ascii=False, indent=1) + "\n"
 

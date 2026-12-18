@@ -285,6 +285,7 @@ nearest:
 
 # ALONG qualifiers.
 qualifier:
+  before_end: {en: [before finish, before end, before the finish, before the end], de: [vor Ziel, vor Ende, vor dem Ziel, vor dem Ende, vorm Ziel], fr: [avant arrivée, avant fin, avant la fin, avant l'arrivée], it: [prima del traguardo, prima della fine, prima dell'arrivo, prima arrivo]}
   first: {en: [first, the first, initial, opening], de: [erste, ersten, ersten paar], fr: [premier, premiers, première, premières, les premiers], it: [primo, primi, prima, prime, i primi]}
   last: {en: [last, the last, final, closing], de: [letzte, letzten, letzter], fr: [dernier, derniers, dernière, dernières, les derniers], it: [ultimo, ultimi, ultima, ultime, gli ultimi]}
   next: {en: [next, the next, coming, following, upcoming], de: [nächste, nächsten, kommenden, folgenden, kommende], fr: [prochain, prochains, prochaine, prochaines, suivants, suivantes], it: [prossimo, prossimi, prossima, prossime, successivi, seguenti]}
@@ -299,7 +300,7 @@ qualifier:
   in: {en: [in, in about, in around], de: [in, in etwa], fr: [dans, d'ici], it: [tra, fra, entro]}
   from_here: {en: [from here, from me, from my location, away, ahead, from now], de: [von hier, ab hier, von mir, entfernt, ab jetzt], fr: [d'ici, de moi, à partir d'ici, devant moi], it: [da qui, da me, da adesso, davanti]}
   from_start: {en: [from the start, into the route, into the day, into the ride, after the start], de: [nach dem Start, ab Start, vom Start, nach Start], fr: [après le départ, du départ, depuis le départ], it: [dalla partenza, dopo la partenza, dall'inizio]}
-  from_end: {en: [from the end, before the end, to go, to the end, before the finish, from the finish], de: [vor dem Ende, vor dem Ziel, vorm Ziel, bis zum Ende, bis zum Ziel], fr: [avant la fin, avant l'arrivée, de la fin, de l'arrivée], it: [prima della fine, prima dell'arrivo, dalla fine, dall'arrivo]}
+  from_end: {en: [from the end, to go, to the end, from the finish], de: [bis zum Ende, bis zum Ziel], fr: [de la fin, de l'arrivée], it: [dalla fine, dall'arrivo]}
 
 unit:
   km: {en: [km, kms, k, kilometer, kilometers, kilometre, kilometres, klicks, clicks, kilo], de: [Kilometer, Kilometern, Km, Kilometre], fr: [kilomètre, kilomètres, kilo, kilos], it: [chilometro, chilometri, chilometr, kilometri]}

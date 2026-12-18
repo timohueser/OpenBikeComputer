@@ -57,6 +57,11 @@ class Span:
                         local = T[f"kind_{self.lang}"].match_at(self.t, i)
                         if local and (m is None or rank(local) > rank(m)):
                             m = local
+                    # A correction starting on an article must not eat the beginning
+                    # of an exact category phrase.
+                    if name == "kind" and m and m[2] > 1 and self.t[i] in STOP and any(
+                            T["kind_exact"].match_at(self.t, k) for k in range(i + 1, i + m[0])):
+                        continue
                     if m and not any(self.used[i:i + m[0]]) and not (strict and m[2] > 1) and (
                             best is None or rank(m) > rank(best)):
                         best, name_ = m, name
@@ -232,6 +237,9 @@ _DAY_VALUES = {"today": ("today", None), "tomorrow": ("tomorrow", None),
 def parse_day(sp: Span) -> tuple[Any, str | None, list[int]]:
     """(day, part, further day numbers) of a day phrase: "end of day 4", "tomorrow",
     "every night", "4. Tag", "troisième jour"."""
+    if re.fullmatch(r"[dtjg][1-9]\d?", sp.text.casefold()):
+        sp.mark(0, len(sp.t))
+        return int(sp.text[1:]), None, []
     day, part, ints = None, None, []
     every = noun = night = morgen = False
     # Numbers first, so that a typo match cannot take them: "five" is not "fine".
@@ -330,7 +338,7 @@ def _day_point(text: str) -> dict | None:
 
 def _along_point(text: str) -> dict | None:
     sp = Span(text)
-    a = parse_along(sp)
+    a = parse_along(sp, point=True)
     return {"along": a} if a and "at" in a and not sp.leftover() else None
 
 
@@ -350,7 +358,7 @@ def name_of(text: str) -> str | None:
     return name or None
 
 
-def parse_along(sp: Span) -> dict | None:
+def parse_along(sp: Span, point: bool = False) -> dict | None:
     """An Along from qualifiers, numbers and units: "first 20 km", "km 40 to 60", "next 2 h"."""
     quals = set(sp.find("qualifier"))
     qs = [q for q in quantities(sp) if q["unit"] in (None, "km", "mi", "m", "h", "min")]
@@ -369,7 +377,7 @@ def parse_along(sp: Span) -> dict | None:
         quals = quals - {"between"} | {"in"}     # Italian "tra 4 ore" is a mark
     if quals & {"next", "from_here"}:
         ref = "here"
-    elif quals & {"last", "from_end"}:
+    elif quals & {"last", "from_end", "before_end"}:
         ref = "end"
     elif quals & {"first", "from_start"} or ("after" in quals and not qs[0]["pre"]):
         ref = "start"
@@ -381,7 +389,8 @@ def parse_along(sp: Span) -> dict | None:
         return {"ref": ref, "from": vals[0], "to": vals[1]}
     if "from" in quals and "to" not in quals:
         return {"ref": ref, "from": vals[0]}
-    if quals & {"first", "last", "next", "within", "to"}:
+    if quals & {"first", "last", "next", "within", "to"} or (
+            "before_end" in quals and "at" not in quals and not point):
         return {"ref": ref, "to": vals[0]}
     return {"ref": ref, "at": vals[0]}
 
@@ -540,6 +549,7 @@ class _Req:
 
     def __init__(self, text: str, labels: list[str]):
         self.text = text
+        self.compact_radius = set(tag[2:] for tag in labels) == {"WHAT", "RADIUS"}
         self.lang = lang_of(text)
         self.spans = [(slot, s) for slot, s in words.spans(text, labels) if not _empty(s)]
         self.taken = [False] * len(self.spans)
@@ -795,6 +805,9 @@ def _places(r: _Req):
         req["open"] = op
     if (rad := r.one("RADIUS", quantity, ("km",), "limit")) is not None:
         req["radius"] = rad
+        if r.compact_radius and any(slot == "RADIUS" and re.fullmatch(r"\d+(?:[.,]\d+)?\s*(?:km|m)", s, re.I)
+                                    for slot, s in r.spans):
+            req["where"] = {"scope": "here"}
     return req
 
 

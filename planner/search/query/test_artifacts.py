@@ -91,6 +91,27 @@ def test_conversation_covers_each_spatial_constraint_and_names(lang, monkeypatch
 
 
 @pytest.mark.parametrize('lang', ['en', 'de', 'fr', 'it'])
+def test_short_queries_preserve_bare_names_and_numeric_modifiers(lang, monkeypatch):
+    from gen import expand
+    from gen.generate import Generator, Lang, parse
+
+    monkeypatch.setattr(Lang, '_names', lambda self: dict.fromkeys(
+        ['towns', 'passes', 'peaks', 'huts', 'lakes', 'common'], ['Baden']) | {'biz': [parse('Hotel Adler')]})
+    generate = expand.generate
+    monkeypatch.setattr(expand, 'generate', lambda gen, intent, n, eligible: generate(gen, intent, 1, eligible))
+    gen = Generator(lang, seed=83, use_filter=True)
+    name, term, day, edge, nearby, along, distance = [
+        r['request'] for r in expand.short_queries(gen, lambda rows: rows)]
+    assert name['type'] == 'place' and name['name']
+    assert term['type'] == 'places' and 'where' not in term
+    assert day['where']['day'] > 0
+    assert edge['where']['part'] in ('start', 'end')
+    assert nearby['where']['scope'] == 'here'
+    assert along['where']['along']['to']['unit'] == 'km'
+    assert distance['radius']['unit'] == 'km' and distance['where'] == {'scope': 'here'}
+
+
+@pytest.mark.parametrize('lang', ['en', 'de', 'fr', 'it'])
 def test_contrasts_keep_both_halves_and_change_only_the_edit_cue(lang, monkeypatch):
     from itertools import islice
     from random import Random
@@ -216,7 +237,7 @@ def test_blind_comparison_pairs_whole_tasks_and_separates_controls(tmp_path):
     from blind import paired, prompts
     from development import LANGS
 
-    tasks = [dict(group='a', family='business', request=dict(type='place', name='A'), point=[8, 47]),
+    tasks = [dict(group='a', family='business', style='keywords', request=dict(type='place', name='A'), point=[8, 47]),
              dict(group='b', family='unsupported', request=dict(type='none'), point=None)]
     (tmp_path / 'tasks.jsonl').write_text(''.join(json.dumps(t) + '\n' for t in tasks))
     for lang in LANGS:
@@ -227,6 +248,7 @@ def test_blind_comparison_pairs_whole_tasks_and_separates_controls(tmp_path):
     assert reports['supported']['n'] == 4 and reports['supported']['losses'] == 1
     assert reports['en/supported']['candidate'] == 0 and reports['de/supported']['candidate'] == 1
     assert reports['unsupported']['losses'] == 1
+    assert reports['style/keywords']['n'] == 4 and reports['en/style/keywords']['losses'] == 1
     with pytest.raises(ValueError, match='Different samples'):
         list(paired(pin, current[:-1]))
     (tmp_path / 'en.tsv').write_text('a\tA\ta\n')

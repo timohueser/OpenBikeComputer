@@ -306,6 +306,8 @@ banks:
     biz_town: ["{name:biz} {name:town}"]
 
   DAY:
+    short:
+      - ["(Tag |t){n}", {day: $n}]
     stage_end:
       - ["zum <Ende der Etappe {n}>", {day: $n, part: end}]
     default:
@@ -416,6 +418,12 @@ banks:
       - ["den <{n:ordn}> und <{n1:ordn} Tag>", {day: $n}]
 
   SCOPE:
+    short:
+      - ["(nahe|beim) <Start>", {scope: route, part: start}]
+      - ["Start", {scope: route, part: start, section: true}]
+      - ["(Ziel|Ende)", {scope: route, part: end}]
+      - ["erster Abschnitt", {scope: route, part: start, section: true}]
+      - ["letzter (Teil|Abschnitt)", {scope: route, part: end, section: true}]
     rider:
       - ["von <(hier|mir|meinem Standort|meiner Position)>", here]
       - ["von <(hier|mir)>", here]
@@ -462,6 +470,10 @@ banks:
       - ["von <meiner Route>", route]
 
   ALONG:
+    short:
+      - ["nächste {ks}(| )km", {ref: here, to: {value: $ks, unit: km}}]
+      - ["letzte {ks}(| )km", {ref: end, to: {value: $ks, unit: km}}]
+      - ["{ks}(| )km (vor Ziel|vor dem Ziel|vor Ende)", {ref: end, to: {value: $ks, unit: km}}]
     distance:
       - ["(auf den|in den) <(nächsten|kommenden) {ks} (km|Kilometern)> (meiner Strecke|dieser Route|unserer Fahrt|vor uns)", {ref: here, to: {value: $ks, unit: km}}]
       - ["(auf den|in den) <letzten {ks} (km|Kilometern)> (der Fahrt|meiner Route|vor dem Ziel|dieser Strecke)", {ref: end, to: {value: $ks, unit: km}}]
@@ -521,6 +533,9 @@ banks:
       - ["<in {hh} Stunden>", {ref: here, at: {value: $hh, unit: h}}]
 
   RADIUS:
+    short:
+      - ["{v}(| )km", {value: $v, unit: km}]
+      - ["{metres}(| )m", {value: $metres/1000, unit: km}]
     distance:
       - ["<(höchstens|maximal|unter|weniger als|nicht weiter als|bis) {v} (km|Kilometer|Kilometern)>", {value: $v, unit: km}]
       - ["<(höchstens|maximal|unter|weniger als|nicht weiter als|bis) {metres} (m|Meter|Metern)>", {value: $metres/1000, unit: km}]

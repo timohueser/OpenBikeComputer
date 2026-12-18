@@ -291,6 +291,8 @@ banks:
     biz_town: ["{name:biz} {name:town}"]
 
   DAY:
+    short:
+      - ["(giorno |g){n}", {day: $n}]
     stage_end:
       - ["a <fine tappa {n}>", {day: $n, part: end}]
     default:
@@ -391,6 +393,12 @@ banks:
       - ["<giorni {n}> e <{n1}>", {day: $n}]
 
   SCOPE:
+    short:
+      - ["vicino alla <partenza>", {scope: route, part: start}]
+      - ["partenza", {scope: route, part: start, section: true}]
+      - ["(arrivo|traguardo)", {scope: route, part: end}]
+      - ["primo tratto", {scope: route, part: start, section: true}]
+      - ["(ultimo tratto|ultima parte)", {scope: route, part: end, section: true}]
     rider:
       - ["(da <qui>|da <me>|dalla <mia posizione>|da <dove mi trovo>)", here]
       - ["da <(qui|me)>", here]
@@ -437,6 +445,10 @@ banks:
       - ["dalla <traccia>", route]
 
   ALONG:
+    short:
+      - ["prossimi {ks}(| )km", {ref: here, to: {value: $ks, unit: km}}]
+      - ["ultimi {ks}(| )km", {ref: end, to: {value: $ks, unit: km}}]
+      - ["{ks}(| )km (prima del traguardo|prima arrivo)", {ref: end, to: {value: $ks, unit: km}}]
     distance:
       - ["nei <prossimi {ks} (km|chilometri)> (del giro|del nostro itinerario|da percorrere|del tragitto)", {ref: here, to: {value: $ks, unit: km}}]
       - ["negli <ultimi {ks} (km|chilometri)> (di percorso|del giro|del viaggio|prima del traguardo)", {ref: end, to: {value: $ks, unit: km}}]
@@ -496,6 +508,9 @@ banks:
       - ["<tra {hh} ore>", {ref: here, at: {value: $hh, unit: h}}]
 
   RADIUS:
+    short:
+      - ["{v}(| )km", {value: $v, unit: km}]
+      - ["{metres}(| )m", {value: $metres/1000, unit: km}]
     distance:
       - ["<(entro|nel raggio di|non oltre|al massimo|meno di) {v} (km|chilometri)>", {value: $v, unit: km}]
       - ["<(entro|nel raggio di|non oltre|al massimo|meno di) {metres} (m|metri)>", {value: $metres/1000, unit: km}]

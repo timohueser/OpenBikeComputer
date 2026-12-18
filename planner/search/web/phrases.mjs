@@ -11,14 +11,14 @@ for(const per of [cuisines,...Object.values(vocabulary.terms)])
 export const cuisineOf=text=>Object.keys(cuisines).find(k=>cuisines[k].includes(norm(text)));
 export const kindOf=text=>categories.get(norm(text));
 
-function correction(key) {
+function correction(key,compound=false) {
   // One typo in a whole word. A tie across categories is not evidence for either.
-  if(key.length<5 || !/^[a-z]+$/.test(key))return;
+  if(key.length<5 || !(compound?/^[a-z]+(?: [a-z]+)?$/:/^[a-z]+$/).test(key))return;
   // One edit cannot touch both ends of a word this long.
   const start=key.slice(0,2), end=key.slice(-2);
   let found;
   for(const [term,kind] of categories) {
-    if(term.length<5 || Math.abs(term.length-key.length)>1 || term.includes(' '))continue;
+    if(term.length<5 || Math.abs(term.length-key.length)>1 || term.includes(' ')!==key.includes(' '))continue;
     if(!term.startsWith(start) && !term.endsWith(end))continue;
     if(editDistance(key,term)!==1)continue;
     if(found && found!==kind)return;
@@ -33,6 +33,30 @@ const endpoints=new Map(Object.entries(qualifiers.endpoint).map(([term,part])=>[
 const linkLength=Math.max(...[...near,...at].map(link=>link.split(' ').length));
 const places=(kind,where)=>({type:'places',what:[kind],...(where && {where})});
 
+// Only consume a complete modifier. In particular, keep house numbers and
+// unrecognized constraints on the ordinary name/model path.
+function numeric(text) {
+  if(!/\d/.test(text))return;
+  const day=/^([\p{L}]+)\s*([1-9]\d?)$/iu.exec(text);
+  if(day && (/^[dtjg]$/i.test(day[1]) || qualifiers.day.includes(norm(day[1]))))
+    return {where:{day:Number(day[2])}};
+  const mark=/^km\s*(\d+(?:[.,]\d+)?)$/i.exec(text);
+  const distance=/^([^\d]+?\s+)?(\d+(?:[.,]\d+)?)\s*(?:([^\d]+?)\s+)?(km|m)(?:\s+([^\d]+))?$/i.exec(text);
+  if(!mark && !distance)return;
+  const value=Number((mark?.[1] ?? distance[2]).replace(',','.'))/(distance?.[4].toLowerCase()==='m'?1000:1);
+  if(!(value>0 && value<=100000))return;
+  const amount={value,unit:'km'};
+  if(mark)return {where:{along:{ref:'km',at:amount}}};
+  const words=[distance[1],distance[3],distance[5]].filter(Boolean);
+  if(!words.length)return {where:{scope:'here'},radius:amount};
+  if(words.length!==1 || !/^[\p{L}\p{M}'’\s]+$/u.test(words[0]))return;
+  const key=norm(words[0]);
+  if(here.has(key))return {where:{scope:'here'},radius:amount};
+  if(qualifiers.last.includes(key) || qualifiers.beforeEnd.some(t=>norm(t)===key))
+    return {where:{along:{ref:'end',to:amount}}};
+  if(next.has(key))return {where:{along:{ref:'here',to:amount}}};
+}
+
 // Offsets are half-open UTF-16 ranges in the original text, including internal whitespace.
 export function* readings(text) {
   const words=[...text.matchAll(/\S+/gu)], n=words.length;
@@ -44,6 +68,11 @@ export function* readings(text) {
   for(let i=1;i<n;i++) {
     const left=slice(0,i), right=slice(i,n);
     const head=kindOf(left), tail=kindOf(right);
+    for(const [filters,term,category] of [[numeric(right),left,span(0,i)],[numeric(left),right,span(i,n)]]) {
+      if(!filters)continue;
+      const exact=kindOf(term), kind=exact || correction(norm(term),true);
+      if(kind)yield {kind,category,filters,corrected:!exact};
+    }
     if(tail) {
       const prefix=norm(left).replace(/^(?:der|die|das|le|la|il|lo) /,'');
       if(next.has(prefix) || here.has(prefix))
@@ -76,7 +105,9 @@ export function interpret(text,{known=()=>false,continues,whole,prefix,routed}={
   for(const reading of [...categories,...names]) {
     const {kind,place,scope,name,corrected}=reading;
     let request;
-    if(place) {
+    if(reading.filters) {
+      request={...places(kind),...reading.filters};
+    } else if(place) {
       const anchor={name:text.slice(...place)};
       if((name && !known(text.slice(...name))) || !known(anchor.name,true))continue;
       request=kind ? places(kind,{near:[anchor]}) : {type:'place',name:text.slice(...name),near:anchor};
@@ -89,7 +120,7 @@ export function interpret(text,{known=()=>false,continues,whole,prefix,routed}={
     } else request=places(kind,scope && {scope:'here'});
     const compoundPrefix=!whole && prefix && place && !reading.relation && !continues();
     if(!whole && !compoundPrefix)return {request,reading};
-    if(corrected || place || scope || known(text,true))
+    if(corrected || place || scope || reading.filters || known(text,true))
       return {request:literal,reading,alternatives:[request]};
     return {request,reading,alternatives:[literal]};
   }

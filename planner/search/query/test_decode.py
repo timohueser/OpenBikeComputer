@@ -38,6 +38,16 @@ def h(v):
 
 
 CASES = [
+    ("places", "[a bike shop|WHAT] [d2|DAY]",
+     {"type": "places", "what": ["bike_shop"], "where": {"day": 2}}),
+    ("places", "[a bite|WHAT] [J3|DAY]",
+     {"type": "places", "what": ["food"], "where": {"day": 3}}),
+    ("places", "[410m|RADIUS] [pharmacy|WHAT]",
+     {"type": "places", "what": ["pharmacy"], "where": {"scope": "here"}, "radius": km(.41)}),
+    ("places", "[water|WHAT] [8km before finish|ALONG]",
+     {"type": "places", "what": ["water"], "where": {"along": {"ref": "end", "to": km(8)}}}),
+    ("end_day", "end [day 4|DAY] [8 km before the finish|ALONG]",
+     {"type": "end_day", "day": 4, "at": {"along": {"ref": "end", "at": km(8)}}}),
     ("reverse", "save this journey please", {"type": "none"}),
     ("reverse", "find [Reverse Creek|POINT]", {"type": "none"}),
     ("reverse", "andersrum fahren", {"type": "reverse"}),

@@ -273,6 +273,33 @@ test('the same spans drive local interpretation and preserve cuisine and connect
   assert.equal(text.slice(...reading.place),'St.  Niklaus');
 });
 
+test('short day and distance searches preserve the complete filter without inference',async()=>{
+  const km=value=>({value,unit:'km'});
+  const end={along:{ref:'end',to:km(9)}};
+  for(const [q,kind,where,radius] of [
+    ['fast fod 9km before finish','fast_food',end],
+    ['9 km vor Ziel Apotheke','pharmacy',end],
+    ['boulangerie 9 derniers km','bakery',end],
+    ['ultimi 9km acqua','water',end],
+    ['water next 3km','water',{along:{ref:'here',to:km(3)}}],
+    ['bike shop 450m','bike_shop',{scope:'here'},km(.45)],
+    ['1,25 km Wasser','water',{scope:'here'},km(1.25)],
+    ['bakery km 20','bakery',{along:{ref:'km',at:km(20)}}],
+    ['cafe d2','cafe',{day:2}], ['Tag 3 Wasser','water',{day:3}],
+    ['j4 pharmacie','pharmacy',{day:4}], ['acqua g5','water',{day:5}],
+  ]) {
+    const answer=await answerQuery(db,{...input,q},never,hours);
+    assert.equal(answer.notice,'',q);
+    assert.deepEqual(answer.request,{type:'places',what:[kind],where,...(radius && {radius})},q);
+    validateRequest(answer.request);
+  }
+  for(const q of ['Hotel D2','Cafe 450m','Bar km 5'])
+    assert.deepEqual(interpret(q,{whole:true}).request,{type:'place',name:q});
+  for(const q of ['water 20','hotel 48 Main St','water -4km','cafe d2 open','water 1km 2km',
+    'water 1km uphill','water 100001km','bike shop 450m open today'])
+    assert.equal(interpret(q).request.type,'place',q);
+});
+
 test('a category and one endpoint word use the route without taking over names or sentences',async t=>{
   const {db,conn}=database([
     ['n51','First shop','supermarket',7.81,48,'',0],

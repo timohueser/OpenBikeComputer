@@ -92,6 +92,20 @@ def conversation(generator, eligible, constraints=False):
         yield from generate(generator, 'none', 600, eligible)
 
 
+def short_queries(generator, eligible):
+    def batch(intent, sources, count):
+        generator.L.templates[intent] = [(s, parse(s)) for s in sources]
+        return generate(generator, intent, count, eligible)
+
+    terms = ['{WHAT:sg}', '{WHAT:plural}']
+    yield from batch('place', ['{NAME}', '{NAME:business}', '{NAME:biz_town}'], 4500)
+    yield from batch('places', terms, 500)
+    for modifier, count in [('DAY:short', 2500), ('SCOPE:short', 2500), ('SCOPE:here', 2000),
+                            ('ALONG:short', 3000), ('RADIUS:short', 2000)]:
+        sources = [s for kind in terms for s in (kind + ' {' + modifier + '}', '{' + modifier + '} ' + kind)]
+        yield from batch('places', sources, count)
+
+
 VERBS = {'en': ('add', 'insert', 'include'), 'de': ('einplanen', 'einfügen', 'hinzufügen'),
          'fr': ('ajoute', 'insère', 'ajouter'), 'it': ('aggiungi', 'includi', 'inserisci')}
 
@@ -151,6 +165,7 @@ def main():
     mode.add_argument('--focus-from', type=Path, nargs='+', help='Replay training sets and add spatial and business lookups')
     mode.add_argument('--conversation-from', type=Path, nargs='+', help='Mix prior rows with conversational lookups')
     mode.add_argument('--constraints-from', type=Path, nargs='+', help='Mix prior rows with route qualifiers and refusals')
+    mode.add_argument('--short-from', type=Path, nargs='+', help='Mix prior rows with terse rider searches')
     parser.add_argument('--exclude', type=Path, help='Additional evaluation rows in JSONL format')
     parser.add_argument('--seed', type=int, default=7)
     args = parser.parse_args()
@@ -161,6 +176,9 @@ def main():
         with args.exclude.open() as source:
             evaluation.extend(map(json.loads, source))
     patterns = set(map(pattern, evaluation))
+    if args.short_from:
+        # A bare name has no surrounding phrasing. Reserve the actual entities below.
+        patterns = {p for p in patterns if p[2] != '@'}
     entities = {name for row in evaluation for name in names(row['request'])}
     seen = {norm(text) for _, rows in sources({'evaluation': evaluation}) for _, text in rows}
 
@@ -170,7 +188,7 @@ def main():
     if args.per_language is None and os.environ.get('PYTHONHASHSEED') != '0':
         parser.error('Use PYTHONHASHSEED=0 for reproducible generation')
     replay_dirs = [args.contrast_from] if args.contrast_from else (
-        args.focus_from or args.conversation_from or args.constraints_from)
+        args.focus_from or args.conversation_from or args.constraints_from or args.short_from)
     if replay_dirs:
         replay_seen = seen.copy()
         prior = {}
@@ -193,12 +211,16 @@ def main():
             rng = Random(f'{args.seed}:{lang}')
             rng.shuffle(prior[lang])
             rows = select(prior[lang], tokenizer, replay_seen, patterns, entities)
-            count = 18000 if args.conversation_from else 5500 if args.constraints_from else 4000
+            count = 3000 if args.short_from else 4000
+            if args.conversation_from or args.constraints_from:
+                count = 18000 if args.conversation_from else 5500
             sample = list(islice(rows, count))
             if len(sample) != count:
                 parser.error(f'{lang} needs {count} eligible prior rows')
-            generator = Generator(lang, args.seed, not (args.conversation_from or args.constraints_from))
-            if args.conversation_from or args.constraints_from:
+            generator = Generator(lang, args.seed, bool(args.focus_from or args.contrast_from))
+            if args.short_from:
+                sample.extend(short_queries(generator, eligible))
+            elif args.conversation_from or args.constraints_from:
                 sample.extend(conversation(generator, eligible, bool(args.constraints_from)))
             elif args.focus_from:
                 sample.extend(focused(generator, eligible))

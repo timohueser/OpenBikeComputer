@@ -306,6 +306,8 @@ banks:
     biz_town: ["{name:biz} {name:town}"]
 
   DAY:
+    short:
+      - ["(day |d){n}", {day: $n}]
     stage_end:
       - ["as we reach the <end of stage {n}>", {day: $n, part: end}]
     default:
@@ -406,6 +408,12 @@ banks:
       - ["<day {n1}> into <{n}>", {day: $n}]
 
   SCOPE:
+    short:
+      - ["(near|by) <start>", {scope: route, part: start}]
+      - ["start", {scope: route, part: start, section: true}]
+      - ["(finish|end)", {scope: route, part: end}]
+      - ["first (part|stretch)", {scope: route, part: start, section: true}]
+      - ["last (stretch|section)", {scope: route, part: end, section: true}]
     rider:
       - ["(from|of) <(where I am|my location|my current position|here|me)>", here]
       - ["from <(me|here|my position)>", here]
@@ -453,6 +461,10 @@ banks:
       - ["(the|my) (route|track|line|plan)", route]
 
   ALONG:
+    short:
+      - ["next {ks}(| )km", {ref: here, to: {value: $ks, unit: km}}]
+      - ["(last|final) {ks}(| )km", {ref: end, to: {value: $ks, unit: km}}]
+      - ["{ks}(| )km (before finish|before end|before the finish)", {ref: end, to: {value: $ks, unit: km}}]
     distance:
       - ["(in|along|over|within) the <next {ks} (km|kilometers|kilometres)> (on my route|of this ride|of the trip|ahead of us)", {ref: here, to: {value: $ks, unit: km}}]
       - ["(along|over|during|in) the <(last|final) {ks} (km|kilometers|kilometres)> (of this route|of our ride|before the finish|of my trip)", {ref: end, to: {value: $ks, unit: km}}]
@@ -513,6 +525,9 @@ banks:
       - ["<in {hh} hours>", {ref: here, at: {value: $hh, unit: h}}]
 
   RADIUS:
+    short:
+      - ["{v}(| )km", {value: $v, unit: km}]
+      - ["{metres}(| )m", {value: $metres/1000, unit: km}]
     distance:
       - ["<(within|under|up to|no further than|at most|not more than) {v} (km|kilometers|kilometres)>", {value: $v, unit: km}]
       - ["<(within|under|up to|no further than|at most|not more than) {metres} (m|metres|meters)>", {value: $metres/1000, unit: km}]

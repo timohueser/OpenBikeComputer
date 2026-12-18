@@ -73,11 +73,15 @@ def paired(left, right):
     groups = defaultdict(lambda: defaultdict(list))
     for key, row in a.items():
         other = b[key]
-        if any(row[k] != other[k] for k in ('group', 'lang', 'family', 'request', 'point', 'text')):
+        if row.get('style') != other.get('style') or any(
+                row[k] != other[k] for k in ('group', 'lang', 'family', 'request', 'point', 'text')):
             raise ValueError(f'{key}: unmatched task')
         lang, family = row['lang'], row['family']
         cohort = family if family in ('edit', 'unsupported') else 'supported'
-        for name in {cohort, f'{lang}/{cohort}', family, f'{lang}/{family}'}:
+        labels = {cohort, f'{lang}/{cohort}', family, f'{lang}/{family}'}
+        if cohort == 'supported' and (style := row.get('style')):
+            labels.update({f'style/{style}', f'{lang}/style/{style}'})
+        for name in labels:
             groups[name][lang, row['group']].append((row, other))
     for name, tasks in sorted(groups.items()):
         results = Counter(tuple(all(pair[i]['passed'] for pair in variants) for i in (0, 1))
@@ -107,6 +111,9 @@ if __name__ == '__main__':
         exposed = {norm(r['text']) for r in held}
         with train.open() as stream:
             for row, matches in overlaps(map(json.loads, stream), held, exposed):
+                # Masking a bare name leaves no template. Text and entity checks still apply.
+                if matches['pattern'] and pattern(row)[2] == '@':
+                    matches['pattern'] = False
                 if not any(matches.values()):
                     print(json.dumps(row, ensure_ascii=False))
     else:

@@ -189,6 +189,15 @@ speed/.venv/bin/python train.py --base work/conversation-checkpoint --train work
 (cd speed && .venv/bin/python export_onnx.py --checkpoint ../work/constraints-checkpoint --out work/onnx/constraints-u8 --unsigned-weights)
 ```
 
+For search-bar input, `--short-from` mixes bare names and categories, day and
+endpoint keywords, rider radii and route intervals with 15% replay from prior
+training rows. Reserve development probes and filter the output against held-out
+sets before training. Bare names share a mask, so exclude them by text and entity.
+
+```sh
+PYTHONHASHSEED=0 speed/.venv/bin/python gen/expand.py work/short --base work/constraints-checkpoint --short-from work/{mixed,expanded,contrasts,focused}/train work/{conversation,constraints}/selected --seed 83 --exclude work/short/exclude.jsonl
+```
+
 For NVIDIA training, check `torch.cuda.is_available()` in the training environment and
 pass `--device cuda` to `train.py`. Use a separate environment for a driver-compatible
 PyTorch build and record the build suffix. The runtime and export checks use the CPU.

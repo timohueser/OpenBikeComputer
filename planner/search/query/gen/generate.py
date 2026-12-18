@@ -763,6 +763,10 @@ def build(intent: str, spans: list[tuple[dict, str]]) -> dict:
         r["day"] = min(days) if intent == "join" else days[0]
     if intent == "split" and "days" not in r and "per_day" not in r:
         r["days"] = 2  # "split day 3" can only mean in two
+    if intent == "places" and not where and any(
+            sp["slot"] == "RADIUS" and re.fullmatch(r"\d+(?:[.,]\d+)?\s*(?:km|m)", text, re.I)
+            for sp, text in spans):
+        where["scope"] = "here"
     if r.get("open") == "bare":
         r["open"] = {"day": where["day"]} if where.get("day") not in (None, "every") else {"now": True}
     if where:

@@ -184,6 +184,10 @@ and corridor queries have their own spatial search in [the resolver](resolver.mj
 UTF-16 offsets into the original text. The categories come from the decoder's vocabulary.
 Regenerate the [qualifiers](web/qualifiers.json) with `python3 planner/search/query/lexicon.py marks`.
 A single word of at least five letters may take one edit if it identifies one category.
+With a complete numeric filter, a two-word category can also take one edit.
+For example, “fast fod 9km before finish” searches the final 9 km of the route.
+“Water 2km” sets a rider radius, “water next 2km” searches ahead along the route,
+“water km 20” uses a route marker and “water day 2” selects a day.
 
 [localQuery(db, text, plan)](local-query.mjs) adds mapped evidence without inference.
 A mapped compound wins a speculative split. A bare settlement like Brunnen can return a
