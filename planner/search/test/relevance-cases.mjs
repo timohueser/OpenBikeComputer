@@ -128,7 +128,7 @@ export function swissCases(db) {
     named('postcode-conflict','address','de','Dorfstrasse 5, 3860 Engelberg',far),
     ...ends.flatMap(([lang,start,end]) => [start,end].map((q,i) => {
       const part = i ? 'end' : 'start';
-      const where = i ? {scope:'route',part} : {scope:'route',part,section:true};
+      const where = {scope:'route',part,...(!i && lang!=='en' && {section:true})};
       return restaurant(lang+'-'+part,q,restaurants(where),plan.coordinates[i],{lang,family:'endpoint'});
     })),
     returnWater(),

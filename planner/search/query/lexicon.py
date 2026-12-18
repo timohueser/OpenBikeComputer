@@ -224,7 +224,7 @@ def kind_pairs() -> list[tuple[str, str]]:
 _CLOSED = {"number", "number_and", "ordinal_suffix", "stop", "nearest", "every", "qualifier",
            "here", "stretch_filler", "length_word", "day_value", "prep", "limit", "threshold",
            "weekday", "weekday_short", "avoid", "route_noun", "trip_noun", "compound_tail",
-           "top_of"}
+           "top_of", "start_point"}
 _TYPOS = {"day_value", "qualifier", "threshold", "limit", "weekday", "compound_tail"}
 TABLES: dict[str, Table] = {
     c: Table(pairs(c), typos=(5 if c in _TYPOS else None) if c in _CLOSED else 4,
@@ -370,7 +370,6 @@ def build() -> None:
 
 
 LOCAL = HERE.parents[1] / "web" / "qualifiers.json"
-RADIUS_WORDS = {"radius", "max", "maximum", "umkreis", "maximal", "rayon", "raggio"}
 SECTION_UNITS = {"km", "kilometers", "kilometres", "kilometer", "kilometern", "chilometri", "miles", "meilen", "miglia"}
 
 
@@ -384,10 +383,11 @@ def local_json() -> str:
         "at": sorted(set(terms("prep", "at")) | {"de", "di", "of", "von"}),
         "here": terms("scope", "here"),
         "endpoint": {fold(t): part for t, part in pairs("plan") if len(t.split()) == 1},
+        "startPoint": terms("start_point", "start"),
         "beforeEnd": terms("qualifier", "before_end"),
         "metres": terms("unit", "m"),
         "kilometres": terms("unit", "km"),
-        "radius": sorted(RADIUS_WORDS),
+        "radius": [t for t in terms("limit", "_") if t not in {"of", "around", "bis", "dans les", "weiter als"}],
         "section": sorted(set(terms("stretch_filler", "section")) | SECTION_UNITS),
         "first": terms("qualifier", "first"),
         "last": terms("qualifier", "last"),

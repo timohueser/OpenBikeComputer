@@ -138,8 +138,8 @@ export function resolvePoint(db, point, context, focus = centre(context.view), l
 }
 
 function scope(db, request, context) {
-  const w = request.where || context.pointing || { scope: 'view' },
-    radius = request.radius?.value,
+  const radius = request.radius?.value,
+    w = request.where || context.pointing || { scope: radius !== undefined && request.type === 'places' ? 'here' : 'view' },
     ds = planKm(context);
   let dayStart = null,
     range = null,
@@ -322,9 +322,7 @@ export function findPlaces(db, request, context, { all = false } = {}) {
   const corridor = () => boxes(sc.line, Math.max(...widths));
   if (request.open?.day)
     context = { ...context, openDate: dayDate(request.open.day, context) };
-  const implicit =
-    (!request.where && !context.pointing) ||
-    (Object.keys(sc.w).length === 1 && sc.w.scope === 'view');
+  const implicit = Object.keys(sc.w).length === 1 && sc.w.scope === 'view';
   const alongRoute = sc.line || (
     implicit &&
     context.plan?.coordinates?.length > 1 &&

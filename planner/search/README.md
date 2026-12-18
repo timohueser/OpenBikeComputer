@@ -188,6 +188,9 @@ With a complete numeric filter, a two-word category can also take one edit.
 For example, “fast fod 9km before finish” searches the final 9 km of the route.
 “Water 2km” sets a rider radius, “water next 2km” searches ahead along the route,
 “water km 20” uses a route marker and “water day 2” selects a day.
+An unanchored place radius requires the rider's location. Use `where.scope: "view"`
+to search around the map centre. A selected point, named place or route area
+supplies its own reference.
 Spelled-out metres and kilometres work too. “Water last kilometres” selects
 the final section, while “water last 3 kilometres” sets an explicit interval.
 
@@ -202,7 +205,8 @@ homonyms, but scoring uses the posting budget and falls back to named retrieval 
 `anchor.alternatives` holds other matches. Send `{name, source}` to pin one.
 Both “in” and “near” use a radius because the index has no municipal boundaries.
 An exact category followed by a single endpoint word uses the first section or the
-finish circle. A complete mapped name still wins. Without a route, preserve mapped
+finish circle. “Water at start” uses the start circle and “water first stretch”
+searches the opening section. A complete mapped name still wins. Without a route, preserve mapped
 names and localities or ask for a route.
 With a route, “next” uses the planner's 20 km ahead of the rider and keeps travel order.
 Without one it searches around the rider. See the [runtime examples](test/query.test.mjs).

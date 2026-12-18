@@ -38,6 +38,25 @@ def h(v):
 
 
 CASES = [
+    ("add_point", "Straße über das [Stilfser|POINT] Joch", {"type": "none"}),
+    ("add_point", "Straße über das [Stilfser Joch|POINT]",
+     {"type": "add_point", "point": {"name": "Stilfser Joch"}}),
+    ("route", "route to [grand hotel|TO] bellevue", {"type": "none"}),
+    ("route", "route via [San Bernardino|VIA] Pass to [Como|TO]", {"type": "none"}),
+    ("remove_point", "remove Grand [Hotel Bellevue|POINT]", {"type": "none"}),
+    ("end_day", "end [day 1|DAY] at [Lago|POINT] Maggiore", {"type": "none"}),
+    ("places", "[water|WHAT] [within 500 m|RADIUS] on map",
+     {"type": "places", "what": ["water"], "where": {"scope": "view"}, "radius": km(.5)}),
+    ("places", "[water|WHAT] [within 500 m|RADIUS] of [Basel|NEAR]",
+     {"type": "places", "what": ["water"], "where": {"near": [{"name": "Basel"}]}, "radius": km(.5)}),
+    ("places", "[water|WHAT] [within 500 m|RADIUS] on [day 3|DAY]",
+     {"type": "places", "what": ["water"], "where": {"day": 3}, "radius": km(.5)}),
+    ("places", "[water|WHAT] [400|ALONG][m|RADIUS] from [finish|SCOPE]",
+     {"type": "places", "what": ["water"], "where": {"scope": "route", "part": "end"}, "radius": km(.4)}),
+    ("route", "[touring|BIKE] trip [Bern|FROM] to [Geneva|TO]",
+     {"type": "route", "bike": "touring", "from": {"name": "Bern"}, "to": {"name": "Geneva"}}),
+    ("add_point", "[durch|KIND] [Aarau|POINT] durchfahren",
+     {"type": "add_point", "kind": "pass", "point": {"name": "Aarau"}}),
     ("places", "[bikeshop|WHAT] [275 metres|RADIUS]",
      {"type": "places", "what": ["bike_shop"], "where": {"scope": "here"}, "radius": km(.275)}),
     ("places", "[bakeshop|WHAT] [1.2km radius|RADIUS]",
@@ -90,7 +109,7 @@ CASES = [
     ("places", "show me [water|WHAT] within 2.5km",
      {"type": "places", "what": ["water"], "ignored": ["2.5km"]}),
     ("places", "show me [water|WHAT] [within 500 m|RADIUS]",
-     {"type": "places", "what": ["water"], "radius": km(.5)}),
+     {"type": "places", "what": ["water"], "where": {"scope": "here"}, "radius": km(.5)}),
     # English
     ("add_point", "add [water|POINT] [stops|KIND] [every three hours|EVERY] to [route|SCOPE]",
      {"type": "add_point", "point": {"kind": "water"}, "kind": "stop", "every": h(3)}),
@@ -228,7 +247,7 @@ CASES = [
     ("stretches", "[tratti sterrati|WHAT] nel [giorno 2|DAY]",
      {"type": "stretches", "what": "unpaved", "where": {"day": 2}}),
     ("places", "[supermercato|WHAT] [entro 500 m|RADIUS]",
-     {"type": "places", "what": ["supermarket"], "radius": km(0.5)}),
+     {"type": "places", "what": ["supermarket"], "where": {"scope": "here"}, "radius": km(0.5)}),
     ("places", "[rifugi|WHAT] tra [Bormio|NEAR] e [Livigno|NEAR]",
      {"type": "places", "what": ["hut"],
       "where": {"near": [{"name": "Bormio"}, {"name": "Livigno"}]}}),
@@ -336,7 +355,7 @@ FILLER = [
     ("places", "[Zeltplätze|WHAT] am [Etappenziel von Tag 3|DAY]",
      {"type": "places", "what": ["campsite"], "where": {"day": 3, "part": "end"}}),
     ("places", "[Apotheke|WHAT] [nicht weiter als 5 km|RADIUS]",
-     {"type": "places", "what": ["pharmacy"], "radius": km(5)}),
+     {"type": "places", "what": ["pharmacy"], "where": {"scope": "here"}, "radius": km(5)}),
     ("stretches", "[Anstiege|WHAT] [steiler als 10 %|MIN]",
      {"type": "stretches", "what": "climb", "min": {"value": 10, "unit": "%"}}),
     ("places", "[Wasser|WHAT] [genau hier|NEAR]",
@@ -435,9 +454,9 @@ ROUND3 = [
     ("places", "[valichi|WHAT] [strada facendo|SCOPE]",
      {"type": "places", "what": ["pass"], "where": {"scope": "route"}}),
     ("places", "[negozi|WHAT] [non oltre 23 km|RADIUS]",
-     {"type": "places", "what": ["resupply"], "radius": km(23)}),
+     {"type": "places", "what": ["resupply"], "where": {"scope": "here"}, "radius": km(23)}),
     ("places", "[panetterie|WHAT] [nel giro di 3 km|RADIUS]",
-     {"type": "places", "what": ["bakery"], "radius": km(3)}),
+     {"type": "places", "what": ["bakery"], "where": {"scope": "here"}, "radius": km(3)}),
     # marks
     ("places", "[ponts|WHAT] [dans 3 heures|ALONG]",
      {"type": "places", "what": ["bridge"], "where": {"along": {"ref": "here", "at": h(3)}}}),
@@ -548,12 +567,23 @@ def test_route_parts(scope, part):
 
 @pytest.mark.parametrize("phrase", [
     "[restaurant|WHAT] at [the start|SCOPE]",
+    "[restaurant|WHAT] [at start|SCOPE]",
+    "[restaurant|WHAT] [am Streckenstart|SCOPE]",
+    "[restaurant|WHAT] au [départ|SCOPE]",
+    "[restaurant|WHAT] alla [partenza|SCOPE]",
+])
+def test_departure_point(phrase):
+    test_decode("places", phrase, {
+        "type": "places", "what": ["restaurant"],
+        "where": {"scope": "route", "part": "start"}})
+
+
+@pytest.mark.parametrize("phrase", [
     "[restaurant|WHAT] [the start of the route|SCOPE]",
     "[restaurant|WHAT] in [the beginning|SCOPE]",
     "[restaurant|WHAT] [am Anfang|SCOPE]",
     "[restaurant|WHAT] [au début|SCOPE]",
     "[restaurant|WHAT] [all’inizio|DAY]",
-    "[restaurant|WHAT] [am Streckenstart|SCOPE]",
     "[restaurant|WHAT] on [the first segment|DAY]",
 ])
 def test_first_section(phrase):

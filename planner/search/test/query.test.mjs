@@ -285,11 +285,20 @@ test('short day and distance searches preserve the complete filter without infer
     ['bike shop 450m','bike_shop',{scope:'here'},km(.45)],
     ['bikeshop 650 meters','bike_shop',{scope:'here'},km(.65)],
     ['bakeshop 650 meters','bakery',{scope:'here'},km(.65)],
+    ['pharmacy within 215m','pharmacy',{scope:'here'},km(.215)],
+    ['unter 2km Wasser','water',{scope:'here'},km(2)],
+    ['eau à moins de 800m','water',{scope:'here'},km(.8)],
+    ['acqua entro 350m','water',{scope:'here'},km(.35)],
     ['raggio 1,75km acqua','water',{scope:'here'},km(1.75)],
     ['Wasser 250 Meter Umkreis','water',{scope:'here'},km(.25)],
     ['eau 4 prochains kilomètres','water',{along:{ref:'here',to:km(4)}}],
     ['first 4km water','water',{along:{ref:'start',to:km(4)}}],
     ['first kilometers water','water',{scope:'route',part:'start',section:true}],
+    ['cycle shop at start','bike_shop',{scope:'route',part:'start'}],
+    ['cycle shop first stretch','bike_shop',{scope:'route',part:'start',section:true}],
+    ['am Start Bäckerei','bakery',{scope:'route',part:'start'}],
+    ['café au départ','cafe',{scope:'route',part:'start'}],
+    ['acqua alla partenza','water',{scope:'route',part:'start'}],
     ['acqua ultimo tratto','water',{scope:'route',part:'end',section:true}],
     ['1,25 km Wasser','water',{scope:'here'},km(1.25)],
     ['bakery km 20','bakery',{along:{ref:'km',at:km(20)}}],
@@ -301,11 +310,28 @@ test('short day and distance searches preserve the complete filter without infer
     assert.deepEqual(answer.request,{type:'places',what:[kind],where,...(radius && {radius})},q);
     validateRequest(answer.request);
   }
-  for(const q of ['Hotel D2','Cafe 450m','Bar km 5','Cafe Last Mile','Hotel First Section'])
+  for(const q of ['Hotel D2','Cafe 450m','Bar km 5','Cafe Last Mile','Hotel First Section','Hotel am Start'])
     assert.deepEqual(interpret(q,{whole:true}).request,{type:'place',name:q});
   for(const q of ['water 20','hotel 48 Main St','water -4km','cafe d2 open','water 1km 2km',
     'water 1km uphill','water 100001km','bike shop 450m open today','water 24 hours','water last 8km closed'])
     assert.equal(interpret(q).request.type,'place',q);
+});
+
+test('a radius follows the rider unless an explicit search area is selected',async t=>{
+  const {db,conn}=database([
+    ['n60','Rider cafe','cafe',8,47,'',0],
+    ['n61','Map cafe','cafe',8.1,47,'',0],
+  ]);
+  t.after(()=>{db.close();conn.close();});
+  const q='cafe within 200m', view=[8.09,46.99,8.11,47.01], here=[8,47];
+  const request={type:'places',what:['cafe'],radius:{value:.2,unit:'km'}};
+  const search=extra=>answerQuery(db,{q,view,here,...extra},never,hours);
+  for(const extra of [{},{request},{request,pointing:{anchor:here}}])
+    assert.deepEqual((await search(extra)).results.map(p=>p.source),['n60']);
+  for(const extra of [{request:{...request,where:{scope:'view'}}},{request,pointing:{anchor:[8.1,47]}}])
+    assert.deepEqual((await search(extra)).results.map(p=>p.source),['n61']);
+  for(const extra of [{},{request}])
+    assert.equal((await search({...extra,here:undefined})).code,'location');
 });
 
 test('a category and one endpoint word use the route without taking over names or sentences',async t=>{

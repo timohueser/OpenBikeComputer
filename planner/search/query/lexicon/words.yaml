@@ -262,6 +262,14 @@ here:
 direction:
   towards: {en: [toward, towards], de: [gegen, in Richtung], fr: [vers], it: [verso]}
 
+# Explicit proximity to the departure point, distinct from the opening section.
+start_point:
+  start:
+    en: [at start, at the start, at departure, at the starting point, at the trailhead]
+    de: [am Start, am Startpunkt, am Tourstart, am Streckenstart, am Ausgangspunkt]
+    fr: [au départ, au point de départ]
+    it: [alla partenza, al punto di partenza]
+
 # Start or end of the whole plan, as a point.
 plan:
   start:

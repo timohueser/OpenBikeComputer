@@ -35,6 +35,7 @@ const places=(kind,where)=>({type:'places',what:[kind],...(where && {where})});
 
 function section(text) {
   const key=norm(text), split=key.lastIndexOf(' ');
+  if(qualifiers.startPoint.includes(key))return {where:{scope:'route',part:'start'}};
   if(split<0 || !qualifiers.section.includes(key.slice(split+1)))return;
   const edge=key.slice(0,split);
   const part=qualifiers.first.includes(edge)?'start':qualifiers.last.includes(edge)?'end':null;

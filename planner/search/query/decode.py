@@ -14,7 +14,7 @@ import schema
 import words
 from rapidfuzz.distance import OSA
 
-from lexicon import (RADIUS_WORDS, SECTION_UNITS, SENSE, STOP, TABLES as T, compound, fold,
+from lexicon import (SECTION_UNITS, SENSE, STOP, TABLES as T, compound, fold,
                      lang_of, rank, tokens_of, toks)
 
 _DIGITS = re.compile(r"\d+(?:[.,]\d+)?")
@@ -503,6 +503,13 @@ def _place_labels(text: str, labels: list[str]) -> list[str]:
     ws = words.split(text)
     for i, (word, start, _) in enumerate(ws[1:], 1):
         prev = labels[i - 1]
+        if _DIGITS.fullmatch(ws[i - 1][0]) and T["unit"].whole([fold(word)]) in (
+                ("km", 0), ("mi", 0), ("m", 0)):
+            if labels[i].endswith("-RADIUS") and prev in ("O", "B-ALONG"):
+                labels[i - 1:i + 1] = ["B-RADIUS", "I-RADIUS"]
+            elif prev.endswith("-RADIUS") and (labels[i] == "O" or labels[i].endswith("-ALONG")):
+                labels[i] = "I-RADIUS"
+            continue
         if prev == "O" and labels[i].endswith("-SCOPE") and T["stretch_filler"].whole([fold(word)]) == ("section", 0):
             # An elided article and ordinal can be one word ("nell'ultimo").
             qualifier = T["qualifier"].whole(Span(ws[i - 1][0]).t[-1:])
@@ -513,16 +520,20 @@ def _place_labels(text: str, labels: list[str]) -> list[str]:
             if edge and edge[1] <= 1:
                 labels[i] = "I-DAY"
         elif prev.endswith("-RADIUS") and (labels[i] == "O" or labels[i].endswith("-ALONG")):
-            if _DIGITS.fullmatch(ws[i - 1][0]) and T["unit"].whole([fold(word)]) in (
-                    ("km", 0), ("mi", 0), ("m", 0)):
-                labels[i] = "I-RADIUS"
-                continue
             sp = Span(text[start:])
             match = T["rider_anchor"].match_at(sp.t, 0)
             if match:
                 end = i + sp.wi[match[0] - 1] + 1
                 if all(tag == "O" or tag.endswith("-ALONG") for tag in labels[i:end]):
                     labels[i:end] = ["B-SCOPE"] + ["I-SCOPE"] * (end - i - 1)
+    if any(t.endswith("-RADIUS") for t in labels) and not any(t.endswith("-SCOPE") for t in labels):
+        # A map or route anchor can sit entirely outside the tagged radius.
+        sp = Span(text)
+        sp.used = [labels[i] != "O" for i in sp.wi]
+        for i, j, _, scope in sp.scan("scope", strict=True):
+            if scope in {"view", "route"}:
+                start, end = sp.wi[i], sp.wi[j - 1] + 1
+                labels[start:end] = ["B-SCOPE"] + ["I-SCOPE"] * (end - start - 1)
     return labels
 
 
@@ -551,7 +562,6 @@ class _Req:
 
     def __init__(self, text: str, labels: list[str]):
         self.text = text
-        self.compact_radius = {tag[2:] for tag in labels} == {"WHAT", "RADIUS"}
         self.lang = lang_of(text)
         self.spans = [(slot, s) for slot, s in words.spans(text, labels) if not _empty(s)]
         self.taken = [False] * len(self.spans)
@@ -611,8 +621,10 @@ class _Req:
             part, section = _route_edge(sp)
             if not part:
                 continue
-            cues = {v for _, _, _, v in Span(self.text).scan("direction", "prep", strict=True)}
-            at = slot in ("TO", "NEAR") and T["qualifier"].whole(Span(self.text.partition(text)[0]).t[-1:]) == ("at", 0)
+            cues = {v for _, _, _, v in Span(self.text).scan("start_point", "direction", "prep", strict=True)}
+            at = part == "start" and "start" in cues
+            if slot in ("TO", "NEAR"):
+                at = at or T["qualifier"].whole(Span(self.text.partition(text)[0]).t[-1:]) == ("at", 0)
             if slot == "ALONG":
                 if not section or any(_DIGITS.fullmatch(t) for t in sp.t):
                     continue
@@ -633,7 +645,8 @@ class _Req:
                 self.ignore(i, [text])
                 return w
             w["part"] = part
-            if section or "towards" in cues or (part == "start" and "day" not in w and "near" not in cues and not radius):
+            if section or "towards" in cues or (
+                    part == "start" and "day" not in w and "near" not in cues and not at and not radius):
                 w["section"] = True
             return w
         return self.where()
@@ -733,9 +746,35 @@ def _add_cue(text: str, labels: list[str], req: dict) -> bool:
 _EDITS = {"route", "end_day", "add_point", "remove_point", "split", "join", "reverse"}
 
 
+def _partial_point(text: str, labels: list[str], req: dict) -> bool:
+    # An untagged word beside a target may be part of its name. Never guess where
+    # to send the rider when the tagger and the visible text disagree.
+    points = [req.get(k, {}) for k in ("point", "at", "from", "to")] + req.get("via", [])
+    named = any("name" in p for p in points)
+    sp = Span(text)
+    sp.used = [labels[i] != "O" for i in sp.wi]
+    sp.scan("prep", "trip_noun", "add_cue", "edit_cue", strict=True)
+    if req.get("kind") == "pass":
+        sp.scan("visit_cue", strict=True)
+    if req["type"] == "remove_point":
+        sp.scan("remove_verb")
+    for i, t in enumerate(sp.t):
+        if sp.used[i] or t in STOP or t in {"out", "thanks", "danke", "merci", "grazie"} or not t.isalnum():
+            continue
+        word = sp.wi[i]
+        if not named and not sp.words[word][0][0].isupper():
+            continue
+        if any(0 <= j < len(labels) and labels[j][2:] in {"POINT", "TO", "FROM", "VIA"}
+               for j in (word - 1, word + 1)):
+            return True
+    return False
+
+
 def _edit_cue(text: str, labels: list[str], req: dict) -> bool:
     intent = req["type"]
     if _negated(text, labels):
+        return False
+    if intent in {"route", "add_point", "remove_point", "end_day"} and _partial_point(text, labels, req):
         return False
     if intent == "add_point":
         return _add_cue(text, labels, req)
@@ -819,15 +858,8 @@ def _places(r: _Req):
         req["open"] = op
     if (rad := r.one("RADIUS", quantity, ("km",), "limit")) is not None:
         req["radius"] = rad
-        if r.compact_radius and any(slot == "RADIUS" and _rider_distance(s) for slot, s in r.spans):
-            req["where"] = {"scope": "here"}
+        req.setdefault("where", {"scope": "here"})
     return req
-
-
-def _rider_distance(text):
-    tokens = [t for t, _ in toks(text) if t not in RADIUS_WORDS]
-    return (len(tokens) == 2 and _DIGITS.fullmatch(tokens[0]) and
-            T["unit"].whole(tokens[1:]) in (("km", 0), ("m", 0)))
 
 
 def _place(r: _Req):
