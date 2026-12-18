@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { CORS_PREFLIGHT, respond, stubHosts } from './stubs.js';
+import { CORS_PREFLIGHT, stubHosts } from './stubs.js';
 
 const FOUNTAIN = { source: 'n/1', name: 'Brunnen am Markt', kind: 'drinking_water', lon: 8.12, lat: 47.001, precision: 'place', distance: 1 };
 /** The request that the query model reads in the sentence of this test. */
@@ -8,6 +8,18 @@ const READ = { 'drinking water in the middle of day 1': { type: 'places', what: 
 const ENGEL = { source: 'n100', name: 'Engel', kind: 'hotel', precision: 'place', lon: 7.88, lat: 48, city: 'Freiburg' };
 const ENGELBERG = { source: 'n28', name: 'Engelberg', kind: 'village', precision: 'place', lon: 7.9, lat: 48 };
 const detailsOf = ({ source, lon, lat }) => ({ q: '', source, view: [lon - .01, lat - .01, lon + .01, lat + .01] });
+
+// A pause while typing can request suggestions before Enter submits the search.
+async function submittedSearch(page, answer) {
+  await stubHosts(page);
+  await page.route('**/query', route => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fallback();
+    const input = request.postDataJSON();
+    if (input.suggest || input.source) return route.fallback();
+    return route.fulfill({ ...CORS_PREFLIGHT, status: 200, json: answer(input) });
+  });
+}
 
 async function liveSearch(page, suggest) {
   const sent = [];
@@ -106,16 +118,9 @@ test.describe('suggestions on a narrow touch screen', () => {
 test('the planner search: a sentence marks its words, and Enter puts what the model read in Find, Where and When', async ({ page }) => {
   const errors = [], sent = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.route(url => url.hostname !== '127.0.0.1', route => {
-    const request = route.request();
-    if (request.method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
-    if (request.url().endsWith('/query')) {
-      const input = request.postDataJSON();
-      sent.push([input.q, input.request]);
-      return route.fulfill({ ...CORS_PREFLIGHT, status: 200, json: { type: 'places', request: input.request ?? READ[input.q], results: [FOUNTAIN] } });
-    }
-    const response = respond(request);
-    return response ? route.fulfill(response) : route.abort();
+  await submittedSearch(page, input => {
+    sent.push([input.q, input.request]);
+    return { type: 'places', request: input.request ?? READ[input.q], results: [FOUNTAIN] };
   });
   await page.goto('/planner.html#/planner');
   // The side panel takes no input until the planner has loaded.
@@ -185,16 +190,7 @@ async function openPlan(page) {
 test('switches the same search from the finish circle to the final section and back', async ({ page }) => {
   const sent = [];
   const lookup = { type: 'places', what: ['restaurant'], where: { scope: 'route', part: 'end' } };
-  await page.route(url => url.hostname !== '127.0.0.1', route => {
-    const request = route.request();
-    if (request.method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
-    if (!request.url().endsWith('/query')) {
-      const response = respond(request);
-      return response ? route.fulfill(response) : route.abort();
-    }
-    const input = request.postDataJSON();
-    // Typing can start a suggestion request before Enter submits the search.
-    if (input.suggest || input.source) return route.fulfill(respond(request));
+  await submittedSearch(page, input => {
     sent.push(input.request);
     const asked = input.request ?? lookup;
     const section = asked.where.section;
@@ -202,7 +198,7 @@ test('switches the same search from the finish circle to the final section and b
       position: { along: 14, distance: .18 } };
     const area = section ? { widths: [.5], area: 'Last section' }
       : { endpoint: { coordinate: [8.2, 47], radius: 1 }, area: 'Within 1 km of the route end' };
-    return route.fulfill({ ...CORS_PREFLIGHT, status: 200, json: { type: 'places', request: asked, results: [result], ...area } });
+    return { type: 'places', request: asked, results: [result], ...area };
   });
   await openPlan(page);
   const field = page.getByRole('combobox', { name: 'Find a place or ask about the route' });
@@ -233,17 +229,10 @@ const camera = page => page.evaluate(async () => {
 
 test('the rider keeps the latest search view, even after selecting another place, until the next search', async ({ page }) => {
   const sent = [];
-  await page.route(url => url.hostname !== '127.0.0.1', route => {
-    const request = route.request();
-    if (request.method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
-    if (request.url().endsWith('/query')) {
-      const { q } = request.postDataJSON();
-      sent.push(q);
-      const place = { ...FOUNTAIN, name: q, source: q === 'Alpha' ? 'n/1' : 'n/2', lon: q === 'Alpha' ? 8.55 : 9.3, lat: 48.2 };
-      return route.fulfill({ ...CORS_PREFLIGHT, status: 200, json: { type: 'places', request: { type: 'place', name: q }, results: [place] } });
-    }
-    const response = respond(request);
-    return response ? route.fulfill(response) : route.abort();
+  await submittedSearch(page, ({ q }) => {
+    sent.push(q);
+    const place = { ...FOUNTAIN, name: q, source: q === 'Alpha' ? 'n/1' : 'n/2', lon: q === 'Alpha' ? 8.55 : 9.3, lat: 48.2 };
+    return { type: 'places', request: { type: 'place', name: q }, results: [place] };
   });
   await openPlan(page);
   const field = page.getByRole('combobox', { name: 'Find a place or ask about the route' });
@@ -357,20 +346,13 @@ test('the planner search: "route to the next supermarket" lists the supermarkets
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation({ latitude: 47.001, longitude: 8.005 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.route(url => url.hostname !== '127.0.0.1', route => {
-    const request = route.request();
-    if (request.method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
-    if (request.url().endsWith('/query')) {
-      const input = request.postDataJSON(), asked = input.request ?? { type: 'route', to: { kind: 'supermarket' } };
-      sent.push(asked);
-      // As the server: the place of the rider is asked for once a request needs it.
-      const json = asked.type === 'route' ? { type: 'change', request: asked, description: 'Route from Your location to Markt 2', changes: [] }
-        : asked.where?.along?.ref === 'here' && !input.here ? { type: 'unresolved', code: 'location', request: asked, results: [] }
-        : { type: 'places', request: asked, results: SHOPS, area: 'Ahead of you' };
-      return route.fulfill({ ...CORS_PREFLIGHT, status: 200, json });
-    }
-    const response = respond(request);
-    return response ? route.fulfill(response) : route.abort();
+  await submittedSearch(page, input => {
+    const asked = input.request ?? { type: 'route', to: { kind: 'supermarket' } };
+    sent.push(asked);
+    // As the server: the place of the rider is asked for once a request needs it.
+    return asked.type === 'route' ? { type: 'change', request: asked, description: 'Route from Your location to Markt 2', changes: [] }
+      : asked.where?.along?.ref === 'here' && !input.here ? { type: 'unresolved', code: 'location', request: asked, results: [] }
+      : { type: 'places', request: asked, results: SHOPS, area: 'Ahead of you' };
   });
   await openPlan(page);
   const field = page.getByRole('combobox', { name: 'Find a place or ask about the route' });
