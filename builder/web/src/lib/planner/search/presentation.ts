@@ -1,7 +1,7 @@
 import { formatDistance } from '../../settings/format';
 import type { Place, Stay } from '../editor';
 import { capital } from '../../format';
-import { placeCategories, poiKinds, stays, type PlaceCategory } from '../poi-kinds';
+import { placeCategories, poiKinds, stays, type PlaceCategory, type PlaceSymbol } from '../poi-kinds';
 import type { Destination, QueryPoint, SearchPlace } from './types';
 import contract from '../../../../../../planner/search/query/contract.json' with { type: 'json' };
 
@@ -33,9 +33,12 @@ export const stayOptions: { kind: Stay; label: string }[] = [
 export const stayIcon = (stay?: Stay) => ({ camp: 'camp', hut: 'hotel', hostel: 'hotel', hotel: 'hotel' } as Record<string, string>)[stay ?? ''] ?? 'moon';
 /** The icon of a night by the kind of place it is at. */
 export const sleepIcon = (placeKind?: string) => stayIcon(stayKind(placeKind));
-export function resultFacts(p: Destination) {
+export function resultSymbol(p: Destination): PlaceSymbol {
     const marker = p.precision === 'house' ? 'address' : p.precision === 'street' ? 'street'
         : dataKinds[p.kind] === 'town' ? 'settlement' : undefined;
+    return { marker, category: category(p.kind) };
+}
+export function resultFacts(p: Destination) {
     const country = p.country?.toUpperCase();
     // The city at the centre of a region need not be the region's name or capital.
     const region = p.kind === 'state' || p.kind === 'country';
@@ -48,10 +51,10 @@ export function resultFacts(p: Destination) {
         seen.add(value.toLowerCase());
         return value;
     }
-    return { marker, kind: once(kind), locality: (region ? [country] : [p.city, p.region, country]).map(once).filter(Boolean).join(' · ') };
+    return { kind: once(kind), locality: (region ? [country] : [p.city, p.region, country]).map(once).filter(Boolean).join(' · ') };
 }
 export function asPlace(p: Destination | SearchPlace): Place {
-    return { id: p.source, placeKind: p.kind, label: p.name, kind: 'place', category: category(p.kind), coordinate: [p.lon, p.lat],
+    return { id: p.source, placeKind: p.kind, label: p.name, kind: 'place', ...resultSymbol(p), coordinate: [p.lon, p.lat],
         locality: p.city, openingHours: p.opening_hours, hoursStatus: p.hoursStatus, website: p.website, phone: p.phone, content: p.content, ele: p.ele ?? undefined,
         description: p.precision === 'street' ? 'Street location only' : p.description ?? '' };
 }

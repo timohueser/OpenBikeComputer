@@ -28,6 +28,7 @@
     import { drawnStretch, lineFrom, lineTo } from "../../lib/planner/line-draw";
     import MapOverlayDetails from './MapOverlayDetails.svelte';
     import PlaceMarks from './PlaceMarks.svelte';
+    import { placePath } from './PlaceIcon.svelte';
     import PlaceList from './PlaceList.svelte';
 
     let {
@@ -932,8 +933,9 @@
             if (point.color) button.style.setProperty("--pin-color", point.color);
             button.setAttribute("aria-label", point.kind === "start" ? `Start: ${point.label}` : point.kind === "finish" ? `Finish: ${point.label}` : point.label);
             const title = dayEnd ? `${point.appearance === "moved" ? "Day end you moved" : "Day end suggested"} · drag along the route` : point.label + (draggable ? " · drag to move" : "");
-            if ((point.kind === "place" || point.kind === "night") && point.category) {
-                button.append(markerIcon(placeCategories[point.category].icon));
+            if ((point.kind === "place" && point.appearance !== "suggested") || (point.kind === "night" && point.category)) {
+                if (point.marker) button.dataset.marker = point.marker;
+                button.append(markerIcon(placePath(point)));
             } else if (point.kind === "waypoint") {
                 button.append(markerIcon(visitIcon));
             } else if (point.kind === "start" || point.kind === "finish") {
@@ -956,8 +958,11 @@
             button.addEventListener('focus', () => onPointHover?.(point.id));
             button.addEventListener('blur', () => onPointHover?.(null));
             const marker = new maplibregl.Marker({ element: button, draggable }).setLngLat(point.coordinate).addTo(map);
-            // Day ends stay last in the DOM, so a place added later at the same spot does not cover the drag handle.
-            if (!dayEnd) map.getCanvasContainer().querySelector(".planner-map-pin.dayend")?.before(button);
+            // Keep geographic results above nearby POIs, and the day-end drag handles above both.
+            if (!dayEnd) {
+                const above = point.kind === "place" && !point.marker ? ".planner-map-pin[data-marker], .planner-map-pin.dayend" : ".planner-map-pin.dayend";
+                map.getCanvasContainer().querySelector(above)?.before(button);
+            }
             marker.on("dragstart", () => { draggingPin = true; hover = null; });
             if (dayEnd) {
                 marker.on("drag", () => marker.setLngLat(coordinateAt(coordinates, routeProgress(marker))));
@@ -1101,6 +1106,10 @@
     /* Highlighted: a place of the highlighted kind, a place of a stop under the pointer, and a named place are amber with
        an ink outline, as a highlighted mark; a lit name is a note with an ink outline. Nothing is black. */
     :global(.planner-map-pin:is(.place.matched, .named, .lone.highlighted)) { width: 30px; height: 30px; border: 1.5px solid var(--ink); background: var(--place-disc); color: var(--on-amber); }
+    :global(.planner-map-pin.place[data-marker]) { border-radius: var(--radius-frame); border-color: var(--water); background: var(--water); color: var(--panel); }
+    :global(.planner-map-pin.place[data-marker="street"]) { background: var(--panel); color: var(--water); }
+    :global(.planner-map-pin.place[data-marker] svg) { width: 18px; height: 18px; stroke-width: 1.9; }
+    :global(.planner-map-pin.place:is(.highlighted, .selected)) { z-index: 1; }
     :global(.planner-map-pin.lone:is(.matched, .named, .highlighted)) { width: 22px; height: 22px; }
     :global(.planner-map-pin:is(.lone.highlighted, .named) span), :global(.planner-map-town.lit) { background: var(--panel); color: var(--ink); -webkit-text-stroke: 0; box-shadow: inset 0 0 0 1.5px var(--ink); }
     /* Selected: the pin of the open callout has 1.5 px more of ink around it, on any fill: a place gets a heavy outline,
