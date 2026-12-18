@@ -657,22 +657,6 @@ pub fn solve(
             deck_first.push(sags.variables[i][0]);
         }
     }
-    let under = rows::passes(&net, classes);
-    let pass_drop: Vec<Option<Rule>> =
-        (0..under.margin.len()).map(|i| dropped(&[under.upper[i].0, under.lower[i].0].concat())).collect();
-    let (mut u_rows, mut l_rows, mut apart) = (Rows::default(), Rows::default(), Rows::default());
-    let (mut need, mut moves) = (Vec::new(), Vec::new());
-    let mut pass_first = Vec::new();
-    for i in (0..pass_drop.len()).filter(|&i| pass_drop[i].is_none()) {
-        let (upper, lower) = (under.upper[i], under.lower[i]);
-        u_rows.push(upper.0.into_iter().zip(upper.1));
-        l_rows.push(lower.0.into_iter().zip(lower.1));
-        let lifted = upper.0.into_iter().zip(upper.1).filter(|_| under.moves[i]);
-        apart.push(lifted.chain(lower.0.into_iter().zip(lower.1.map(|c| -c))));
-        need.push(under.margin[i]);
-        moves.push(under.moves[i]);
-        pass_first.push(upper.0[0]);
-    }
     // The rows of the pins, and how many of each kind this solve owns.
     let pinned_rows = |bores: &rows::Pins<3>| {
         let (mut rows, mut values, mut weights, mut counted) = (Rows::default(), Vec::new(), Vec::new(), [0; 4]);
@@ -755,15 +739,38 @@ pub fn solve(
     let portals = terrain.heights(&portals);
     // Per segment of a graded piece, the terrain's mean grade between the piece's portals.
     let mut graded: Vec<Option<f64>> = vec![None; a.len()];
+    let mut can_dip = vec![false; a.len()];
     for (k, piece) in pieces.iter().enumerate() {
         let segments: Vec<usize> = (piece.windows(2))
             .filter_map(|pair| segment_of.get(&(net.vertex_var[pair[0]], net.vertex_var[pair[1]])).copied())
             .collect();
         let along: f64 = segments.iter().map(|&s| length[s]).sum();
         let rise = (portals[2 * k + 1] - portals[2 * k]).abs() / along.max(0.01);
+        // Only a graded tunnel can dip under another one, away from both portals. A pass in
+        // the straight approach would drag the portal and its roads down with the tunnel.
+        let mut at = 0.0;
         for s in segments {
+            let keep = classes.rows[net.rule[net.segment_way[s]]].break_m();
+            can_dip[s] = keep.is_some_and(|m| at >= m && along - at - length[s] >= m);
+            at += length[s];
             graded[s] = Some(if rise.is_finite() { rise } else { 0.0 });
         }
+    }
+    let under = rows::passes(&net, classes, &can_dip);
+    let pass_drop: Vec<Option<Rule>> =
+        (0..under.margin.len()).map(|i| dropped(&[under.upper[i].0, under.lower[i].0].concat())).collect();
+    let (mut u_rows, mut l_rows, mut apart) = (Rows::default(), Rows::default(), Rows::default());
+    let (mut need, mut moves) = (Vec::new(), Vec::new());
+    let mut pass_first = Vec::new();
+    for i in (0..pass_drop.len()).filter(|&i| pass_drop[i].is_none()) {
+        let (upper, lower) = (under.upper[i], under.lower[i]);
+        u_rows.push(upper.0.into_iter().zip(upper.1));
+        l_rows.push(lower.0.into_iter().zip(lower.1));
+        let lifted = upper.0.into_iter().zip(upper.1).filter(|_| under.moves[i]);
+        apart.push(lifted.chain(lower.0.into_iter().zip(lower.1.map(|c| -c))));
+        need.push(under.margin[i]);
+        moves.push(under.moves[i]);
+        pass_first.push(upper.0[0]);
     }
     let mut pinned = vec![false; n];
     for variables in &approach.variables {
@@ -882,7 +889,7 @@ pub fn solve(
     let hard = limited.len() + ground_samples.len();
     let is_ramp: Vec<bool> =
         (0..lo.len()).map(|i| i < limited.len() && !tunnel(limited[i]) && !grade(limited[i]).is_finite()).collect();
-    // The lower bound now: a tunnel under a road on the ground lies the margin under the road's height.
+    // Under a ground way or another tunnel, only the lower tunnel moves to give the margin.
     let lows = |z: &[f64]| -> Vec<f64> {
         let mut out = lo.clone();
         for (i, uz) in u_rows.times(z).into_iter().enumerate().filter(|&(i, _)| !moves[i]) {

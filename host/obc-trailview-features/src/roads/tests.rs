@@ -1317,6 +1317,49 @@ fn two_tunnels_two_bridges_of_one_structure_and_water_without_a_level_cross_with
 }
 
 #[test]
+fn only_the_lower_of_independent_layered_tunnels_dips_between_its_portals() {
+    let place = bridges();
+    let terrain = place.terrain(|e, n| 500.0 + (200.0 - 0.5 * e.abs().max(n.abs())).max(0.0));
+    let line = |a, b| place.line(&[a, b], Some(32.0));
+    let bore = |layer| move |f: &mut Feature| (f.free, f.tunnel, f.layer, f.layered) = (true, true, layer, true);
+    let mut ways = vec![
+        way("narrow_gauge", line((-600.0, 0.0), (-400.0, 0.0)), plain),
+        way("narrow_gauge", line((-400.0, 0.0), (400.0, 0.0)), bore(-3)),
+        way("narrow_gauge", line((400.0, 0.0), (600.0, 0.0)), plain),
+        way("trunk_link", line((0.0, -600.0), (0.0, -400.0)), plain),
+        way("trunk_link", line((0.0, -400.0), (0.0, 400.0)), bore(-1)),
+        way("trunk_link", line((0.0, 400.0), (0.0, 600.0)), plain),
+    ];
+    let solved = run(&ways, &terrain, &[]);
+    assert_eq!(rules(&solved), [Rule::Met]);
+    let [lower, upper] = [1, 4].map(|i| {
+        let (along, z) = place.profile(&solved.ways[i][0]);
+        for portal in [z[0], z[z.len() - 1]] {
+            assert!((portal - 500.0).abs() < 1.0, "{i} {portal}");
+        }
+        interp(400.0, &along, &z)
+    });
+    assert!((upper - 500.0).abs() < KEEP_M);
+    assert!((upper - lower - BORE_RAIL_M - COVER_M).abs() < KEEP_M);
+    assert!(solved.underpasses.is_empty());
+
+    (ways[4].layered, ways[4].layer) = (false, 0);
+    assert_eq!(rules(&run(&ways, &terrain, &[])), [Rule::Tunnels]);
+    ways[4].layered = true;
+    ways[4].layer = -3;
+    assert_eq!(rules(&run(&ways, &terrain, &[])), [Rule::Tunnels]);
+    ways[4].layer = -1;
+    ways.push(way("service", line((-400.0, 0.0), (0.0, 400.0)), tunnel));
+    assert_eq!(rules(&run(&ways, &terrain, &[])), [Rule::Tunnels]);
+    ways.pop();
+    ways[1] = way("service", line((-400.0, 0.0), (400.0, 0.0)), bore(-3));
+    assert_eq!(rules(&run(&ways, &terrain, &[])), [Rule::Tunnels]);
+    ways[0] = way("narrow_gauge", line((-600.0, 0.0), (-40.0, 0.0)), plain);
+    ways[1] = way("narrow_gauge", line((-40.0, 0.0), (400.0, 0.0)), bore(-3));
+    assert_eq!(rules(&run(&ways, &flat, &[])), [Rule::Tunnels]);
+}
+
+#[test]
 fn of_two_bridges_at_one_layer_the_better_class_passes_over_and_moves_less() {
     let place = bridges();
     let line = |corners: &[(f64, f64)]| place.line(corners, None);

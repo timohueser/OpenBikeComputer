@@ -1315,7 +1315,8 @@ pub(crate) fn landings(net: &Network) -> HashSet<usize> {
 /// and of two ways on the ground of different layers that are not `indoor`, the one of the higher
 /// layer, at an equal layer of the better class, and of one class the later one, over the other, by
 /// the clearance of the lower and the deck of the upper. A road on the ground over a tunnel keeps its
-/// height, and the tunnel keeps the margin under its centreline and both edges; any other pair moves
+/// height, and the tunnel keeps the margin under its centreline and both edges. Between independent
+/// tunnels on distinct tagged layers, only the lower tunnel dips at the crossing. Other pairs move
 /// apart, the stiffer less. (1 − u)·z_a + u·z_b ≷ (1 − r)·z_c + r·z_d ± the margin.
 #[derive(Default)]
 pub(crate) struct Passes {
@@ -1331,7 +1332,7 @@ pub(crate) struct Passes {
     pub found: Vec<Found>,
 }
 
-pub(crate) fn passes(net: &Network, classes: &Classes) -> Passes {
+pub(crate) fn passes(net: &Network, classes: &Classes, can_dip: &[bool]) -> Passes {
     let mut out = Passes::default();
     let mut grounded = vec![false; net.count];
     for s in 0..net.a.len() {
@@ -1390,7 +1391,7 @@ pub(crate) fn passes(net: &Network, classes: &Classes) -> Passes {
                 }
                 places.push(((v, u), (j, x)));
             }
-        } else if net.free[upper] {
+        } else if net.free[upper] && !net.tunnel[upper] {
             places.extend(edges(net, (upper, v, u), (lower, k, r)).map(|place| (place, (k, r))));
         }
         for ((i, y), (j, x)) in places {
@@ -1398,7 +1399,7 @@ pub(crate) fn passes(net: &Network, classes: &Classes) -> Passes {
             out.lower.push(([net.vertex_var[j], net.vertex_var[j + 1]], [1.0 - x, x]));
             out.margin.push(clear + deck);
             out.lower_way.push(lower);
-            out.moves.push(!tunnel_under_road);
+            out.moves.push(!tunnel_under_road && !net.tunnel[upper]);
             out.underpass.push(tunnel_under_road);
         }
     };
@@ -1423,9 +1424,14 @@ pub(crate) fn passes(net: &Network, classes: &Classes) -> Passes {
         (a, b) if a.1 != b.1 => "class",
         _ => "order",
     };
+    let layers = |w: usize, other: usize| net.layered[w] && net.layered[other] && net.layer[w] != net.layer[other];
+    // Branches of one interchange share heights at their junctions. Forcing their tagged
+    // order at a crossing can tilt the whole system, including the upper line.
+    let system = structures(net, &net.tunnel);
     for (w, v, other, k) in crossed(net, &tunnels, &net.tunnel) {
         if rank(w) > rank(other) {
-            add((w, v), (other, k), (by(w, other), bore(other) + COVER_M, 0.0), Some(Rule::Tunnels));
+            let separate = layers(w, other) && system[w] != system[other] && can_dip[k - other];
+            add((w, v), (other, k), (by(w, other), bore(other) + COVER_M, 0.0), (!separate).then_some(Rule::Tunnels));
         }
     }
     let bridge: Vec<bool> = (0..net.free.len()).map(|w| net.free[w] && !net.tunnel[w]).collect();
@@ -1437,9 +1443,8 @@ pub(crate) fn passes(net: &Network, classes: &Classes) -> Passes {
         (by(upper, lower), clearance(classes, net.rule[lower]), deck(classes, net.rule[upper]))
     };
     for (w, v, other, k) in crossed(net, &ways(&|w| bridge[w]), &bridge) {
-        let layers = net.layered[w] && net.layered[other] && net.layer[w] != net.layer[other];
         if rank(w) > rank(other) {
-            let one = structure[w] == structure[other] && !layers;
+            let one = structure[w] == structure[other] && !layers(w, other);
             add((w, v), (other, k), ask(w, other), one.then_some(Rule::Structure));
         }
     }
@@ -1459,12 +1464,12 @@ pub(crate) fn passes(net: &Network, classes: &Classes) -> Passes {
     out
 }
 
-/// Per way, the structure of bridges that share a point with it; a way that is no bridge is its own.
-fn structures(net: &Network, bridge: &[bool]) -> Vec<usize> {
+/// Connected components of the member ways through shared vertices. Each nonmember stands alone.
+fn structures(net: &Network, members: &[bool]) -> Vec<usize> {
     let ways = net.free.len();
     let mut parent: Vec<usize> = (0..ways + net.osm_count).collect();
     for o in 0..net.osm_xy.len() {
-        if bridge[net.osm_way[o]] {
+        if members[net.osm_way[o]] {
             union(&mut parent, net.osm_way[o], ways + net.osm_var[o]);
         }
     }

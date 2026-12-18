@@ -351,6 +351,11 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
 12. A tunnel sinks where a road, a path or a track crosses over it without meeting it: the tunnel's
     road lies at least its bore + 1 m under that road's middle and both its edges, each on the
     segment of the tunnel under it. A road on the ground over a tunnel does not move.
+    Where two tunnels cross, only the lower tunnel sinks, by the same rule at the crossing of
+    their middle lines. Both must tag different `layer` values and no chain of tunnels sharing
+    vertices may connect them. The lower segment must be on a graded line between portals
+    (rule 4), wholly outside the distance from each end that rule 9 keeps straight. A class
+    without a break keeps its line. Such a crossing does not make an underpass on the ground.
 13. Passes: one way passes over the other where two bridges cross that no bridge joins or that both
     tag a different `layer`, and where two ways on the ground with a different `layer` cross,
     without meeting. The upper way is the one of the higher `layer`; at an equal layer, of the first
