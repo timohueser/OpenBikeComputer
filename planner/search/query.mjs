@@ -1,4 +1,4 @@
-import { simpleRequest, search, cuisineOf } from './web/engine.mjs';
+import { search } from './web/engine.mjs';
 import { baseKind, resolve } from './resolver.mjs';
 import { validateRequest, RequestError } from './validation.mjs';
 import { localQuery } from './local-query.mjs';
@@ -14,29 +14,20 @@ export async function answerQuery(db, input, parser, hours) {
     }))};
   }
   let canRetry = false;
-  const local = !input.request && input.q.length <= 80 ? localQuery(db, input.q) : null;
+  const local = !input.request && input.q.length <= 80 ? localQuery(db, input.q, input.plan) : null;
   let ordinary;
-  let request = input.request || local || simpleRequest(input.q),
-    notice = '',
+  let request = input.request || local?.request || {type:'place', name:input.q},
+    notice = input.request || local ? '' : 'Sentences can have up to 80 characters. Showing ordinary place search.',
     elapsed = 0;
-  // Exact names and dictionary categories stay usable without loading a model.
-  if (
-    !input.request &&
-    !local &&
-    request.type === 'place' &&
-    input.q.length <= 80
-  ) {
+  if (local && request.type === 'place' && !request.near) {
     ordinary = search(db, { q: input.q, view: input.view, limit: input.limit });
-    const exact = ordinary.results.some(
-      (p) => p.why.match >= 88 || p.precision === 'house' || p.why.house,
-    );
-    if (!exact) {
+    if (!ordinary.note && !ordinary.results.some(p => p.why.evidence || p.why.house)) {
       let parsed;
       try {
         parsed = await parser.parse(input.q);
         validateRequest(parsed.request);
         request = parsed.request;
-        ordinary = null;
+        if (parsed.overflow) notice = 'The model could not read the entire sentence. Try a shorter one.';
         elapsed = parsed.elapsed;
       } catch (error) {
         // Model labels and the request contract can drift; that must not fail the search.
@@ -49,24 +40,23 @@ export async function answerQuery(db, input, parser, hours) {
   }
   // A cuisine shows as its own filter, which the rider can remove.
   if (request.type === 'places') {
-    const cuisine =
-      request.cuisine ||
-      request.what.find((k) => baseKind(k) !== k) ||
-      (!input.request &&
-        cuisineOf(input.q.split(/\s+(?:in|near|bei|dans|à)\s+/i)[0]));
+    const cuisine = request.cuisine || request.what.find((k) => baseKind(k) !== k);
     if (cuisine)
       request = { ...request, what: [...new Set(request.what.map(baseKind))], cuisine };
   }
-  if (request.type === 'none') {
-    notice = 'The sentence was not understood. Showing ordinary place search.';
+  if (request.type === 'none' || (request.ignored?.length && !['place', 'places', 'stretches'].includes(request.type))) {
+    notice ||= request.type === 'none' ? 'The sentence was not understood.' : 'Part of the route change was not understood.';
+    notice += ' Showing ordinary place search.';
     request = { type: 'place', name: input.q, ignored: request.ignored || [] };
   }
   let answer;
   try {
+    if (request.type !== 'place' || request.name !== input.q || request.near) ordinary = null;
     answer = ordinary ? { type: 'places', ...ordinary } : resolve(db, request, input);
   } catch (error) {
     answer = { type: 'unresolved', results: [], note: error.message, code: error.code === 'location' ? 'location' : undefined };
   }
   if (answer.results) answer.results = answer.results.map(place => ({ ...withContent(place), hoursStatus: hours.currentOpening(place, now) }));
+  if (local?.alternatives) answer.alternatives = local.alternatives;
   return { ...answer, request, notice, canRetry, parserMs: elapsed };
 }

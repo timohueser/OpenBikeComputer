@@ -26,6 +26,7 @@ test('curated search retains articles and credits, deduplicates explicit OSM ide
       {...article,qid:'Q1',name:'Castle',category:2,latitude:48,longitude:8},
       {...article,qid:'Q2',name:'Unmapped Castle',category:2,latitude:48.1,longitude:8.1},
       {...article,qid:'Q5',name:'Wikipedia Castle',category:2,latitude:48.4,longitude:8.4},
+      {...article,qid:'Q6',name:'Old Fort',category:2,latitude:48,longitude:8},
       {...article,qid:'Q3',name:'Outside Castle',category:2,latitude:60,longitude:8},
     ]}));
     writeFileSync(join(directory,'peaks.json'),JSON.stringify({records:[{...article,id:'Q4',name:'Peak'}],associations:[
@@ -43,6 +44,7 @@ for identity,kind,qid,wiki in [(1,'castle','Q1',''),(2,'attraction','Q9',''),(3,
                               (7,'castle','','de:Other castle')]:
  w.add({'object_type':'N','object_id':identity,'osm_key':'natural' if kind=='peak' else 'tourism','osm_value':kind,**({'kind':'summit'} if kind=='peak' else {}),
         'centroid':[8.03001,48.03001] if identity==4 else [8+identity/100,48+identity/100],'name':{'name':'Castle' if qid or wiki else 'Peak'},'extra':{'wikidata':qid,'wikipedia':wiki}})
+w.add({'object_type':'N','object_id':8,'osm_key':'historic','osm_value':'ruins','centroid':[8,48],'extra':{'wikidata':'Q6'}})
 add(w,[Path(sys.argv[2])/'landmarks.json'],[Path(sys.argv[2])/'peaks.json'],[7,47,9,49])
 w.finish({'bounds':[7,47,9,49],'osm_sha256':'a'*64})
 # The native offline shards carry the compact content, not photo payloads.
@@ -55,6 +57,8 @@ with sqlite3.connect(source) as db: meta={k:json.loads(v) for k,v in db.execute(
 search_shard(source,lookup,Path(sys.argv[2])/'shard.sqlite',[7,47,9,49],meta)
 `,new URL('..',import.meta.url).pathname,directory,new URL('../../..',import.meta.url).pathname]);
     db=openCells([join(directory,'shard.sqlite')]);
+    const fort=(await answerQuery(db,{q:'Old Fort',view:[7,47,9,49]},never,hours)).results[0];
+    assert.deepEqual([fort.source,fort.name,fort.aliases],['n8','Old Fort','Old Fort']);
     const castles=await answerQuery(db,{q:'Castle',view:[7,47,9,49]},never,hours);
     assert.equal(castles.results.filter(p=>p.landmark_id==='Q1').length,1);
     assert.equal(castles.results.filter(p=>p.landmark_id==='Q5').length,1);

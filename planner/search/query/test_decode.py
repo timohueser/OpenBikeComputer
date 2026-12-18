@@ -454,7 +454,7 @@ def test_later_rounds(intent, markup, gold):
 
 
 @pytest.mark.parametrize("scope,part", [
-    ("the end of the route", "end"), ("the start of the route", "start"),
+    ("the end of the route", "end"), ("near the start of the route", "start"),
     ("am Ende der Route", "end"), ("in der Mitte der Route", "middle"),
     ("à la fin du parcours", "end"), ("alla fine del percorso", "end"),
 ])
@@ -464,8 +464,57 @@ def test_route_parts(scope, part):
                  "where": {"scope": "route", "part": part}})
 
 
+@pytest.mark.parametrize("phrase", [
+    "at [the start|SCOPE]", "[the start of the route|SCOPE]", "in [the beginning|SCOPE]",
+    "[am Anfang|SCOPE]", "[au début|SCOPE]", "[all’inizio|DAY]",
+])
+def test_first_section(phrase):
+    test_decode("places", f"[restaurant|WHAT] {phrase}", {
+        "type": "places", "what": ["restaurant"],
+        "where": {"scope": "route", "part": "start", "section": True}})
+
+
+@pytest.mark.parametrize("phrase", [
+    "[at the end|SCOPE]", "[end of|DAY] [route|SCOPE]", "[am Ende|SCOPE]",
+    "[à la fin|SCOPE]", "[alla fine|SCOPE]",
+])
+def test_finish(phrase):
+    test_decode("places", f"[restaurant|WHAT] {phrase}", {
+        "type": "places", "what": ["restaurant"], "where": {"scope": "route", "part": "end"}})
+
+
+@pytest.mark.parametrize("phrase", [
+    "towards [the end|TO]", "gegen [Ende|AFTER]", "[vers la fin|SCOPE]", "[verso la fine|SCOPE]",
+])
+def test_last_section(phrase):
+    test_decode("places", f"[water|WHAT] {phrase}", {
+        "type": "places", "what": ["water"],
+        "where": {"scope": "route", "part": "end", "section": True}})
+
+
+def test_endpoint_constraints():
+    test_decode("places", "[water|WHAT] near [the start|SCOPE] [open now|OPEN]", {
+        "type": "places", "what": ["water"], "where": {"scope": "route", "part": "start"},
+        "open": {"now": True}})
+    test_decode("places", "[water|WHAT] towards [the end of day 2|BEFORE]", {
+        "type": "places", "what": ["water"], "where": {"day": 2, "part": "end", "section": True}})
+    test_decode("places", "[water|WHAT] after [the start|AFTER]", {
+        "type": "places", "what": ["water"], "where": {"after": {"plan": "start"}}})
+    test_decode("places", "[water|WHAT] near [West End|NEAR]", {
+        "type": "places", "what": ["water"], "where": {"near": [{"name": "West End"}]}})
+
+
 def test_short_names_do_not_become_foreign_categories():
     assert parse_what(Span("Lidl", "en")) == []
     assert parse_what(Span("lido", "en")) == ["beach"]
     assert parse_what(Span("watr", "en")) == ["water"]
     assert parse_what(Span("restarant")) == ["restaurant"]
+
+
+def test_local_category_examples_match_decoder():
+    import json
+    from pathlib import Path
+
+    examples = Path(__file__).parent.parent / "test" / "category-cases.json"
+    for text, kind in json.loads(examples.read_text()).items():
+        assert parse_what(Span(text)) == [kind], text

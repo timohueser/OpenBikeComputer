@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from 'node:util';
 import {openingHours} from '../hours.mjs';
-import {resolve, resolvePoint} from '../resolver.mjs';
+import {resolve} from '../resolver.mjs';
 import {searchRuntime} from '../runtime.mjs';
 import {validateRequest} from '../validation.mjs';
 import {search} from '../web/engine.mjs';
@@ -67,7 +67,7 @@ export async function measure(db, parser, c) {
   const answer = await runtime.query(input);
   let anchor, control;
   try {
-    if (c.anchor) anchor = resolvePoint(db,c.meaning.where.near[0],input);
+    if (c.anchor) anchor = answer.anchor;
     control = resolve(db,c.meaning,{...input,openingState:hours.openingState,timeZone:hours.timeZone});
   } catch (error) {
     control = {type:'unresolved', note:error.message};

@@ -1,6 +1,7 @@
 import http from 'node:http';
 import path from 'node:path';
 import { parserProcess } from './parser.mjs';
+import { suggest } from './suggest.mjs';
 import { searchRuntime } from './runtime.mjs';
 import { openRegion } from './installation.mjs';
 import { openingHours } from './hours.mjs';
@@ -97,7 +98,7 @@ const server = http.createServer(async (req, res) => {
       json(200, runtime.reverse(input?.coordinate));
       return;
     }
-    json(200, await runtime.query(input));
+    json(200, input?.suggest !== undefined ? suggest(db, input) : await runtime.query(input));
   } catch (error) {
     if (error instanceof RequestError) json(400, { error: error.message });
     else {

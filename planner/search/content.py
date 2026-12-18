@@ -45,8 +45,11 @@ def add(writer, landmarks=(), peaks=(), bounds=None):
             if matches:
                 for pid, in matches:
                     name, place_aliases = writer.db.execute('SELECT name,aliases FROM place_records WHERE id=?', (pid,)).fetchone()
-                    names = sorted(set((place_aliases or name).split(';')) | {record['name']})
-                    writer.db.execute('UPDATE place_records SET aliases=? WHERE id=?', (';'.join(names), pid))
+                    if place_aliases == '':
+                        writer.db.execute('UPDATE place_records SET name=?,aliases=NULL WHERE id=?', (record['name'], pid))
+                    else:
+                        names = sorted(set((place_aliases or name).split(';')) | {record['name']})
+                        writer.db.execute('UPDATE place_records SET aliases=? WHERE id=?', (';'.join(names), pid))
                     attach(pid, record, qid)
                 continue
             lon, lat = record['longitude'], record['latitude']

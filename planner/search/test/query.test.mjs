@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {database} from './database.mjs';
+import categoryCases from './category-cases.json' with {type:'json'};
+import {interpret,readings} from '../web/phrases.mjs';
+import {localQuery} from '../local-query.mjs';
 import {answerQuery} from '../query.mjs';
 import {validateRequest,validateInput} from '../validation.mjs';
 import {searchRuntime} from '../runtime.mjs';
@@ -59,6 +62,43 @@ test('exact names and typed chip edits bypass the model, sentences invoke it',as
 test('a search near the rider without a position tells the client to ask for it',async()=>{
   const answer=await answerQuery(db,{...input,q:'bakery near me',request:{type:'places',what:['bakery'],where:{scope:'here'}}},never,hours);
   assert.equal(answer.type,'unresolved');assert.equal(answer.code,'location');
+});
+test('sentences stop at 80 characters and literal searches at 240',async t=>{
+  const q='Please reverse the planned route so that I can ride back home the very same way.';
+  const parser={parse:t.mock.fn(()=>({request:{type:'reverse'},elapsed:1}))};
+  const name='Auberge de la vallée '.repeat(11)+'des Alpes';
+  const {db,conn}=database([['n29',name,'hotel',7.85,47.99,'Freiburg',0]]);
+  t.after(()=>{db.close();conn.close();});
+  const {query}=searchRuntime({db,parser,hours});
+  assert.equal(q.length,80);
+  assert.equal((await query({...input,q})).request.type,'reverse');
+  const long=await query({...input,q:q+'!'});
+  assert.match(long.notice,/80 characters/);
+  assert.deepEqual(long.request,{type:'place',name:q+'!'});
+  assert.equal(name.length,240);
+  const literal=await query({...input,q:name});
+  assert.equal(literal.results[0].name,name);
+  assert.equal((await query({...input,q:name,request:{type:'place',name:'Kandel'}})).notice,'');
+  await assert.rejects(query({...input,q:name+'x'}),/Invalid planner search request/);
+  assert.equal(parser.parse.mock.callCount(),1);
+});
+test('token overflow and incomplete edits cannot propose changes on a real plan',async()=>{
+  const plan={coordinates:[[7.85,47.99],[7.86,47.99]],days:[]};
+  // The pinned tokenizer puts the day number just outside the 64-token window.
+  const q='reverse '+'.'.repeat(58)+' only day 2';
+  const overflow=await answerQuery(db,{...input,q,plan},{parse:()=>({
+    request:{type:'none',ignored:[q]},overflow:true,elapsed:0,
+  })},hours);
+  assert.match(overflow.notice,/entire sentence/);
+  assert.equal(overflow.canRetry,false);
+  assert.deepEqual(overflow.request,{type:'place',name:q,ignored:[q]});
+  const partial=await answerQuery(db,{...input,q:'reverse only day 2',plan},{parse:()=>({
+    request:{type:'reverse',ignored:['only day 2']},elapsed:1,
+  })},hours);
+  assert.match(partial.notice,/route change/);
+  assert.deepEqual(partial.request.ignored,['only day 2']);
+  assert.equal(partial.request.type,'place');
+  assert.equal(partial.changes,undefined);
 });
 test('out-of-domain and unavailable-model results stay visible and cannot edit the plan',async t=>{
   const out=await answerQuery(db,{...input,q:'write me a poem'}, {async parse(){return {request:{type:'none',ignored:['poem']},elapsed:1};}},hours);
@@ -126,4 +166,156 @@ test('category searches include the shared device service subtypes', async () =>
   assert.ok((await answerQuery(db,{...input,q:'water'},never,hours)).results.some(p=>p.source==='n90'));
   assert.ok((await answerQuery(db,{...input,q:'accommodation'},never,hours)).results.some(p=>p.source==='n92'));
   conn.close();
+});
+
+test('submitted categories agree with structured searches without inference', async t=>{
+  const {db,conn}=database([
+    ['n30','Brunnen','village',11.576,48.137,'Brunnen',0],
+    ['n31','Brunnen','fountain',7.85,48,'Freiburg',0],
+    ['n32','Brunnen','summit',7.85,48,'Freiburg',.9],
+    ['n33','Meiringen','village',7.85,48,'Meiringen',.2],
+    ['n34','Meiringen','train_station',7.851,48,'Meiringen',0],
+    ['n39','Meiringen Station Restaurant','restaurant',7.81,47.91,'Freiburg',0],
+    ['n35','Station','hamlet',11.57,48,'Station',0],
+    ['n37','Brunnen','locality',7.85,48,'Freiburg',0],
+    ['n38','Engelberg','village',7.85,48,'Engelberg',.2],
+    ['n36','Restaurant','restaurant',7.81,47.91,'Freiburg',0],
+  ]);
+  t.after(()=>{db.close();conn.close();});
+  const parser=t.mock.method(never,'parse');
+  const runtime=searchRuntime({db,parser:never,hours});
+  for (const [q,kind,anchor,source] of [
+    ['restaurants in Brunnen','restaurant','Brunnen','n21'],
+    ['Brunnen Restaurants','restaurant','Brunnen','n21'],
+    ['Engelberg Hotels','hotel','Engelberg','n8'],
+    ...['Meiringen station','station in Meiringen','Bahnhof Meiringen','Meiringen Bahnhof',
+      'gare de Meiringen','Meiringen gare','stazione di Meiringen','Meiringen stazione']
+      .map(q=>[q,'train_station','Meiringen','n34']),
+    ['restaurrant','restaurant',null,'n16'],
+  ]) await t.test(q,async()=>{
+    const request={type:'places',what:[kind],...(anchor && {where:{near:[{name:anchor}]}})};
+    const submitted=await runtime.query({...input,q});
+    const control=await runtime.query({...input,q,request});
+    assert.deepEqual(submitted.request,request);
+    assert.deepEqual(submitted.results.map(p=>p.source),control.results.map(p=>p.source));
+    assert.equal(submitted.results[0]?.source,source);
+    assert.equal(parser.mock.callCount(),0);
+  });
+});
+
+test('whole-word corrections work with and without indexed display labels and never propose edits', async t=>{
+  const parser={parse:t.mock.fn(()=>({request:{type:'reverse'}}))};
+  for(const extra of [[],[['n37','Restaurant','restaurant',7.85,48,'Freiburg',0]]]) {
+    const {db,conn}=database(extra);
+    t.after(()=>{db.close();conn.close();});
+    for(const [q,kind] of Object.entries(categoryCases)) {
+      const result=await answerQuery(db,{...input,q},parser,hours);
+      assert.deepEqual(result.request,{type:'places',what:[kind]},q);
+      assert.equal(result.type,'places');
+    }
+  }
+  assert.equal(parser.parse.mock.callCount(),0);
+  for(const q of ['Bern','Gars','Restauranthof','Angerberg'])assert.equal(interpret(q).request.type,'place',q);
+});
+
+test('whole mapped destinations outrank guesses and retain explicit alternatives', async t=>{
+  const names=['Engelberg','Angerberg','Alpnach Dorf','St. Niklaus','Hotel Bellevue Engelberg',
+    'Bellevue','Restaurat','Brunnen','Hotel Engelberg'];
+  const {db,conn}=database(names.map((name,i)=>['n'+(100+i),name,name.startsWith('Hotel')?'hotel':'village',7.85,48,'',.2]));
+  t.after(()=>{db.close();conn.close();});
+  const runtime=searchRuntime({db,parser:never,hours});
+  for (const q of [...names,'Engleberg']) {
+    const result=await runtime.query({...input,q});
+    assert.equal(result.notice,'');
+    assert.deepEqual(result.request,{type:'place',name:q},q);
+    assert.equal(result.results[0]?.name,q==='Engleberg'?'Engelberg':q,q);
+  }
+  const q='Brunnen';
+  const [alternative]=(await runtime.query({...input,q})).alternatives;
+  assert.deepEqual(alternative,{type:'places',what:['fountain']});
+  assert.deepEqual((await runtime.query({...input,q,request:alternative})).request,alternative);
+  assert.equal((await runtime.query({...input,q:'hotel',source:'n104'})).results[0].name,names[4]);
+});
+
+test('qualified searches expose actual namesakes and an explicit source wins or fails closed',async t=>{
+  const {db,conn}=database([
+    ['n50','Brunnen','village',7.85,48,'Freiburg',0],
+    ['n51','Brunnen','town',11.576,48.137,'München',0],
+    ['n52','Brunnen','fountain',7.85,48,'Freiburg',0],
+  ]);
+  t.after(()=>{db.close();conn.close();});
+  const runtime=searchRuntime({db,parser:never,hours});
+  const q='Restaurants in Brunnen';
+  const {request,anchor}=await runtime.query({...input,q});
+  assert.equal(anchor.source,'n50');
+  assert.deepEqual(anchor.alternatives.map(a=>a.source),['n51']);
+  const choose=source=>runtime.query({...input,q,request:{...request,where:{near:[{name:'Brunnen',source}]}}});
+  assert.equal((await choose('n51')).results[0].source,'n21');
+  assert.equal((await choose('n52')).anchor.kind,'fountain');
+  assert.equal((await choose('n53')).type,'unresolved');
+  await assert.rejects(choose('n0'),/Invalid/);
+});
+
+test('the same spans drive local interpretation and preserve cuisine and connector meaning',async()=>{
+  for(const [connector,relation] of [['a','at'],['vicino a','near']]) {
+    const q='  pizzerie '+connector+'  München ';
+    const {reading}=localQuery(db,q);
+    assert.equal(reading.relation,relation);
+    assert.equal(q.slice(...reading.place),'München');
+    assert.equal(q.slice(...reading.category),'pizzerie');
+    const result=await answerQuery(db,{...input,q},never,hours);
+    assert.equal(result.request.cuisine,'pizza');
+    assert.deepEqual(result.results.map(p=>p.source),['n21']);
+  }
+  const text='🚲  gare de St.  Niklaus';
+  const reading=[...readings(text)].find(r=>r.kind==='train_station');
+  assert.deepEqual(reading.place,[12,text.length]);
+  assert.equal(text.slice(...reading.place),'St.  Niklaus');
+});
+
+test('a category and one endpoint word use the route without taking over names or sentences',async t=>{
+  const {db,conn}=database([
+    ['n51','First shop','supermarket',7.81,48,'',0],
+    ['n52','Last shop','supermarket',7.949,48,'',0],
+  ]);
+  t.after(()=>{db.close();conn.close();});
+  const plan={coordinates:[[7.8,48],[7.95,48]],days:[]};
+  for(const [kind,start,end] of [['supermarket','start','end'],['Supermarkt','Anfang','Ende'],
+    ['supermarché','début','fin'],['supermercato','inizio','fine']]) {
+    for(const word of [start,end]) {
+      const q=kind+' '+word;
+      const answer=await answerQuery(db,{...input,q,plan},never,hours);
+      assert.deepEqual(answer.request.where,word===start?{scope:'route',part:'start',section:true}:{scope:'route',part:'end'},q);
+      assert.equal(answer.results[0].source,word===start?'n51':'n52',q);
+      assert.equal(localQuery(db,q).request.type,'place',q);
+    }
+  }
+  assert.equal(interpret('Supermarket End',{routed:true,whole:true}).request.type,'place');
+  for(const q of ['supermarket West End','supermarket at the end','supermarket end open today'])
+    assert.equal(interpret(q,{routed:true}).request.type,'place',q);
+});
+
+test('next is ahead on a route and nearby off it, even when the closest shop is behind',async t=>{
+  const {db,conn}=database([
+    ['n50','Behind','supermarket',7.849,48,'',0],
+    ['n51','Ahead','supermarket',7.866,48,'',0],
+    ['n52','Further','supermarket',7.93,48,'',0],
+  ]);
+  t.after(()=>{db.close();conn.close();});
+  const runtime=searchRuntime({db,parser:never,hours});
+  const plan={coordinates:[[7.8,48],[7.95,48]],days:[]};
+  const query=(q,route,here=[7.85,48])=>runtime.query({...input,q,here,plan:route,limit:1});
+  for(const q of ['the next supermarket','nächster Supermarkt','prochain supermarché','prossimo supermercato']) {
+    const ahead=await query(q,plan);
+    assert.equal(ahead.request.where.along.ref,'here');
+    assert.equal(ahead.results[0].source,'n51');
+    assert.equal((await query(q)).results[0].source,'n50');
+    assert.deepEqual((await query(q,plan,[7.94,48])).results,[]);
+    assert.deepEqual((await query(q,plan,[7.95,48])).results,[]);
+  }
+  for(const q of ['supermarket near me','Supermarkt in der Nähe','supermarché près de moi','supermercato vicino a me']) {
+    const nearby=await query(q,plan);
+    assert.deepEqual(nearby.request.where,{scope:'here'});
+    assert.equal(nearby.results[0].source,'n50');
+  }
 });

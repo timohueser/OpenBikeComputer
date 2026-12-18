@@ -1,24 +1,24 @@
-import {compact, exact, hasSpelling, norm, prefixEnd, streetNorm, spans, editBudget, editDistance} from './text.mjs';
+import {compact, exact, hasSpelling, norm, prefixEnd, searchNames, streetNorm, spans, editBudget, editDistance} from './text.mjs';
 import {compare} from '../federation.mjs';
 
 // Probe one past the budget. An incomplete list is evidence of a common key,
 // never a sample of places (rowids depend on the bake and on the partition).
-const POSTINGS = 640;
+export const POSTINGS = 640;
 const LOCAL = 1536;
 const CITIES = ['country','state','city','town','village'];
 const MAX_TERM = 80; // lexicon in index.py
 
 // FTS5 expands an unindexed prefix before the first row. Schema 7 indexes
 // three characters. Longer prefixes may expand only inside a small list.
-function expression(db,text) {
+function expression(db,text,expand=true) {
   const tokens = text.split(' ').slice(0,16);
   const last = [...tokens.at(-1)];
   // A common locality in the context column must not saturate a name-only probe.
   const scope = tokens.length===1 ? 'name : ' : '';
-  const prefix = last.length===3 || last.length>3 && db.rows({
+  const prefix = expand && (last.length===3 || last.length>3 && db.rows({
     sql:'SELECT rowid AS id FROM {c}.terms WHERE terms MATCH ?',
     params:[scope+'"'+last.slice(0,3).join('')+'"*'],limit:POSTINGS+1,
-  }).length<=POSTINGS;
+  }).length<=POSTINGS);
   const match = scope + tokens.map(t=>'"'+t+'"').join(' AND ') + (prefix ? '*' : '');
   return {match,prefix};
 }
@@ -77,7 +77,7 @@ function geographic(db,view) {
 
 export function retrieval(db,view) {
   let fallback;
-  return function candidates(q, correction, limit) {
+  return function candidates(q, correction, limit, readings = []) {
     const normalized = norm(q);
     const folded = correction || normalized.replaceAll(' ','');
     const key = correction || exact(q).replaceAll(' ','');
@@ -121,7 +121,17 @@ export function retrieval(db,view) {
         try {
           const forms = [...new Set([normalized,street])].map(text=>expression(db,text));
           if (forms.some(form=>!form.prefix)) broad = true;
-          const exp = forms.map(form=>`(${form.match})`).join(' OR ');
+          // All house readings share the same posting budget. Only the literal gets prefix expansion.
+          const alternatives = new Set(forms.map(form=>form.match));
+          const phrases = readings.map(r=>r.text);
+          // Keep the street and town available to detect a conflicting postcode.
+          if (readings.length===2) {
+            const context = norm(normalized.replace(/\b\d+\b/g,' '));
+            if (context.includes(' ')) phrases.push(context);
+          }
+          for (const phrase of phrases) for (const key of [phrase,streetNorm(phrase)])
+            if (key) alternatives.add(expression(db,key,false).match);
+          const exp = [...alternatives].map(match=>`(${match})`).join(' OR ');
           const matches = db.rows({sql:'SELECT rowid AS id FROM {c}.terms WHERE terms MATCH ?',params:[exp],limit:POSTINGS+1});
           if (matches.length>POSTINGS) broad = true;
           else for (const n of matches) ids.add(n.id);
@@ -136,7 +146,7 @@ export function retrieval(db,view) {
       fallback ??= [...nearby(db,view),...geographic(db,view)];
       const tokens = normalized.split(' ');
       for (const p of fallback) {
-        for (const name of [p.name,...(p.aliases||'').split(';')]) {
+        for (const name of searchNames(p)) {
           const text = p.kind==='street' ? streetNorm(name) : norm(name);
           const x = text.replaceAll(' ','');
           if (x===folded || !correction && p.kind==='street' && x===streetKey) {
@@ -166,7 +176,7 @@ export function retrieval(db,view) {
   };
 }
 
-export function corrections(db,q) {
+export function corrections(db,q,limit=8) {
   const parts = spans(q).filter(p=>editBudget(p.length) && p.length<=MAX_TERM+editBudget(p.length));
   if (!parts.length) return [];
   const key = compact(q);
@@ -212,5 +222,5 @@ export function corrections(db,q) {
     if (seen.has(c.text)) return false;
     seen.add(c.text);
     return true;
-  }).slice(0,8);
+  }).slice(0,limit);
 }

@@ -7,8 +7,52 @@ import {federate} from '../federation.mjs';
 import {DatabaseSync} from 'node:sqlite';
 
 import {database} from './database.mjs';
+import {answerQuery} from '../query.mjs';
+import {openingHours} from '../hours.mjs';
 const {db,conn,records}=database();
 const view=[7.8,47.9,7.95,48.05];
+
+test('a station represents its own stops before paging, with every source still selectable',async t=>{
+  const {db,conn}=database([
+    ['n30','Engelberg','village',8.4,47,'Engelberg',.2],
+    ['n31','Engelberg','train_station',8.4,47,'Engelberg',0],
+    ['n32','Engelberg','platform',8.398,47,'Engelberg',0],
+    ['n33','Engelberg','stop',8.399,47,'Engelberg',0],
+    ['n34','Engelberg','information',8.398,47,'Engelberg',0],
+    ['n35','Engelberg','restaurant',8.401,47,'Engelberg',0],
+    ['n36','Engelberg','platform',8.4,47,'Elsewhere',0],
+    ['n37','Engelberg','stop',8.43,47,'Engelberg',0],
+    ['n38','Engelberg Trail','information',8.4,47,'Engelberg',0],
+  ]);
+  t.after(()=>{db.close();conn.close();});
+  for(const x of [8.398,8.1]) {
+    const view=[x-.01,46.99,x+.01,47.01];
+    const sources=limit=>search(db,{q:'Engelberg',view,limit}).results.map(p=>p.source);
+    assert.deepEqual(sources(3),['n30','n31','n35']);
+    const all=sources(100);
+    assert.deepEqual(all.slice(0,3),sources(3));
+    assert.deepEqual(all.slice(3).sort(),['n34','n36','n37','n38']);
+    assert.equal(search(db,{q:'Engelberg Trail',view}).results[0].source,'n38');
+  }
+  const selected=await answerQuery(db,{source:'n32',q:''},{},openingHours('Europe/Zurich'));
+  assert.equal(selected.results[0].source,'n32');
+});
+
+test('whole settlement aliases beat regions and nearby businesses without merging namesakes', t=>{
+  const {db,conn}=database([
+    ['n30','Luzern','state',8.17,47,'Ruswil',.55,'Lucerne;Kanton Luzern'],
+    ['n31','Luzern','city',8.31,47,'Luzern',.35,'Lucerne'],
+    ['n32','Lucerne','hotel',8.17,47,'Ruswil',1],
+    ['n33','Lucerne','hotel',8.1701,47,'Ruswil',0],
+    ['n34','Luzern','village',8.8,47,'Luzern',.2],
+  ]);
+  t.after(()=>{db.close();conn.close();});
+  const sources=q=>search(db,{q,view:[8.16,46.99,8.18,47.01]}).results.map(p=>p.source);
+  assert.deepEqual(sources('Lucerne'),['n31','n30','n32','n33']);
+  assert.equal(sources('Kanton Luzern')[0],'n30');
+  assert.deepEqual(sources('Luzern').slice(0,2),['n31','n34']);
+  assert.deepEqual(sources('Lucerne Ruswil').filter(id=>id==='n32'||id==='n33'),['n32','n33']);
+});
 
 test('distant named results survive local matches; ambiguity uses proximity',()=>{
   assert.equal(search(db,{q:'Kandel',view}).results[0].source,'n6');
@@ -33,6 +77,14 @@ test('free-form addresses retain house precision and label fallback',()=>{
   assert.equal(missing.results[0].precision,'street');
   assert.match(missing.note,/House number not found on the streets checked/);
   assert.match(missing.results[0].why.house,/not found on this street/);
+});
+test('a building and its address node agree on street and number, while a separate house survives', t=>{
+  const {db,conn}=database();
+  t.after(()=>{db.close();conn.close();});
+  conn.exec("INSERT INTO addresses VALUES (10,'12',7.8511,47.991,'n41'),(10,'12',7.86,47.991,'n42')");
+  const result=search(db,{q:'Kaiser Joseph Str 12 Freiburg',view}).results;
+  assert.equal(result.length,2);
+  assert.ok(result.some(p=>p.source==='n42'));
 });
 test('SQL-looking input stays data',()=>{
   assert.doesNotThrow(()=>search(db,{q:'" OR 1=1; DROP TABLE places --',view}));
@@ -187,4 +239,41 @@ test('a short accented prefix still finds distant keyboard spellings',t=>{
   const {db,conn}=database([['n100','Mueller','hotel',11,49,'',0]]);
   t.after(()=>{db.close();conn.close();});
   for(const q of ['Mü','Mu'])assert.ok(search(db,{q,view}).results.some(p=>p.source==='n100'),q);
+});
+
+test('corridor visits match a segment scan across block boundaries, crossings and hairpins',()=>{
+  const line=[[0,0],[.1,0],[.1,.001],[0,.001],[.05,-.05],[.05,.05],[0,0]];
+  const ds=lengths(line), project=routePositions(line,ds);
+  // A vertex within the circle connects its two segments into one encounter.
+  for(const point of [[.05,0],[.099,0],[0,0],[.08,.001],[.2,0]]) {
+    for(const radius of [.05,.25,1]) {
+      const expected=[];
+      const off=([x,y])=>6371*Math.PI/180*Math.hypot((x-point[0])*Math.cos(point[1]*Math.PI/180),y-point[1]);
+      for(let i=1;i<line.length;i++) {
+        const a=line[i-1],b=line[i], c=Math.cos(point[1]*Math.PI/180);
+        const dx=(b[0]-a[0])*c,dy=b[1]-a[1];
+        const f=Math.max(0,Math.min(1,((point[0]-a[0])*c*dx+(point[1]-a[1])*dy)/(dx*dx+dy*dy)));
+        const d=off(a.map((x,j)=>x+(b[j]-x)*f));
+        if(d>radius) continue;
+        const hit={distance:d,along:ds[i-1]+f*(ds[i]-ds[i-1]),total:ds.at(-1)};
+        if(!expected.length || off(a)>radius) expected.push(hit);
+        else if(d<expected.at(-1).distance)expected[expected.length-1]=hit;
+      }
+      assert.deepEqual(project(point,radius),expected);
+    }
+  }
+  const crossing=routePositions(line,ds,[ds[4],ds[5]])([.05,0]);
+  assert.ok(Math.abs(crossing.along-(ds[4]+ds[5])/2)<1e-8);
+  assert.equal(project([.05,0]).along,ds[1]/2);
+});
+
+test('a single visit near a shared endpoint stays on the same side of a cut after simplification',()=>{
+  for (const route of [[[0,0],[.1,0]],[[0,0],[.05,0],[.1,0]]]) {
+    const ds=route.map(p=>p[0]*100);
+    const before=routePositions(route,ds,[0,5]), after=routePositions(route,ds,[5,10]);
+    for(const x of [.049,.051]) {
+      assert.equal(before([x,0],.25).length,Number(x<.05));
+      assert.equal(after([x,0],.25).length,Number(x>.05));
+    }
+  }
 });

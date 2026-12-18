@@ -188,7 +188,7 @@ def _point(p: Any) -> None:
 
 def _where(w: Any) -> None:
     _need(isinstance(w, dict) and w, f"where {w!r}")
-    _need(set(w) <= {"scope", "day", "part", "near", "along", "before", "after"},
+    _need(set(w) <= {"scope", "day", "part", "section", "near", "along", "before", "after"},
           f"where keys {w!r}")
     if "scope" in w:
         _need(w["scope"] in SCOPES, f"scope {w!r}")
@@ -197,6 +197,9 @@ def _where(w: Any) -> None:
     if "part" in w:
         _need(w["part"] in PARTS and ("day" in w or w.get("scope") == "route"),
               f"part needs a day or route {w!r}")
+    if "section" in w:
+        _need(w["section"] is True and w.get("part") in ("start", "end"),
+              f"section needs a start or end {w!r}")
     if "near" in w:
         _need(isinstance(w["near"], list) and 1 <= len(w["near"]) <= 2, f"near {w!r}")
         for p in w["near"]:
