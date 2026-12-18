@@ -48,11 +48,16 @@ gap:
 
 # Words that may stand in a stretch WHAT span without meaning anything by themselves.
 stretch_filler:
+  section:
+    en: [stretch, stretches, section, sections, part, parts, bit, bits, segment, segments]
+    de: [Strecke, Strecken, Abschnitt, Abschnitte, Teil, Teile, Stück, Stücke, Stelle, Stellen]
+    fr: [tronçon, tronçons, section, sections, partie, parties, passage, passages, portion, portions]
+    it: [tratto, tratti, sezione, sezioni, parte, parti, pezzo, pezzi]
   _:
-    en: [longest, long, stretch, stretches, section, sections, part, parts, bit, bits, segment, segments, where, of, the, a, an, any, with, there, is, are]
-    de: [längste, längsten, lange, lang, Strecke, Strecken, Abschnitt, Abschnitte, Teil, Teile, Stück, Stücke, Stelle, Stellen, wo, mit, gibt, es]
-    fr: [plus long, plus longs, longue, long, tronçon, tronçons, section, sections, partie, parties, passage, passages, portion, portions, où, avec]
-    it: [più lungo, più lunghi, lungo, lunghi, tratto, tratti, sezione, sezioni, parte, parti, pezzo, pezzi, dove, con]
+    en: [longest, long, where, of, the, a, an, any, with, there, is, are]
+    de: [längste, längsten, lange, lang, wo, mit, gibt, es]
+    fr: [plus long, plus longs, longue, long, où, avec]
+    it: [più lungo, più lunghi, lungo, lunghi, dove, con]
 
 day_noun:
   day:

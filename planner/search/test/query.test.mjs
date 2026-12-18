@@ -277,6 +277,8 @@ test('a category and one endpoint word use the route without taking over names o
   const {db,conn}=database([
     ['n51','First shop','supermarket',7.81,48,'',0],
     ['n52','Last shop','supermarket',7.949,48,'',0],
+    ['n53','Bakery End','bakery',7.949,48,'',0],
+    ['n54','Ziel','village',7.949,48,'Ziel',0],
   ]);
   t.after(()=>{db.close();conn.close();});
   const plan={coordinates:[[7.8,48],[7.95,48]],days:[]};
@@ -288,10 +290,15 @@ test('a category and one endpoint word use the route without taking over names o
       const answer=await answerQuery(db,{...input,q,plan},never,hours);
       assert.deepEqual(answer.request.where,word===start?{scope:'route',part:'start',section:true}:{scope:'route',part:'end'},q);
       assert.equal(answer.results[0].source,word===start?'n51':'n52',q);
-      assert.equal(localQuery(db,q).request.type,'place',q);
+      const missing=await answerQuery(db,{...input,q},never,hours);
+      assert.deepEqual(missing.request,answer.request,q);
+      assert.equal(missing.note,'Add a route first.',q);
+      assert.deepEqual(missing.results,[]);
     }
   }
   assert.equal(interpret('Supermarket End',{routed:true,whole:true}).request.type,'place');
+  assert.equal((await answerQuery(db,{...input,q:'Bakery End'},never,hours)).results[0].source,'n53');
+  assert.deepEqual(localQuery(db,'Supermarkt Ziel').request.where,{near:[{name:'Ziel'}]});
   for(const q of ['supermarket West End','supermarket at the end','supermarket end open today'])
     assert.equal(interpret(q,{routed:true}).request.type,'place',q);
 });

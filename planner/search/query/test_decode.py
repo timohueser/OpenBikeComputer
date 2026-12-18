@@ -75,6 +75,14 @@ CASES = [
      {"type": "remove_point", "point": {"name": "Kandel"}}),
     ("join", "join [days 3 and 4|DAY]", {"type": "join", "day": 3}),
     ("reverse", "reverse the route", {"type": "reverse"}),
+    ("reverse", "please don’t flip the tour", {"type": "none"}),
+    ("reverse", "bitte nicht umkehren", {"type": "none"}),
+    ("reverse", "ne pas inverser le parcours", {"type": "none"}),
+    ("reverse", "non invertire il percorso", {"type": "none"}),
+    ("split", "do not split into [three days|DAYS]", {"type": "none"}),
+    ("route", "route to [Pas de Calais|TO]", {"type": "route", "to": {"name": "Pas de Calais"}}),
+    ("route", "route to [the nearest pharmcy|TO]", {"type": "route", "to": {"kind": "pharmacy"}}),
+    ("reverse", "ne [pas|IGNORED] inverser", {"type": "none"}),
     ("places", "[shops|WHAT] [open on sunday|OPEN] near [me|NEAR]",
      {"type": "places", "what": ["resupply"], "open": {"weekday": "sun"},
       "where": {"scope": "here"}}),
@@ -471,6 +479,8 @@ def test_route_parts(scope, part):
     "[restaurant|WHAT] [am Anfang|SCOPE]",
     "[restaurant|WHAT] [au début|SCOPE]",
     "[restaurant|WHAT] [all’inizio|DAY]",
+    "[restaurant|WHAT] [am Streckenstart|SCOPE]",
+    "[restaurant|WHAT] on [the first segment|DAY]",
 ])
 def test_first_section(phrase):
     test_decode("places", phrase, {
@@ -484,6 +494,8 @@ def test_first_section(phrase):
     "[restaurant|WHAT] [am Ende|SCOPE]",
     "[restaurant|WHAT] [à la fin|SCOPE]",
     "[restaurant|WHAT] [alla fine|SCOPE]",
+    "[restaurant|WHAT] [am Tourziel|SCOPE]",
+    "[restaurant|WHAT] à [l'arrivée|TO]",
 ])
 def test_finish(phrase):
     test_decode("places", phrase, {
@@ -495,6 +507,10 @@ def test_finish(phrase):
     "[water|WHAT] gegen [Ende|AFTER]",
     "[water|WHAT] [vers la fin|SCOPE]",
     "[water|WHAT] [verso la fine|SCOPE]",
+    "[water|WHAT] on the [final section|DAY]",
+    "[water|WHAT] im [letzten Teil|SCOPE]",
+    "[water|WHAT] sur la [dernière portion|DAY]",
+    "[water|WHAT] [nell’ultima sezione|SCOPE]",
 ])
 def test_last_section(phrase):
     test_decode("places", phrase, {
@@ -503,19 +519,34 @@ def test_last_section(phrase):
 
 
 def test_endpoint_constraints():
-    test_decode("places",
-    "[water|WHAT] near [the start|SCOPE] [open now|OPEN]", {
+    test_decode("places", "[water|WHAT] on the [last part of day 3|DAY]", {
+        "type": "places", "what": ["water"], "where": {"day": 3, "part": "end", "section": True}})
+    test_decode("places", "[water|WHAT] as [day three|DAY] ends", {
+        "type": "places", "what": ["water"], "where": {"day": 3, "part": "end"}})
+    test_decode("places", "[water|WHAT] on the [first day|DAY]", {
+        "type": "places", "what": ["water"], "where": {"day": 1}})
+    test_decode("places", "[water|WHAT] in the [last 5 km|ALONG]", {
+        "type": "places", "what": ["water"], "where": {"along": {"ref": "end", "to": km(5)}}})
+    test_decode("places", "[water|WHAT] near [the start|SCOPE] [open now|OPEN]", {
         "type": "places", "what": ["water"], "where": {"scope": "route", "part": "start"},
         "open": {"now": True}})
-    test_decode("places",
-    "[water|WHAT] towards [the end of day 2|BEFORE]", {
+    test_decode("places", "[water|WHAT] towards [the end of day 2|BEFORE]", {
         "type": "places", "what": ["water"], "where": {"day": 2, "part": "end", "section": True}})
-    test_decode("places",
-    "[water|WHAT] after [the start|AFTER]", {
+    test_decode("places", "[water|WHAT] after [the start|AFTER]", {
         "type": "places", "what": ["water"], "where": {"after": {"plan": "start"}}})
-    test_decode("places",
-    "[water|WHAT] near [West End|NEAR]", {
+    test_decode("places", "[water|WHAT] near [West End|NEAR]", {
         "type": "places", "what": ["water"], "where": {"near": [{"name": "West End"}]}})
+
+
+@pytest.mark.parametrize("phrase", [
+    "[water|WHAT] [within 500 m|RADIUS] of [me|SCOPE]",
+    "[water|WHAT] [500 m|RADIUS] von [mir|SCOPE]",
+    "[à 500 m|RADIUS] de moi, [water|WHAT]",
+    "[water|WHAT] [500 m|RADIUS] [da qui|ALONG]",
+])
+def test_radius_from_rider(phrase):
+    test_decode("places", phrase, {
+        "type": "places", "what": ["water"], "where": {"scope": "here"}, "radius": km(.5)})
 
 
 def test_short_names_do_not_become_foreign_categories():

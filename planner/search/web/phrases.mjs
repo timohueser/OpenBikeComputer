@@ -81,7 +81,7 @@ export function interpret(text,{known=()=>false,continues,whole,prefix,routed}={
       if((name && !known(text.slice(...name))) || !known(anchor.name,true))continue;
       request=kind ? places(kind,{near:[anchor]}) : {type:'place',name:text.slice(...name),near:anchor};
     } else if(scope==='start' || scope==='end') {
-      if(!routed)continue;
+      if(!routed && (prefix || known(text.slice(reading.category[1]).trim(),true)))continue;
       request=places(kind,{scope:'route',part:scope,...scope==='start' && {section:true}});
     } else if(scope==='next' && routed) {
       // Same provisional look-ahead as the planner's Ahead of me control.

@@ -195,8 +195,9 @@ A single named search anchor prefers exact settlements. Looking for one can insp
 homonyms, but scoring uses the posting budget and falls back to named retrieval on overflow.
 `anchor.alternatives` holds other matches. Send `{name, source}` to pin one.
 Both “in” and “near” use a radius because the index has no municipal boundaries.
-With a route, an exact category followed by a single endpoint word uses the first
-section or the finish circle. A complete mapped name still wins.
+An exact category followed by a single endpoint word uses the first section or the
+finish circle. A complete mapped name still wins. Without a route, preserve mapped
+names and localities or ask for a route.
 With a route, “next” uses the planner's 20 km ahead of the rider and keeps travel order.
 Without one it searches around the rider. See the [runtime examples](test/query.test.mjs).
 

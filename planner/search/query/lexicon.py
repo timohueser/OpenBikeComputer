@@ -198,19 +198,19 @@ def pairs(category: str) -> list[tuple[str, Any]]:
     return [(t, v) for v, per in WORDS[category].items() for ts in per.values() for t in ts]
 
 
-def compound(tok: str, head: str, tail: str) -> tuple[Any, Any] | None:
+def compound(tok: str, head: str, tail: str, *, exact=False) -> tuple[Any, Any] | None:
     """(head value, tail value) of a German compound such as "Wasserlücke" or "Rennradtour":
     a phrase of table `head`, an optional linking "s", "n" or "en", then a word of `tail`."""
     for cut in range(len(tok) - 3, 2, -1):
         t = TABLES[tail].whole([tok[cut:]])
-        if not t:
+        if not t or exact and t[1]:
             continue
         for link in ("", "s", "n", "en", "es"):
             stem = tok[:cut - len(link)] if link and tok[:cut].endswith(link) else tok[:cut]
             if (link and stem == tok[:cut]) or len(stem) < 3:
                 continue
             h = TABLES[head].whole([stem])
-            if h and h[1] <= 1:
+            if h and h[1] <= (0 if exact else 1):
                 return h[0], t[0]
     return None
 
