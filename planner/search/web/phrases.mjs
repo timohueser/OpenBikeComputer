@@ -50,6 +50,8 @@ export function* readings(text) {
       yield {kind:tail,category:span(i,n),place:span(0,i)};
     }
     if(head && here.has(norm(right)))yield {kind:head,category:span(0,i),scope:'here'};
+    if(head && i===n-1 && Object.hasOwn(qualifiers.endpoint,norm(right)))
+      yield {kind:head,category:span(0,i),scope:qualifiers.endpoint[norm(right)]};
     let start=i, relation;
     for(let j=Math.min(n-1,i+linkLength);j>i;j--) {
       const link=norm(slice(i,j));
@@ -77,6 +79,9 @@ export function interpret(text,{known=()=>false,continues,whole,prefix,routed}={
       const anchor={name:text.slice(...place)};
       if((name && !known(text.slice(...name))) || !known(anchor.name,true))continue;
       request=kind ? places(kind,{near:[anchor]}) : {type:'place',name:text.slice(...name),near:anchor};
+    } else if(scope==='start' || scope==='end') {
+      if(!routed)continue;
+      request=places(kind,{scope:'route',part:scope,...scope==='start' && {section:true}});
     } else if(scope==='next' && routed) {
       // Same provisional look-ahead as the planner's Ahead of me control.
       request=places(kind,{along:{ref:'here',from:{value:0,unit:'km'},to:{value:20,unit:'km'}}});

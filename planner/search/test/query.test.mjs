@@ -273,6 +273,28 @@ test('the same spans drive local interpretation and preserve cuisine and connect
   assert.equal(text.slice(...reading.place),'St.  Niklaus');
 });
 
+test('a category and one endpoint word use the route without taking over names or sentences',async t=>{
+  const {db,conn}=database([
+    ['n51','First shop','supermarket',7.81,48,'',0],
+    ['n52','Last shop','supermarket',7.949,48,'',0],
+  ]);
+  t.after(()=>{db.close();conn.close();});
+  const plan={coordinates:[[7.8,48],[7.95,48]],days:[]};
+  for(const [kind,start,end] of [['supermarket','start','end'],['Supermarkt','Anfang','Ende'],
+    ['supermarché','début','fin'],['supermercato','inizio','fine']]) {
+    for(const word of [start,end]) {
+      const q=kind+' '+word;
+      const answer=await answerQuery(db,{...input,q,plan},never,hours);
+      assert.deepEqual(answer.request.where,word===start?{scope:'route',part:'start',section:true}:{scope:'route',part:'end'},q);
+      assert.equal(answer.results[0].source,word===start?'n51':'n52',q);
+      assert.equal(localQuery(db,q).request.type,'place',q);
+    }
+  }
+  assert.equal(interpret('Supermarket End',{routed:true,whole:true}).request.type,'place');
+  for(const q of ['supermarket West End','supermarket at the end','supermarket end open today'])
+    assert.equal(interpret(q,{routed:true}).request.type,'place',q);
+});
+
 test('next is ahead on a route and nearby off it, even when the closest shop is behind',async t=>{
   const {db,conn}=database([
     ['n50','Behind','supermarket',7.849,48,'',0],

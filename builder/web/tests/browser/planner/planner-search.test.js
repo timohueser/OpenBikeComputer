@@ -193,6 +193,8 @@ test('switches the same search from the finish circle to the final section and b
       return response ? route.fulfill(response) : route.abort();
     }
     const input = request.postDataJSON();
+    // Typing can start a suggestion request before Enter submits the search.
+    if (input.suggest || input.source) return route.fulfill(respond(request));
     sent.push(input.request);
     const asked = input.request ?? lookup;
     const section = asked.where.section;
