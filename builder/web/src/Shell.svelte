@@ -131,6 +131,8 @@
 
 <style>
     .shell {
+        --head-h: 44px;
+        --page-bar-height: 48px;
         display: flex;
         flex-direction: column;
         height: 100dvh;

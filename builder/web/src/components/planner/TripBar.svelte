@@ -59,8 +59,8 @@
         align-items: center;
         gap: 8px;
         flex: none;
-        height: 56px;
-        padding: 0 20px;
+        height: var(--page-bar-height);
+        padding: 0 16px 2px;
         border-bottom: 1px solid var(--line);
         background: var(--parchment);
     }
@@ -72,7 +72,7 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-        font: 700 21px/1.3 var(--sans);
+        font: 700 19px/1.3 var(--sans);
     }
     h1 > * {
         min-width: 0;
@@ -110,7 +110,7 @@
     }
     /* On a phone the keys are small, so the name of the route keeps room in the one row. */
     @media (max-width: 760px) {
-        .trip-bar { gap: 6px; padding: 0 12px; }
+        .trip-bar { gap: 6px; padding-inline: 12px; }
         h1 { font-size: 18px; }
         .save { gap: 6px; margin-left: 0; }
         .trip-bar :global(.obc-key) { height: 32px; font-size: 14px; }
