@@ -27,14 +27,16 @@ export function around(point, km) {
   return [point[0] - dx, point[1] - dy, point[0] + dx, point[1] + dy];
 }
 
-// `ds` holds the kilometre of each route point. A position equals a scan of every segment
-// (the first nearest segment wins): a block is skipped only when its box is farther than the best.
-export function routePositions(route, ds) {
-  const size = Math.ceil(Math.sqrt(route.length)), starts = [], blocks = [];
-  let along = 0, maxLat = 0;
-  for (let i = 1; i < route.length; i++) { starts.push(along); along += ds[i]-ds[i-1]; }
-  for (let first = 1; first < route.length; first += size) {
-    const last = Math.min(route.length-1, first+size-1), box = [Infinity, Infinity, -Infinity, -Infinity];
+// Keep kilometres on the original line, including when a cut is inside a simplified segment.
+// The first closest pass wins ties. A gap search needs every separate pass in route order.
+export function routePositions(route, ds, range) {
+  const total = ds.at(-1), [from,to] = range ?? [0,total];
+  const start = from > 0 ? Math.min(route.length-1,ds.findLastIndex(km=>km<=from)+1) : 1;
+  const end = to < total ? Math.max(start,ds.findLastIndex(km=>km<to)+1) : route.length-1;
+  const size = Math.ceil(Math.sqrt(end-start+1)), blocks = [];
+  let maxLat = 0;
+  for (let first = start; first <= end; first += size) {
+    const last = Math.min(end, first+size-1), box = [Infinity, Infinity, -Infinity, -Infinity];
     for (let i = first-1; i <= last; i++) {
       const [x, y] = route[i];
       box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y);
@@ -43,23 +45,46 @@ export function routePositions(route, ds) {
     // The margin covers rounding of projected points.
     blocks.push({first, last, box: [box[0]-1e-9, box[1]-1e-9, box[2]+1e-9, box[3]+1e-9]});
   }
-  const total = along;
-  return point => {
+  return (point, radius) => {
     const cos = Math.cos(point[1] * Math.PI / 180), least = Math.cos(Math.max(maxLat, Math.abs(point[1])) * Math.PI / 180);
     // A lower bound of `distance` from the point to any point in a box.
     const bounds = blocks.map(({box}) => 6371 * Math.PI / 180 * Math.hypot(
       Math.max(0, box[0]-point[0], point[0]-box[2]) * least, Math.max(0, box[1]-point[1], point[1]-box[3])));
     let best = {distance: Infinity, along: 0, index: Infinity};
+    const encounters = [];
+    let previous = -1;
+    const fraction = (a,b) => {
+      const vx = (b[0]-a[0])*cos, vy = b[1]-a[1];
+      const wx = (point[0]-a[0])*cos, wy = point[1]-a[1];
+      return Math.max(0, Math.min(1, (vx*wx+vy*wy)/(vx*vx+vy*vy || 1)));
+    };
     const scan = ({first, last}) => {
       for (let i = first; i <= last; i++) {
         const a = route[i-1], b = route[i];
-        const vx = (b[0]-a[0])*cos, vy = b[1]-a[1];
-        const wx = (point[0]-a[0])*cos, wy = point[1]-a[1];
-        const t = Math.max(0, Math.min(1, (vx*wx+vy*wy)/(vx*vx+vy*vy || 1)));
+        let t = fraction(a,b);
+        // A reference projects onto the clipped line. A stop beyond the cut must not
+        // turn into an apparent stop at the cut just because it is within the radius.
+        if (range && radius === undefined && ds[i]>ds[i-1])
+          t = Math.max((from-ds[i-1])/(ds[i]-ds[i-1]),Math.min(t,(to-ds[i-1])/(ds[i]-ds[i-1])));
         const d = distance(point,[a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]);
-        if (d < best.distance || (d === best.distance && i < best.index)) best = {distance:d, along:starts[i-1]+t*(ds[i]-ds[i-1]), index:i};
+        const along = ds[i-1]+t*(ds[i]-ds[i-1]);
+        if (radius !== undefined) {
+          if (d > radius) continue;
+          // Even adjacent segments are two visits if their shared vertex leaves the corridor.
+          if (previous !== i-1 || distance(point,a) > radius) encounters.push({distance:d,along,total});
+          else if (d < encounters.at(-1).distance) encounters[encounters.length-1] = {distance:d,along,total};
+          previous = i;
+        } else if (d < best.distance || (d === best.distance && i < best.index)) best = {distance:d,along,index:i};
       }
     };
+    if (radius !== undefined) {
+      blocks.forEach((block,k)=>{ if (bounds[k]<=radius) scan(block); });
+      // A cut on a vertex must behave like a cut inside a segment. Check the
+      // adjoining segment before accepting a projection clamped to that vertex.
+      return encounters.filter(p=>p.along>=from && p.along<=to &&
+        !(p.along===from && start>1 && ds[start-1]===from && fraction(route[start-2],route[start-1])<1) &&
+        !(p.along===to && end<route.length-1 && ds[end]===to && fraction(route[end],route[end+1])>0));
+    }
     // The nearest box first gives a tight bound for the others.
     const nearest = bounds.indexOf(Math.min(...bounds));
     if (nearest >= 0) scan(blocks[nearest]);

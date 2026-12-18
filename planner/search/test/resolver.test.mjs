@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {database} from './database.mjs';
 import {resolve,findPlaces,resolvePoint} from '../resolver.mjs';
-import {lengths,at,alongRange} from '../web/geography.mjs';
+import {lengths,at,alongRange,hoursAt} from '../web/geography.mjs';
 import {openingHours} from '../hours.mjs';
 import {validateInput} from '../validation.mjs';
 const {db,conn}=database();
@@ -30,9 +30,12 @@ test('an empty viewport widens visibly, a selected point does not',()=>{
   assert.equal(explicit.results.length,0);assert.doesNotMatch(explicit.note,/widened/);
 });
 test('a route area with no match widens along the route to the nearest matches before and after it',()=>{
-  const section=findPlaces(db,{type:'places',what:['bakery'],where:{along:{ref:'km',from:{value:2.5,unit:'km'},to:{value:2.8,unit:'km'}}}},context);
+  const where={along:{ref:'km',from:{value:2.5,unit:'km'},to:{value:2.8,unit:'km'}}};
+  const strict=findPlaces(db,{type:'places',what:['bakery'],where},context);
+  assert.deepEqual(strict.results,[]);assert.doesNotMatch(strict.note,/widened/);
+  const section=findPlaces(db,{type:'places',what:['bakery']},{...context,pointing:where});
   assert.deepEqual(section.results.map(p=>p.source),['n1','n2']);assert.match(section.note,/widened to km 0\.0–6\.0/);
-  const end=findPlaces(db,{type:'places',what:['bakery'],where:{scope:'route',part:'end'},radius:{value:1,unit:'km'}},context);
+  const end=findPlaces(db,{type:'places',what:['bakery'],radius:{value:1,unit:'km'}},{...context,pointing:{scope:'route',part:'end'}});
   assert.deepEqual(end.results.map(p=>p.source),['n2','n1']);assert.match(end.area,/^Route km 1\.0–6\.0$/);
 
   const after=findPlaces(db,{type:'places',what:['bakery'],where:{after:{along:{ref:'km',at:{value:4.5,unit:'km'}}}}},context);
@@ -131,4 +134,50 @@ test('route pages cover the route while an endpoint request stays near its endpo
 
 test('an unresolved name does not imply the package lacks that place',()=>{
   assert.throws(()=>resolvePoint(db,{name:'Atlantis'},context),/Could not locate “Atlantis”/);
+});
+
+test('each riding day, night window and anchor uses its own pass on a simplified out-and-back',t=>{
+  const {db,conn}=database([
+    ['n70','Hotel View','hotel',.02,0,'Town',0],
+    ['n71','Turn','hotel',.1,0,'Town',0],
+    ['n72','Bridge','hotel',.08,0,'Town',0],
+    ['n73','Camp','campsite',.02,0,'Town',0],
+  ]);
+  t.after(()=>{db.close();conn.close();});
+  const plan={coordinates:[[0,0],[.1,0],[0,0]],km:[0,10,20],hours:[0,1,3],
+    days:[{number:1,from:0,to:10},{number:2,from:10,to:20}]};
+  const ctx={...context,plan,here:[.08,0]}, radius={value:.25,unit:'km'};
+  const km=value=>({value,unit:'km'});
+  const request={type:'places',what:['hotel'],radius};
+  const stops=(where,limit=20)=>findPlaces(db,{...request,where},{...ctx,limit}).results
+    .map(p=>[p.source,+p.position.along.toFixed(5),p.position.total]);
+  const first=['n70',2,20], turn=['n71',10,20], last=['n70',18,20], bridge=['n72',12,20];
+  assert.deepEqual(stops({day:1}),[first,['n72',8,20],turn]);
+  assert.deepEqual(stops({day:2}),[bridge,last]);
+  assert.deepEqual(stops({day:2},1),[bridge]);
+  assert.deepEqual(stops({day:2,before:{name:'Bridge'}}),[bridge]);
+  assert.deepEqual(stops({after:{along:{ref:'km',at:km(15)}}}),[last]);
+  assert.deepEqual(stops({day:2,near:[{name:'Bridge'},{name:'Hotel View'}]}),[bridge,last]);
+  assert.deepEqual(stops({day:2,along:{ref:'here',from:km(1)}}),[last]);
+  assert.deepEqual(stops({day:2,along:{ref:'start',from:{value:1,unit:'h'}}}),[last]);
+  assert.deepEqual(stops({along:{ref:'km',from:km(17),to:km(19)}}),[last]);
+  assert.deepEqual(stops({along:{ref:'km',from:km(13),to:km(14)}}),[]);
+  assert.equal(stops({scope:'route'}).length,3);
+  const gap=resolve(db,{type:'stretches',what:'gap:campsite',radius},ctx);
+  assert.deepEqual(gap.stretches.map(s=>[+s.from.toFixed(5),+s.to.toFixed(5)]).sort((a,b)=>a[0]-b[0]),[[0,2],[2,18],[18,20]]);
+  assert.deepEqual([hoursAt(first[1],ctx),hoursAt(last[1],ctx)],[.2,2.6]);
+});
+
+test('a later, farther pass survives a partial overlap and a strict empty day stays empty',t=>{
+  const {db,conn}=database([['n80','Spring','drinking_water',.05,0,'',0]]);
+  t.after(()=>{db.close();conn.close();});
+  const plan={coordinates:[[0,0],[.1,0],[.1,.001],[.02,.001],[.02,.1]],km:[0,10,11,19,30],
+    days:[{number:1,from:0,to:11},{number:2,from:11,to:19},{number:3,from:19,to:30}]};
+  const request={type:'places',what:['water'],radius:{value:.25,unit:'km'}};
+  const result=day=>findPlaces(db,{...request,where:{day}},{...context,plan});
+  assert.equal(result(1).results[0].position.along,5);
+  assert.equal(result(2).results[0].position.along,16);
+  assert.ok(result(2).results[0].position.distance>.1);
+  assert.deepEqual(result(3).results,[]);
+  assert.doesNotMatch(result(3).note,/widened/);
 });

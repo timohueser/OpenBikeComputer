@@ -54,8 +54,8 @@ describe('the planner search',()=>{
         // model after each answer.
         expect(sent(fetch).map(body => [body.q, body.request])).toEqual([
             ['drinking water in the middle of day 1', undefined],
-            ['drinking water in the middle of day 1', { type: 'places', what: ['drinking_water'], where: km(1.2, 2.8) }],
-            ['supermarket', undefined], ['supermarket', { type: 'places', what: ['supermarket'], where: km(1.2, 2.8) }],
+            ['drinking water in the middle of day 1', { type: 'places', what: ['drinking_water'], where: { day: 1, ...km(1.2, 2.8) } }],
+            ['supermarket', undefined], ['supermarket', { type: 'places', what: ['supermarket'], where: { day: 1, ...km(1.2, 2.8) } }],
         ]);
     });
 

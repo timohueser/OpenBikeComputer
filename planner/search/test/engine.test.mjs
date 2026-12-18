@@ -240,3 +240,39 @@ test('a short accented prefix still finds distant keyboard spellings',t=>{
   t.after(()=>{db.close();conn.close();});
   for(const q of ['Mü','Mu'])assert.ok(search(db,{q,view}).results.some(p=>p.source==='n100'),q);
 });
+
+test('corridor visits match a segment scan across block boundaries, crossings and hairpins',()=>{
+  const line=[[0,0],[.1,0],[.1,.001],[0,.001],[.05,-.05],[.05,.05],[0,0]];
+  const ds=lengths(line), project=routePositions(line,ds);
+  // A vertex within the circle connects its two segments into one encounter.
+  for(const point of [[.05,0],[.099,0],[0,0],[.08,.001],[.2,0]]) {
+    for(const radius of [.05,.25,1]) {
+      const expected=[];
+      for(let i=1;i<line.length;i++) {
+        const a=line[i-1],b=line[i], c=Math.cos(point[1]*Math.PI/180);
+        const dx=(b[0]-a[0])*c,dy=b[1]-a[1];
+        const f=Math.max(0,Math.min(1,((point[0]-a[0])*c*dx+(point[1]-a[1])*dy)/(dx*dx+dy*dy)));
+        const d=distance(point,a.map((x,j)=>x+(b[j]-x)*f));
+        if(d>radius) continue;
+        const hit={distance:d,along:ds[i-1]+f*(ds[i]-ds[i-1]),total:ds.at(-1)};
+        if(!expected.length || distance(point,a)>radius) expected.push(hit);
+        else if(d<expected.at(-1).distance)expected[expected.length-1]=hit;
+      }
+      assert.deepEqual(project(point,radius),expected);
+    }
+  }
+  const crossing=routePositions(line,ds,[ds[4],ds[5]])([.05,0]);
+  assert.ok(Math.abs(crossing.along-(ds[4]+ds[5])/2)<1e-8);
+  assert.equal(project([.05,0]).along,ds[1]/2);
+});
+
+test('a single visit near a shared endpoint stays on the same side of a cut after simplification',()=>{
+  for (const route of [[[0,0],[.1,0]],[[0,0],[.05,0],[.1,0]]]) {
+    const ds=route.map(p=>p[0]*100);
+    const before=routePositions(route,ds,[0,5]), after=routePositions(route,ds,[5,10]);
+    for(const x of [.049,.051]) {
+      assert.equal(before([x,0],.25).length,Number(x<.05));
+      assert.equal(after([x,0],.25).length,Number(x>.05));
+    }
+  }
+});

@@ -110,6 +110,7 @@ export function resolvePoint(db, point, context, focus = centre(context.view), l
     return pointResult(
       point.plan === 'start' ? line[0] : line.at(-1),
       `Route ${point.plan}`,
+      { along: point.plan === 'start' ? 0 : total },
     );
   if (point.day) {
     const [a, b] = dayRange(point.day, context),
@@ -132,7 +133,8 @@ function scope(db, request, context) {
   const w = request.where || context.pointing || { scope: 'view' },
     radius = request.radius?.value,
     ds = planKm(context);
-  let range = null,
+  let dayStart = null,
+    range = null,
     radial = null,
     line = null,
     focus = centre(context.view),
@@ -175,10 +177,12 @@ function scope(db, request, context) {
       w.day && w.day !== 'every'
         ? `Along Day ${dayNumber(w.day, context)}`
         : 'Along the route';
+    if (w.day && range[0] > 0) dayStart = range[0];
     if (w.along) {
       range = alongRange(w.along, range, context);
       area = `Route km ${range[0].toFixed(1)}–${range[1].toFixed(1)}`;
     }
+    const project = (w.before || w.after) && routePositions(line, ds, range);
     for (const key of ['before', 'after'])
       if (w[key]) {
         const p = resolvePoint(
@@ -187,7 +191,7 @@ function scope(db, request, context) {
           context,
           at(line, range[key === 'after' ? 0 : 1], ds),
         );
-        const position = routePositions(line, ds)(p.coordinate);
+        const position = p.along === undefined ? project(p.coordinate) : p;
         if (position.distance > 5)
           throw new Error(`“${p.label}” is more than 5 km from the route.`);
         range[key === 'after' ? 0 : 1] =
@@ -226,8 +230,8 @@ function scope(db, request, context) {
       area = `Within ${radial} km of ${points[0].label}`;
     } else {
       const route = lineOf(context),
-        position = routePositions(route, ds),
-        positions = points.map((p) => position(p.coordinate));
+        position = routePositions(route, ds, range),
+        positions = points.map((p) => p.along === undefined ? position(p.coordinate) : p);
       if (positions.some((p) => p.distance > 5))
         throw new Error('Both points must be within 5 km of the route.');
       const nearRange = positions.map((p) => p.along).sort((a, b) => a - b);
@@ -240,7 +244,7 @@ function scope(db, request, context) {
       area = `Between ${points[0].label} and ${points[1].label}`;
     }
   }
-  return { w, range, line, radial, focus, bounds, area, anchor, radius: radius ?? 1 };
+  return { w, range, dayStart, line, radial, focus, bounds, area, anchor, radius: radius ?? 1 };
 }
 
 function categoryRows(db, kinds, bounds, focus, limit = 2001) {
@@ -309,11 +313,10 @@ export function findPlaces(db, request, context, { all = false } = {}) {
     crossesView(context.plan.coordinates, context.view)
   );
   // A route position costs a search of the line, so only route scopes measure it.
-  const position =
-    (sc.range || alongRoute || all) && context.plan?.coordinates?.length > 1
-      ? routePositions(context.plan.coordinates, planKm(context))
-      : null;
+  const ds = planKm(context);
+  const position = (range) => routePositions(context.plan.coordinates, ds, range);
   const ahead = sc.w.along?.ref === 'here' && !sc.w.along.at && !sc.w.part;
+  const onRoute = (sc.range || alongRoute || all) && context.plan?.coordinates?.length > 1;
   const found = new Map();
   let truncated = false,
     unknown = 0;
@@ -330,18 +333,19 @@ export function findPlaces(db, request, context, { all = false } = {}) {
   }
   const filter = () => {
     unknown = 0;
+    const project = onRoute ? position(sc.range) : null;
     return [...found.values()].flatMap((p) => {
-      const km = distance([p.lon, p.lat], sc.focus),
-        pos = position?.([p.lon, p.lat]) ?? null;
-      if (
-        (ahead && pos.along <= sc.range[0]) ||
-        (sc.radial !== null && km > sc.radial) ||
-        (sc.line &&
-          (pos.distance > sc.radius ||
-            pos.along < sc.range[0] - 1e-7 ||
-            pos.along > sc.range[1] + 1e-7))
-      )
-        return [];
+      const point = [p.lon, p.lat], km = distance(point, sc.focus);
+      if (sc.radial !== null && km > sc.radial) return [];
+      let visits, pos;
+      if (sc.line) {
+        visits = project(point, sc.radius);
+        // As in the planner list, a shared endpoint belongs to the day ending there.
+        if (visits[0]?.along === sc.dayStart || (ahead && visits[0]?.along === sc.range[0])) visits.shift();
+        if (!visits.length) return [];
+        pos = ahead ? visits[0] : visits.reduce((a,b) => a.distance <= b.distance ? a : b);
+      } else pos = project?.(point) ?? null;
+      if (ahead && pos.along <= sc.range[0]) return [];
       if (cuisine && !servesCuisine(p, cuisine)) return [];
       const opening = request.open ? context.openingState(p, request.open, context) : null;
       if (opening === 'unknown') unknown++;
@@ -351,6 +355,7 @@ export function findPlaces(db, request, context, { all = false } = {}) {
           ...p,
           distance: km,
           position: pos,
+          ...(all && visits ? { visits } : {}),
           score: alongRoute ? -pos.along : -km,
           precision: 'place',
           opening,
@@ -384,14 +389,12 @@ export function findPlaces(db, request, context, { all = false } = {}) {
       }
     }
   }
-  // A route area with no match widens along the route until it holds a match before and after it.
-  // A request with a typed limit ("before X", "after X") keeps that limit.
-  if (!results.length && sc.range && !ahead && !sc.w.near && !sc.w.before && !sc.w.after && !all) {
+  // A pointed section may widen. A requested day, interval or anchor is a hard limit.
+  if (!results.length && sc.range && !request.where && !ahead && !sc.w.near && !sc.w.before && !sc.w.after && !all) {
     const route = lineOf(context),
-      ds = planKm(context),
       total = ds.at(-1),
       // A route point has no line: its area is a circle around it.
-      point = sc.line ? null : position(sc.focus).along,
+      point = sc.line ? null : position(sc.range)(sc.focus).along,
       [from, to] = sc.line ? sc.range : [point, point];
     for (const km of WIDEN_KM) {
       const range = [Math.max(0, from - km), Math.min(total, to + km)];
@@ -637,7 +640,8 @@ export function resolve(db, request, context) {
         {
           type: 'places',
           what: [request.what.slice(4)],
-          where: request.where || { scope: 'route' },
+          where: request.where || context.pointing || { scope: 'route' },
+          radius: request.radius,
         },
         context,
         { all: true },
@@ -649,7 +653,7 @@ export function resolve(db, request, context) {
       const positions = [
         range[0],
         ...found.all
-          .map((p) => p.position.along)
+          .flatMap((p) => (p.visits ?? [p.position]).map(pos => pos.along))
           .filter((k) => k >= range[0] && k <= range[1])
           .sort((a, b) => a - b),
         range[1],
@@ -657,7 +661,7 @@ export function resolve(db, request, context) {
       const gaps = positions
         .slice(1)
         .map((to, i) => ({ from: positions[i], to }))
-        .filter((s) => s.to - s.from >= (request.min?.value || 0));
+        .filter((s) => s.to > s.from && s.to - s.from >= (request.min?.value || 0));
       return {
         type: 'stretches',
         stretches: longest(gaps, `No mapped ${label(request.what.slice(4))}`),

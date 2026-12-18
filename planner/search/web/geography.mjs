@@ -81,7 +81,7 @@ export function alongRange(along, range, context) {
     along.ref === 'km' ? 0 : along.ref === 'end' ? range[1] : range[0];
   if (along.ref === 'here') {
     if (!context.here) throw Object.assign(new Error('Set your location to use “from here”.'), { code: 'location' });
-    const pos = routePositions(line, ds)(context.here);
+    const pos = routePositions(line, ds, range)(context.here);
     if (pos.distance > 1)
       throw new Error('Your location is more than 1 km from the route.');
     origin = pos.along;
@@ -94,6 +94,7 @@ export function alongRange(along, range, context) {
   if (along.at) {
     const p = mark(along.at);
     if (p < 0 || p > total) throw new Error('That mark is beyond the route.');
+    if (p < range[0] || p > range[1]) throw new Error('That mark is outside this route section.');
     return [p, p];
   }
   const a = along.from ? mark(along.from) : origin,

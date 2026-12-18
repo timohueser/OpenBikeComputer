@@ -19,7 +19,10 @@ export interface Slots { find?: Find; act?: Act; where?: Where; radius?: Quantit
 export function requestOf({ find, where: area, radius, open }: Slots, plan?: Plan): QueryRequest | undefined {
     if (!find) return undefined;
     if ('name' in find) return { type: 'place', name: find.name, ...area?.near ? { near: area.near[0] } : {} };
-    const stretch = plan && stretchOf(area, plan), where = stretch ? stretchWhere(stretch) : area;
+    // Retain the day so rounding a profile stretch cannot cross midnight or count the shared endpoint twice.
+    const stretch = plan && stretchOf(area, plan);
+    const where = stretch && area?.day !== undefined ? area.part ? { day: area.day, ...stretchWhere(stretch) } : area
+        : stretch ? stretchWhere(stretch) : area;
     if ('fact' in find) return { type: 'stretches', what: find.fact, ...where ? { where } : {}, ...find.min ? { min: find.min } : {} };
     return { type: 'places', what: [find.kind], ...find.cuisine ? { cuisine: find.cuisine } : {}, ...where ? { where } : {}, ...radius ? { radius } : {}, ...open ? { open } : {} };
 }

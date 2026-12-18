@@ -56,7 +56,8 @@ describe('the slots of the planner search', () => {
         expect([NEAREST, { scope: 'view' }, { near: [{ name: 'Freiburg' }] }].map(where => stretchOf(where, plan))).toEqual([undefined, undefined, undefined]);
         // With no route, the request keeps the area as the slot holds it.
         const slots = { find: { kind: 'water' }, where: { day: 1, part: 'start' } };
-        expect(requestOf(slots, plan)?.where).toEqual({ along: { ref: 'km', from: { value: 0, unit: 'km' }, to: { value: 10, unit: 'km' } } });
+        expect(requestOf(slots, plan)?.where).toEqual({ day: 1, along: { ref: 'km', from: { value: 0, unit: 'km' }, to: { value: 10, unit: 'km' } } });
+        expect(requestOf({ ...slots, where: { day: 2 } }, plan)?.where).toEqual({ day: 2 });
         expect(requestOf(slots, { km: [], days: [] })?.where).toEqual({ day: 1, part: 'start' });
         expect(slotWords({ where: NEAREST }).where).toEqual(['Ahead of me']);
     });

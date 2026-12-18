@@ -228,6 +228,12 @@ routing service. Search does not call routing.
 - Supply riding time only when every leg is routed. Stretch queries need routed segments. Without
   cumulative distances, search measures the line. Split and join require unpinned nights; they
   preserve the line.
+- `request.where` fixes the requested route section. An empty section from
+  `context.pointing` can widen with a notice. A place at a shared day boundary belongs to
+  the day ending there. Project a reference onto the selected section and take the first
+  closest pass at a crossing unless the reference already supplies a route kilometre.
+  A list keeps one result per source. A gap uses one closest point per continuous visit
+  within the corridor, including a new visit after the route leaves it and returns.
 - Opening filters use mapped `opening_hours`, each place's country holidays and the region time
   zone. Unknown hours are excluded and counted. Trip-day filters need a start date. Weekday filters
   need no date; date-dependent rules remain unknown. No filter predicts arrival time.
