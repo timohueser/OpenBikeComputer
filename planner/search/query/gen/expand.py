@@ -40,19 +40,34 @@ def select(rows, tokenizer, seen, patterns, entities):
         yield row
 
 
+def generate(generator, intent, count, eligible):
+    draws = (generator.one(intent) for _ in range(count * 40))
+    rows = eligible(row for row in draws if row is not None)
+    batch = list(islice(rows, count))
+    if len(batch) != count:
+        raise ValueError(f'Only {len(batch)} of {count} eligible {intent} queries')
+    return batch
+
+
 def match_archive(generator, original, retained, multiple, eligible):
     target = Counter(r['intent'] for r in original)
     kept = Counter(r['intent'] for r in retained)
     sample = retained.copy()
     for intent, n in target.items():
         count = n * multiple - kept[intent]
-        draws = (generator.one(intent) for _ in range(count * 40))
-        rows = eligible(row for row in draws if row is not None)
-        batch = list(islice(rows, count))
-        if len(batch) != count:
-            raise ValueError(f'Only {len(batch)} of {count} eligible {intent} queries')
-        sample.extend(batch)
+        sample.extend(generate(generator, intent, count, eligible))
     return sample
+
+
+def focused(generator, eligible):
+    templates = generator.L.templates.copy()
+    for intent, marker, count in [
+        ('places', '{SCOPE:edge}', 600), ('places', '{RADIUS:distance}', 500),
+        ('places', '{ALONG:here}', 250), ('places', '{WHAT:single} (', 350),
+        ('place', '{NAME:business}', 350),
+    ]:
+        generator.L.templates[intent] = [t for t in templates[intent] if marker in t[0]]
+        yield from generate(generator, intent, count, eligible)
 
 
 VERBS = {'en': ('add', 'insert', 'include'), 'de': ('einplanen', 'einfügen', 'hinzufügen'),
@@ -111,6 +126,7 @@ def main():
     mode.add_argument('--per-language', type=int, help='Select from shuffled raw/{en,de,fr,it}.jsonl')
     mode.add_argument('--archive-multiple', type=int, help='Generate to a multiple of each supported release count')
     mode.add_argument('--contrast-from', type=Path, help='Replay prior training rows and add lookup/edit pairs')
+    mode.add_argument('--focus-from', type=Path, nargs='+', help='Replay training sets and add spatial and business lookups')
     parser.add_argument('--exclude', type=Path, help='Additional evaluation rows in JSONL format')
     parser.add_argument('--seed', type=int, default=7)
     args = parser.parse_args()
@@ -129,12 +145,15 @@ def main():
 
     if args.per_language is None and os.environ.get('PYTHONHASHSEED') != '0':
         parser.error('Use PYTHONHASHSEED=0 for reproducible generation')
-    if args.contrast_from:
+    replay_dirs = [args.contrast_from] if args.contrast_from else args.focus_from
+    if replay_dirs:
         replay_seen = seen.copy()
         prior = {}
         for lang in LANGS:
-            with (args.contrast_from / f'{lang}.jsonl').open() as source:
-                prior[lang] = list(map(json.loads, source))
+            prior[lang] = []
+            for directory in replay_dirs:
+                with (directory / f'{lang}.jsonl').open() as source:
+                    prior[lang].extend(map(json.loads, source))
             seen.update(norm(row['text']) for row in prior[lang])
     if args.archive_multiple is not None:
         if args.archive_multiple < 1:
@@ -145,14 +164,15 @@ def main():
     seen.update(norm(row['text']) for row in parts['train'])
     for lang in LANGS:
         filename = f'{lang}.jsonl'
-        if args.contrast_from:
+        if replay_dirs:
             rng = Random(f'{args.seed}:{lang}')
             rng.shuffle(prior[lang])
             rows = select(prior[lang], tokenizer, replay_seen, patterns, entities)
             sample = list(islice(rows, 4000))
             if len(sample) != 4000:
                 parser.error(f'{lang} needs 4000 eligible prior rows')
-            sample.extend(contrasts(Generator(lang, args.seed, True), rng, eligible))
+            generator = Generator(lang, args.seed, True)
+            sample.extend(focused(generator, eligible) if args.focus_from else contrasts(generator, rng, eligible))
         elif args.archive_multiple:
             local = [r for r in original if r['lang'] == lang]
             replay = [r for r in retained if r['lang'] == lang]

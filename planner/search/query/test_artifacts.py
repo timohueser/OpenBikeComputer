@@ -180,3 +180,25 @@ def test_refusal_excludes_parser_crashes_and_silent_edits():
     edit = {'type': 'reverse'}
     result = score({**row, 'parsed': edit}, dict(invoked=True, request=edit, submitted={'changes': [{'op': 'reverse'}]}))
     assert result['acceptedUnsupported'] and result['silentEdit'] and result['wrongEdit']
+
+
+def test_blind_comparison_pairs_whole_tasks_and_separates_controls(tmp_path):
+    from blind import paired, prompts
+    from development import LANGS
+
+    tasks = [dict(group='a', family='business', request=dict(type='place', name='A'), point=[8, 47]),
+             dict(group='b', family='unsupported', request=dict(type='none'), point=None)]
+    (tmp_path / 'tasks.jsonl').write_text(''.join(json.dumps(t) + '\n' for t in tasks))
+    for lang in LANGS:
+        (tmp_path / f'{lang}.tsv').write_text('a\tA\tShow A\nb\tBuy tickets\n')
+    pin = [dict(row, passed=True) for row in prompts(tmp_path)]
+    current = [dict(row, passed=row['id'] not in ('en-a-1', 'de-b-0')) for row in reversed(pin)]
+    reports = {r['group']: r for r in paired(pin, current)}
+    assert reports['supported']['n'] == 4 and reports['supported']['losses'] == 1
+    assert reports['en/supported']['candidate'] == 0 and reports['de/supported']['candidate'] == 1
+    assert reports['unsupported']['losses'] == 1
+    with pytest.raises(ValueError, match='Different samples'):
+        list(paired(pin, current[:-1]))
+    (tmp_path / 'en.tsv').write_text('a\tA\ta\n')
+    with pytest.raises(ValueError, match='duplicate'):
+        list(prompts(tmp_path))

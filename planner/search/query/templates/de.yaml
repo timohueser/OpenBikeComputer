@@ -300,6 +300,7 @@ banks:
 
   NAME:
     default: ["{name}", "{name}", "{name:poi}"]
+    business: ["{name:biz}"]
     one: ["{name:one}"]
     biz_town: ["{name:biz} {name:town}"]
 
@@ -411,7 +412,13 @@ banks:
       - ["den <{n:ordn}> und <{n1:ordn} Tag>", {day: $n}]
 
   SCOPE:
+    rider:
+      - ["von <(hier|mir)>", here]
     edge:
+      - ["in der Nähe vom <Startpunkt>", {scope: route, part: start}]
+      - ["am <Ziel der Tour>", {scope: route, part: end}]
+      - ["im <ersten Stück>", {scope: route, part: start, section: true}]
+      - ["im <letzten Abschnitt der Tour>", {scope: route, part: end, section: true}]
       - ["nahe am <Start der Tour>", {scope: route, part: start}]
       - ["am <Ende der Route>", {scope: route, part: end}]
       - ["(nahe|beim) <(Startpunkt|Ausgangspunkt)>", {scope: route, part: start}]
@@ -494,6 +501,9 @@ banks:
       - ["<in {hh} Stunden>", {ref: here, at: {value: $hh, unit: h}}]
 
   RADIUS:
+    distance:
+      - ["<(maximal|höchstens|unter) {x} km>", {value: $x, unit: km}]
+      - ["<(maximal|höchstens|unter) {m} m>", {value: $m/1000, unit: km}]
     pre:
       - ["<(max.|maximal|höchstens) {r} km>", {value: $r, unit: km}]
       - ["<(max.|maximal|höchstens) {m} m>", {value: $m/1000, unit: km}]
@@ -766,6 +776,9 @@ points:
 
 templates:
   places:
+    - "{WHAT} {RADIUS:distance} {SCOPE:rider}"
+    - "{RADIUS:distance} {SCOPE:rider}, {WHAT:single}"
+    - "(finde|zeig mir|ich suche|wir suchen) {WHAT:single} (|bitte|danke)"
     - "{WHAT:single} {SCOPE:edge}"
     - "{WHAT:single} {DAY:dated}"
     - "{WHAT:single} {ALONG:mark}"
@@ -947,6 +960,8 @@ templates:
     - "(Radreise|Tour) {FROM:von} {TO:nach} mit {PER_DAY}"
 
   place:
+    - "{NAME:business}"
+    - "(finde|zeig mir|ich suche|wir suchen) {NAME:business} (|bitte|danke)"
     - "(ich such grad|zeig mir doch mal|findest du) {NAME}(?|)"
     - "wo (finde ich|ist eigentlich) {NAME} genau?"
     - "(ich such grad|zeig mir doch mal|findest du) {NAME:biz_town}(?|)"

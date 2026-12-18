@@ -113,11 +113,22 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate", type=Path, help="Local int8 export to replay in place of the pin")
-    candidate = parser.parse_args().candidate
+    parser.add_argument("--blind", type=Path, help="Frozen external tasks for the Swiss index")
+    args = parser.parse_args()
+    candidate = args.candidate
     model = Parser(candidate or HERE.parent / "data/model")
     if candidate is None and model.identity != MODEL:
         raise ValueError("Expected the pinned query-parser-v2 int8 export")
-    rows = list(cases())
+    runner = ["node", HERE.parent / "test/interpretation.mjs"]
+    if args.blind:
+        from blind import prompts
+        rows = list(prompts(args.blind))
+        runner.append("--swiss")
+        sample = "external Swiss tasks"
+    else:
+        rows = list(cases())
+        sample = "synthetic unreviewed development"
+    sample_hash = sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
     for row in rows:
         validate(row["request"])
         text = row["text"]
@@ -128,9 +139,8 @@ def main():
                 row["parsed"] = model.parse(text, trace=row["prediction"])["request"]
             except Exception as error:
                 row["parserError"] = repr(error)
-    runner = HERE.parent / "test/interpretation.mjs"
-    lines = subprocess.check_output(["node", runner], input=json.dumps(rows), text=True).splitlines()
-    print(json.dumps({**json.loads(lines[0]), "model": model.identity, "sample": "synthetic unreviewed development",
+    lines = subprocess.check_output(runner, input=json.dumps(rows), text=True).splitlines()
+    print(json.dumps({**json.loads(lines[0]), "model": model.identity, "sample": sample, "sampleHash": sample_hash,
                       "schema": sha256((HERE / "contract.json").read_bytes()).hexdigest()}))
     for row, line in zip(rows, lines[1:], strict=True):
         result = json.loads(line)

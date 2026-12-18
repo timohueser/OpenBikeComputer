@@ -488,11 +488,20 @@ def _place_labels(text: str, labels: list[str]) -> list[str]:
     ws = words.split(text)
     for i, (word, start, _) in enumerate(ws[1:], 1):
         prev = labels[i - 1]
-        if labels[i] == "O" and prev.endswith("-DAY"):
+        if prev == "O" and labels[i].endswith("-SCOPE") and T["stretch_filler"].whole([fold(word)]) == ("section", 0):
+            # An elided article and ordinal can be one word ("nell'ultimo").
+            qualifier = T["qualifier"].whole(Span(ws[i - 1][0]).t[-1:])
+            if qualifier in (("first", 0), ("last", 0)):
+                labels[i - 1:i + 1] = ["B-SCOPE", "I-SCOPE"]
+        elif labels[i] == "O" and prev.endswith("-DAY"):
             edge = T["plan"].whole([fold(word)])
             if edge and edge[1] <= 1:
                 labels[i] = "I-DAY"
         elif prev.endswith("-RADIUS") and (labels[i] == "O" or labels[i].endswith("-ALONG")):
+            if _DIGITS.fullmatch(ws[i - 1][0]) and T["unit"].whole([fold(word)]) in (
+                    ("km", 0), ("mi", 0), ("m", 0)):
+                labels[i] = "I-RADIUS"
+                continue
             sp = Span(text[start:])
             match = T["qualifier"].match_at(sp.t, 0)
             if match and _from_rider(sp.t[:match[0]]):
@@ -584,7 +593,7 @@ class _Req:
             if not part:
                 continue
             cues = {v for _, _, _, v in Span(self.text).scan("direction", "prep", strict=True)}
-            at = slot == "TO" and T["qualifier"].whole(Span(self.text.partition(text)[0]).t[-1:]) == ("at", 0)
+            at = slot in ("TO", "NEAR") and T["qualifier"].whole(Span(self.text.partition(text)[0]).t[-1:]) == ("at", 0)
             if slot not in ("SCOPE", "DAY") and not at and "towards" not in cues:
                 continue
             day_text = " ".join(t for t, used in zip(sp.t, sp.used) if not used) if section else text
@@ -601,7 +610,7 @@ class _Req:
                 self.ignore(i, [text])
                 return w
             w["part"] = part
-            if section or "towards" in cues or (part == "start" and "near" not in cues and not radius):
+            if section or "towards" in cues or (part == "start" and "day" not in w and "near" not in cues and not radius):
                 w["section"] = True
             return w
         return self.where()
@@ -662,6 +671,11 @@ def _negated(text: str, labels: list[str]) -> bool:
 
 
 def _add_cue(text: str, labels: list[str], req: dict) -> bool:
+    # A trailing courtesy word can turn a category into a spurious business name.
+    name = Span(req["point"].get("name", "")).t
+    if name and name[-1] in {"please", "pls", "thanks", "bitte", "danke", "svp", "merci", "grazie"}:
+        if T["kind_exact"].whole(name[:-1]):
+            return False
     # A target alone is also a lookup. A word inside its name cannot authorize a visit.
     sp = Span(text)
     sp.used = [labels[i] != "O" and not labels[i].endswith("-KIND") for i in sp.wi]

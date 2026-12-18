@@ -63,6 +63,34 @@ family and their intersection.
   is applied. Task counts require all variants to pass, with illustrative Wilson 95% intervals.
   Synthetic stress cases cannot estimate rider accuracy.
 
+## Blind Swiss comparison
+
+Keep the sample outside Git and CI. Give independent writers only the rider goals. Have
+a separate reviewer check each language before anyone sees predictions. Freeze the decoder,
+exports and score definition on development data. Never use the blind files with the generator.
+
+The sample directory holds `tasks.jsonl` with a unique string `group`, `family`, canonical
+`request` and mapped `point` (longitude, latitude) per task. The four language files
+(`en.tsv`, `de.tsv`, `fr.tsv`, `it.tsv`) have one row per group without a header. Put the
+group first, then one or more tab-separated queries. Use `edit` for split proposals and
+`unsupported` for refusals. Both count separately from supported lookups.
+
+The Swiss runner verifies both database hashes. Its synthetic three-day line passes
+through each mapped point inside the requested interval. Eligible sources come from
+the map records, independently of the submitted search. Check the structured controls
+before scoring. Each task requires every variant to pass. The paired report gives gains,
+losses and Wilson intervals by language and family. Repeated wording and shared scenarios
+limit what those intervals say about riders.
+
+```sh
+export OBC_SEARCH_DATA=/absolute/path/to/RELEASE/search
+../.venv/bin/python blind.py --audit work/blind --prior work/{expanded,mixed,contrasts,focused}/train/*.jsonl work/focused/{exclude,probes,swiss}.jsonl
+# Resolve any reported text, pattern or entity overlaps before running either model.
+../.venv/bin/python interpretation.py --blind work/blind > work/pin.jsonl
+../.venv/bin/python interpretation.py --blind work/blind --candidate speed/work/onnx/focused-u8 > work/candidate.jsonl
+../.venv/bin/python blind.py --compare work/pin.jsonl work/candidate.jsonl
+```
+
 ## Training
 
 Training needs a separate environment with PyTorch:
@@ -122,6 +150,16 @@ to reserve additional development queries in JSONL format (`lang`, `text`, `requ
 PYTHONHASHSEED=0 speed/.venv/bin/python gen/expand.py work/contrasts --base work/mixed-checkpoint --contrast-from work/mixed/train --seed 31
 speed/.venv/bin/python train.py --base work/mixed-checkpoint --train work/contrasts/train/{en,de,fr,it}.jsonl --out work/contrast-checkpoint --epochs 1 --batch 32 --lr 6e-6 --head-lr 3e-5 --seed 23
 (cd speed && .venv/bin/python export_onnx.py --checkpoint ../work/contrast-checkpoint --out work/onnx/contrast-u8 --unsigned-weights)
+```
+
+To focus on route points, sections, distances and named businesses, replay both preceding
+sets and continue from the paired checkpoint. Reserve additional development probes in
+`work/focused/exclude.jsonl` if available, passing that file with `--exclude`.
+
+```sh
+PYTHONHASHSEED=0 speed/.venv/bin/python gen/expand.py work/focused --base work/contrast-checkpoint --focus-from work/mixed/train work/contrasts/train --seed 41
+speed/.venv/bin/python train.py --base work/contrast-checkpoint --train work/focused/train/{en,de,fr,it}.jsonl --out work/focused-checkpoint --epochs 1 --batch 32 --lr 5e-6 --head-lr 2.5e-5 --seed 23
+(cd speed && .venv/bin/python export_onnx.py --checkpoint ../work/focused-checkpoint --out work/onnx/focused-u8 --unsigned-weights)
 ```
 
 For NVIDIA training, check `torch.cuda.is_available()` in the training environment and

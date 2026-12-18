@@ -237,7 +237,7 @@ scope:
   route:
     en: [route, the route, my route, along route, on route, along the way, along my way, on my way, my way, plan, the plan, my plan, trip, the trip, my trip, tour, track, gpx, the way, along the route, on the route, on my route, along my route, the whole route, whole route, the line, course]
     de: [Route, die Route, meine Route, der Route, meiner Route, Strecke, die Strecke, der Strecke, Tour, meine Tour, der Tour, Weg, entlang der Route, auf der Route, auf meiner Route, auf der Strecke, entlang der Strecke, Plan, Track, unterwegs]
-    fr: [itinéraire, sur le chemin, sur mon chemin, en chemin, mon itinéraire, l'itinéraire, parcours, mon parcours, le parcours, trajet, le trajet, trace, la trace, le long du parcours, sur le parcours, sur l'itinéraire, sur la route, en route, tracé, le tracé]
+    fr: [itinéraire, sur le chemin, sur mon chemin, en chemin, mon itinéraire, l'itinéraire, parcours, mon parcours, le parcours, du parcours, du trajet, de l'itinéraire, trajet, le trajet, trace, la trace, le long du parcours, sur le parcours, sur l'itinéraire, sur la route, en route, tracé, le tracé]
     it: [percorso, strada facendo, sulla strada, lungo il giro, il percorso, mio percorso, itinerario, l'itinerario, tragitto, traccia, la traccia, lungo il percorso, sul percorso, sull'itinerario, lungo la strada, per strada, giro, il giro]
   view:
     en: [map view, the map view, map, the map, on the map, view, the view, this area, visible area, on screen, the screen, screen, my screen, what I see, this section of the map, current view]

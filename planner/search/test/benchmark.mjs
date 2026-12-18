@@ -1,12 +1,9 @@
 import {execFileSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
-import {createReadStream} from 'node:fs';
-import {join, resolve} from 'node:path';
+import {resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {parseArgs} from 'node:util';
-import {openRegion} from '../installation.mjs';
 import {parserProcess} from '../parser.mjs';
-import {fixture, settlements, snapshot, swissCases} from './relevance-cases.mjs';
+import {fixture, settlements, snapshot, regional} from './relevance-cases.mjs';
 import {measure, now, summarize} from './relevance.mjs';
 
 const {values:{swiss,sweep}} = parseArgs({options:{swiss:{type:'boolean'},sweep:{type:'boolean'}}});
@@ -14,19 +11,6 @@ if (sweep && !swiss) throw new Error('Use --swiss for the regional sweep.');
 const print = data => console.log(JSON.stringify(data));
 const git = (...args) => execFileSync('git',args,{encoding:'utf8'}).trim();
 const code = git('rev-parse','HEAD') + (git('status','--porcelain','.') ? '+dirty' : '');
-
-async function regional() {
-  const data = process.env.OBC_SEARCH_DATA;
-  if (!data) throw new Error('Set OBC_SEARCH_DATA to the installed Swiss release search directory.');
-  for (const component of ['pois','addresses']) {
-    const file = join(data,component,snapshot.region+'.sqlite');
-    const hash = createHash('sha256');
-    for await (const chunk of createReadStream(file)) hash.update(chunk);
-    if (hash.digest('hex') !== snapshot[component]) throw new Error(`${file} differs from ${snapshot.release}`);
-  }
-  const {db} = openRegion(data,snapshot.region);
-  return {db, cases:swissCases(db)};
-}
 
 const {db,cases} = swiss ? await regional() : fixture();
 const parser = swiss

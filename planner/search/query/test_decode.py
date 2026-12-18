@@ -81,6 +81,9 @@ CASES = [
     ("add_point", "[bus stop|POINT] near the finish", {"type": "none"}),
     ("add_point", "[bus|POINT] [stop|KIND] near the finish", {"type": "none"}),
     ("add_point", "aadd [a bakery|POINT]", {"type": "none"}),
+    ("add_point", "add [a hotel please|POINT]", {"type": "none"}),
+    ("add_point", "ajoute [une pharmacie svp|POINT]", {"type": "none"}),
+    ("add_point", "add [Hotel Linden|POINT] please", {"type": "add_point", "point": {"name": "Hotel Linden"}}),
     ("add_point", "[water|POINT] [5 km|EVERY]", {"type": "none"}),
     ("add_point", "ajoute [un resto|POINT]", {"type": "add_point", "point": {"kind": "restaurant"}}),
     ("add_point", "[ein Hotel|POINT] einplanen", {"type": "add_point", "point": {"kind": "hotel"}}),
@@ -513,6 +516,7 @@ def test_first_section(phrase):
     "[restaurant|WHAT] [à la fin|SCOPE]",
     "[restaurant|WHAT] [alla fine|SCOPE]",
     "[restaurant|WHAT] [am Tourziel|SCOPE]",
+    "[restaurant|WHAT] à [la fin|NEAR]",
     "[restaurant|WHAT] à [l'arrivée|TO]",
 ])
 def test_finish(phrase):
@@ -528,7 +532,9 @@ def test_finish(phrase):
     "[water|WHAT] on the [final section|DAY]",
     "[water|WHAT] im [letzten Teil|SCOPE]",
     "[water|WHAT] sur la [dernière portion|DAY]",
+    "[water|WHAT] sur le [dernier tronçon du parcours|SCOPE]",
     "[water|WHAT] [nell’ultima sezione|SCOPE]",
+    "[water|WHAT] nell’ultima [parte|SCOPE]",
 ])
 def test_last_section(phrase):
     test_decode("places", phrase, {
@@ -537,6 +543,10 @@ def test_last_section(phrase):
 
 
 def test_endpoint_constraints():
+    test_decode("places", "[day 4 start|DAY] [water|WHAT]", {
+        "type": "places", "what": ["water"], "where": {"day": 4, "part": "start"}})
+    test_decode("places", "[water|WHAT] at [West End|NEAR]", {
+        "type": "places", "what": ["water"], "where": {"near": [{"name": "West End"}]}})
     test_decode("places", "[water|WHAT] on the [last part of day 3|DAY]", {
         "type": "places", "what": ["water"], "where": {"day": 3, "part": "end", "section": True}})
     test_decode("places", "[water|WHAT] as [day three|DAY] ends", {
@@ -561,6 +571,8 @@ def test_endpoint_constraints():
     "[water|WHAT] [500 m|RADIUS] von [mir|SCOPE]",
     "[à 500 m|RADIUS] de moi, [water|WHAT]",
     "[water|WHAT] [500 m|RADIUS] [da qui|ALONG]",
+    "[water|WHAT] [bis 0,5|RADIUS] [km von mir|ALONG]",
+    "[water|WHAT] [within 500|RADIUS] m [from here|SCOPE]",
 ])
 def test_radius_from_rider(phrase):
     test_decode("places", phrase, {
