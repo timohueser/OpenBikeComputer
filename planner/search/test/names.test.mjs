@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {openRegion} from '../installation.mjs';
 import {openCells} from '../cells.mjs';
 import {search,norm} from '../web/engine.mjs';
+import {suggest} from '../suggest.mjs';
 import {exact} from '../web/text.mjs';
 import {retrieval} from '../web/retrieval.mjs';
 import {answerQuery} from '../query.mjs';
@@ -54,6 +55,11 @@ for component in ('pois','addresses'):
     const check=(q,source,name,kind)=>{
       const result=search(db,{q,view}).results[0];
       assert.deepEqual([result?.source,result?.name,result?.kind],[source,name,kind],q);
+      if(db===whole) {
+        const first=suggest(db,{suggest:q,view}).results[0];
+        assert.deepEqual([first?.source,first?.precision,first?.lon,first?.lat],
+          [source,result.precision,result.lon,result.lat],q);
+      }
       return result;
     };
     for(const [i,[name,folded,queries]] of names.entries()) {

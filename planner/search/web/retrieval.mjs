@@ -176,7 +176,7 @@ export function retrieval(db,view) {
   };
 }
 
-export function corrections(db,q) {
+export function corrections(db,q,limit=8) {
   const parts = spans(q).filter(p=>editBudget(p.length) && p.length<=MAX_TERM+editBudget(p.length));
   if (!parts.length) return [];
   const key = compact(q);
@@ -222,5 +222,5 @@ export function corrections(db,q) {
     if (seen.has(c.text)) return false;
     seen.add(c.text);
     return true;
-  }).slice(0,8);
+  }).slice(0,limit);
 }

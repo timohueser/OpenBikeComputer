@@ -198,6 +198,39 @@ Both “in” and “near” use a radius because the index has no municipal bou
 With a route, “next” uses the planner's 20 km ahead of the rider and keeps travel order.
 Without one it searches around the rider. See the [runtime examples](test/query.test.mjs).
 
+### Online destination suggestions
+
+POST `{"suggest":"Alpnach D","view":[8.15,46.7,8.23,46.76]}` to the release's usual
+`search/query` URL. Deploy services first. An older service rejects the missing `q` with
+400. Only the two fields above are valid. Send the full destination span (up to 240 UTF-16
+units) and round map bounds outwards to hundredths of a degree. Send no trip or position.
+Wait for two letters or numbers after NFC, or one Han, kana or Hangul character.
+Shorter input returns no rows. Invalid input gets 400.
+
+The [examples](test/suggest.test.mjs) show `results` and `attribution`. Select the row
+itself using `lon`, `lat` and `precision`. Keep `source` and precision with the release.
+A synthetic street and an exact house need no follow-up source lookup. Only places and
+streets carry extents. Discard stale replies on edit or release change. On 429, 503 or
+offline, skip the suggestion and keep Enter available. Respect Retry-After before another
+lookup. Never retry a stale request.
+
+Both searches keep the best whole name and show the leading settlement before repeated
+namesakes when it matches the prefix. Suggestions take six results. They use 64 light
+records per shortlist except for possible addresses, which need the full street selection.
+Mapped prefixes skip correction. Otherwise at most two spellings are retried.
+Only the online server handles suggestions. It uses no parser, calendar or plan.
+
+To replay four typing bursts against a local follower, start it with optional tracing
+and run the client in another shell. The trace logs request number, elapsed milliseconds
+since dispatch and outstanding work. Only a traced follower adds the 450 ms delay.
+
+```sh
+NODE_OPTIONS="--import=$PWD/planner/search/test/suggest-trace.mjs" obc data serve local
+obc exec node planner/search/test/suggest-burst.mjs 8710
+obc exec node planner/search/test/suggest-burst.mjs 8710 --slow
+obc exec node planner/search/test/suggest-burst.mjs 8710 --slow --overload
+```
+
 ## Reference
 
 | Setting | Default |

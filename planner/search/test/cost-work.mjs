@@ -26,6 +26,7 @@ export function observe(files) {
       : sql.includes(' AS _score') ? 'score'
       : sql.includes('.spatial') ? 'local'
       : sql.includes('category_lookup') ? 'geographic'
+      : sql.includes('p.landmark_id') ? 'brief'
       : sql.includes('p.aliases') ? 'localNames'
       : sql.includes('.addresses') ? 'house'
       : sql.includes('p.*') ? 'hydrate'

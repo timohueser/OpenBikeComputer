@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {openRegion} from '../installation.mjs';
+import {suggest} from '../suggest.mjs';
 import {search} from '../web/engine.mjs';
 import {localQuery,localities} from '../local-query.mjs';
 import {database} from './database.mjs';
@@ -88,6 +89,11 @@ test('a dense view narrows before scoring and keeps the nearest page', t=>{
   assert.ok(work.local.queries>1);
   assert.ok(work.score.scored<=1536);
   assert.equal(work.hydrate.rows,400);
+  const typing=probe.reset();
+  const suggestions=suggest(probe.db,{suggest:'St',view});
+  assert.deepEqual(suggestions.results.map(p=>p.source),result.results.slice(0,6).map(p=>p.source));
+  assert.equal(typing.brief.rows,64);
+  assert.ok(!typing.hydrate && !typing.trigram);
 });
 
 test('a distant locality stays known and the selected streets share one house probe', t=>{

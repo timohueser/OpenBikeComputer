@@ -5,6 +5,7 @@ import {cuisineOf,interpret} from './phrases.mjs';
 export {norm} from './text.mjs';
 
 export const DEFAULT_VIEW = [7.77, 47.965, 7.96, 48.06];
+const SETTLEMENTS = ['city','town','village','hamlet'];
 const STATION_PARTS = ['stop','stop_position','platform'];
 
 // Owner policy: geographic prominence may break close matches; business prominence is zero.
@@ -123,7 +124,7 @@ function score(p,q,focus,fuzzy=false,preferred) {
   // A whole settlement name (including a translation) outweighs the full proximity
   // range. A nearby mountain or pass can still win an ambiguous destination.
   const destination=STATION_PARTS.includes(p.kind) || p.kind==='information' ? -12 :
-    match===100 && ['city','town','village','hamlet'].includes(p.kind) ? 12 :
+    match===100 && SETTLEMENTS.includes(p.kind) ? 12 :
     match===100 && ['summit','pass'].includes(p.kind) ? 8 : 0;
   if (fuzzy) match-=8*fuzzy;
   const km=distance([p.lon,p.lat],focus);
@@ -132,19 +133,20 @@ function score(p,q,focus,fuzzy=false,preferred) {
     why:{match,proximity,importance,destination,correction:fuzzy,evidence}, precision:p.kind==='street'?'street':'place'};
 }
 
-function named(db,q,view) {
+function named(db,q,view,suggest) {
   const candidates = retrieval(db,view);
   const numbers = readings(q);
   const [x,y]=centre(view), scale=Math.cos(y*Math.PI/180);
   let preferred;
   function lookup(text,correction) {
-    const limit=correction?64:400;
+    // House matching needs the same street groups as submission before checking numbers.
+    const limit=correction || suggest && !numbers.length ? 64 : 400;
     const groups=candidates(text,correction?.term,limit,numbers);
     const places=db.places(groups.map(ids=>({
       sql:`SELECT p.id,${candidateScore} AS _score,p.source FROM {c}.place_records p
         WHERE p.id IN (SELECT value FROM json_each(?))`,
       params:[x,x,scale*scale,y,y,JSON.stringify(ids)],order:['-_score','source'],limit,
-    })));
+    })),suggest);
     if(text===q && places.some(p=>hasSpelling(p,q)))preferred=q;
     return places.map(p=>score(p,text,[x,y],correction?.edits,preferred));
   }
@@ -161,8 +163,8 @@ function named(db,q,view) {
     });
     if(address) return address;
   }
-  if(!results.some(p=>p.why.match>=96))
-    for(const c of corrections(db,q)) results.push(...lookup(c.text,c));
+  if(!results.some(p=>p.why.match>=96 || suggest && p.why.evidence))
+    for(const c of corrections(db,q,suggest?2:undefined)) results.push(...lookup(c.text,c));
   return {results:results.filter(p=>p.why.match>=66)};
 }
 
@@ -200,14 +202,22 @@ export function simpleRequest(q) {
   return interpret(q).request;
 }
 
-export function search(db,input) {
+export function search(db,input,{suggest=false}={}) {
   const started=performance.now();
   const q=String(input.q||'').trim().slice(0,240), view=input.view||DEFAULT_VIEW;
   if(!q) return {results:[],area:'Map view',elapsed:0};
   const text=input.name||q, limit=Math.min(100,Math.max(1,input.limit||20));
-  let {results,note=''}=named(db,text,view);
+  let {results,note=''}=named(db,text,view,suggest);
   if(input.withinKm!==undefined) results=results.filter(p=>distance([p.lon,p.lat],centre(view))<=input.withinKm);
   results=distinct(rank(results));
+  // Keep the best whole name, but show a matching settlement before more namesakes.
+  if(results[0]?.why.match===100 && results[1]?.why.match===100) {
+    const i=results.findIndex(p=>SETTLEMENTS.includes(p.kind));
+    if(i>1 && results[i].why.evidence==='prefix' && !results[i].why.correction) {
+      const [place]=results.splice(i,1);
+      results.splice(1,0,place);
+    }
+  }
   const total=results.length;
   return {results:results.slice(0,limit),hasMore:total>limit,matched:total,area:'All available data',note,
     elapsed:performance.now()-started};
