@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {openRegion} from '../installation.mjs';
+import {suggest} from '../suggest.mjs';
 import {search} from '../web/engine.mjs';
-import {localQuery} from '../local-query.mjs';
+import {localQuery,localities} from '../local-query.mjs';
 import {database} from './database.mjs';
 import {fixture,observe} from './cost-work.mjs';
 import {workload} from './cost-cases.mjs';
@@ -88,6 +89,11 @@ test('a dense view narrows before scoring and keeps the nearest page', t=>{
   assert.ok(work.local.queries>1);
   assert.ok(work.score.scored<=1536);
   assert.equal(work.hydrate.rows,400);
+  const typing=probe.reset();
+  const suggestions=suggest(probe.db,{suggest:'St',view});
+  assert.deepEqual(suggestions.results.map(p=>p.source),result.results.slice(0,6).map(p=>p.source));
+  assert.equal(typing.brief.rows,64);
+  assert.ok(!typing.hydrate && !typing.trigram);
 });
 
 test('a distant locality stays known and the selected streets share one house probe', t=>{
@@ -99,10 +105,56 @@ test('a distant locality stays known and the selected streets share one house pr
   const probe = observe([fixture.file]);
   t.after(()=>{probe.close();fixture.db.close();fixture.conn.close();});
   const work = probe.reset();
-  assert.equal(localQuery(probe.db,'restaurant in Alpine').where.near[0].name,'Alpine');
+  assert.equal(localQuery(probe.db,'restaurant in Alpine').request.where.near[0].name,'Alpine');
   const result = search(probe.db,{q:'Alpine 10',view});
   assert.equal(result.results[0].source,'ws902');
   assert.equal(work.house.queries,1);
   assert.equal(work.house.rows,2);
   assert.ok(work.score.scored<=3);
+});
+
+test('a saturated locality name uses geographic candidates before scoring',t=>{
+  const towns=Array.from({length:1500},(_,i)=>['n'+(100+i),'Alpine','town',10+i*.001,49,'',0]);
+  const data=database([...towns,['n40','Alpine','town',8,47,'',0],['n41','Alpine','shop',8,47,'',0]]);
+  const probe=observe([data.file]);
+  t.after(()=>{probe.close();data.db.close();data.conn.close();});
+  const work=probe.reset();
+  const found=localities(probe.db,'Alpine',[8,47]);
+  assert.equal(found[0].source,'n40');
+  assert.ok(found.every(p=>p.kind==='town'));
+  assert.ok(work.category.scored<=130);
+});
+
+test('ambiguous numbers share one shortlist and one indexed house lookup on a common street',t=>{
+  for (const size of [1500,6000]) {
+    const streets=Array.from({length:size},(_,i)=>['s'+(100+i),'Alpine 8','street',10,49,'Far',0]);
+    const data=database([...streets,
+      ['s27','Alpine 8','street',8,47,'Here',0,'','','6390'],
+      ['s28','Alpine 10','street',8,47,'Here',0,'','','6390']]);
+    data.conn.exec("INSERT INTO addresses SELECT id,'10',lon,lat,'w'||source FROM places WHERE kind='street'");
+    const probe=observe([data.file]);
+    t.after(()=>{probe.close();data.db.close();data.conn.close();});
+    const work=probe.reset();
+    const result=search(probe.db,{q:'Alpine 8 10 6390 Here',view});
+    assert.equal(result.results[0]?.source,'ws27');
+    assert.equal(work.house.queries,1);
+    assert.equal(work.house.rows,1);
+    assert.match(work.house.plans[0],/address_lookup .*street_id=.*house=/);
+    assert.ok(work.score.scored<=2);
+    assert.equal(work.hydrate.rows,2);
+    assert.ok(work.globalFTS.queries<=3);
+  }
+});
+
+test('an overflowing house list never selects an arbitrary address or claims it is missing',t=>{
+  const data=database();
+  data.conn.exec(`WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<1500)
+    INSERT INTO addresses SELECT 10,'12',8,47,'n'||n FROM seq`);
+  const probe=observe([data.file]);
+  t.after(()=>{probe.close();data.db.close();data.conn.close();});
+  const work=probe.reset();
+  const result=search(probe.db,{q:'Kaiser Joseph Str 12',view});
+  assert.deepEqual(result.results,[]);
+  assert.match(result.note,/Too many houses/);
+  assert.equal(work.house.rows,641);
 });

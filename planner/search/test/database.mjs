@@ -50,11 +50,11 @@ const records=[
   ['s26','Rathausplatz','street',7.85,47.99,'Freiburg',.05],
   ...extra,
 ];
-records.forEach(([source,name,kind,lon,lat,city,importance,aliases='',cuisine=''],i)=>{
+records.forEach(([source,name,kind,lon,lat,city,importance,aliases='',cuisine='',postcode='',country='de'],i)=>{
   if (!include(source)) return;
   const bounds=kind==='city'?[lon-.1,lat-.1,lon+.1,lat+.1]:[lon,lat,lon,lat];
-  conn.prepare('INSERT INTO place_contexts VALUES (?,?,?,?,?,?)').run(i+1,city,'','',city,'de');
-  conn.prepare('INSERT INTO place_records VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(i+1,source,name,aliases===name?null:aliases,kind,lon,lat,i+1,importance,...bounds,cuisine,'','','','',null);
+  conn.prepare('INSERT INTO place_contexts VALUES (?,?,?,?,?,?)').run(i+1,city,postcode,'',city+' '+postcode,country);
+  conn.prepare('INSERT INTO place_records VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(i+1,source,name,aliases?name+';'+aliases:null,kind,lon,lat,i+1,importance,...bounds,cuisine,'','','','',null);
   const mapped=new Set([name,...aliases.split(';')].map(exact).filter(Boolean));
   const forms=new Set(mapped);
   for(const key of mapped) {
@@ -63,7 +63,7 @@ records.forEach(([source,name,kind,lon,lat,city,importance,aliases='',cuisine=''
     forms.add(norm(key.replaceAll('ä','ae').replaceAll('ö','oe').replaceAll('ü','ue')));
   }
   if(kind==='street')for(const term of [...forms])forms.add(streetNorm(term));
-  conn.prepare('INSERT INTO terms(rowid,name,context) VALUES (?,?,?)').run(i+1,[...forms].join(' '),norm(city));
+  conn.prepare('INSERT INTO terms(rowid,name,context) VALUES (?,?,?)').run(i+1,[...forms].join(' '),norm(city+' '+postcode));
   for(const t of forms) {
     conn.prepare('INSERT OR IGNORE INTO compact_names VALUES (?,?)').run(t.replaceAll(' ',''),i+1);
   }

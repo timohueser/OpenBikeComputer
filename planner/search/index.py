@@ -76,6 +76,8 @@ def index_search(db):
         text_rows.clear()
 
     for pid, name, aliases, kind, context in db.execute('SELECT id,name,aliases,kind,context FROM places'):
+        if not aliases:
+            continue
         # A common keyboard spelling can exhaust the compact lookup. Keep a literal-only index.
         mapped = {exact(s) for s in {name, *aliases.split(';')}}
         mapped.discard('')

@@ -32,6 +32,9 @@ class Parser:
         validate_text(text)
         started = time.perf_counter()
         encoding = self.tokenizer.encode(text)
+        # A qualifier beyond the model window could change the proposed action.
+        if encoding.overflowing:
+            return {'request': {'type': 'none', 'ignored': [text]}, 'overflow': True, 'elapsed': 0}
         ids = np.array([encoding.ids], dtype=np.int64)
         intent_logits, tag_logits = self.session.run(['intent_logits', 'tag_logits'],
             {'input_ids': ids, 'attention_mask': np.ones_like(ids)})

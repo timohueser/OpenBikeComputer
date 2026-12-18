@@ -33,7 +33,7 @@ try {
     // Replay the standalone result only if the submitted path actually asks for it.
     const parser = {parse(q) {
       if (q !== text || !row.parsed) throw new Error(row.parserError || 'No prediction for '+q);
-      return {request:row.parsed,elapsed:0};
+      return {request:row.parsed,overflow:row.overflow,elapsed:0};
     }};
     try {
       const {metrics,invoked,request,submitted,resolved,literal} =

@@ -1,3 +1,4 @@
+import places from '../place-kinds.json' with {type:'json'};
 import {around, distance, norm} from '../web/engine.mjs';
 import {lengths} from '../web/geography.mjs';
 import {swissCases} from './relevance-cases.mjs';
@@ -64,7 +65,7 @@ export function workload(db,germany) {
   add('open',{q:'restaurant',view:dense,limit:20,request:{...restaurant,open}},
     r=>restaurants(r) && r.every(p=>p.opening==='open'));
   const corridor = ({from,to}) => r=>restaurants(r) && r.every(({position:p})=>
-    p?.distance<=1 && p.along>=from && p.along<=to);
+    p?.distance<=places.categories.food.routeM/1000 && p.along>=from && p.along<=to);
   add('section',{q:'restaurant',plan,request:{...restaurant,where:{day:7}}},corridor(plan.days[6]));
   add('long',{q:'restaurant',plan,request:{...restaurant,where:route}},corridor({from:0,to:plan.km.at(-1)}));
   add('sentence',{q:'restaurants at the end',plan},(r,a)=>restaurants(r) && a.request.where?.part==='end' &&

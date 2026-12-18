@@ -104,6 +104,11 @@ export function swissCases(db) {
     restaurant('category-typo','restaurrant',restaurants(),meiringen),
     named('house-no-code','address','de','Dorfstrasse 5, Engelberg',far,...houses),
     named('house-postcode','address','de','Dorfstrasse 5, 6390 Engelberg',far,...houses),
+    named('house-first','address','de','5 Dorfstrasse 6390 Engelberg',far,...houses),
+    named('postcode-last','address','de','Dorfstrasse 5 Engelberg 6390',far,...houses),
+    named('postcode-village','address','de','6390 Engelberg',far,village),
+    named('street-only','address','de','Dorfstrasse 5, 6391 Engelberg',far,target('s17a5e7de60a58860810e','street','street')),
+    named('postcode-conflict','address','de','Dorfstrasse 5, 3860 Engelberg',far),
     ...ends.flatMap(([lang,start,end]) => [start,end].map((q,i) => {
       const part = i ? 'end' : 'start';
       return restaurant(lang+'-'+part,q,restaurants({scope:'route',part}),plan.coordinates[i],{lang,family:'endpoint'});

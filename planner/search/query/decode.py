@@ -477,6 +477,7 @@ class _Req:
     """The spans of one sentence, and what the request took from them."""
 
     def __init__(self, text: str, labels: list[str]):
+        self.text = text
         self.lang = lang_of(text)
         self.spans = [(slot, s) for slot, s in words.spans(text, labels) if not _empty(s)]
         self.taken = [False] * len(self.spans)
@@ -521,6 +522,40 @@ class _Req:
             if f not in keep:
                 self.ignore(f[0], [f[1]])
         return [p for f in found if f in keep for p in [f[2]]]
+
+    def places_where(self) -> dict:
+        # A preposition can sit outside the predicted span ("near [the start]").
+        # Only a spatial endpoint in a location slot can imply the route. In
+        # particular "morning" is a day part, and a name can contain "End".
+        for i, (slot, text) in enumerate(self.spans):
+            if slot not in ("SCOPE", "DAY", "TO", "BEFORE", "AFTER", "NEAR"):
+                continue
+            sp = Span(text)
+            edges = sp.scan("plan", strict=True)
+            if len(edges) != 1:
+                continue
+            cues = {v for _, _, _, v in Span(self.text).scan("direction", "prep", strict=True)}
+            if slot not in ("SCOPE", "DAY") and "towards" not in cues:
+                continue
+            part = edges[0][3]
+            if _day_point(text):
+                self.spans[i] = ("DAY", text)
+            else:
+                rest = sp.scan("direction", "prep", "scope", strict=True)
+                if sp.leftover() or any(v not in ("route", "at", "near", "to", "towards") for _, _, _, v in rest):
+                    continue
+                self.taken[i] = True
+            w = self.where() or {"scope": "route"}
+            if (w.keys() - {"scope", "day", "part"} or w.get("scope", "route") != "route"
+                    or w.get("part", part) != part):
+                self.ignore(i, [text])
+                return w
+            w["part"] = part
+            if "towards" in cues or (part == "start" and "near" not in cues
+                                     and not any(s == "RADIUS" for s, _ in self.spans)):
+                w["section"] = True
+            return w
+        return self.where()
 
     def where(self) -> dict:
         w: dict[str, Any] = {}
@@ -593,7 +628,7 @@ def _places(r: _Req):
     if not what:
         return None
     req: dict[str, Any] = {"type": "places", "what": what}
-    w = r.where()
+    w = r.places_where()
     if w:
         req["where"] = w
     op = r.one("OPEN", parse_open)

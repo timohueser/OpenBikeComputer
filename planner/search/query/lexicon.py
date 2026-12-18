@@ -338,6 +338,23 @@ def build() -> None:
         print("  contested:", x)
 
 
+LOCAL = HERE.parents[1] / "web" / "qualifiers.json"
+
+
+def local_json() -> str:
+    """Qualifiers the model-free lookup shares with the decoder."""
+    def terms(category, key):
+        return sorted({fold(t) for t, value in pairs(category) if value == key})
+
+    return json.dumps({
+        "near": terms("prep", "near"),
+        "at": sorted(set(terms("prep", "at")) | {"de", "di", "of", "von"}),
+        "here": terms("scope", "here"),
+        "endpoint": {fold(t): part for t, part in pairs("plan") if len(t.split()) == 1},
+        "next": sorted(set(terms("qualifier", "next")) | set(NEAREST_MARKS) | {"nachster", "nachstes"}),
+    }, ensure_ascii=False, indent=1) + "\n"
+
+
 MARKS = Path(__file__).with_name("marks.json")
 # Terms of two values in the lists of the field, and the category whose value the field gives
 # them. The query model reads them by the other words of the sentence.
@@ -418,8 +435,8 @@ def marks_json() -> str:
     return json.dumps(doc, ensure_ascii=False, indent=1) + "\n"
 
 
-if __name__ == "__main__" and sys.argv[1:] == ["build"]:
-    build()
+if __name__ == "__main__" and sys.argv[1:] in (["build"], ["marks"]):
+    if sys.argv[1] == "build":
+        build()
     MARKS.write_text(marks_json())
-elif __name__ == "__main__" and sys.argv[1:] == ["marks"]:
-    MARKS.write_text(marks_json())
+    LOCAL.write_text(local_json())

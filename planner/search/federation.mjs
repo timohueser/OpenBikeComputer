@@ -74,10 +74,12 @@ export function federate({groups, run}) {
   }
 
   /** Records of the places that the queries select by `id`, in the order of first selection. */
-  function places(queries) {
+  function places(queries, brief = false) {
     const ids = [...new Set(queries.flatMap(query => rows(query).map(row => row.id)))];
     if (!ids.length) return [];
-    const records = new Map(rows({sql: 'SELECT p.* FROM {c}.places p WHERE p.id IN (SELECT value FROM json_each(?))',
+    const columns = brief ? `p.id,p.source,p.name,p.aliases,p.kind,p.lon,p.lat,p.city,p.postcode,p.importance,
+      p.west,p.south,p.east,p.north,p.region,p.country,p.landmark_id` : 'p.*';
+    const records = new Map(rows({sql: `SELECT ${columns} FROM {c}.places p WHERE p.id IN (SELECT value FROM json_each(?))`,
       params: [JSON.stringify(ids)]}).map(record => [record.id, record]));
     return ids.flatMap(id => records.get(id) ?? []);
   }
