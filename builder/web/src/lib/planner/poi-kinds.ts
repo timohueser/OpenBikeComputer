@@ -3,6 +3,10 @@ import table from '../../../../../planner/search/place-kinds.json' with { type: 
 import type { Stay } from './trip';
 
 export type PlaceCategory = keyof typeof table.categories;
+export interface PlaceSymbol {
+    category?: PlaceCategory;
+    marker?: 'settlement' | 'street' | 'address';
+}
 export const categoryIds = Object.keys(table.categories) as PlaceCategory[];
 /** The kinds that are on for a new rider. */
 export const defaultKinds = table.on as PlaceCategory[];

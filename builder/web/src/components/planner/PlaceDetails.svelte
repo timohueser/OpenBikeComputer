@@ -3,6 +3,7 @@
     import Icon from '../../lib/ui/Icon.svelte';
     import OpeningHours from './OpeningHours.svelte';
     import PlaceContent from './PlaceContent.svelte';
+    import PlaceIcon from './PlaceIcon.svelte';
     import { kindLabel } from '../../lib/planner/search/presentation';
     import { websiteLabel, websiteLink, phoneNumbers, phoneLink } from '../../lib/planner/contact-links';
     import { placeIcon, categoryLabel } from '../../lib/planner/poi-kinds';
@@ -26,7 +27,11 @@
 </script>
 
 <header>
-    <span class="glyph place"><Icon path={placeIcon(place.category)} size={16} /></span>
+    {#if place.marker}
+        <PlaceIcon {place} />
+    {:else}
+        <span class="glyph place"><Icon path={placeIcon(place.category)} size={16} /></span>
+    {/if}
     <div>
         {#if title}{@render title()}{:else}<h2>{place.label}</h2>{/if}
         <p class="meta kind">{[place.placeKind ? kindLabel(place.placeKind) : categoryLabel(place.category), place.ele !== undefined && formatHeight(place.ele), place.locality, aside].filter(Boolean).join(' · ')}</p>

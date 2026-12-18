@@ -1,16 +1,14 @@
-import type { PlaceCategory } from "./poi-kinds";
+import type { PlaceSymbol } from "./poi-kinds";
 
 export type Coordinate = [number, number];
 
-export interface MapPoint {
+export interface MapPoint extends PlaceSymbol {
     id: string;
     coordinate: Coordinate;
     label: string;
     kind: "start" | "finish" | "via" | "night" | "place" | "waypoint" | "pass" | "marker" | "dayend";
     /** A `suggested` pin is not part of the route yet; a `moved` day end was dragged by the rider. */
     appearance?: "suggested" | "moved" | "option";
-    /** The place category a `place` or `night` pin shows. */
-    category?: PlaceCategory;
     /** The search id of the mapped place that a route point was made from. */
     placeId?: string;
     color?: string;

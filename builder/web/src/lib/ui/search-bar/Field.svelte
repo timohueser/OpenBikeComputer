@@ -4,6 +4,7 @@
      for the words in progress and places of the server for a typed name, and its first row says which marked value
      goes to which slot; with an empty field, it offers the values often added next, the last searches or examples. -->
 <script lang="ts" module>
+    import type { Snippet } from 'svelte';
     import type { Table, Value } from './read';
 
     /** A place of the server: its name, and what and where it is. */
@@ -34,6 +35,7 @@
         read?: (text: string) => Promise<{ kept: string; values: Value[] } | undefined>;
         /** The places of the server for a typed name. */
         places?: (name: string, signal: AbortSignal) => Promise<P[]>;
+        placeIcon?: Snippet<[P]>;
         /** Look up only manual edits. A view change invalidates them without starting another lookup.
          * The page owns the text after a choice. */
         completion?: { words: (text: string) => string; delay: number; revision: number };
@@ -46,12 +48,12 @@
 </script>
 
 <script lang="ts" generics="V extends Value, P extends Place">
-    import { flushSync, untrack, type Snippet } from 'svelte';
+    import { flushSync, untrack } from 'svelte';
     import Icon from '../Icon.svelte';
     import { drop, pop, still } from '../motion';
     import { fold, scan, suggest, typing, type Part } from './read';
 
-    let { table, label, placeholder, focusShortcut, maxlength, examples, recent, often, changes, onvalues, read, places, completion, onplace, placesLabel, onsearch, text = $bindable(), listing = $bindable(), slots, land, end }: FieldProps<V, P> & {
+    let { table, label, placeholder, focusShortcut, maxlength, examples, recent, often, changes, onvalues, read, places, placeIcon, completion, onplace, placesLabel, onsearch, text = $bindable(), listing = $bindable(), slots, land, end }: FieldProps<V, P> & {
         text: string;
         /** The list is open. */
         listing: boolean;
@@ -64,8 +66,8 @@
     } = $props();
 
     /** A row of the list. Enter takes a row with `value` in place of the words in progress, with the rest of the text.
-     * `to` is the row of the marked values, by slot; `about` is some quiet words after the name of a place. */
-    type Row = { icon: string; path?: string; text: string; typed?: number; side?: string; about?: string; to?: typeof reading; value?: V; pick: (from?: DOMRect) => void };
+     * `to` is the row of the marked values, by slot. */
+    type Row = { icon: string; path?: string; text: string; typed?: number; side?: string; place?: P; to?: typeof reading; value?: V; pick: (from?: DOMRect) => void };
     type Line = { text: string; remove?: Part<V>[] };
 
     const WAIT_MS = 300, KEY_MS = 48, SPACE_MS = 120;
@@ -151,7 +153,7 @@
     /** The rows in their order: the marked values, the suggestions, then `places` rows of places. */
     const list = $derived.by((): { title?: string; rows: Row[]; places: number; lines: Line[]; keys?: boolean } => {
         // A name can end in a space, as a phone keyboard writes it: its places show without words in progress too.
-        const named = offered.map((place): Row => ({ icon: 'pin', text: place.name, about: place.about, pick: () => choose(place) }));
+        const named = offered.map((place): Row => ({ icon: 'pin', text: place.name, place, pick: () => choose(place) }));
         // The first row sends the marked phrases alone, so the words in progress stay.
         const marked: Row[] = reading.length ? [{ icon: 'arrow', text: reading.map(({ slot, labels }) => `${slot.label}: ${labels.join(', ')}`).join('. '), to: reading,
             pick: () => commit(undefined, false) }] : [];
@@ -190,7 +192,7 @@
         if (!by || !untrack(() => asking)) return;
         const controller = new AbortController();
         const answer = (rows: P[]) => {
-            if (controller.signal.aborted || (completion && list.rows[active]?.about !== undefined)) return;
+            if (controller.signal.aborted || (completion && list.rows[active]?.place)) return;
             [found, answered] = [rows, { words: asked, by }];
         };
         const timer = setTimeout(() => by(asked, controller.signal).then(answer, () => answer([])), delay);
@@ -358,8 +360,8 @@
             <!-- Enter does what this row does only with no words in progress and no other row chosen. -->
             {#if !fragment && active <= 0}<kbd class="obc-kbd">Enter</kbd>{/if}
         {:else}
-            <Icon name={row.icon} path={row.path} size={16} />
-            <span class="what" class:typed={!!row.typed}>{#if row.typed}{row.text.slice(0, row.typed)}<b>{row.text.slice(row.typed)}</b>{:else}{row.text}{/if}{#if row.about}<i>{row.about}</i>{/if}</span>
+            {#if row.place && placeIcon}{@render placeIcon(row.place)}{:else}<Icon name={row.icon} path={row.path} size={16} />{/if}
+            <span class="what" class:typed={!!row.typed}>{#if row.typed}{row.text.slice(0, row.typed)}<b>{row.text.slice(row.typed)}</b>{:else}{row.text}{/if}{#if row.place?.about}<i>{row.place.about}</i>{/if}</span>
             {#if row.side}<small>{row.side}</small>{/if}
         {/if}
     </button>
