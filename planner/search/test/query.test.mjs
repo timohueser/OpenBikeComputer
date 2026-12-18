@@ -281,7 +281,8 @@ test('a category and one endpoint word use the route without taking over names o
   t.after(()=>{db.close();conn.close();});
   const plan={coordinates:[[7.8,48],[7.95,48]],days:[]};
   for(const [kind,start,end] of [['supermarket','start','end'],['Supermarkt','Anfang','Ende'],
-    ['supermarché','début','fin'],['supermercato','inizio','fine']]) {
+    ['supermarché','début','fin'],['supermercato','inizio','fine'],
+    ['supermercato','l’inizio',"l'arrivo"]]) {
     for(const word of [start,end]) {
       const q=kind+' '+word;
       const answer=await answerQuery(db,{...input,q,plan},never,hours);
