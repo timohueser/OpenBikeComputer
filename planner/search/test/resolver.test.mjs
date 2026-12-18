@@ -181,3 +181,70 @@ test('a later, farther pass survives a partial overlap and a strict empty day st
   assert.deepEqual(result(3).results,[]);
   assert.doesNotMatch(result(3).note,/widened/);
 });
+
+test('route widths follow each mapped kind through groups, mixed requests and overrides',t=>{
+  const cases=[
+    ['drinking_water',250],['restaurant',500],['hotel',1500],
+    ['campsite',1500],['atm',1000],['pub',500],['bar',1000],
+  ];
+  const rows=cases.flatMap(([kind,m],i)=>[-1,0,1].map((delta,j)=>{
+    const lat=47.5+i*.01, degree=6371*Math.PI/180*Math.cos(lat*Math.PI/180);
+    return ['n'+(100+3*i+j),kind+j,kind,7+(m+delta)/1000/degree,lat,'',0];
+  }));
+  const {db,conn}=database(rows);
+  t.after(()=>{db.close();conn.close();});
+  const ctx={...context,view:[6.9,47.4,7.1,47.6],here:[7,47.5],plan:{
+    coordinates:[[7,47],[7,48]],km:[0,100],days:[{number:1,from:0,to:50},{number:2,from:50,to:100}]}};
+  const km=value=>({value,unit:'km'});
+  const matches=(what,where={scope:'route'},radius)=>findPlaces(db,{type:'places',what,where,radius},ctx)
+    .results.map(p=>p.source).sort();
+  assert.deepEqual(matches(['water']),['n100','n101']);
+  assert.deepEqual(matches(['food']),['n103','n104','n115','n116']);
+  assert.deepEqual(matches(['sleep']),['n106','n107','n109','n110']);
+  assert.deepEqual(matches(['campsite']),['n109','n110']);
+  assert.deepEqual(matches(['atm']),['n112','n113']);
+  assert.deepEqual(matches(['bar']),['n115','n116','n118','n119']);
+  assert.deepEqual(matches(['water','hotel']),['n100','n101','n106','n107']);
+  assert.deepEqual(matches(['drinking_water'],{day:1}),['n100','n101']);
+  assert.deepEqual(matches(['water'],{day:2}),[]);
+  assert.deepEqual(matches(['water'],{near:[{along:{ref:'km',at:km(47)}},{along:{ref:'km',at:km(52)}}]}),['n100','n101']);
+  assert.deepEqual(matches(['water'],undefined,km(.249)),['n100']);
+  assert.deepEqual(matches(['water'],undefined,km(0)),[]);
+  assert.deepEqual(matches(['water'],undefined,km(.4)),['n100','n101','n102']);
+  for(const where of [{scope:'view'},{scope:'here'},{day:1,part:'end'},{anchor:ctx.here}])
+    assert.deepEqual(matches(['water'],where),['n100','n101','n102']);
+  const gap=radius=>resolve(db,{type:'stretches',what:'gap:water',radius},ctx);
+  assert.match(gap().note,/250 m.*Missing map data/);
+  assert.deepEqual(gap(km(.2)).stretches.map(s=>[s.from,s.to]),[[0,100]]);
+  assert.match(gap(km(.4)).note,/400 m/);
+  assert.equal(gap(km(.4)).stretches.length,2);
+  assert.match(resolve(db,{type:'stretches',what:'gap:bar'},ctx).note,/500 m or 1 km/);
+  assert.throws(()=>resolve(db,{type:'stretches',what:'gap:water',where:{scope:'view'}},ctx),/Choose a route/);
+});
+
+test('a dense food corridor needs complete windows before a repeated gap can be measured',t=>{
+  // One simplified 50 km segment each way. Two strips of 1,050 restaurants, 20 km apart.
+  const rows=Array.from({length:2100},(_,i)=>['n'+(1000+i),'Dining '+i,'restaurant',
+    (i<1050 ? .05 : .35)+(i%1050)/10490,.004,'',0]);
+  const {db,conn}=database(rows);
+  t.after(()=>{db.close();conn.close();});
+  const ctx={...context,plan:{coordinates:[[0,0],[.5,0],[0,0]],km:[0,50,100],days:[]}};
+  const request={type:'places',what:['food'],where:{scope:'route'}};
+  assert.ok(findPlaces(db,request,ctx).truncated);
+  const gap={type:'stretches',what:'gap:food'};
+  assert.throws(()=>resolve(db,gap,ctx),/Narrow this section/);
+  const km=value=>({value,unit:'km'});
+  const visits=new Set();
+  for(const [a,b,expected] of [[0,27,12],[14,36,20],[23,77,12],[64,86,20],[73,100,12]]) {
+    const where={along:{ref:'km',from:km(a),to:km(b)}};
+    const part=findPlaces(db,{...request,where},ctx,{all:true});
+    assert.ok(!part.truncated);
+    for(const p of part.all) for(const pass of p.visits) visits.add(pass.along);
+    const longest=resolve(db,{...gap,where},ctx).stretches[0];
+    assert.ok(Math.abs(longest.to-longest.from-expected)<1e-8);
+  }
+  assert.equal(visits.size,4200);
+  const points=[0,...[...visits].sort((a,b)=>a-b),100];
+  const gaps=points.slice(1).map((end,i)=>end-points[i]).filter(g=>g>1);
+  assert.deepEqual(gaps.map(Math.round),[5,20,10,20,5]);
+});

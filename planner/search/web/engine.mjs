@@ -51,6 +51,10 @@ export function routePositions(route, ds, range) {
     const bounds = blocks.map(({box}) => 6371 * Math.PI / 180 * Math.hypot(
       Math.max(0, box[0]-point[0], point[0]-box[2]) * least, Math.max(0, box[1]-point[1], point[1]-box[3])));
     let best = {distance: Infinity, along: 0, index: Infinity};
+    // Match the Places map projection in the plane at the place latitude.
+    const offset = radius === undefined ? p => distance(point,p) :
+      p => 6371 * Math.PI / 180 * Math.hypot((point[0]-p[0])*cos, point[1]-p[1]);
+    if (radius !== undefined) radius += 1e-9; // Include exact edges after coordinate subtraction.
     const encounters = [];
     let previous = -1;
     const fraction = (a,b) => {
@@ -66,12 +70,12 @@ export function routePositions(route, ds, range) {
         // turn into an apparent stop at the cut just because it is within the radius.
         if (range && radius === undefined && ds[i]>ds[i-1])
           t = Math.max((from-ds[i-1])/(ds[i]-ds[i-1]),Math.min(t,(to-ds[i-1])/(ds[i]-ds[i-1])));
-        const d = distance(point,[a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]);
+        const d = offset([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]);
         const along = ds[i-1]+t*(ds[i]-ds[i-1]);
         if (radius !== undefined) {
           if (d > radius) continue;
           // Even adjacent segments are two visits if their shared vertex leaves the corridor.
-          if (previous !== i-1 || distance(point,a) > radius) encounters.push({distance:d,along,total});
+          if (previous !== i-1 || offset(a) > radius) encounters.push({distance:d,along,total});
           else if (d < encounters.at(-1).distance) encounters[encounters.length-1] = {distance:d,along,total};
           previous = i;
         } else if (d < best.distance || (d === best.distance && i < best.index)) best = {distance:d,along,index:i};

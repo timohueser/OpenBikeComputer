@@ -24,6 +24,10 @@ import {
 } from './web/geography.mjs';
 import { routeResults } from './web/route-results.mjs';
 import contract from './query/contract.json' with { type: 'json' };
+import places from './place-kinds.json' with { type: 'json' };
+
+const routeKm = new Map(Object.values(places.categories).flatMap(({ kinds, routeM }) =>
+  Object.keys(kinds).map(kind => [kind, routeM / 1000])));
 
 /** The kind whose places a cuisine kind filters, or the kind itself. */
 export const baseKind = (k) => (Object.hasOwn(contract.cuisines, k) ? contract.cuisines[k] : k);
@@ -216,7 +220,6 @@ function scope(db, request, context) {
       area = `Within ${radial} km of ${w.day ? `Day ${dayNumber(w.day, context)} ${w.part}` : w.part ? `the route ${w.part}` : `km ${km.toFixed(1)}`}`;
     } else {
       line = slice(line, ...range, ds);
-      bounds = boxes(line, radius ?? 1);
       focus = line[0];
     }
   }
@@ -240,11 +243,10 @@ function scope(db, request, context) {
         : nearRange;
       if (range[0] > range[1]) throw new Error('These areas do not overlap.');
       line = slice(route, ...range, ds);
-      bounds = boxes(line, radius ?? 1);
       area = `Between ${points[0].label} and ${points[1].label}`;
     }
   }
-  return { w, range, dayStart, line, radial, focus, bounds, area, anchor, radius: radius ?? 1 };
+  return { w, range, dayStart, line, radial, focus, bounds, area, anchor };
 }
 
 function categoryRows(db, kinds, bounds, focus, limit = 2001) {
@@ -302,6 +304,10 @@ export function findPlaces(db, request, context, { all = false } = {}) {
   }
   const sc = scope(db, request, context),
     { kinds, cuisine } = placeKinds(request.what, request.cuisine);
+  // Only the candidate boxes share the widest radius. Unmapped kinds use 1 km.
+  const width = kind => request.radius?.value ?? routeKm.get(kind) ?? 1;
+  const widths = [...new Set(kinds.map(width))];
+  const corridor = () => boxes(sc.line, Math.max(...widths));
   if (request.open?.day)
     context = { ...context, openDate: dayDate(request.open.day, context) };
   const implicit =
@@ -339,7 +345,7 @@ export function findPlaces(db, request, context, { all = false } = {}) {
       if (sc.radial !== null && km > sc.radial) return [];
       let visits, pos;
       if (sc.line) {
-        visits = project(point, sc.radius);
+        visits = project(point, width(p.kind));
         // As in the planner list, a shared endpoint belongs to the day ending there.
         if (visits[0]?.along === sc.dayStart || (ahead && visits[0]?.along === sc.range[0])) visits.shift();
         if (!visits.length) return [];
@@ -369,7 +375,7 @@ export function findPlaces(db, request, context, { all = false } = {}) {
       ];
     });
   };
-  collect(sc.bounds);
+  collect(sc.line && sc.radial === null ? corridor() : sc.bounds);
   let results = filter();
   const notes = [];
   if (!results.length && implicit && request.radius === undefined) {
@@ -400,7 +406,7 @@ export function findPlaces(db, request, context, { all = false } = {}) {
       const range = [Math.max(0, from - km), Math.min(total, to + km)];
       found.clear();
       Object.assign(sc, { range, line: slice(route, ...range, ds), radial: null });
-      collect(boxes(sc.line, sc.radius));
+      collect(corridor());
       results = filter();
       const before = range[0] === 0 || results.some((p) => p.position.along < from),
         after = range[1] === total || results.some((p) => p.position.along > to);
@@ -434,7 +440,7 @@ export function findPlaces(db, request, context, { all = false } = {}) {
     ...(sc.anchor && {anchor:sc.anchor}),
     note: notes.join(' '),
     truncated,
-    ...(all ? { all: sorted } : {}),
+    ...(all ? { all: sorted, range: sc.range, widths: sc.line && sc.radial === null ? widths : null } : {}),
   };
 }
 
@@ -630,8 +636,6 @@ export function resolve(db, request, context) {
     changes.push({ op: 'reverse' });
     description = 'Reverse the route';
   } else if (request.type === 'stretches') {
-    const sc = scope(db, request, context),
-      range = sc.range || planRange(context);
     if (request.what.startsWith('gap:')) {
       if (request.min && request.min.unit !== 'km')
         throw new Error('Use kilometres for a mapped-place gap.');
@@ -646,10 +650,14 @@ export function resolve(db, request, context) {
         context,
         { all: true },
       );
+      if (!found.widths)
+        throw new Error('Choose a route or a stretch to measure gaps.');
       if (found.truncated)
         throw new Error(
           'Narrow this section to check all mapped places before measuring gaps.',
         );
+      const { range, widths } = found;
+      const distances = widths.sort((a,b) => a-b).map(km => km < 1 ? `${km * 1000} m` : `${km} km`);
       const positions = [
         range[0],
         ...found.all
@@ -665,10 +673,12 @@ export function resolve(db, request, context) {
       return {
         type: 'stretches',
         stretches: longest(gaps, `No mapped ${label(request.what.slice(4))}`),
-        area: sc.area,
-        note: 'Gaps use mapped places within 1 km of the line. Missing map data can make a gap look longer.',
+        area: found.area,
+        note: `Gaps use mapped places within ${distances.join(' or ')} of the route${widths.length > 1 ? ' by category' : ''}. Missing map data can make a gap look longer.`,
       };
     }
+    const sc = scope(db, request, context),
+      range = sc.range || planRange(context);
     const segments = context.plan.segments;
     if (!segments)
       throw new Error(

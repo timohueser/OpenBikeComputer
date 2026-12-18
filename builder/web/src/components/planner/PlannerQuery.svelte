@@ -189,7 +189,7 @@
     /** The request of "Find" and "When" along the whole route while the panel of "Where" is open, as text, so that a
      * drag, which changes only the area, asks nothing. */
     const wholeRoute = $derived(open === 'where' && context.plan.km.length > 1 && slots.find && !('name' in slots.find)
-        ? JSON.stringify(requestOf({ ...slots, where: { scope: 'route' }, radius: undefined }, context.plan)) : '');
+        ? JSON.stringify(requestOf({ ...slots, where: { scope: 'route' } }, context.plan)) : '');
     /** Its answer: the profile of "Where" shows its places or stretches. */
     let alongRoute = $state.raw<SearchAnswer>();
     $effect(() => {

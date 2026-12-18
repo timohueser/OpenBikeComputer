@@ -13,6 +13,7 @@ const READ: Record<string, QueryRequest> = {
     'drinking water in the middle of day 1': { type: 'places', what: ['drinking_water'], where: { day: 1, part: 'middle' } },
     'supermarket': { type: 'places', what: ['supermarket'] },
     'sunny cafe or supermarket': { type: 'places', what: ['cafe', 'supermarket'], ignored: ['sunny'] },
+    'water within 400 m on day 1': { type: 'places', what: ['water'], where: { day: 1 }, radius: { value: .4, unit: 'km' } },
     'water today': { type: 'places', what: ['water'], where: { day: 'today' } },
     'route to the next supermarket': { type: 'route', to: { kind: 'supermarket' } },
 };
@@ -86,6 +87,16 @@ describe('the planner search',()=>{
         expect(words('find')).toBe('Cafe');
         expect(target.querySelector('[role="status"]')?.textContent).toBe('One thing at a time: supermarket was left out.');
         expect(sent(fetch).at(-1).request).toEqual({ type: 'places', what: ['cafe'] });
+    });
+
+    it('keeps the explicit radius on the whole route profile', async () => {
+        const fetch = server();
+        vi.stubGlobal('fetch', fetch);
+        const { enter, slot } = await setup();
+        await enter('water within 400 m on day 1');
+        slot('where').click(); await tick();
+        expect(sent(fetch).at(-1).request).toMatchObject({ what: ['water'], radius: { value: .4, unit: 'km' },
+            where: km(0, 7.5) });
     });
 
     it('keeps a part on a day that the profile cannot show, and searches near the selected point and ahead of the rider', async () => {

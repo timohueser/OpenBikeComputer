@@ -1,4 +1,4 @@
-import { distance, around, routePositions, centre } from './engine.mjs';
+import { distance, routePositions } from './engine.mjs';
 
 export function lengths(line) {
   const out = [0];
@@ -108,21 +108,15 @@ export function alongRange(along, range, context) {
   return out;
 }
 export function boxes(line, radius) {
-  const out = [];
+  const out = [], degree = 6371 * Math.PI / 180, dy = (radius + 1e-9) / degree;
+  // Keep the 1 km corridor's batching on narrow searches without padding their edges.
+  const span = 6 * Math.max(1, radius) / degree;
   for (let i = 0; i < line.length - 1; i++) {
-    const b = line[i + 1];
-    const a = line[i],
-      pad = around(
-        centre([
-          Math.min(a[0], b[0]),
-          Math.min(a[1], b[1]),
-          Math.max(a[0], b[0]),
-          Math.max(a[1], b[1]),
-        ]),
-        radius,
-      );
-    const dx = (pad[2] - pad[0]) / 2,
-      dy = (pad[3] - pad[1]) / 2;
+    // At the poleward edge a kilometre spans more longitude than at the midpoint.
+    const a = line[i], b = line[i + 1];
+    const lat = Math.max(Math.abs(a[1]), Math.abs(b[1])) + dy;
+    const cos = Math.cos(Math.min(90, lat) * Math.PI / 180);
+    const dx = Math.min(360, dy / cos);
     const box = [
         Math.min(a[0], b[0]) - dx,
         Math.min(a[1], b[1]) - dy,
@@ -140,8 +134,8 @@ export function boxes(line, radius) {
       : null;
     if (
       merged &&
-      merged[2] - merged[0] <= dx * 6 &&
-      merged[3] - merged[1] <= dy * 6
+      (merged[2] - merged[0]) * cos <= span &&
+      merged[3] - merged[1] <= span
     )
       out[out.length - 1] = merged;
     else out.push(box);

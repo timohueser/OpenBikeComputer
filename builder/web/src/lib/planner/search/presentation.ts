@@ -1,8 +1,15 @@
+import { formatDistance } from '../../settings/format';
 import type { Place, Stay } from '../editor';
 import { capital } from '../../format';
 import { placeCategories, poiKinds, stays, type PlaceCategory } from '../poi-kinds';
 import type { QueryPoint, SearchPlace } from './types';
 import contract from '../../../../../../planner/search/query/contract.json' with { type: 'json' };
+
+/** The offset from the line, rounded to the nearest metre. */
+export function routeOffset(km: number, short = false): string {
+    if (!Math.round(km * 1000)) return short ? 'on route' : 'on the route';
+    return formatDistance(km * 1000) + (short ? ' off' : ' off the route');
+}
 
 /** The query language that search accepts. */
 export { contract };

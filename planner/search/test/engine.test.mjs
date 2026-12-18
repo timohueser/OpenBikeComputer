@@ -248,14 +248,15 @@ test('corridor visits match a segment scan across block boundaries, crossings an
   for(const point of [[.05,0],[.099,0],[0,0],[.08,.001],[.2,0]]) {
     for(const radius of [.05,.25,1]) {
       const expected=[];
+      const off=([x,y])=>6371*Math.PI/180*Math.hypot((x-point[0])*Math.cos(point[1]*Math.PI/180),y-point[1]);
       for(let i=1;i<line.length;i++) {
         const a=line[i-1],b=line[i], c=Math.cos(point[1]*Math.PI/180);
         const dx=(b[0]-a[0])*c,dy=b[1]-a[1];
         const f=Math.max(0,Math.min(1,((point[0]-a[0])*c*dx+(point[1]-a[1])*dy)/(dx*dx+dy*dy)));
-        const d=distance(point,a.map((x,j)=>x+(b[j]-x)*f));
+        const d=off(a.map((x,j)=>x+(b[j]-x)*f));
         if(d>radius) continue;
         const hit={distance:d,along:ds[i-1]+f*(ds[i]-ds[i-1]),total:ds.at(-1)};
-        if(!expected.length || distance(point,a)>radius) expected.push(hit);
+        if(!expected.length || off(a)>radius) expected.push(hit);
         else if(d<expected.at(-1).distance)expected[expected.length-1]=hit;
       }
       assert.deepEqual(project(point,radius),expected);

@@ -17,6 +17,8 @@ describe('the slots of the planner search', () => {
         expect(requestOf(named)).toEqual({ type: 'place', name: 'Bahnhof', near: { name: 'Teningen' } });
         const climbs = fill(slots, slotsOf({ type: 'stretches', what: 'climb', min: { value: 300, unit: 'm' } }).slots);
         expect(requestOf(climbs)).toEqual({ type: 'stretches', what: 'climb', where: { day: 1, part: 'middle' }, min: { value: 300, unit: 'm' } });
+        const gap: QueryRequest = { type: 'stretches', what: 'gap:water', where: { day: 2 }, radius: { value: .4, unit: 'km' } };
+        expect(requestOf(slotsOf(gap).slots)).toEqual(gap);
         // A part goes with an area on the route only.
         expect(slotsOf({ type: 'places', what: ['water'], where: { near: [{ name: 'Teningen' }], part: 'end' } }).slots.where).toEqual({ near: [{ name: 'Teningen' }] });
     });

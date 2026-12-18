@@ -7,7 +7,7 @@
     import type { NightChoices, NightPreview } from '../../lib/planner/night-stops.svelte';
     import { categoryLabel } from '../../lib/planner/poi-kinds';
     import type { RoutingLine } from '../../lib/planner/routing';
-    import { kindLabel, sleepIcon, stayIcon } from '../../lib/planner/search/presentation';
+    import { kindLabel, routeOffset, sleepIcon, stayIcon } from '../../lib/planner/search/presentation';
     import { daysAround, evenStop, proposal, stayNouns, stopCounts, suitable, type Stop, type StopPlace } from '../../lib/planner/stops';
     import { clock, distanceIn } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
@@ -59,7 +59,7 @@
     const nameOf = (p: StopPlace) => named(p) ? p.place.label : `Unnamed ${kindOf(p)}`;
     const about = (p: StopPlace, where: string | false) => [named(p) && kindOf(p), where].filter(Boolean).join(' · ');
     const near = ({ stop, lone }: Row) => about(lone!, stop.name !== lone!.place.label && `near ${stop.name}`);
-    const away = (p: StopPlace) => about(p, p.off < .15 ? 'on the route' : `${distanceIn(p.off * 1000).toFixed(1)} ${settings.units} off the route`);
+    const away = (p: StopPlace) => about(p, routeOffset(p.off));
     const length = (km: number) => distanceIn(km * 1000).toFixed(1);
 
     const id = $props.id();

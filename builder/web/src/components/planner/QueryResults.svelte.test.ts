@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { settings } from '../../lib/settings/settings.svelte';
 import { mount, tick, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import QueryResults from './QueryResults.svelte';
@@ -29,7 +30,13 @@ describe('search results', () => {
         expect(heads.map(head => head.textContent)).toEqual(['Day 1', 'Day 3']);
         expect(heads[1].nextElementSibling?.querySelector('strong')?.textContent).toBe('c');
         expect(heads[1].querySelector('span')!.style.background).toBe(dayColor(2, 'light'));
-        expect(rows).toEqual([['Hotel · Eich', 'km 5.8', '0.2 km off'], ['Hotel · Eich', 'km 60.0', 'on route'], ['Hotel · Eich', 'km 61.0', 'on route']]);
+        expect(rows).toEqual([['Hotel · Eich', 'km 5.8', '210\u00a0m off'], ['Hotel · Eich', 'km 60.0', '40\u00a0m off'], ['Hotel · Eich', 'km 61.0', 'on route']]);
+    });
+    it('shows short offsets in the rider’s units', async ({ onTestFinished }) => {
+        settings.units = 'mi';
+        onTestFinished(() => { settings.units = 'km'; });
+        expect(await show([place('a', 'hotel', { along: 1.61, distance: .25 })]))
+            .toEqual([['Hotel · Eich', 'mi 1.0', '0.2\u00a0mi off']]);
     });
     it('shows no day headings for results ranked out of route order', async () => {
         await show([place('a', 'campsite', { along: 70, distance: 0.1 }), place('b', 'campsite', { along: 50, distance: 0.1 }), place('c', 'campsite', { along: 80, distance: 0.1 })]);

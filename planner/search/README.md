@@ -234,6 +234,9 @@ routing service. Search does not call routing.
   closest pass at a crossing unless the reference already supplies a route kilometre.
   A list keeps one result per source. A gap uses one closest point per continuous visit
   within the corridor, including a new visit after the route leaves it and returns.
+  Each mapped kind uses its category's `routeM` from `place-kinds.json`, with 1 km for
+  unmapped kinds. An explicit radius replaces these widths. A search around a day
+  end uses a circle. Only a complete corridor search can report a supply gap.
 - Opening filters use mapped `opening_hours`, each place's country holidays and the region time
   zone. Unknown hours are excluded and counted. Trip-day filters need a start date. Weekday filters
   need no date; date-dependent rules remain unknown. No filter predicts arrival time.

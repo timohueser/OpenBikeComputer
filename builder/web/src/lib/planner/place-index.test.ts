@@ -3,7 +3,7 @@ import { PMTiles } from 'pmtiles';
 import { PbfWriter } from 'pbf';
 import table from '../../../../../planner/search/place-kinds.json';
 import { corridorTiles, placeSource, poiPlace } from './place-index';
-import { kmPerDegree } from './geo';
+import { kmPerDegree, routeDistance } from './geo';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.resetModules(); });
 
@@ -36,6 +36,16 @@ describe('hosted corridor places', () => {
             ? Response.json({ maxzoom: 11 }) : Response.json({ '9-266-178.pmtiles': { sha256: 'e'.repeat(64), encoding: 'identity' }, '9-268-176.pmtiles': { sha256: 'f'.repeat(64), encoding: 'identity' } })));
         return vi.spyOn(PMTiles.prototype, 'getZxy');
     }
+
+    it('includes the exact edge of each mapped corridor at the latitude of the place', () => {
+        for (const { routeM } of Object.values(table.categories)) {
+            const km = routeM / 1000, off = routeDistance([[7, 47], [7, 48]], km);
+            const east = (m: number) => 7 + m / 1000 / (kmPerDegree * Math.cos(47.5 * Math.PI / 180));
+            expect(off([east(routeM - 1), 47.5])).toBeCloseTo(km - .001, 8);
+            expect(off([east(routeM), 47.5])).toBeCloseTo(km, 8);
+            expect(off([east(routeM + 1), 47.5])).toBe(Infinity);
+        }
+    });
 
     it('keeps the places of a category within its distance from the route, with that distance', async () => {
         // A restaurant and a tap 400 m north of the route, a restaurant at 700 m: food reaches 500 m, water 250 m.

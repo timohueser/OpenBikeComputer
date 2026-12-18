@@ -1,5 +1,6 @@
 /** The three slots of the planner search, "Find", "Where" and "When": the fields of a request that each slot holds, the
  * request that the slots give, their words, and how the request of an answer of the query model fills them. */
+import { formatDistance } from '../../settings/format';
 import { capital } from '../../format';
 import { contract, kindLabel, pointLabel } from './presentation';
 import type { Along, QueryDay, QueryPoint, QueryRequest, Quantity, SearchContext, Where } from './types';
@@ -23,7 +24,7 @@ export function requestOf({ find, where: area, radius, open }: Slots, plan?: Pla
     const stretch = plan && stretchOf(area, plan);
     const where = stretch && area?.day !== undefined ? area.part ? { day: area.day, ...stretchWhere(stretch) } : area
         : stretch ? stretchWhere(stretch) : area;
-    if ('fact' in find) return { type: 'stretches', what: find.fact, ...where ? { where } : {}, ...find.min ? { min: find.min } : {} };
+    if ('fact' in find) return { type: 'stretches', what: find.fact, ...where ? { where } : {}, ...find.min ? { min: find.min } : {}, ...radius && find.fact.startsWith('gap:') ? { radius } : {} };
     return { type: 'places', what: [find.kind], ...find.cuisine ? { cuisine: find.cuisine } : {}, ...where ? { where } : {}, ...radius ? { radius } : {}, ...open ? { open } : {} };
 }
 
@@ -147,7 +148,7 @@ export function slotsOf(request: QueryRequest): { slots: Slots; left: string[] }
         return { slots: { find: { kind, ...cuisine ? { cuisine } : {} }, where, radius, open }, left };
     }
     if (type === 'place' && name) return { slots: { find: { name }, ...near ? { where: { near: [near] } } : {} }, left: [] };
-    if (type === 'stretches' && typeof what === 'string') return { slots: { find: { fact: what, ...min ? { min } : {} }, where }, left: [] };
+    if (type === 'stretches' && typeof what === 'string') return { slots: { find: { fact: what, ...min ? { min } : {} }, where, radius }, left: [] };
     return { slots: {}, left: [] };
 }
 
@@ -233,6 +234,6 @@ function findWords(find: Find | undefined): string[] {
 
 /** The words of each slot, in a fixed order. A slot with no words shows its default. */
 export function slotWords(slots: Slots): Record<SlotId, string[]> {
-    const radius = slots.radius ? [`Within ${slots.radius.value} ${slots.radius.unit}`] : [];
+    const radius = slots.radius ? [`Within ${formatDistance(slots.radius.value * 1000)}`] : [];
     return { find: findWords(slots.find), where: [...whereWords(slots.where), ...radius], when: openWords(slots.open) };
 }

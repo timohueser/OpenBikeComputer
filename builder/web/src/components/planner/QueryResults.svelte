@@ -4,7 +4,7 @@
     import { tick } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import PlaceRow from './PlaceRow.svelte';
-    import { asPlace, resultFacts } from '../../lib/planner/search/presentation';
+    import { asPlace, resultFacts, routeOffset } from '../../lib/planner/search/presentation';
     import { dayColor } from '../../lib/planner/day-colors';
     import type { SearchPlace, SearchState } from '../../lib/planner/search/types';
     import type { Place } from '../../lib/planner/editor';
@@ -36,7 +36,7 @@
     const grouped = $derived(days.length > 1 && alongs.length > 0 && alongs.length === results.length && alongs.every((along, index) => index === 0 || along >= alongs[index - 1]));
     const resultDays = $derived(grouped ? alongs.map(dayIndex) : []);
     const distanceOf = ({ position, distance }: SearchPlace) => position
-        ? { main: `${settings.units} ${tenths(position.along)}`, sub: position.distance < 0.05 ? 'on route' : `${tenths(position.distance)} ${settings.units} off` }
+        ? { main: `${settings.units} ${tenths(position.along)}`, sub: routeOffset(position.distance, true) }
         : { main: `${tenths(distance)} ${settings.units}` };
     /** The size of the list with its noun, such as "3 places", "20+ places" when the server has more, or "1 stretch". */
     const count = $derived.by(() => {
