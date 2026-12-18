@@ -113,6 +113,17 @@ speed/.venv/bin/python train.py --base work/ckpt-v2 --train work/mixed/train/{en
 (cd speed && .venv/bin/python export_onnx.py --checkpoint ../work/mixed-checkpoint --out work/onnx/mixed-u8 --unsigned-weights)
 ```
 
+To teach the difference between a lookup and an edit, replay 4,000 eligible examples per
+language and add 300 pairs each for days and distances, plus 400 route-edge lookups.
+Each pair differs by one edit verb. Both halves must pass selection. Use `--exclude FILE`
+to reserve additional development queries in JSONL format (`lang`, `text`, `request`).
+
+```sh
+PYTHONHASHSEED=0 speed/.venv/bin/python gen/expand.py work/contrasts --base work/mixed-checkpoint --contrast-from work/mixed/train --seed 31
+speed/.venv/bin/python train.py --base work/mixed-checkpoint --train work/contrasts/train/{en,de,fr,it}.jsonl --out work/contrast-checkpoint --epochs 1 --batch 32 --lr 6e-6 --head-lr 3e-5 --seed 23
+(cd speed && .venv/bin/python export_onnx.py --checkpoint ../work/contrast-checkpoint --out work/onnx/contrast-u8 --unsigned-weights)
+```
+
 For NVIDIA training, check `torch.cuda.is_available()` in the training environment and
 pass `--device cuda` to `train.py`. Use a separate environment for a driver-compatible
 PyTorch build and record the build suffix. The runtime and export checks use the CPU.

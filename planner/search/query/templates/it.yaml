@@ -272,6 +272,7 @@ stretches:
 
 banks:
   WHAT:
+    single: ["{art:indef} {kind:sg}"]
     default: ["{kind:any}"]
     sg: ["{kind:sg}"]
     verb: ["{kind:verb}"]
@@ -688,6 +689,9 @@ points:
 
 templates:
   places:
+    - "{WHAT:single} {SCOPE:edge}"
+    - "{WHAT:single} {DAY:dated}"
+    - "{WHAT:single} {ALONG:mark}"
     - "(sai se ci sono|puoi mostrarmi|ci servono) {WHAT} {SCOPE:edge}?"
     - "(si può|dove possiamo) {WHAT:verb} {SCOPE:edge}?"
     - "(sai se ci sono|puoi mostrarmi|ci servono) {WHAT} {NEAR:intown}?"
@@ -917,6 +921,7 @@ templates:
     - "(preferisco|vorrei) finire {DAY:plain} {POINT:at}"
 
   add_point:
+    - "(aggiungi|inserisci|includi) {POINT:obj.kind} {ALONG:mark}"
     - "via {POINT}"
     - "via {POINT:biz_town}"
     - "[passando per|passare per|passare da|attraversare|KIND=pass] {POINT:.name}"

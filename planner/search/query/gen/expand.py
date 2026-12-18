@@ -1,4 +1,4 @@
-"""Select training rows for a development run, either shuffled or matched to the release."""
+"""Select shuffled, release-matched or paired training rows for a development run."""
 import argparse
 import json
 import os
@@ -6,6 +6,7 @@ import sys
 from collections import Counter
 from itertools import islice
 from pathlib import Path
+from random import Random
 from unicodedata import name
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -54,6 +55,46 @@ def match_archive(generator, original, retained, multiple, eligible):
     return sample
 
 
+VERBS = {'en': ('add', 'insert', 'include'), 'de': ('einplanen', 'einfügen', 'hinzufügen'),
+         'fr': ('ajoute', 'insère', 'ajouter'), 'it': ('aggiungi', 'includi', 'inserisci')}
+
+
+def paired_edit(row, rng):
+    lang, text, lookup = row['lang'], row['text'], row['request']
+    verb = rng.choice(VERBS[lang])
+    labels = [tag.replace('-WHAT', '-POINT') for tag in row['labels']]
+    if lang == 'de':
+        text += ' ' + verb
+        labels.append('O')
+    else:
+        text = verb + ' ' + text
+        labels.insert(0, 'O')
+    request = dict(type='add_point', point={'kind': lookup['what'][0]}, where=lookup['where'])
+    return dict(intent='add_point', lang=lang, text=text, labels=labels, request=request)
+
+
+def contrasts(generator, rng, eligible):
+    templates = dict(generator.L.templates['places'])
+    for slot, count in [('DAY:dated', 300), ('ALONG:mark', 300), ('SCOPE:edge', 400)]:
+        source = '{WHAT:single} {' + slot + '}'
+        generator.L.templates['places'] = [(source, templates[source])]
+        kept = 0
+        for _ in range(count * 40):
+            row = generator.one('places')
+            if not row:
+                continue
+            # Route edges are lookup-only. Keep each other lookup and edit together.
+            batch = [row] if slot == 'SCOPE:edge' else [row, paired_edit(row, rng)]
+            if len(batch[-1]['text']) > 80 or len(list(eligible(batch))) != len(batch):
+                continue
+            yield from batch
+            kept += 1
+            if kept == count:
+                break
+        else:
+            raise ValueError(f'Only {kept} of {count} eligible {slot} examples')
+
+
 def write(path, rows):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows))
@@ -69,11 +110,16 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--per-language', type=int, help='Select from shuffled raw/{en,de,fr,it}.jsonl')
     mode.add_argument('--archive-multiple', type=int, help='Generate to a multiple of each supported release count')
+    mode.add_argument('--contrast-from', type=Path, help='Replay prior training rows and add lookup/edit pairs')
+    parser.add_argument('--exclude', type=Path, help='Additional evaluation rows in JSONL format')
     parser.add_argument('--seed', type=int, default=7)
     args = parser.parse_args()
     tokenizer = Tokenizer.from_file(str(args.base / 'tokenizer.json'))
     parts = archive()
     evaluation = list(cases()) + load_testset(None) + parts['dev']
+    if args.exclude:
+        with args.exclude.open() as source:
+            evaluation.extend(map(json.loads, source))
     patterns = set(map(pattern, evaluation))
     entities = {name for row in evaluation for name in names(row['request'])}
     seen = {norm(text) for _, rows in sources({'evaluation': evaluation}) for _, text in rows}
@@ -81,16 +127,33 @@ def main():
     def eligible(rows):
         return select(rows, tokenizer, seen, patterns, entities)
 
+    if args.per_language is None and os.environ.get('PYTHONHASHSEED') != '0':
+        parser.error('Use PYTHONHASHSEED=0 for reproducible generation')
+    if args.contrast_from:
+        replay_seen = seen.copy()
+        prior = {}
+        for lang in LANGS:
+            with (args.contrast_from / f'{lang}.jsonl').open() as source:
+                prior[lang] = list(map(json.loads, source))
+            seen.update(norm(row['text']) for row in prior[lang])
     if args.archive_multiple is not None:
-        if args.archive_multiple < 1 or os.environ.get('PYTHONHASHSEED') != '0':
-            parser.error('Use a positive multiple and PYTHONHASHSEED=0 for reproducible generation')
+        if args.archive_multiple < 1:
+            parser.error('Use a positive multiple')
         original = [row for row in parts['train'] if row['intent'] in SHARE]
         retained = list(eligible(original))
     # Even discarded release rows must not count as new examples.
     seen.update(norm(row['text']) for row in parts['train'])
     for lang in LANGS:
         filename = f'{lang}.jsonl'
-        if args.archive_multiple:
+        if args.contrast_from:
+            rng = Random(f'{args.seed}:{lang}')
+            rng.shuffle(prior[lang])
+            rows = select(prior[lang], tokenizer, replay_seen, patterns, entities)
+            sample = list(islice(rows, 4000))
+            if len(sample) != 4000:
+                parser.error(f'{lang} needs 4000 eligible prior rows')
+            sample.extend(contrasts(Generator(lang, args.seed, True), rng, eligible))
+        elif args.archive_multiple:
             local = [r for r in original if r['lang'] == lang]
             replay = [r for r in retained if r['lang'] == lang]
             sample = match_archive(Generator(lang, args.seed, True), local, replay, args.archive_multiple, eligible)

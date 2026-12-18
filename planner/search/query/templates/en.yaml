@@ -286,6 +286,7 @@ stretches:
 
 banks:
   WHAT:
+    single: ["{a} {kind:sg}"]
     default: ["{kind:any}"]
     sg: ["{kind:sg}"]
     verb: ["{kind:verb}"]
@@ -686,6 +687,9 @@ points:
 
 templates:
   places:
+    - "{WHAT:single} {SCOPE:edge}"
+    - "{WHAT:single} {DAY:dated}"
+    - "{WHAT:single} {ALONG:mark}"
     - "(do you know of any|could we stop at any|can you show us some) {WHAT} {SCOPE:edge}?"
     - "(where could we|can we) {WHAT:verb} {SCOPE:edge}?"
     - "(do you know of any|could we stop at any|can you show us some) {WHAT} {NEAR:intown}?"
@@ -927,6 +931,7 @@ templates:
     - "(push|ride) {DAY:plain} (on |)(to|until) {POINT:.name}"
 
   add_point:
+    - "(insert|add|include) {POINT:.kind} {ALONG:mark}"
     - "via {POINT}"
     - "via {POINT:biz_town}"
     - "(add|include|insert) {POINT} (as a waypoint|to the route|to my route|)"

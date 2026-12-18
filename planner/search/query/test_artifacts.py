@@ -60,6 +60,34 @@ def test_training_distinguishes_route_points_and_sections(lang, monkeypatch):
     assert covered == {(part, section) for part in ('start', 'end') for section in (True, False)}
 
 
+@pytest.mark.parametrize('lang', ['en', 'de', 'fr', 'it'])
+def test_contrasts_keep_both_halves_and_change_only_the_edit_cue(lang, monkeypatch):
+    from itertools import islice
+    from random import Random
+    from types import SimpleNamespace
+    from gen.expand import contrasts, select
+    from gen.generate import Generator, Lang
+
+    monkeypatch.setattr(Lang, '_names', lambda self: {})
+    generator = Generator(lang, seed=31, use_filter=True)
+    tokenizer = SimpleNamespace(encode=lambda text: SimpleNamespace(ids=[1]))
+    seen, batches = set(), []
+
+    def eligible(batch):
+        accepted = list(select(batch, tokenizer, seen, set(), set()))
+        if accepted == batch:
+            batches.append(batch)
+            if len(batches) == 1:
+                return batch[:1]
+        return accepted
+
+    lookup, edit = islice(contrasts(generator, Random(31), eligible), 2)
+    assert [lookup, edit] == batches[1]
+    assert lookup['text'] in edit['text']
+    assert lookup['request']['where'] == edit['request']['where']
+    assert lookup['request']['what'] == [edit['request']['point']['kind']]
+
+
 def test_expansion_filters_after_noise_and_reserves_evaluation_names_and_patterns():
     from types import SimpleNamespace
     from audit import pattern

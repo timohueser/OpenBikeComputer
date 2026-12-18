@@ -237,6 +237,14 @@ for lang, kinds in KIND_TERMS.items():
     TABLES[f"kind_{lang}"] = Table((term, kind) for kind, terms in kinds.items() for term in terms)
 TABLES["split_verb"] = Table(((t, "split") for ts in WORDS["intent"]["split"].values()
                               for t in ts), typos=5)
+# "Plan" can name the existing route. An edit cue must match without stemming or typo correction.
+_ADD_CUES = [t for t, v in pairs("intent") if v == "add" and t != "plan"]
+_ADD_CUES += [t for t, v in pairs("point_kind") if v in ("visit", "pass") and t != "see"]
+_ADD_CUES += ["via", "waypoint", "to see", "let's see", "über", "ueber", "mitnehmen", "aufnehmen", "sehen",
+              "als Wegpunkt", "als Zwischenziel", "hinzufuegen", "einfuegen", "fuege", "fueg",
+              "Abstecher", "mets", "comme étape", "comme point de passage", "détour par", "metti",
+              "come tappa intermedia", "come punto di passaggio", "deviazione", "passa per"]
+TABLES["add_cue"] = Table(((t, "add") for t in _ADD_CUES), typos=None, stem=False)
 
 
 @functools.cache

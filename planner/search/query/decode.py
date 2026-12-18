@@ -661,13 +661,39 @@ def _negated(text: str, labels: list[str]) -> bool:
     return False
 
 
+def _add_cue(text: str, labels: list[str], req: dict) -> bool:
+    # A target alone is also a lookup. A word inside its name cannot authorize a visit.
+    sp = Span(text)
+    sp.used = [labels[i] != "O" and not labels[i].endswith("-KIND") for i in sp.wi]
+    if sp.scan("add_cue"):
+        return True
+    if sp.t and not sp.used[0] and sp.t[0] in ("see", "par") and "name" in req["point"]:
+        return True
+    if "every" in req and any(slot == "EVERY" and Span(s).scan("every", strict=True)
+                              for slot, s in words.spans(text, labels)):
+        return True
+    if req.get("kind") != "stop":
+        return False
+    # A category such as "bus stop" can itself be split into POINT and KIND.
+    target = [t for t, i in zip(sp.t, sp.wi) if labels[i].endswith(("-POINT", "-KIND", "-WHAT"))]
+    if T["kind_exact"].whole(_strip_lead(target)):
+        return False
+    for i, token in enumerate(target):
+        match = T["point_kind"].match_at(target, i)
+        if match and match[1:3] == ("stop", 0):
+            return True
+        if compound(token, "kind", "compound_tail", exact=True) == (req["point"].get("kind"), "stop"):
+            return True
+    return False
+
+
 def decode(text: str, intent: str, labels: list[str]) -> dict:
     if intent in {"route", "end_day", "add_point", "remove_point", "split", "join", "reverse"} and _negated(text, labels):
         return {"type": "none", "ignored": []}
     r = _Req(text, _place_labels(text, labels) if intent == "places" else labels)
     build = _BUILD.get(intent)
     req = build(r) if build else None
-    if req is None:
+    if req is None or (intent == "add_point" and not _add_cue(text, labels, req)):
         return {"type": "none", "ignored": []}
     req = r.done(req)
     try:

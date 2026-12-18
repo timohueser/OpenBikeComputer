@@ -286,6 +286,7 @@ stretches:
 
 banks:
   WHAT:
+    single: ["~(einen|eine|ein) {kind:sg}"]
     default: ["{kind:any}"]
     sg: ["{kind:sg}"]
     verb: ["{kind:verb}"]
@@ -765,6 +766,9 @@ points:
 
 templates:
   places:
+    - "{WHAT:single} {SCOPE:edge}"
+    - "{WHAT:single} {DAY:dated}"
+    - "{WHAT:single} {ALONG:mark}"
     - "(wo finden wir|kennst du|zeigst du mir bitte) {WHAT} {SCOPE:edge}?"
     - "(kann man|wo können wir) {SCOPE:edge} {WHAT:verb}?"
     - "(wo finden wir|kennst du|zeigst du mir bitte) {WHAT} {NEAR:intown}?"
@@ -1000,6 +1004,7 @@ templates:
     - "{DAY:plain} verkürzen, {POINT:bei} beenden"
 
   add_point:
+    - "{POINT:akk.kind} {ALONG:mark} (einfügen|hinzufügen|einplanen)"
     - "über {POINT:.name}"
     - "via {POINT}"
     - "via {POINT:biz_town}"
