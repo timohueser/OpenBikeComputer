@@ -163,15 +163,20 @@ matches and other prefixes get separate shortlists.
 
 Spelling checks at most 16 trigram lists of 64 terms, spelling neighbours and direct edits.
 Up to 256 spellings reach edit distance. Each of eight retries gets 64 places per shortlist
-versus 400 for each literal or alternate spelling. A numbered query can also try the full
-text. A model fallback or another named reference can repeat the search. These are candidate
-budgets, independent of page size. Broad terms can miss distant businesses, secondary word
+versus 400 for each literal or alternate spelling. A model fallback or another named
+reference can repeat the search. Candidate budgets are independent of page size.
+Broad terms can miss distant businesses, secondary word
 prefixes and names outside the sampled area. Counts describe the retrieved matches.
+
+[Addresses](web/addresses.mjs) share the literal FTS budget across up to three possible
+house numbers (a numbered street, house and postcode). Longer sequences stay literal.
+Compare the remaining words with each street group's names, city and mapped postcode.
+One indexed query checks up to 640 street and number pairs across all readings. If either
+the pairs or the houses exceed 640, ask the rider to narrow the search.
 
 Every selected cell still runs the probes. The model-free parser checks locality existence
 by exact name and kind. It may inspect all homonyms, without scoring or sorting them.
-Work also depends on alias lengths, FTS posting
-intersections, R-tree overlap and the number of mapped houses on selected streets. Category
+Work also depends on alias lengths, FTS posting intersections and R-tree overlap. Category
 and corridor queries have their own spatial search in [the resolver](resolver.mjs).
 
 ## Reference

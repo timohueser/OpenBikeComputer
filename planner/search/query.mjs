@@ -27,7 +27,7 @@ export async function answerQuery(db, input, parser, hours) {
     input.q.length <= 80
   ) {
     ordinary = search(db, { q: input.q, view: input.view, limit: input.limit });
-    const exact = ordinary.results.some(
+    const exact = ordinary.note || ordinary.results.some(
       (p) => p.why.match >= 88 || p.precision === 'house' || p.why.house,
     );
     if (!exact) {

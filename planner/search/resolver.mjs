@@ -73,6 +73,7 @@ export function resolvePoint(db, point, context, focus = centre(context.view)) {
     return pointResult([p.lon, p.lat], p.name, {
       source: p.source,
       kind: p.kind,
+      precision: p.precision,
       detail: [p.city, p.precision === 'street' ? 'Street location only' : '']
         .filter(Boolean)
         .join(' · '),

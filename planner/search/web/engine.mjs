@@ -1,4 +1,5 @@
-import {norm,compact,spelling,hasSpelling,searchNames,streetNorm} from './text.mjs';
+import {norm,compact,germanAlternative,spelling,hasSpelling,searchNames,streetNorm} from './text.mjs';
+import {readings,addresses} from './addresses.mjs';
 import {retrieval,corrections} from './retrieval.mjs';
 import vocabulary from '../query/lexicon/kinds.json' with {type:'json'};
 export {norm} from './text.mjs';
@@ -114,11 +115,12 @@ function score(p,q,focus,fuzzy=false,preferred) {
 
 function named(db,q,view) {
   const candidates = retrieval(db,view);
+  const numbers = readings(q);
   const [x,y]=centre(view), scale=Math.cos(y*Math.PI/180);
   let preferred;
   function lookup(text,correction) {
     const limit=correction?64:400;
-    const groups=candidates(text,correction?.term,limit);
+    const groups=candidates(text,correction?.term,limit,numbers);
     const places=db.places(groups.map(ids=>({
       sql:`SELECT p.id,${candidateScore} AS _score,p.source FROM {c}.place_records p
         WHERE p.id IN (SELECT value FROM json_each(?))`,
@@ -129,12 +131,20 @@ function named(db,q,view) {
   }
   const results=lookup(q);
   if(/[aou]e/i.test(q)) {
-    const alt=norm(q).replace(/ae/g,'a').replace(/oe/g,'o').replace(/ue/g,'u');
+    const alt=germanAlternative(norm(q));
     if(alt!==norm(q)) results.push(...lookup(alt));
+  }
+  if(numbers.length && !results.some(p=>p.why.match===100)) {
+    const address=addresses(db,results,q,numbers,(s,h,number)=>{
+      const km=distance([h.lon,h.lat],[x,y]), proximity=12/(1+km/20);
+      return {...s,...h,name:`${s.name} ${number}`,kind:'address',precision:'house',distance:km,
+        score:s.score-s.why.proximity+proximity+25,why:{...s.why,proximity,house:'Exact mapped house number'}};
+    });
+    if(address) return address;
   }
   if(!results.some(p=>p.why.match>=96))
     for(const c of corrections(db,q)) results.push(...lookup(c.text,c));
-  return rank(results.filter(p=>p.why.match>=66));
+  return {results:results.filter(p=>p.why.match>=66)};
 }
 
 function order(a,b) { return b.score-a.score || a.source.localeCompare(b.source); }
@@ -179,29 +189,7 @@ export function search(db,input) {
   const q=String(input.q||'').trim().slice(0,240), view=input.view||DEFAULT_VIEW;
   if(!q) return {results:[],area:'Map view',elapsed:0};
   const text=input.name||q, limit=Math.min(100,Math.max(1,input.limit||20));
-  let results=[], note='';
-  const number=[...text.matchAll(/\b\d{1,4}[a-z]?(?:[-/]\d+[a-z]?)?\b/gi)].at(-1);
-  if(number) {
-    const streetQuery=(text.slice(0,number.index)+' '+text.slice(number.index+number[0].length)).trim();
-    const streets=named(db,streetQuery,view).filter(p=>p.kind==='street');
-    const byId=new Map();
-    for(const s of streets) if(!byId.has(s.id)) byId.set(s.id,s);
-    const homes=byId.size?db.rows({sql:`SELECT * FROM {c}.addresses
-      WHERE street_id IN (SELECT value FROM json_each(?)) AND house=?`,
-      params:[JSON.stringify([...byId.keys()]),norm(number[0])]}):[];
-    for(const h of homes) {
-      const s=byId.get(h.street_id);
-      const km=distance([h.lon,h.lat],centre(view)), proximity=12/(1+km/20);
-      const ranked={...s,distance:km,score:s.score-s.why.proximity+proximity,why:{...s.why,proximity}};
-      results.push({...ranked,...h,name:`${s.name} ${number[0]}`,kind:'address',
-        precision:'house',score:ranked.score+25,why:{...ranked.why,house:'Exact mapped house number'}});
-    }
-    if(!results.length && streets.length) {
-      results=streets.map(s=>({...s,precision:'street',why:{...s.why,house:'House number not found on this street'}}));
-      note='House number not found on the streets checked. Showing street locations.';
-    }
-  }
-  if(!results.length) results=named(db,text,view);
+  let {results,note=''}=named(db,text,view);
   if(input.withinKm!==undefined) results=results.filter(p=>distance([p.lon,p.lat],centre(view))<=input.withinKm);
   results=distinct(rank(results));
   const total=results.length;

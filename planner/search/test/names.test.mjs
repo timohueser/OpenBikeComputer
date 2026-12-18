@@ -25,9 +25,9 @@ test('the writer and offline packer serve the same mapped names in each script',
     {object_id:21,object_type:'W',osm_key:'highway',osm_value:'residential',address_type:'street',
       name:{name:address.street,'name:en':'Chandni Chowk'},address},
     {object_id:22,osm_key:'building',osm_value:'yes',address,housenumber:'12'},
-    {object_id:23,object_type:'W',country_code:'ie',osm_key:'highway',osm_value:'residential',address_type:'street',
+    {object_id:23,object_type:'W',country_code:'ie',postcode:'D02 X285',osm_key:'highway',osm_value:'residential',address_type:'street',
       name:{name:'Shop Street','name:ga':'Sráid na Siopaí'}},
-    {object_id:24,country_code:'ie',osm_key:'building',osm_value:'yes',address:{street:'Shop Street'},housenumber:'7'});
+    {object_id:24,country_code:'ie',postcode:'D02 X285',osm_key:'building',osm_value:'yes',address:{street:'Shop Street'},housenumber:'7'});
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   execFileSync('python3',['-c',`import json,sys
 from pathlib import Path
@@ -78,7 +78,7 @@ for component in ('pois','addresses'):
     for(const street of [address.street,'Chandni Chowk'])
       check(street+' 12','n22',address.street+' 12','address');
     for(const street of ['Shop Street','Sráid na Siopaí'])
-      check(street+' 7','n24','Shop Street 7','address');
+      for(const suffix of ['',' D02 X285']) check(street+' 7'+suffix,'n24','Shop Street 7','address');
     for(const q of localQueries) {
       const reply=await answerQuery(db,{q,view},{},openingHours('Europe/Berlin'));
       assert.equal(reply.request.near?.name,'नई दिल्ली',q);

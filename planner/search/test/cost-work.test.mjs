@@ -106,3 +106,37 @@ test('a distant locality stays known and the selected streets share one house pr
   assert.equal(work.house.rows,2);
   assert.ok(work.score.scored<=3);
 });
+
+test('ambiguous numbers share one shortlist and one indexed house lookup on a common street',t=>{
+  for (const size of [1500,6000]) {
+    const streets=Array.from({length:size},(_,i)=>['s'+(100+i),'Alpine 8','street',10,49,'Far',0]);
+    const data=database([...streets,
+      ['s27','Alpine 8','street',8,47,'Here',0,'','','6390'],
+      ['s28','Alpine 10','street',8,47,'Here',0,'','','6390']]);
+    data.conn.exec("INSERT INTO addresses SELECT id,'10',lon,lat,'w'||source FROM places WHERE kind='street'");
+    const probe=observe([data.file]);
+    t.after(()=>{probe.close();data.db.close();data.conn.close();});
+    const work=probe.reset();
+    const result=search(probe.db,{q:'Alpine 8 10 6390 Here',view});
+    assert.equal(result.results[0]?.source,'ws27');
+    assert.equal(work.house.queries,1);
+    assert.equal(work.house.rows,1);
+    assert.match(work.house.plans[0],/address_lookup .*street_id=.*house=/);
+    assert.ok(work.score.scored<=2);
+    assert.equal(work.hydrate.rows,2);
+    assert.ok(work.globalFTS.queries<=3);
+  }
+});
+
+test('an overflowing house list never selects an arbitrary address or claims it is missing',t=>{
+  const data=database();
+  data.conn.exec(`WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<1500)
+    INSERT INTO addresses SELECT 10,'12',8,47,'n'||n FROM seq`);
+  const probe=observe([data.file]);
+  t.after(()=>{probe.close();data.db.close();data.conn.close();});
+  const work=probe.reset();
+  const result=search(probe.db,{q:'Kaiser Joseph Str 12',view});
+  assert.deepEqual(result.results,[]);
+  assert.match(result.note,/Too many houses/);
+  assert.equal(work.house.rows,641);
+});

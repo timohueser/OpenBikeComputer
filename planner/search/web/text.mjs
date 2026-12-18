@@ -9,6 +9,7 @@ export function norm(s) {
   return exact(s).replace(/[ßøłæđœ]/g,c=>latin[c]).normalize('NFD')
     .replace(/([a-z])[\u0300-\u036f]+/g,'$1').normalize('NFC');
 }
+export const germanAlternative=s=>s.replace(/ae/g,'a').replace(/oe/g,'o').replace(/ue/g,'u');
 export const compact=s=>norm(s).replaceAll(' ','');
 // All indexed characters sort below this scalar in SQLite's UTF-8 BINARY order.
 export const prefixEnd=key=>key+'\u{10ffff}';
