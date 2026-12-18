@@ -74,18 +74,23 @@ export const PLANNER_WORDS = table();
 export function placeSpans(text: string) {
     const from = text.length - text.trimStart().length, to = text.trimEnd().length;
     if (from >= to) return [];
-    const spans = [{ from, to }];
+    const embedded = embeddedPlace(text);
+    return embedded ? [{ from, to }, embedded.span] : [{ from, to }];
+}
+
+/** Keep the marked category and time with a chosen locality so Enter can use its exact coordinates. */
+export function embeddedPlace(text: string) {
     const parts = scan(text, PLANNER_WORDS);
     const head = parts.find(part => /[\p{L}\p{N}]/u.test(text.slice(part.from, part.to)));
-    if (head?.kind !== 'value' || head.value.kind !== 'place') return spans;
+    if (head?.kind !== 'value' || head.value.kind !== 'place') return;
     const link = locality.exec(fold(text.slice(head.to)));
-    if (!link || areasAndTimes(text.slice(head.to))) return spans;
+    if (!link || areasAndTimes(text.slice(head.to))) return;
     const start = head.to + link[0].length;
     const last = parts.at(-1)!;
-    const end = last.kind === 'value' && last.value.kind === 'open' && last.from > start && /\s/.test(text.slice(last.from, last.to))
-        ? text.slice(0, last.from).trimEnd().length : to;
-    if (start < end) spans.push({ from: start, to: end });
-    return spans;
+    const when = last.kind === 'value' && last.value.kind === 'open' && last.from > start && /\s/.test(text.slice(last.from, last.to))
+        ? last.value : undefined;
+    const end = (when ? text.slice(0, last.from) : text).trimEnd().length;
+    if (start < end) return { span: { from: start, to: end }, kind: head.value, when };
 }
 const locality = new RegExp(`^\\s+(?:${marks.locality.map(term => term.replaceAll(' ', '\\s+')).join('|')})\\s+`, 'u');
 

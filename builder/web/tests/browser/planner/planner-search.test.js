@@ -5,6 +5,104 @@ const FOUNTAIN = { source: 'n/1', name: 'Brunnen am Markt', kind: 'drinking_wate
 /** The request that the query model reads in the sentence of this test. */
 const READ = { 'drinking water in the middle of day 1': { type: 'places', what: ['drinking_water'], where: { day: 1, part: 'middle' } } };
 
+const ENGEL = { source: 'n100', name: 'Engel', kind: 'hotel', precision: 'place', lon: 7.88, lat: 48, city: 'Freiburg' };
+const ENGELBERG = { source: 'n28', name: 'Engelberg', kind: 'village', precision: 'place', lon: 7.9, lat: 48 };
+const detailsOf = ({ source, lon, lat }) => ({ q: '', source, view: [lon - .01, lat - .01, lon + .01, lat + .01] });
+
+async function liveSearch(page, suggest) {
+  const sent = [];
+  await stubHosts(page);
+  await page.route('**/query', async route => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
+    const input = request.postDataJSON();
+    sent.push(input);
+    if (input.source) return route.fallback();
+    const json = input.suggest ? { results: await suggest(input.suggest), attribution: ['OSM contributors'] }
+      : { type: 'places', request: { type: 'place', name: input.q }, results: [{ ...ENGEL, distance: 1 }] };
+    return route.fulfill({ ...CORS_PREFLIGHT, status: 200, json });
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/planner.html#/planner');
+  await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByLabel('Route map')).toHaveAttribute('aria-busy', 'false');
+  return { sent, field: page.getByRole('combobox', { name: 'Find a place or ask about the route' }) };
+}
+
+test('typing sends only the words and coarse view, and Enter opens the chosen place without changing the route', async ({ page }) => {
+  const { field, sent } = await liveSearch(page, text => text === 'Engelb' ? [ENGELBERG] : [ENGEL, ENGELBERG]);
+  const plan = { format: 'openbikecomputer-plan', version: 1, name: PLAN.name, trip: PLAN.trip };
+  await page.getByLabel('Import plan or GPX files').setInputFiles({ name: 'tour.obcplan', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(plan)) });
+  const distance = page.locator('[aria-label="Whole plan"] dd').first();
+  await expect(distance).toHaveText('15.2 km');
+  const pins = page.locator('.planner-map-pin.start, .planner-map-pin.finish');
+  await expect(pins).toHaveCount(2);
+  const positions = () => pins.evaluateAll(pins => pins.map(pin => pin.style.transform));
+  const before = await positions();
+
+  const village = page.getByRole('option', { name: /^Engelberg/ });
+  await field.pressSequentially('Engelb');
+  await expect(village).toBeVisible();
+  await field.press('Backspace');
+  await expect(page.getByRole('option', { name: /^Engel.*Freiburg/ })).toBeVisible();
+  await expect(field).toHaveValue('Engel');
+  const view = sent[0].view.map(n => Number(n.toFixed(2)));
+  expect(view).toHaveLength(4);
+  expect(sent).toEqual([{ suggest: 'Engelb', view }, { suggest: 'Engel', view }]);
+  expect(await positions()).toEqual(before);
+  await field.press('ArrowUp');
+  await expect(village).toHaveAttribute('aria-selected', 'true');
+  await expect(field).toHaveAttribute('aria-activedescendant', await village.getAttribute('id'));
+  await field.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Map details' })).toContainText('Engelberg');
+  await expect.poll(() => sent.slice(2)).toEqual([detailsOf(ENGELBERG)]);
+  await expect(distance).toHaveText('15.2 km');
+});
+
+test('Enter without a selection submits the original words whether suggestions are ready or pending', async ({ page }) => {
+  const slow = Promise.withResolvers();
+  const { field, sent } = await liveSearch(page, text => text === 'Engel' ? slow.promise : [ENGELBERG]);
+  await field.fill('Engel');
+  await expect.poll(() => sent[0]?.suggest).toBe('Engel');
+  await field.press('Enter');
+  await expect(page.locator('.results')).toContainText('Engel');
+  await field.fill('Engelb');
+  await expect(page.getByRole('option', { name: /^Engelberg/ })).toBeVisible();
+  slow.resolve([ENGEL]);
+  await field.press('Enter');
+  await expect(page.locator('[data-slot="find"] b')).toHaveText('Engelb');
+  expect(sent.map(({ suggest, q }) => [suggest, q])).toEqual([
+    ['Engel', undefined], [undefined, 'Engel'], ['Engelb', undefined], [undefined, 'Engelb'],
+  ]);
+  await expect(page.getByRole('dialog', { name: 'Map details' })).toHaveCount(0);
+});
+
+test.describe('suggestions on a narrow touch screen', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+  test('a tap completes just the locality and distinguishes a street from an exact house', async ({ page }) => {
+    const town = { ...ENGELBERG, source: 'n27', name: 'Brunnen' };
+    const street = { source: 's10', name: 'Kaiser-Joseph-Straße', kind: 'street', precision: 'street', lon: 7.85, lat: 47.99, city: 'Freiburg' };
+    const house = { source: 'w123', name: 'Kaiser-Joseph-Straße 12', kind: 'address', precision: 'house', lon: 7.851, lat: 47.991, city: 'Freiburg' };
+    const rows = { Brun: [town], [street.name + ' 77']: [street], [house.name]: [house] };
+    const { field, sent } = await liveSearch(page, text => rows[text] ?? []);
+    const details = page.getByRole('dialog', { name: 'Map details' });
+    await field.tap();
+    await page.keyboard.insertText('restaurants in Brun open now');
+    await page.getByRole('option', { name: /^Brunnen/ }).tap();
+    await expect(field).toHaveValue('restaurants in Brunnen open now');
+    await expect(details).toHaveCount(0);
+
+    await field.fill(street.name + ' 77');
+    await page.getByRole('option', { name: /^Kaiser-Joseph-Straße.*street/i }).tap();
+    await expect(details).toContainText('Street location only');
+    await details.getByRole('button', { name: 'Close' }).tap();
+    await field.fill(house.name);
+    await page.getByRole('option', { name: /^Kaiser-Joseph-Straße 12/ }).tap();
+    await expect(details).toContainText(house.name);
+    await expect.poll(() => sent.filter(input => !input.suggest)).toEqual([detailsOf(house)]);
+  });
+});
+
 test('the planner search: a sentence marks its words, and Enter puts what the model read in Find, Where and When', async ({ page }) => {
   const errors = [], sent = [];
   page.on('pageerror', error => errors.push(error.message));

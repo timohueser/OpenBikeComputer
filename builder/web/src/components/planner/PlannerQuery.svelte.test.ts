@@ -2,6 +2,7 @@
 import { mount, tick, unmount } from 'svelte';
 import { writable, fromStore } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { config } from '../../lib/planner/map-data';
 import Query from './PlannerQuery.svelte';
 import type { SearchContext, SearchState, QueryRequest } from '../../lib/planner/search/types';
 import '../../../test-support/planner/animations';
@@ -302,12 +303,14 @@ it('offers a local completion without committing it, submitting composition or r
         await vi.advanceTimersByTimeAsync(0);
         await tick();
     };
+    input.dispatchEvent(new Event('compositionstart'));
     await type('restaurrant');
     expect(target.querySelector('[role="option"]')?.textContent).toContain('Restaurant');
     await key('Enter', true);
     await vi.advanceTimersByTimeAsync(500);
     expect(words('find')).toBe('Choose');
     expect(fetch).not.toHaveBeenCalled();
+    input.dispatchEvent(new Event('compositionend'));
     await enter('  Brunnen  Caf');
     expect(sent(fetch)).toHaveLength(1);
     expect(sent(fetch)[0].q).toBe('  Brunnen  Caf');
@@ -321,4 +324,127 @@ it('offers a local completion without committing it, submitting composition or r
     await key('Tab');
     expect(input.value).toBe('  Zürich  ');
     expect(sent(fetch).at(-1).request).toEqual({ type: 'places', what: ['drinking_water'] });
+});
+
+describe('destination suggestions', () => {
+    const town = { source: 'n28', kind: 'village', name: 'Engelberg', city: 'Engelberg', country: 'ch', lon: 8.4, lat: 46.82, precision: 'place' };
+    const results = (...rows: object[]) => Response.json({ results: rows });
+    function pending() {
+        let resolve!: (response: Response) => void;
+        const promise = new Promise<Response>(done => { resolve = done; });
+        return { promise, resolve };
+    }
+    async function field(props: Record<string, unknown> = {}) {
+        const onPlace = vi.fn();
+        const { target, input, component } = await setup(Object.assign(props, { onPlace }));
+        input.focus();
+        const wait = async (ms: number) => { await tick(); await vi.advanceTimersByTimeAsync(ms); await tick(); };
+        const type = async (value: string, ms = 180) => {
+            input.value = value;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            await wait(ms);
+        };
+        const key = async (key: string) => {
+            input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key }));
+            await wait(0);
+        };
+        const rows = () => [...target.querySelectorAll<HTMLButtonElement>('.places [role="option"]')];
+        return { input, component, type, key, rows, onPlace, wait };
+    }
+
+    it('coalesces edits and sends just the place span and coarse view, including digits and composed text', async () => {
+        const fetch = vi.fn(async () => results());
+        vi.stubGlobal('fetch', fetch);
+        const { input, type, wait } = await field({ context: { ...context, view: [7.811, 47.923, 7.999, 48.094], here: [7.82, 48], startDate: '2026-01-01' } });
+        await type('S');
+        await type('Engel', 179);
+        await type('Enge', 60);
+        await type('Frankfurt an der Oder');
+        await type('Dorfstrasse 5, 6390 Engelberg');
+        await type('restaurants in Brun open now');
+        input.dispatchEvent(new Event('compositionstart'));
+        await type('東', 300);
+        expect(fetch).toHaveBeenCalledTimes(3);
+        input.dispatchEvent(new Event('compositionend'));
+        await wait(180);
+        expect(sent(fetch)).toEqual(['Frankfurt an der Oder', 'Dorfstrasse 5, 6390 Engelberg', 'Brun', '東']
+            .map(suggest => ({ suggest, view: [7.81, 47.92, 8, 48.1] })));
+    });
+
+    it('retains the chosen row during a pending edit and never selects a new identity on Enter', async () => {
+        const delayed = pending();
+        const fetch = vi.fn().mockResolvedValueOnce(results(town)).mockReturnValueOnce(delayed.promise);
+        vi.stubGlobal('fetch', fetch);
+        const { type, key, rows, onPlace, wait } = await field();
+        await type('Eng');
+        await type('Engel');
+        await key('ArrowUp');
+        expect(rows()[0].getAttribute('aria-selected')).toBe('true');
+        delayed.resolve(results({ ...town, source: 'n29', name: 'Engels' }));
+        await wait(0);
+        await key('Enter');
+        expect(onPlace).toHaveBeenCalledWith(expect.objectContaining({ id: 'n28', coordinate: [8.4, 46.82] }));
+        expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('preserves the original sentence and applies its chosen locality and time only on submission', async () => {
+        const fetch = server().mockResolvedValueOnce(results(town));
+        vi.stubGlobal('fetch', fetch);
+        const { type, key, input, onPlace } = await field();
+        await type('restaurants in Eng open now');
+        await key('ArrowUp');
+        await key('Tab');
+        expect(input.value).toBe('restaurants in Engelberg open now');
+        expect(onPlace).not.toHaveBeenCalled();
+        await key('Enter');
+        expect(sent(fetch).map(r => r.request)).toEqual([undefined, { type: 'places', what: ['restaurant'],
+            where: { near: [{ name: 'Engelberg', source: 'n28' }] }, open: { now: true } }]);
+    });
+
+    it('ignores a late response after clear, Escape, movement, release change or a new answer', async ({ onTestFinished }) => {
+        const previous = config.id;
+        onTestFinished(() => { config.id = previous; });
+        const revision = fromStore(writable(0));
+        const fetch = vi.fn();
+        vi.stubGlobal('fetch', fetch);
+        const { type, key, rows, input, component, wait } = await field({ get viewRevision() { return revision.current; } });
+        for (const action of ['clear', 'escape', 'view', 'release', 'new']) {
+            const delayed = pending();
+            fetch.mockReturnValueOnce(delayed.promise);
+            await type('Engel');
+            const signal = fetch.mock.lastCall![1].signal;
+            if (action === 'clear') component.reset();
+            if (action === 'escape') await key('Escape');
+            if (action === 'view') revision.current++;
+            if (action === 'release') config.id = 'updated';
+            if (action === 'new') {
+                fetch.mockResolvedValueOnce(results({ ...town, name: 'Brunnen' }));
+                await type('Brun');
+            }
+            await wait(0);
+            if (action !== 'release') expect(signal.aborted, action).toBe(true);
+            delayed.resolve(results(town));
+            await wait(500);
+            expect(rows().map(row => row.textContent?.includes('Brunnen')), action).toEqual(action === 'new' ? [true] : []);
+            input.blur(); input.focus(); await wait(300);
+        }
+        expect(fetch).toHaveBeenCalledTimes(6);
+    });
+
+    it('does not retry after an error, a busy service or while offline, and keeps Enter available', async () => {
+        const fetch = server().mockRejectedValueOnce(new TypeError('no network'))
+            .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '4' } }));
+        vi.stubGlobal('fetch', fetch);
+        const { type, key, wait } = await field();
+        await type('Alp');
+        await type('Alpnach');
+        await type('Alpnach D', 3000);
+        expect(fetch).toHaveBeenCalledTimes(2);
+        await key('Enter');
+        expect(sent(fetch)[2].q).toBe('Alpnach D');
+        await wait(4500);
+        const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+        try { await type('Meiringen'); } finally { online.mockRestore(); }
+        expect(fetch).toHaveBeenCalledTimes(3);
+    });
 });

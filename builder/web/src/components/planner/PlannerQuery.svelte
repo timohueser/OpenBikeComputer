@@ -6,23 +6,25 @@
     import { onDestroy, untrack } from 'svelte';
     import PlannerIcon from '../../lib/ui/Icon.svelte';
     import SearchBar, { type Slot } from '../../lib/ui/search-bar/SearchBar.svelte';
-    import type { FieldProps, Place } from '../../lib/ui/search-bar/Field.svelte';
+    import type { FieldProps } from '../../lib/ui/search-bar/Field.svelte';
+    import type { Place } from '../../lib/planner/editor';
     import { unfold } from '../../lib/ui/motion';
     import type { Value } from '../../lib/ui/search-bar/read';
-    import { areasAndTimes, oftenNext, PLANNER_WORDS, saysNearest, type Mark } from '../../lib/planner/search/marks';
-    import { kindLabel } from '../../lib/planner/search/presentation';
+    import { areasAndTimes, embeddedPlace, oftenNext, PLANNER_WORDS, saysNearest, type Mark } from '../../lib/planner/search/marks';
+    import { asPlace, kindLabel } from '../../lib/planner/search/presentation';
+    import { lookupWords, release, suggestions, type Suggestion } from '../../lib/planner/search/suggestions';
     import { ACTS, fill, NEAREST, requestOf, resetSlot, sameValue, slotsOf, slotWords, stretchWhere, whereWords, withAct, type SlotId, type Slots, type Stretch } from '../../lib/planner/search/slots';
     import { searchPlaces, type QueryRequest, type SearchAnswer, type SearchContext, type SearchState, type Where } from '../../lib/planner/search/types';
     import FindPanel from './FindPanel.svelte';
     import WherePanel from './WherePanel.svelte';
     import WhenPanel from './WhenPanel.svelte';
 
-    let { searchState = $bindable({ loading: false, error: '', answer: null }), slots = $bindable({}), context, selection, searching = false, revision = 0, viewRevision = 0, onSearch, onClear, onLocation }: {
+    let { searchState = $bindable({ loading: false, error: '', answer: null }), slots = $bindable({}), context, selection, searching = false, revision = 0, viewRevision = 0, onSearch, onClear, onLocation, onPlace }: {
         searchState?: SearchState; slots?: Slots; context: SearchContext;
         /** The point that the map selects, which "Where" can search near. */
         selection?: Where;
         /** The page shows the answer of the search: the slots stay. */
-        searching?: boolean;
+        searching?: boolean; onPlace?: (place: Place) => void;
         revision?: number; viewRevision?: number; onSearch: () => void; onClear: () => void; onLocation: () => Promise<'denied' | 'unavailable' | undefined>;
     } = $props();
 
@@ -36,6 +38,25 @@
     let planned = $state.raw<QueryRequest>();
     /** The text of the field. */
     let typed = $state('');
+    const places = suggestions(() => context.view);
+    let completed: { text: string; place: Suggestion; filters: Slots } | undefined;
+    $effect(() => { if (typed !== completed?.text) completed = undefined; });
+
+    function choose(place: Suggestion) {
+        if (place.release !== release()) return;
+        const phrase = embeddedPlace(typed);
+        if (!phrase) {
+            reset();
+            onPlace?.(asPlace(place));
+            return;
+        }
+        const { span, kind, when } = phrase;
+        typed = typed.slice(0, span.from) + place.name + typed.slice(span.to);
+        // A street or a house may have no addressable POI record.
+        const where: Where = place.precision === 'place' ? { near: [{ name: place.name, source: place.source }] } : { anchor: [place.lon, place.lat] };
+        const filters = kind.set({ where });
+        completed = { text: typed, place, filters: when ? when.set(filters) : filters };
+    }
     /** The last sentence that the query model read, and whether a slot changed since. */
     let sentence = '', edited = false;
     /** The kinds that one thing to find left out of the last answer. */
@@ -128,6 +149,11 @@
     /** Enter. A sentence of only search areas and opening times sets them from the word list; any other sentence goes to
      * the query model. */
     async function read(text: string): Promise<{ kept: string; values: Value[] } | undefined> {
+        if (completed?.text === text && completed.place.release === release()) {
+            const before = slots;
+            set(fill(slots, completed.filters));
+            return { kept: '', values: landed(before) };
+        }
         const before = slots, marks = areasAndTimes(text);
         if (marks) {
             set(marks.reduce((next, mark) => mark.set(next), slots));
@@ -177,9 +203,10 @@
     /** The answer has a line under the bar: the kinds left out, a notice, or a change of the plan with "Apply". An
      * empty field then offers nothing, as its list would cover the line. */
     const noted = $derived(!!planned || left.length > 0 || !!searchState.answer?.notice);
-    const field = $derived<FieldProps<Mark, Place>>({
+    const field = $derived<FieldProps<Mark, Suggestion>>({
         focusShortcut: true,
         table: PLANNER_WORDS, label: 'Find a place or ask about the route', placeholder: 'Ask, such as “water on day 2”', maxlength: 240, examples: searches.length || noted ? [] : EXAMPLES,
+        places, onplace: choose, placesLabel: 'Places', completion: { words: lookupWords, delay: 180, revision: viewRevision },
         recent: noted ? [] : searches.filter(kept => !sameValue(kept, slots)).map(kept => ({ text: summary(kept), run: () => set(kept) })),
         often: () => noted ? [] : oftenNext(slots, days.length), changes: mark => !sameValue(mark.set(slots), slots),
         onvalues: marks => set(marks.reduce((next, mark) => mark.set(next), slots)), read,

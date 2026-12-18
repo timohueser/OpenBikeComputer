@@ -11,7 +11,7 @@ import { routeSegments } from './segments';
 export type Quantity = { value: number; unit: string };
 export type QueryDay = number | 'today' | 'tomorrow' | 'every';
 export type Along = { ref: string; at?: Quantity; from?: Quantity; to?: Quantity };
-export type QueryPoint = { name: string } | { kind: string } | { here: true } | { plan: 'start' | 'end' } | { day: QueryDay; part?: string } | { along: Along };
+export type QueryPoint = { name: string; source?: string } | { kind: string } | { here: true } | { plan: 'start' | 'end' } | { day: QueryDay; part?: string } | { along: Along };
 export type Where = { anchor?: Coordinate; scope?: string; day?: QueryDay; part?: string; near?: QueryPoint[]; along?: Along; before?: QueryPoint; after?: QueryPoint };
 export interface QueryRequest {
     type: string;
@@ -30,15 +30,16 @@ export interface SearchContext {
 }
 /** The status at search time; `closesAt` is the local clock time of a closure within the next hour. */
 export interface HoursStatus { state: 'open' | 'closed' | 'unknown'; closesAt?: string }
-export interface SearchPlace {
+export interface Destination {
     source: string; name: string; kind: string; lon: number; lat: number; city: string; region: string; country?: string;
-    distance: number; position?: { along: number; distance: number }; precision: 'place' | 'street' | 'house';
+    postcode?: string; precision: 'place' | 'street' | 'house';
     /** The bounds of the record; a record with no extent has its point. */
     west?: number; south?: number; east?: number; north?: number;
     opening_hours?: string; opening?: string; hoursStatus?: HoursStatus;
     website?: string; phone?: string; description?: string; ele?: number | null;
     content?: import('../place-content').PlaceContent;
 }
+export interface SearchPlace extends Destination { distance: number; position?: { along: number; distance: number } }
 export interface ResolvedPoint { coordinate: Coordinate; label: string; source?: string; kind?: string; detail?: string; along?: number }
 export interface QueryChange {
     op: 'route' | 'end_day' | 'add_point' | 'remove_point' | 'split' | 'join' | 'reverse';

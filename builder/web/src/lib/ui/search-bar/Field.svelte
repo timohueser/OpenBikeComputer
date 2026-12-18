@@ -32,9 +32,11 @@
          * answers the words that it did not understand, which stay in the field, and the values that went to their
          * slots; undefined when a newer search replaced it. Until Enter, no word is unknown, as the page can read any. */
         read?: (text: string) => Promise<{ kept: string; values: Value[] } | undefined>;
-        /** The places of the server for a typed name. Enter never takes one; a click goes to `onplace`. A new function
-         * is a new search, such as that of a new map view: the field asks again. */
+        /** The places of the server for a typed name. */
         places?: (name: string, signal: AbortSignal) => Promise<P[]>;
+        /** Look up only manual edits. A view change invalidates them without starting another lookup.
+         * The page owns the text after a choice. */
+        completion?: { words: (text: string) => string; delay: number; revision: number };
         onplace?: (place: P) => void;
         /** The words over the places in the list, which say what a click does. */
         placesLabel?: string;
@@ -49,7 +51,7 @@
     import { drop, pop, still } from '../motion';
     import { fold, scan, suggest, typing, type Part } from './read';
 
-    let { table, label, placeholder, focusShortcut, maxlength, examples, recent, often, changes, onvalues, read, places, onplace, placesLabel, onsearch, text = $bindable(), listing = $bindable(), slots, land, end }: FieldProps<V, P> & {
+    let { table, label, placeholder, focusShortcut, maxlength, examples, recent, often, changes, onvalues, read, places, completion, onplace, placesLabel, onsearch, text = $bindable(), listing = $bindable(), slots, land, end }: FieldProps<V, P> & {
         text: string;
         /** The list is open. */
         listing: boolean;
@@ -92,9 +94,20 @@
         });
         return [...out, { text: text.slice(at) }];
     });
-    /** The words at the end that no phrase knows: a name, which the server can find as a place. */
+    let edit = $state.raw<{ text: string; revision: number }>();
+    let composing = false;
+    function changed(value: string) {
+        stop();
+        listing = true;
+        if (completion && !composing) edit = { text: value, revision: completion.revision };
+    }
+    /** A span chosen by the page, or the trailing unknown words. */
     const name = $derived.by(() => {
         if (!places) return { from: text.length, words: '' };
+        if (completion) {
+            const current = listing && edit?.text === text && edit.revision === completion.revision;
+            return { from: 0, words: current ? completion.words(text) : '' };
+        }
         const all = scan(text, table);
         let from = text.length;
         for (let i = all.length - 1; i >= 0; i--) {
@@ -170,15 +183,17 @@
         void pieces;
         if (mirror && input) mirror.scrollLeft = input.scrollLeft;
     });
-    // The places of the server for a new name or a new search of the page, 300 ms after the last key; a newer one stops
-    // the request.
+    // Keep a deliberate keyboard choice stable while a newer reply arrives.
     $effect(() => {
-        const asked = name.words, by = places;
+        const asked = name.words, by = places, delay = completion?.delay ?? WAIT_MS;
         if (!asked || !by) [found, answered] = [[], undefined];
         if (!by || !untrack(() => asking)) return;
         const controller = new AbortController();
-        const answer = (list: P[]) => { if (!controller.signal.aborted) [found, answered] = [list, { words: asked, by }]; };
-        const timer = setTimeout(() => by(asked, controller.signal).then(answer, () => answer([])), WAIT_MS);
+        const answer = (rows: P[]) => {
+            if (controller.signal.aborted || (completion && list.rows[active]?.about !== undefined)) return;
+            [found, answered] = [rows, { words: asked, by }];
+        };
+        const timer = setTimeout(() => by(asked, controller.signal).then(answer, () => answer([])), delay);
         return () => {
             clearTimeout(timer);
             controller.abort();
@@ -235,12 +250,14 @@
     }
     function enter() {
         const row = list.rows[active];
+        edit = undefined;
         if (row?.value && fragment && !read) return commit([row.value, optionRect(active)]);
         row?.pick(optionRect(active));
         if (!row || (row.value && !read)) commit();
     }
     function choose(place: P) {
-        text = text.slice(0, name.from);
+        if (!completion) text = text.slice(0, name.from);
+        edit = undefined;
         listing = false;
         onplace?.(place);
     }
@@ -273,7 +290,7 @@
     $effect(() => stop);
 
     function keydown(event: KeyboardEvent) {
-        if (read && event.isComposing) return;
+        if (read && (composing || event.isComposing)) return;
         stop();
         const count = list.rows.length;
         const tab = read && active < 0 ? first : active;
@@ -289,6 +306,7 @@
             list.rows[tab].pick(optionRect(tab));
         } else if (event.key === 'Escape' && listing) {
             event.preventDefault();
+            edit = undefined;
             listing = false;
         }
     }
@@ -316,8 +334,9 @@
             <input bind:this={input} bind:value={text} type="text" role="combobox" aria-label={label} {placeholder} {maxlength} aria-expanded={shown && list.rows.length > 0} aria-controls="search-list"
                 aria-keyshortcuts={focusShortcut ? mac ? 'Meta+K' : 'Control+K' : undefined}
                 aria-autocomplete="list" aria-activedescendant={active >= 0 ? `search-option-${active}` : undefined} autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"
-                onfocus={() => { if (!listing) [listing, session] = [true, false]; }} onblur={() => listing = false} onclick={() => listing = true}
-                oninput={() => { stop(); listing = true; }} onkeydown={keydown} onscroll={() => { if (mirror && input) mirror.scrollLeft = input.scrollLeft; }} />
+                onfocus={() => { if (!listing) [listing, session] = [true, false]; }} onblur={() => { listing = false; edit = undefined; }} onclick={() => listing = true}
+                oncompositionstart={() => { composing = true; edit = undefined; }} oncompositionend={event => { composing = false; if (completion) changed(event.currentTarget.value); }}
+                oninput={event => changed(event.currentTarget.value)} onkeydown={keydown} onscroll={() => { if (mirror && input) mirror.scrollLeft = input.scrollLeft; }} />
         </span>
         {#if focusShortcut && !text}<kbd class="obc-kbd" aria-hidden="true">{mac ? '⌘ K' : 'Ctrl K'}</kbd>{/if}
     </label>

@@ -1317,7 +1317,7 @@
                 onGpx={roads => roads === null ? session.gpxLines = null : importGpx(roads)} onDownload={plan => session.download(plan)} />
         {/if}
         <aside class="planner-pane" aria-label="Trip planning" inert={!session.ready || session.busy}>
-            <div class="query-slot" style:display={seamNight !== null ? 'none' : 'contents'}><Query bind:this={searchBox} bind:searchState={searchState} bind:slots={searchSlots} context={searchContext} selection={calloutCoordinate ? { anchor: calloutCoordinate } : undefined} {searching} revision={searchRevision} viewRevision={searchViewRevision} onSearch={() => { searchView ??= 'restore'; queryApplyError = ''; }} onClear={clearSearch} onLocation={locate} /></div>
+            <div class="query-slot" style:display={seamNight !== null ? 'none' : 'contents'}><Query bind:this={searchBox} bind:searchState={searchState} bind:slots={searchSlots} context={searchContext} selection={calloutCoordinate ? { anchor: calloutCoordinate } : undefined} {searching} revision={searchRevision} viewRevision={searchViewRevision} onSearch={() => { searchView ??= 'restore'; queryApplyError = ''; }} onClear={clearSearch} onLocation={locate} onPlace={place => { exitSearch(); selectPlace(place); }} /></div>
             {#if !searching && seamNight === null}
                 <div class="settings obc-frame">
                     {#key planId}<RoutePreferences {trip} onChange={edit} />{/key}
