@@ -283,6 +283,14 @@ test('short day and distance searches preserve the complete filter without infer
     ['ultimi 9km acqua','water',end],
     ['water next 3km','water',{along:{ref:'here',to:km(3)}}],
     ['bike shop 450m','bike_shop',{scope:'here'},km(.45)],
+    ['bikeshop 650 meters','bike_shop',{scope:'here'},km(.65)],
+    ['bakeshop 650 meters','bakery',{scope:'here'},km(.65)],
+    ['raggio 1,75km acqua','water',{scope:'here'},km(1.75)],
+    ['Wasser 250 Meter Umkreis','water',{scope:'here'},km(.25)],
+    ['eau 4 prochains kilomètres','water',{along:{ref:'here',to:km(4)}}],
+    ['first 4km water','water',{along:{ref:'start',to:km(4)}}],
+    ['first kilometers water','water',{scope:'route',part:'start',section:true}],
+    ['acqua ultimo tratto','water',{scope:'route',part:'end',section:true}],
     ['1,25 km Wasser','water',{scope:'here'},km(1.25)],
     ['bakery km 20','bakery',{along:{ref:'km',at:km(20)}}],
     ['cafe d2','cafe',{day:2}], ['Tag 3 Wasser','water',{day:3}],
@@ -293,10 +301,10 @@ test('short day and distance searches preserve the complete filter without infer
     assert.deepEqual(answer.request,{type:'places',what:[kind],where,...(radius && {radius})},q);
     validateRequest(answer.request);
   }
-  for(const q of ['Hotel D2','Cafe 450m','Bar km 5'])
+  for(const q of ['Hotel D2','Cafe 450m','Bar km 5','Cafe Last Mile','Hotel First Section'])
     assert.deepEqual(interpret(q,{whole:true}).request,{type:'place',name:q});
   for(const q of ['water 20','hotel 48 Main St','water -4km','cafe d2 open','water 1km 2km',
-    'water 1km uphill','water 100001km','bike shop 450m open today'])
+    'water 1km uphill','water 100001km','bike shop 450m open today','water 24 hours','water last 8km closed'])
     assert.equal(interpret(q).request.type,'place',q);
 });
 

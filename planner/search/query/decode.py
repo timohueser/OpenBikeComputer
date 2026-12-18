@@ -14,7 +14,8 @@ import schema
 import words
 from rapidfuzz.distance import OSA
 
-from lexicon import SENSE, STOP, TABLES as T, compound, fold, lang_of, rank, tokens_of, toks
+from lexicon import (RADIUS_WORDS, SECTION_UNITS, SENSE, STOP, TABLES as T, compound, fold,
+                     lang_of, rank, tokens_of, toks)
 
 _DIGITS = re.compile(r"\d+(?:[.,]\d+)?")
 # "a", "ein", "un" are 1 only in front of a unit: "an hour", but not "80 km a day".
@@ -538,7 +539,8 @@ def _route_edge(sp: Span) -> tuple[str | None, bool]:
         m = T["qualifier"].match_at(sp.t, i)
         if m and m[2] == 0 and m[1] in ("first", "last"):
             j = i + m[0]
-            if T["stretch_filler"].whole(sp.t[j:j + 1]) == ("section", 0):
+            if j < len(sp.t) and (sp.t[j] in SECTION_UNITS or
+                                  T["stretch_filler"].whole([sp.t[j]]) == ("section", 0)):
                 sp.mark(i, j + 1)
                 return ("start" if m[1] == "first" else "end"), True
     return None, False
@@ -549,7 +551,7 @@ class _Req:
 
     def __init__(self, text: str, labels: list[str]):
         self.text = text
-        self.compact_radius = set(tag[2:] for tag in labels) == {"WHAT", "RADIUS"}
+        self.compact_radius = {tag[2:] for tag in labels} == {"WHAT", "RADIUS"}
         self.lang = lang_of(text)
         self.spans = [(slot, s) for slot, s in words.spans(text, labels) if not _empty(s)]
         self.taken = [False] * len(self.spans)
@@ -603,7 +605,7 @@ class _Req:
         # Only a spatial endpoint in a location slot can imply the route. In
         # particular "morning" is a day part, and a name can contain "End".
         for i, (slot, text) in enumerate(self.spans):
-            if slot not in ("SCOPE", "DAY", "TO", "BEFORE", "AFTER", "NEAR"):
+            if slot not in ("SCOPE", "DAY", "TO", "BEFORE", "AFTER", "NEAR", "ALONG"):
                 continue
             sp = Span(text)
             part, section = _route_edge(sp)
@@ -611,7 +613,10 @@ class _Req:
                 continue
             cues = {v for _, _, _, v in Span(self.text).scan("direction", "prep", strict=True)}
             at = slot in ("TO", "NEAR") and T["qualifier"].whole(Span(self.text.partition(text)[0]).t[-1:]) == ("at", 0)
-            if slot not in ("SCOPE", "DAY") and not at and "towards" not in cues:
+            if slot == "ALONG":
+                if not section or any(_DIGITS.fullmatch(t) for t in sp.t):
+                    continue
+            elif slot not in ("SCOPE", "DAY") and not at and "towards" not in cues:
                 continue
             day_text = " ".join(t for t, used in zip(sp.t, sp.used) if not used) if section else text
             if _day_point(day_text):
@@ -751,6 +756,15 @@ def _edit_cue(text: str, labels: list[str], req: dict) -> bool:
     for i, j, _, action in sp.scan("edit_cue"):
         if action != target:
             continue
+        # Stopping for a visit does not imply ending a day.
+        if target == "end" and sp.t[i] in {"arreter", "arrete", "fermarsi", "fermati"}:
+            if not any(t in tokens_of("day_noun") for t in sp.t[j:j + 2]):
+                continue
+        # A leading route noun can be the object of an unrelated command.
+        if i == 0 and j == 1 and sp.t[i] in {"route", "weg", "percorso", "strada", "itineraire"}:
+            if j == len(sp.t) or not (labels[sp.wi[j]].endswith(("-TO", "-FROM")) or
+                                      sp.t[j] in {"to", "nach", "zum", "zur", "vers", "pour", "a", "per"}):
+                continue
         # A route noun or preposition inside a lookup can describe its location.
         if i and target == "route" and j == i + 1 and sp.t[i] in {
                 "route", "weg", "percorso", "strada", "to", "nach", "zum", "zur", "vers"}:
@@ -805,10 +819,15 @@ def _places(r: _Req):
         req["open"] = op
     if (rad := r.one("RADIUS", quantity, ("km",), "limit")) is not None:
         req["radius"] = rad
-        if r.compact_radius and any(slot == "RADIUS" and re.fullmatch(r"\d+(?:[.,]\d+)?\s*(?:km|m)", s, re.I)
-                                    for slot, s in r.spans):
+        if r.compact_radius and any(slot == "RADIUS" and _rider_distance(s) for slot, s in r.spans):
             req["where"] = {"scope": "here"}
     return req
+
+
+def _rider_distance(text):
+    tokens = [t for t, _ in toks(text) if t not in RADIUS_WORDS]
+    return (len(tokens) == 2 and _DIGITS.fullmatch(tokens[0]) and
+            T["unit"].whole(tokens[1:]) in (("km", 0), ("m", 0)))
 
 
 def _place(r: _Req):

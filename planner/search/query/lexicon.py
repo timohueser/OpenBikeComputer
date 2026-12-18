@@ -370,6 +370,8 @@ def build() -> None:
 
 
 LOCAL = HERE.parents[1] / "web" / "qualifiers.json"
+RADIUS_WORDS = {"radius", "max", "maximum", "umkreis", "maximal", "rayon", "raggio"}
+SECTION_UNITS = {"km", "kilometers", "kilometres", "kilometer", "kilometern", "chilometri", "miles", "meilen", "miglia"}
 
 
 def local_json() -> str:
@@ -383,6 +385,11 @@ def local_json() -> str:
         "here": terms("scope", "here"),
         "endpoint": {fold(t): part for t, part in pairs("plan") if len(t.split()) == 1},
         "beforeEnd": terms("qualifier", "before_end"),
+        "metres": terms("unit", "m"),
+        "kilometres": terms("unit", "km"),
+        "radius": sorted(RADIUS_WORDS),
+        "section": sorted(set(terms("stretch_filler", "section")) | SECTION_UNITS),
+        "first": terms("qualifier", "first"),
         "last": terms("qualifier", "last"),
         "day": terms("day_noun", "day"),
         "next": sorted(set(terms("qualifier", "next")) | set(NEAREST_MARKS) | {"nachster", "nachstes"}),

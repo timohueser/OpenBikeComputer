@@ -109,6 +109,11 @@ def test_short_queries_preserve_bare_names_and_numeric_modifiers(lang, monkeypat
     assert nearby['where']['scope'] == 'here'
     assert along['where']['along']['to']['unit'] == 'km'
     assert distance['radius']['unit'] == 'km' and distance['where'] == {'scope': 'here'}
+    rows = list(expand.short_queries(gen, lambda rows: rows, fallback=True))
+    assert rows[0]['intent'] == 'none'
+    assert all(r['intent'] == 'places' and r['request']['where'] for r in rows[1:])
+    assert {key for r in rows[1:] for key in r['request']['where']} >= {'part', 'along', 'day'}
+    assert any('radius' in r['request'] for r in rows)
 
 
 @pytest.mark.parametrize('lang', ['en', 'de', 'fr', 'it'])

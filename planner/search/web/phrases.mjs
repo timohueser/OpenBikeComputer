@@ -33,6 +33,14 @@ const endpoints=new Map(Object.entries(qualifiers.endpoint).map(([term,part])=>[
 const linkLength=Math.max(...[...near,...at].map(link=>link.split(' ').length));
 const places=(kind,where)=>({type:'places',what:[kind],...(where && {where})});
 
+function section(text) {
+  const key=norm(text), split=key.lastIndexOf(' ');
+  if(split<0 || !qualifiers.section.includes(key.slice(split+1)))return;
+  const edge=key.slice(0,split);
+  const part=qualifiers.first.includes(edge)?'start':qualifiers.last.includes(edge)?'end':null;
+  if(part)return {where:{scope:'route',part,section:true}};
+}
+
 // Only consume a complete modifier. In particular, keep house numbers and
 // unrecognized constraints on the ordinary name/model path.
 function numeric(text) {
@@ -41,17 +49,23 @@ function numeric(text) {
   if(day && (/^[dtjg]$/i.test(day[1]) || qualifiers.day.includes(norm(day[1]))))
     return {where:{day:Number(day[2])}};
   const mark=/^km\s*(\d+(?:[.,]\d+)?)$/i.exec(text);
-  const distance=/^([^\d]+?\s+)?(\d+(?:[.,]\d+)?)\s*(?:([^\d]+?)\s+)?(km|m)(?:\s+([^\d]+))?$/i.exec(text);
+  const distance=/^([^\d]+?\s+)?(\d+(?:[.,]\d+)?)\s*([\p{L}\p{M}]+)(?:\s+([^\d]+))?$/u.exec(text);
   if(!mark && !distance)return;
-  const value=Number((mark?.[1] ?? distance[2]).replace(',','.'))/(distance?.[4].toLowerCase()==='m'?1000:1);
+  let [,prefix,number,unit,suffix]=distance || [null,null,mark[1],'km'];
+  // French puts the qualifier between the number and unit ("3 prochains km").
+  if(suffix && qualifiers.kilometres.includes(norm(suffix))) [unit,suffix]=[suffix,unit];
+  const metres=qualifiers.metres.includes(norm(unit));
+  if(!metres && !qualifiers.kilometres.includes(norm(unit)))return;
+  const value=Number(number.replace(',','.'))/(metres?1000:1);
   if(!(value>0 && value<=100000))return;
   const amount={value,unit:'km'};
   if(mark)return {where:{along:{ref:'km',at:amount}}};
-  const words=[distance[1],distance[3],distance[5]].filter(Boolean);
+  const words=[prefix,suffix].filter(Boolean);
   if(!words.length)return {where:{scope:'here'},radius:amount};
   if(words.length!==1 || !/^[\p{L}\p{M}'’\s]+$/u.test(words[0]))return;
   const key=norm(words[0]);
-  if(here.has(key))return {where:{scope:'here'},radius:amount};
+  if(here.has(key) || qualifiers.radius.includes(key))return {where:{scope:'here'},radius:amount};
+  if(qualifiers.first.includes(key))return {where:{along:{ref:'start',to:amount}}};
   if(qualifiers.last.includes(key) || qualifiers.beforeEnd.some(t=>norm(t)===key))
     return {where:{along:{ref:'end',to:amount}}};
   if(next.has(key))return {where:{along:{ref:'here',to:amount}}};
@@ -68,9 +82,10 @@ export function* readings(text) {
   for(let i=1;i<n;i++) {
     const left=slice(0,i), right=slice(i,n);
     const head=kindOf(left), tail=kindOf(right);
-    for(const [filters,term,category] of [[numeric(right),left,span(0,i)],[numeric(left),right,span(i,n)]]) {
+    for(const [modifier,term,exact,category] of [[right,left,head,span(0,i)],[left,right,tail,span(i,n)]]) {
+      const filters=numeric(modifier) || (exact && section(modifier));
       if(!filters)continue;
-      const exact=kindOf(term), kind=exact || correction(norm(term),true);
+      const kind=exact || correction(norm(term),true);
       if(kind)yield {kind,category,filters,corrected:!exact};
     }
     if(tail) {

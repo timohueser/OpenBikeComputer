@@ -38,6 +38,19 @@ def h(v):
 
 
 CASES = [
+    ("places", "[bikeshop|WHAT] [275 metres|RADIUS]",
+     {"type": "places", "what": ["bike_shop"], "where": {"scope": "here"}, "radius": km(.275)}),
+    ("places", "[bakeshop|WHAT] [1.2km radius|RADIUS]",
+     {"type": "places", "what": ["bakery"], "where": {"scope": "here"}, "radius": km(1.2)}),
+    ("places", "[acqua|WHAT] [primi chilometri|ALONG]",
+     {"type": "places", "what": ["water"], "where": {"scope": "route", "part": "start", "section": True}}),
+    ("places", "[water|WHAT] [last 7 kilometres|ALONG]",
+     {"type": "places", "what": ["water"], "where": {"along": {"ref": "end", "to": km(7)}}}),
+    ("route", "Route an [Anna|TO] schicken", {"type": "none"}),
+    ("route", "Route nach [Zürich|TO]", {"type": "route", "to": {"name": "Zürich"}}),
+    ("end_day", "s'arrêter à [la pharmacie|POINT] [jour 4|DAY]", {"type": "none"}),
+    ("end_day", "arrête [le jour 4|DAY] à [Lausanne|POINT]",
+     {"type": "end_day", "day": 4, "at": {"name": "Lausanne"}}),
     ("places", "[a bike shop|WHAT] [d2|DAY]",
      {"type": "places", "what": ["bike_shop"], "where": {"day": 2}}),
     ("places", "[a bite|WHAT] [J3|DAY]",

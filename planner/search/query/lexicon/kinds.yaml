@@ -294,7 +294,7 @@ bike_shop:
   presets: [shop/bicycle]
   drop: [bike, bike parts, hobby, repair, tricycle, unicycle, riparazione, bici, biciclette, velocipedi, tricicli, monocicli, radservice]
   add:
-    en: [bike shop, bike shops, bicycle shop, bicycle shops, bike store, bike stores, cycle shop, cycle shops, bike mechanic, bike mechanics, LBS, bike repair shop, bike repair shops, bicycle repair shop, bicycle repair shops, repair shop, repair shops, bike parts, spare parts, inner tube, inner tubes]
+    en: [bike shop, bike shops, bikeshop, bikeshops, bicycle shop, bicycle shops, bike store, bike stores, cycle shop, cycle shops, bike mechanic, bike mechanics, LBS, bike repair shop, bike repair shops, bicycle repair shop, bicycle repair shops, repair shop, repair shops, bike parts, spare parts, inner tube, inner tubes]
     de: [Fahrradladen, Fahrradläden, Fahrradgeschäft, Fahrradgeschäfte, Radladen, Radgeschäft, Veloladen, Velogeschäft, Fahrradwerkstatt, Radwerkstatt, Fahrradhändler, Fahrradmechaniker, Velomech, Radhändler, Radläden, Radgeschäfte, Fahrradwerkstätten, Ersatzteile, Schlauch, Schläuche, Fahrradschlauch]
     fr: [magasin de vélo, magasin de vélos, magasins de vélos, vélociste, vélocistes, atelier vélo, réparateur vélo, marchand de vélos, atelier de réparation vélo, ateliers de réparation vélo, réparateur de vélos, réparateurs de vélos, pièces vélo, chambre à air, chambres à air]
     it: [negozio di bici, negozio di biciclette, negozio bici, negozi di bici, ciclofficina, officina bici, meccanico bici, meccanico di bici, meccanici di bici, officine bici, officina di biciclette, camera d'aria, camere d'aria, ricambi bici]

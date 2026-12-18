@@ -188,6 +188,8 @@ With a complete numeric filter, a two-word category can also take one edit.
 For example, “fast fod 9km before finish” searches the final 9 km of the route.
 “Water 2km” sets a rider radius, “water next 2km” searches ahead along the route,
 “water km 20” uses a route marker and “water day 2” selects a day.
+Spelled-out metres and kilometres work too. “Water last kilometres” selects
+the final section, while “water last 3 kilometres” sets an explicit interval.
 
 [localQuery(db, text, plan)](local-query.mjs) adds mapped evidence without inference.
 A mapped compound wins a speculative split. A bare settlement like Brunnen can return a

@@ -198,6 +198,20 @@ sets before training. Bare names share a mask, so exclude them by text and entit
 PYTHONHASHSEED=0 speed/.venv/bin/python gen/expand.py work/short --base work/constraints-checkpoint --short-from work/{mixed,expanded,contrasts,focused}/train work/{conversation,constraints}/selected --seed 83 --exclude work/short/exclude.jsonl
 ```
 
+To focus training on what reaches inference, generate compact spatial searches and
+remove category lookups recognized by the local grammar. This approximates the
+submission path without geographic data. Keep name and edit contrasts and one in
+five remaining category searches longer than six words. Apply the held-out filters
+above to the resulting files. Report actual model invocations in the Swiss replay.
+
+```sh
+PYTHONHASHSEED=0 speed/.venv/bin/python gen/expand.py work/rider --base work/constraints-checkpoint --fallback-from work/{mixed,expanded,contrasts,focused}/train work/{conversation,constraints,short}/selected --seed 109 --exclude work/rider/exclude.jsonl
+mkdir -p work/rider/filtered
+for lang in en de fr it; do
+  node gen/fallback.mjs < work/rider/train/$lang.jsonl > work/rider/filtered/$lang.jsonl || exit 1
+done
+```
+
 For NVIDIA training, check `torch.cuda.is_available()` in the training environment and
 pass `--device cuda` to `train.py`. Use a separate environment for a driver-compatible
 PyTorch build and record the build suffix. The runtime and export checks use the CPU.
