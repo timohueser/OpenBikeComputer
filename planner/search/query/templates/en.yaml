@@ -401,6 +401,8 @@ banks:
 
   SCOPE:
     edge:
+      - ["(close to|beside) <the beginning>", {scope: route, part: start}]
+      - ["(at|by) <the end of the route>", {scope: route, part: end}]
       - ["(close to|by) <(the starting point|trailhead)>", {scope: route, part: start}]
       - ["(by the|at the) <(finish line|destination)>", {scope: route, part: end}]
       - ["on the <(initial|first) (segment|part)>", {scope: route, part: start, section: true}]
@@ -675,7 +677,7 @@ points:
   up:
     name: ["the <{name:peak}>", "{name:peak}", "{name}"]
   intown:
-    name: ["in <{name:town}>", "in <{name:kt}>", "in <{name:kt}>"]
+    name: ["in <{name:town}>", "in <{name:kt}>", "in <{name:kt}>", "in <{name:common}>"]
     kind: ["the (nearest|next) {kind:sg}"]
   mod:
     kind: ["{kind:mod}"]
@@ -684,6 +686,12 @@ points:
 
 templates:
   places:
+    - "(do you know of any|could we stop at any|can you show us some) {WHAT} {SCOPE:edge}?"
+    - "(where could we|can we) {WHAT:verb} {SCOPE:edge}?"
+    - "(do you know of any|could we stop at any|can you show us some) {WHAT} {NEAR:intown}?"
+    - "{NEAR:intown} {WHAT} {OPEN:now}"
+    - "{WHAT} {OPEN:now} {RADIUS:pre} from {DAY:rad}"
+    - "(do you know of any|could we stop at any|can you show us some) {WHAT} {ALONG:here} {OPEN:now}?"
     - "{WHAT} {SCOPE:edge}"
     - "{WHAT:sg} {SCOPE:edge}"
     - "{SCOPE:edge} {WHAT}"
@@ -862,6 +870,9 @@ templates:
     - "(get|take) me to {TO} {GOAL:post}"
 
   place:
+    - "(please point me to|I'm trying to find|can you locate) {NAME}(?|)"
+    - "(show me where|could you show where) {NAME} is"
+    - "(please point me to|I'm trying to find|can you locate) {NAME:biz_town}(?|)"
     - "(I'd like to find|I'm after) {NAME:biz_town}(?|)"
     - "{NAME}"
     - "{NAME:one}"

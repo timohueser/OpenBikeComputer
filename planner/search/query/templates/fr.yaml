@@ -389,6 +389,8 @@ banks:
 
   SCOPE:
     edge:
+      - ["près du <départ>", {scope: route, part: start}]
+      - ["à la <fin du parcours>", {scope: route, part: end}]
       - ["près du <point de départ>", {scope: route, part: start}]
       - ["(au|près du) <point d'arrivée>", {scope: route, part: end}]
       - ["sur (le <premier tronçon>|la <première portion>)", {scope: route, part: start, section: true}]
@@ -685,12 +687,18 @@ points:
   up:
     name: ["au sommet du <{name:peak}>", "en haut du <{name:peak}>", "au <{name:peak}>", "à <{name:town}>"]
   intown:
-    name: ["à <{name:town}>", "à <{name:kt}>", "à <{name:kt}>"]
+    name: ["à <{name:town}>", "à <{name:kt}>", "à <{name:kt}>", "à <{name:common}>"]
   biz_town:
     name: ["{name:biz} {name:town}"]
 
 templates:
   places:
+    - "(tu connais des|il nous faudrait des|y aurait-il des) {WHAT} {SCOPE:edge}?"
+    - "(on peut|où peut-on) {WHAT:verb} {SCOPE:edge}?"
+    - "(tu connais des|il nous faudrait des|y aurait-il des) {WHAT} {NEAR:intown}?"
+    - "{NEAR:intown} {WHAT} {OPEN:now}"
+    - "{WHAT} {OPEN:now} {RADIUS:pre} {DAY:rad}"
+    - "(tu connais des|il nous faudrait des|y aurait-il des) {WHAT} {ALONG:here} {OPEN:now}?"
     - "{WHAT} {SCOPE:edge}"
     - "{WHAT:sg} {SCOPE:edge}"
     - "{SCOPE:edge} {WHAT}"
@@ -857,6 +865,9 @@ templates:
     - "(aller|passer) {TO:vers} par {VIA:.name} {GOAL:post}"
 
   place:
+    - "(je voudrais localiser|tu peux me montrer|j'essaie de trouver) {NAME}(?|)"
+    - "tu sais où se trouve {NAME}?"
+    - "(je voudrais localiser|tu peux me montrer|j'essaie de trouver) {NAME:biz_town}(?|)"
     - "(je cherche|c'est où) {NAME:biz_town}(?|)"
     - "{NAME}"
     - "{NAME:one}"

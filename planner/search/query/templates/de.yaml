@@ -411,6 +411,8 @@ banks:
 
   SCOPE:
     edge:
+      - ["nahe am <Start der Tour>", {scope: route, part: start}]
+      - ["am <Ende der Route>", {scope: route, part: end}]
       - ["(nahe|beim) <(Startpunkt|Ausgangspunkt)>", {scope: route, part: start}]
       - ["(beim|am) <(Endpunkt|Zielort|Streckenende)>", {scope: route, part: end}]
       - ["im <ersten (Abschnitt|Teil)>", {scope: route, part: start, section: true}]
@@ -755,7 +757,7 @@ points:
   up:
     name: ["auf den <{name:peak}>", "zum <{name:peak}>", "hoch zum <{name:peak}>", "rauf auf den <{name:peak}>", "ganz nach oben auf den <{name:peak}>"]
   intown:
-    name: ["in <{name:town}>", "in <{name:kt}>", "in <{name:kt}>"]
+    name: ["in <{name:town}>", "in <{name:kt}>", "in <{name:kt}>", "in <{name:common}>"]
   mod:
     kind: ["{kind:mod}"]
   biz_town:
@@ -763,6 +765,12 @@ points:
 
 templates:
   places:
+    - "(wo finden wir|kennst du|zeigst du mir bitte) {WHAT} {SCOPE:edge}?"
+    - "(kann man|wo können wir) {SCOPE:edge} {WHAT:verb}?"
+    - "(wo finden wir|kennst du|zeigst du mir bitte) {WHAT} {NEAR:intown}?"
+    - "{NEAR:intown} {WHAT} {OPEN:now}"
+    - "{WHAT} {RADIUS:pre} {DAY:rad} {OPEN:now}"
+    - "(wo finden wir|kennst du|zeigst du mir bitte) {WHAT} {ALONG:here} {OPEN:now}?"
     - "{WHAT} {SCOPE:edge}"
     - "{WHAT:sg} {SCOPE:edge}"
     - "{SCOPE:edge} {WHAT}"
@@ -935,6 +943,9 @@ templates:
     - "(Radreise|Tour) {FROM:von} {TO:nach} mit {PER_DAY}"
 
   place:
+    - "(ich such grad|zeig mir doch mal|findest du) {NAME}(?|)"
+    - "wo (finde ich|ist eigentlich) {NAME} genau?"
+    - "(ich such grad|zeig mir doch mal|findest du) {NAME:biz_town}(?|)"
     - "(wo genau liegt|ich suche) {NAME:biz_town}(?|)"
     - "{NAME}"
     - "{NAME:one}"

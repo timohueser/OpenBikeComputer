@@ -101,6 +101,18 @@ speed/.venv/bin/python train.py --base work/ckpt-v2 --train work/expanded/train/
 (cd speed && .venv/bin/python export_onnx.py --checkpoint ../work/continued --out work/onnx/continued)
 ```
 
+To preserve the release mix, use `--archive-multiple` instead of selecting a fixed count
+per language. It retains eligible release rows and generates the balance for each language
+and intent in the current generator. A multiple of two doubles each original count,
+including replacements for filtered rows. The seed controls generation independently of
+the training seed.
+
+```sh
+PYTHONHASHSEED=0 speed/.venv/bin/python gen/expand.py work/mixed --base work/ckpt-v2 --archive-multiple 2 --seed 29
+speed/.venv/bin/python train.py --base work/ckpt-v2 --train work/mixed/train/{en,de,fr,it}.jsonl --out work/mixed-checkpoint --epochs 1 --batch 32 --lr 1e-5 --head-lr 5e-5 --seed 23
+(cd speed && .venv/bin/python export_onnx.py --checkpoint ../work/mixed-checkpoint --out work/onnx/mixed-u8 --unsigned-weights)
+```
+
 For NVIDIA training, check `torch.cuda.is_available()` in the training environment and
 pass `--device cuda` to `train.py`. Use a separate environment for a driver-compatible
 PyTorch build and record the build suffix. The runtime and export checks use the CPU.

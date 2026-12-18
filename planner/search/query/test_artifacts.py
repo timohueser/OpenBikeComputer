@@ -77,6 +77,20 @@ def test_expansion_filters_after_noise_and_reserves_evaluation_names_and_pattern
     assert not list(select([place('Davos')], tokenizer, set(), {pattern(place('Biel'))}, set()))
 
 
+def test_archive_mix_replaces_filtered_rows_and_keeps_each_intent_share():
+    from collections import Counter
+    from types import SimpleNamespace
+    from gen.expand import match_archive
+
+    original = [dict(intent=i, id=n) for n, i in enumerate(['place', 'places', 'places'])]
+    generator = SimpleNamespace(one=lambda intent: dict(intent=intent))
+    sample = match_archive(generator, original, original[:1], 2, iter)
+    assert [r['id'] for r in sample if 'id' in r] == [0]
+    assert Counter(r['intent'] for r in sample) == {'place': 2, 'places': 4}
+    with pytest.raises(ValueError, match='eligible place'):
+        match_archive(generator, original, [], 2, lambda rows: iter(()))
+
+
 def test_sentence_overlap_keeps_language_substrings_and_decoder_gold_separate():
     from audit import compare, decoder_inputs
 
