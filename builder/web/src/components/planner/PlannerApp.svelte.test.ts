@@ -268,6 +268,8 @@ describe('planner app transitions', () => {
         saved.points.push({ id: 'visit', kind: 'waypoint', autoLabel: true, label: 'Dorfstraße 12, Teningen', coordinate: [7.84, 48] });
         saved.routeOrder = ['visit'];
         stored.set('trip', JSON.stringify(saved));
+        // While online, patientFetch retries failed overnight searches after unmount.
+        vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
         vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Search offline')));
         await startApp(); await tick();
         expect(button('Map point: Dorfstraße 12, Teningen')).toBeDefined();
