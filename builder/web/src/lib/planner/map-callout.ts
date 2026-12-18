@@ -2,7 +2,7 @@ import * as maplibregl from 'maplibre-gl';
 import { placeCallout, TIP, type Box } from './callout-placement';
 import type { Coordinate } from './map-types';
 
-export type MapCallout = { show(at: Coordinate | null): void; refit(pan: boolean): void; remove(): void };
+export type MapCallout = { show(at: Coordinate | null): void; refit(pan: boolean): void; keepView(): void; remove(): void };
 
 /**
  * A popup with `content` on `map`, anchored where it fits inside `free()`, the free box of the map. Above and below its
@@ -16,7 +16,7 @@ export type MapCallout = { show(at: Coordinate | null): void; refit(pan: boolean
 export function mapCallout(map: maplibregl.Map, content: HTMLElement, { free, offset }: { free: (whole?: boolean) => Box; offset: number }): MapCallout {
     let popup: maplibregl.Popup | undefined, at: Coordinate | null = null, shown: string | undefined;
 
-    let pending = false;
+    let pending = false, keepView = false;
     function refit(pan: boolean) {
         if (!popup || !at) return;
         const { x, y } = map.project(at);
@@ -44,10 +44,11 @@ export function mapCallout(map: maplibregl.Map, content: HTMLElement, { free, of
                 'top-left': [corner, corner], 'top-right': [-corner, corner], 'bottom-left': [corner, -corner], 'bottom-right': [-corner, -corner] });
             popup.getElement()?.style.setProperty('--callout-tip', `${tip}px`);
         }
+        if (!pan || keepView) return;
         const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 400;
         // A pan cancels a flight to the selected place. Measure again at the destination instead.
-        if (pan && map.isMoving()) pending = true;
-        else if (pan && (placed.pan[0] || placed.pan[1])) map.panBy(placed.pan, { duration }, { preserveSearch: true });
+        if (map.isMoving()) pending = true;
+        else if (placed.pan[0] || placed.pan[1]) map.panBy(placed.pan, { duration }, { preserveSearch: true });
     }
 
     const move = () => refit(false);
@@ -62,8 +63,10 @@ export function mapCallout(map: maplibregl.Map, content: HTMLElement, { free, of
     observer.observe(content);
 
     return {
+        // A rider can interrupt a flight while a pan to its popup is still queued.
+        keepView() { keepView = true; },
         show(next) {
-            pending = false;
+            keepView = pending = false;
             at = next;
             if (!at) {
                 popup?.remove();

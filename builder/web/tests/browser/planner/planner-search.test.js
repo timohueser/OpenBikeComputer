@@ -72,6 +72,91 @@ const PLAN = {
     { id: 'finish', kind: 'finish', label: 'Konstanz', coordinate: [8.2, 47], leg: 'drawn', drawn: [[8.15, 47, 500], [8.2, 47, 400]] },
   ] },
 };
+async function openPlan(page) {
+  await page.goto('/planner.html?cover=none');
+  await page.waitForFunction(() => window.coverTest);
+  await page.evaluate(async record => {
+    const { library } = window.coverTest;
+    await library.saveRoute(record);
+    await library.setState('active', record.id);
+  }, PLAN);
+  await page.goto('/planner.html#/planner');
+  await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false');
+}
+
+// A popup may schedule a pan on the frame after a flight ends.
+const camera = page => page.evaluate(async () => {
+  const map = window.plannerMap;
+  for (let still = 0; still < 2;) {
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    still = map.isMoving() ? 0 : still + 1;
+  }
+  return [...map.getCenter().toArray(), map.getZoom()].map(value => Number(value.toFixed(6)));
+});
+
+test('the rider keeps the latest search view, even after selecting another place, until the next search', async ({ page }) => {
+  const sent = [];
+  await page.route(url => url.hostname !== '127.0.0.1', route => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
+    if (request.url().endsWith('/query')) {
+      const { q } = request.postDataJSON();
+      sent.push(q);
+      const place = { ...FOUNTAIN, name: q, source: q === 'Alpha' ? 'n/1' : 'n/2', lon: q === 'Alpha' ? 8.55 : 9.3, lat: 48.2 };
+      return route.fulfill({ ...CORS_PREFLIGHT, status: 200, json: { type: 'places', request: { type: 'place', name: q }, results: [place] } });
+    }
+    const response = respond(request);
+    return response ? route.fulfill(response) : route.abort();
+  });
+  await openPlan(page);
+  const field = page.getByRole('combobox', { name: 'Find a place or ask about the route' });
+  const close = () => page.getByRole('button', { name: 'Clear the search' }).click();
+  const row = page.locator('.results .place-row');
+  async function find(name) {
+    await field.fill(name);
+    await field.press('Enter');
+    await expect(row).toContainText(name);
+  }
+
+  const route = await camera(page);
+  // Interrupt the flight on the first frame, while the popup is waiting to pan to its destination.
+  await find('Alpha');
+  const interrupted = await row.evaluate(async row => {
+    row.click();
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const map = window.plannerMap;
+    if (!map.isMoving()) throw new Error('Expected a flight to the search result');
+    document.querySelector('[aria-label="Zoom in"]').click();
+    return map.getCenter().toArray().map(value => Number(value.toFixed(6)));
+  });
+  const zoomed = await camera(page);
+  expect(zoomed.slice(0, 2)).toEqual(interrupted);
+  await close();
+  expect(await camera(page)).toEqual(zoomed);
+
+  await find('Alpha');
+  await row.click();
+  const first = await camera(page);
+  await page.locator('.maplibregl-canvas').hover({ position: { x: 80, y: 120 } });
+  await page.mouse.wheel(0, -300);
+  await expect(page.getByRole('button', { name: 'Search this map view' })).toBeVisible();
+  expect((await camera(page))[2]).toBeGreaterThan(first[2]);
+  expect(sent).toEqual(['Alpha', 'Alpha']);
+  await find('Beta');
+  await row.click();
+  const second = await camera(page);
+  expect(second[0]).toBeCloseTo(9.3, 1);
+  expect(second[2]).toBe(first[2]);
+  await close();
+  expect(await camera(page)).toEqual(second);
+
+  await find('Alpha');
+  await row.click();
+  expect(await camera(page)).toEqual(first);
+  await close();
+  expect(await camera(page)).toEqual(route);
+});
+
 /** Supermarkets at km 2, 5 and 9 of the plan. */
 const SHOPS = [2, 5, 9].map(km => ({ source: `n/${km}`, name: `Markt ${km}`, kind: 'supermarket', lon: 8 + km / 75.9, lat: 47.001, precision: 'place',
   distance: 0.1, position: { along: km, distance: 0.1 } }));
@@ -97,15 +182,7 @@ test('the planner search: "route to the next supermarket" lists the supermarkets
     const response = respond(request);
     return response ? route.fulfill(response) : route.abort();
   });
-  await page.goto('/planner.html?cover=none');
-  await page.waitForFunction(() => window.coverTest);
-  await page.evaluate(async record => {
-    const { library } = window.coverTest;
-    await library.saveRoute(record);
-    await library.setState('active', record.id);
-  }, PLAN);
-  await page.goto('/planner.html#/planner');
-  await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false');
+  await openPlan(page);
   const field = page.getByRole('combobox', { name: 'Find a place or ask about the route' });
   const distance = page.locator('[aria-label="Whole plan"] dd').first();
   await expect(distance).toHaveText('15.2 km');

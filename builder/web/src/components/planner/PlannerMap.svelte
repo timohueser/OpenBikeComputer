@@ -265,9 +265,15 @@
         return map ? 40_075_016.686 * Math.cos(latitude * Math.PI / 180) / (512 * 2 ** map.getZoom()) : 0;
     }
 
+    function riderMove() {
+        wholeRoute = false;
+        if (selectedId && highlightedPlaceIds.includes(selectedId)) calloutPopup?.keepView();
+        onRiderMove?.();
+    }
+
     export function zoomBy(delta: number) {
         if (!map) return;
-        wholeRoute = false;
+        riderMove();
         map.zoomTo(map.getZoom() + delta, { duration: motionDuration() });
     }
 
@@ -598,8 +604,8 @@
             // zoom of the source, and keeps only the source layers that a style layer draws. The route details read a source
             // layer that no style layer draws.
             map = new maplibregl.Map({ container, center: [8.8, 48.65], zoom: 7, maxBounds: config.bounds, style: mapStyle(theme, styleConfig), attributionControl: false, maxPitch: 0, renderWorldCopies: false, zoomLevelsToOverscale: undefined });
-            // The script of the tile pictures moves the map.
-            if (import.meta.env.DEV) Object.assign(window, { plannerMap: map });
+            // The tile pictures move the map and browser tests read its camera.
+            if (import.meta.env.DEV || import.meta.env.VITE_FAKE_DEVICE) Object.assign(window, { plannerMap: map });
             // The callout fits clear of the controls column and the bottom strip.
             calloutPopup = mapCallout(map, popupContent, { offset: calloutOffset,
                 // A callout that the bar over the bottom would cut takes the room of that bar, but for the part of it that stays.
@@ -673,7 +679,13 @@
             map.on("mouseout", () => {
                 if (!press) hover = null; overOverlay = false; overStop = null; overlayLayer?.hover();
             });
-            map.on("movestart", (event) => { onMoveStart?.(); if (event.originalEvent) { wholeRoute = false; onRiderMove?.(); } overOverlay = false; overlayLayer?.hover(); });
+            map.on("movestart", (event) => {
+                onMoveStart?.();
+                // MapLibre can start a single wheel tick after a delay without its originalEvent.
+                if (event.originalEvent || map?.scrollZoom.isActive()) riderMove();
+                overOverlay = false;
+                overlayLayer?.hover();
+            });
             map.on("moveend", reportView);
             map.on("zoom", drawTowns);
             const reportZoom = () => {

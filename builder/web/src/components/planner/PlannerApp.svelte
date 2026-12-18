@@ -122,7 +122,9 @@
     const routingMessage = $derived(session.dragging ? session.previewStatus : currentRoute
         ? [currentRoute.unroutedKm && `${distance(currentRoute.unroutedKm)} manual / access unverified`, currentRoute.unknownElevationKm && 'elevation incomplete'].filter(Boolean).join(' · ')
         : '');
-    let searching = $state(false);
+    // A rider move gives up automatic return for the whole search, even after another result moves the map.
+    let searchView = $state<'restore' | 'keep' | null>(null);
+    const searching = $derived(searchView !== null);
     let night = $state(1);
     let expandedDay = $state<number | null>(null);
     // The night that the rider chooses: its seam is open in the day list.
@@ -819,17 +821,21 @@
 
     function exitSearch() {
         if (!searching) return;
-        searching = false;
+        searchView = null;
         searchDone = null;
         searchBox?.reset();
     }
 
     function clearSearch() {
         if (!searching) return;
-        searching = false;
+        const restore = searchView === 'restore';
+        searchView = null;
         searchDone = null;
-        if (multi && expandedDay !== null) showDay(expandedDay);
-        else { clearSelection(); map?.fitRoute(); }
+        if (restore && multi && expandedDay !== null) showDay(expandedDay);
+        else {
+            clearSelection();
+            if (restore) map?.fitRoute();
+        }
     }
 
     /** Opens a day and fits its route on the map. */
@@ -1311,7 +1317,7 @@
                 onGpx={roads => roads === null ? session.gpxLines = null : importGpx(roads)} onDownload={plan => session.download(plan)} />
         {/if}
         <aside class="planner-pane" aria-label="Trip planning" inert={!session.ready || session.busy}>
-            <div class="query-slot" style:display={seamNight !== null ? 'none' : 'contents'}><Query bind:this={searchBox} bind:searchState={searchState} bind:slots={searchSlots} context={searchContext} selection={calloutCoordinate ? { anchor: calloutCoordinate } : undefined} {searching} revision={searchRevision} viewRevision={searchViewRevision} onSearch={() => { searching = true; queryApplyError = ''; }} onClear={clearSearch} onLocation={locate} /></div>
+            <div class="query-slot" style:display={seamNight !== null ? 'none' : 'contents'}><Query bind:this={searchBox} bind:searchState={searchState} bind:slots={searchSlots} context={searchContext} selection={calloutCoordinate ? { anchor: calloutCoordinate } : undefined} {searching} revision={searchRevision} viewRevision={searchViewRevision} onSearch={() => { searchView ??= 'restore'; queryApplyError = ''; }} onClear={clearSearch} onLocation={locate} /></div>
             {#if !searching && seamNight === null}
                 <div class="settings obc-frame">
                     {#key planId}<RoutePreferences {trip} onChange={edit} />{/key}
@@ -1387,7 +1393,7 @@
                     routing={calculating} draw={drawNext}
                     onBounds={(bounds, preserveSearch) => { viewBounds = bounds; if (!preserveSearch) searchViewRevision++; }} onEmptyClick={emptyClick} onPointSelect={selectPoint} onPointMove={movePoint} onPointPreview={(id, coordinate) => coordinate ? session.previewMove(id, coordinate) : session.cancelPreview()} onDayEndDrag={moveDayEnd}
                     onLegClick={legClick} onInsert={(legEndId, coordinate) => insert(legEndId, coordinate, true)} onDrawn={drawn} onPlaceClick={choosePlace}
-                    onRiderMove={() => nightToShow = null} onMoveStart={() => fitWeek = false} onRouteHover={progress => mapHover = progress}
+                    onRiderMove={() => { nightToShow = null; if (searching) searchView = 'keep'; }} onMoveStart={() => fitWeek = false} onRouteHover={progress => mapHover = progress}
                     {week} activeNight={seamNight ?? focusedDay?.number ?? null} lit={week ? litDay : null} onDayClick={showDay}
                     {towns} {litStop} onStopHover={id => litStop = id} onStopOpen={id => nights.open(id)}
                 >
