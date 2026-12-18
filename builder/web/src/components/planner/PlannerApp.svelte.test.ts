@@ -274,7 +274,7 @@ describe('planner app transitions', () => {
         expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/reverse'))).toBe(false);
     });
 
-    it('offers any mapped place as an overnight beyond the suggestion area, and keeps the trip intact', async () => {
+    it('offers any mapped place as an overnight beyond the suggestion area without asking for its day, and keeps the trip intact', async () => {
         const saved = { ...JSON.parse(stored.get('trip')!), mode: 'trip' };
         stored.set('trip', JSON.stringify(saved));
         vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ type: 'places', request: { type: 'place', name: 'Fuxxbau' }, results: [
@@ -284,7 +284,7 @@ describe('planner app transitions', () => {
         dayButton(1).click(); await tick();
         await search('Fuxxbau', 'Fuxxbau');
         button('Map place: Fuxxbau').click(); await tick();
-        expect(document.querySelector('.callout .stepper span')?.textContent).toBe('Day 1');
+        expect(document.querySelector('.callout .stepper')).toBeNull();
         button('Sleep here').click(); await tick();
         const draft = JSON.parse(written()!);
         expect(draft).toMatchObject({ mode: 'trip', days: saved.days });
@@ -544,7 +544,7 @@ describe('planner app transitions', () => {
         expect(document.body.textContent).toContain('Where do you want to go?');
     });
 
-    it('loads the website and phone that a list leaves out, also for a night made from the place', async () => {
+    it('loads the website and phone that a list leaves out, also for a night made from the place, which asks for its day', async () => {
         const camp = { source: 'n42', name: 'River camp', kind: 'campsite', city: '', region: '', lon: tilePlace.coordinate[0], lat: tilePlace.coordinate[1], precision: 'place', distance: 0 };
         vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
             const input = JSON.parse(String(init.body));
@@ -558,6 +558,7 @@ describe('planner app transitions', () => {
         const contacts = () => document.querySelector('[role="dialog"] .facts')?.innerHTML ?? '';
         await vi.waitFor(() => expect(contacts()).toContain('href="https://camp.example/"'));
         expect(contacts()).toContain('href="tel:+49761123"');
+        expect(document.querySelector('[role="dialog"] .stepper span')?.textContent).toBe('Day 1');
         button('Sleep here').click(); await tick();
         expect(JSON.parse(written()!).points).toContainEqual(expect.objectContaining({ kind: 'night', placeId: 'n42', placeKind: 'campsite' }));
         // A reopened plan has no details yet, so the night asks for its place.
