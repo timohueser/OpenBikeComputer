@@ -182,6 +182,43 @@ async function openPlan(page) {
   await expect(page.locator('main')).toHaveAttribute('aria-busy', 'false');
 }
 
+test('switches the same search from the finish circle to the final section and back', async ({ page }) => {
+  const sent = [];
+  const lookup = { type: 'places', what: ['restaurant'], where: { scope: 'route', part: 'end' } };
+  await page.route(url => url.hostname !== '127.0.0.1', route => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') return route.fulfill(CORS_PREFLIGHT);
+    if (!request.url().endsWith('/query')) {
+      const response = respond(request);
+      return response ? route.fulfill(response) : route.abort();
+    }
+    const input = request.postDataJSON();
+    sent.push(input.request);
+    const asked = input.request ?? lookup;
+    const section = asked.where.section;
+    const result = { ...FOUNTAIN, name: section ? 'Adler' : 'Sonne', kind: 'restaurant', distance: .45,
+      position: { along: 14, distance: .18 } };
+    const area = section ? { widths: [.5], area: 'Last section' }
+      : { endpoint: { coordinate: [8.2, 47], radius: 1 }, area: 'Within 1 km of the route end' };
+    return route.fulfill({ ...CORS_PREFLIGHT, status: 200, json: { type: 'places', request: asked, results: [result], ...area } });
+  });
+  await openPlan(page);
+  const field = page.getByRole('combobox', { name: 'Find a place or ask about the route' });
+  await field.fill('restaurants at the end');
+  await field.press('Enter');
+  const row = page.locator('.results .place-row');
+  await expect(row).toContainText('450 m');
+  expect(sent).toEqual([undefined]);
+  const near = page.getByRole('radio', { name: 'Near finish' });
+  await expect(near).toBeChecked();
+  await page.getByRole('radio', { name: 'Last 3 km' }).click();
+  await expect(row).toContainText('Adler');
+  await expect(row).toContainText('180 m off');
+  await near.click();
+  await expect(row).toContainText('Sonne');
+  expect(sent).toEqual([undefined, { ...lookup, where: { ...lookup.where, section: true } }, lookup]);
+});
+
 // A popup may schedule a pan on the frame after a flight ends.
 const camera = page => page.evaluate(async () => {
   const map = window.plannerMap;

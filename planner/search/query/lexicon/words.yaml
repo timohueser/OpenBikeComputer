@@ -253,6 +253,10 @@ here:
     fr: [ici, moi, ma position, ma localisation, position actuelle, où je suis, là où je suis, nous]
     it: [qui, qua, me, la mia posizione, mia posizione, posizione attuale, dove sono, dove mi trovo, noi]
 
+# A direction distinguishes a stretch from proximity to a point.
+direction:
+  towards: {en: [toward, towards], de: [gegen, in Richtung], fr: [vers], it: [verso]}
+
 # Start or end of the whole plan, as a point.
 plan:
   start:

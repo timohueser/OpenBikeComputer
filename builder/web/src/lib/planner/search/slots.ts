@@ -1,31 +1,27 @@
 /** The three slots of the planner search, "Find", "Where" and "When": the fields of a request that each slot holds, the
  * request that the slots give, their words, and how the request of an answer of the query model fills them. */
+import { partOf } from '../../../../../../planner/search/web/sections.mjs';
 import { formatDistance } from '../../settings/format';
 import { capital } from '../../format';
 import { contract, kindLabel, pointLabel } from './presentation';
 import type { Along, QueryDay, QueryPoint, QueryRequest, Quantity, SearchContext, Where } from './types';
 
 export type SlotId = 'find' | 'where' | 'when';
-/** One thing to find: a kind of place, with the cuisine of a kind of food; a place by its name; or a fact of the route,
+/** One lookup for one or more kinds of places with an optional cuisine, a place by its name; or a fact of the route,
  * with its least size. */
-export type Find = { kind: string; cuisine?: string } | { name: string } | { fact: string; min?: Quantity };
+export type Find = { kind: string; also?: string[]; cuisine?: string } | { name: string } | { fact: string; min?: Quantity };
 export type Open = NonNullable<QueryRequest['open']>;
 /** What a press on a place of the list does, by the request type of the change; with none, "Find" adds it as a stop. */
 export type Act = 'route' | 'add_point' | 'end_day';
 /** The values of the slots. "Find" holds `find` and `act`, "Where" holds `where` and `radius`. */
-export interface Slots { find?: Find; act?: Act; where?: Where; radius?: Quantity; open?: Open }
+export interface Slots { find?: Find; act?: Act; endDay?: number; where?: Where; radius?: Quantity; open?: Open }
 
-/** The request of the slots, with the fields that its type takes; none without a thing to find. A named place takes only
- * the first place that it is near. A search area on the route goes as its stretch from km to km on the route of `plan`. */
-export function requestOf({ find, where: area, radius, open }: Slots, plan?: Plan): QueryRequest | undefined {
+// Profile distances are only a preview. The resolver applies the original bounds to the current plan.
+export function requestOf({ find, where, radius, open }: Slots): QueryRequest | undefined {
     if (!find) return undefined;
-    if ('name' in find) return { type: 'place', name: find.name, ...area?.near ? { near: area.near[0] } : {} };
-    // Retain the day so rounding a profile stretch cannot cross midnight or count the shared endpoint twice.
-    const stretch = plan && stretchOf(area, plan);
-    const where = stretch && area?.day !== undefined ? area.part ? { day: area.day, ...stretchWhere(stretch) } : area
-        : stretch ? stretchWhere(stretch) : area;
+    if ('name' in find) return { type: 'place', name: find.name, ...where?.near ? { near: where.near[0] } : {} };
     if ('fact' in find) return { type: 'stretches', what: find.fact, ...where ? { where } : {}, ...find.min ? { min: find.min } : {}, ...radius && find.fact.startsWith('gap:') ? { radius } : {} };
-    return { type: 'places', what: [find.kind], ...find.cuisine ? { cuisine: find.cuisine } : {}, ...where ? { where } : {}, ...radius ? { radius } : {}, ...open ? { open } : {} };
+    return { type: 'places', what: [find.kind, ...find.also ?? []], ...find.cuisine ? { cuisine: find.cuisine } : {}, ...where ? { where } : {}, ...radius ? { radius } : {}, ...open ? { open } : {} };
 }
 
 // ── The search area on the route ────────────────────────────────────────────
@@ -49,22 +45,22 @@ export const NEAREST: Where = { along: { ref: 'here', from: { value: 0, unit: 'k
 /** A distance of the request in km; none for a time. */
 const kmOf = (quantity: Quantity | undefined) => quantity?.unit === 'km' ? quantity.value : undefined;
 
-/** The part of `base` that `along` names, in km from the start of the route; none for a time, a mark, or a distance from
- * the finish or the rider. An open end stays the end of `base`, as on the server: "after km 10" runs to the finish. */
+/** Restrict the profile preview to the selected day. Time and rider-relative marks need the server. */
 function alongIn({ ref, at, from, to }: Along, base: Stretch): Stretch | undefined {
-    if ((ref !== 'km' && ref !== 'start') || at) return undefined;
-    const start = from ? kmOf(from) : base[0], end = to ? kmOf(to) : base[1];
-    return start === undefined || end === undefined ? undefined : [start, end];
+    if (ref === 'here' || at || (from && from.unit !== 'km') || (to && to.unit !== 'km')) return;
+    const origin = ref === 'km' ? 0 : ref === 'end' ? base[1] : base[0];
+    const sign = ref === 'end' ? -1 : 1;
+    const a = origin + sign * (from?.value ?? 0);
+    const b = to ? origin + sign * to.value : ref === 'end' ? base[0] : base[1];
+    return [Math.max(base[0], Math.min(a, b)), Math.min(base[1], Math.max(a, b))];
 }
 
-/** The km of a point that limits a stretch: a mark from the start, the start or the finish, or the end of a day for
- * "after" and its start for "before". None for a place, which only the server finds. */
-function limitKm(point: QueryPoint, key: 'after' | 'before', total: number, days: Plan['days']): number | undefined {
+function limitKm(point: QueryPoint, total: number, days: Plan['days']): number | undefined {
     if ('along' in point) return point.along.ref === 'km' || point.along.ref === 'start' ? kmOf(point.along.at) : undefined;
     if ('plan' in point) return point.plan === 'start' ? 0 : total;
-    if ('day' in point && typeof point.day === 'number' && !point.part) {
+    if ('day' in point && typeof point.day === 'number') {
         const day = days.find(one => one.number === point.day);
-        return day && (key === 'after' ? day.to : day.from);
+        return day && (point.part === 'start' ? day.from : point.part === 'middle' ? (day.from + day.to) / 2 : day.to);
     }
     return undefined;
 }
@@ -84,23 +80,27 @@ export function baseOf(where: Where | undefined, { km, days }: Plan): Stretch | 
     if (base && along) base = alongIn(along, base);
     for (const [key, point] of [['after', after], ['before', before]] as const) {
         if (!base || !point) continue;
-        const at = limitKm(point, key, total, days);
+        const at = limitKm(point, total, days);
         base = at === undefined ? undefined : key === 'after' ? [Math.max(base[0], at), base[1]] : [base[0], Math.min(base[1], at)];
     }
     const [from, to] = [Math.max(0, base?.[0] ?? 0), Math.min(total, base?.[1] ?? 0)];
     return base && from < to ? [from, to] : undefined;
 }
 
-/** A part of a stretch: at an end, `max(10 km, 20 %)` of it; in the middle, its middle 40 %. */
-export function partOf([from, to]: Stretch, part?: string): Stretch {
-    const length = to - from, edge = Math.min(length, Math.max(10, length * .2));
-    if (part === 'start') return [from, from + edge];
-    if (part === 'end') return [to - edge, to];
-    return part === 'middle' ? [from + length * .3, from + length * .7] : [from, to];
+export { partOf };
+/** A single plan point and the corresponding edge of a route or day share one switch. */
+export function edgeOf(where?: Where): Where | undefined {
+    if (!where) return;
+    if (where.near?.length === 1 && Object.keys(where).length === 1) {
+        const [p] = where.near;
+        if ('plan' in p) return { scope: 'route', part: p.plan };
+        if ('day' in p && p.part !== 'middle') return { day: p.day, part: p.part ?? 'end' };
+    }
+    if (!where.near && !where.anchor && where.scope !== 'here' && (where.part === 'start' || where.part === 'end')) return where;
 }
 
-/** The stretch of a search area on the route, after its part. */
-export function stretchOf(where: Where | undefined, plan: Plan): Stretch | undefined {
+export function stretchOf(where: Where | undefined, plan: Plan, fact = false): Stretch | undefined {
+    if (!fact && edgeOf(where) && !where?.section) return;
     const base = baseOf(where, plan);
     return base && partOf(base, where!.part);
 }
@@ -116,12 +116,6 @@ export const topKind = (kind: string) => lineage(kind).at(-1)!;
 /** The kinds under a kind, at any depth, in the order of the contract. */
 export const kindsUnder = (kind: string) => Object.keys(contract.kinds).filter(other => other !== kind && lineage(other).includes(kind));
 
-/** One kind for several: the nearest kind that holds them all, else the first. `left` are the kinds that it leaves out. */
-export function oneKind(kinds: string[]): { kind: string; left: string[] } {
-    const shared = lineage(kinds[0]).find(kind => kinds.every(other => lineage(other).includes(kind)));
-    return shared ? { kind: shared, left: [] } : { kind: kinds[0], left: kinds.slice(1) };
-}
-
 /** The action of a request that changes the plan, with the request of the places that it lists: a kind, in the area of
  * the request, or a name. None when the slots cannot hold the request, such as a route with a start or a day count, a
  * stop every 30 km, or a day end at a km mark. */
@@ -130,26 +124,23 @@ function actionOf({ type, to, point, at, day, where, ...rest }: QueryRequest): {
         type === 'route' && !rest.from && !rest.via && !rest.bike && !rest.goal && !rest.days && !rest.per_day ? [type, to]
         : type === 'add_point' && !rest.every && rest.kind !== 'pass' ? [type, point, where]
         // A day end is near the end of its day.
-        : type === 'end_day' && day !== undefined && day !== 'every' ? [type, at, { day, part: 'end' }] : [];
+        : type === 'end_day' && typeof day === 'number' && at && 'kind' in at ? [type, at, { day, part: 'end' }] : [];
     if (act && place && 'kind' in place) return { act, listed: { type: 'places', what: [place.kind], ...area ? { where: area } : {} } };
-    if (act && place && 'name' in place) return { act, listed: { type: 'place', name: place.name } };
+    if (act && place && 'name' in place && !place.source && !area) return { act, listed: { type: 'place', name: place.name } };
 }
 
-/** The values of the slots that a request holds, and the kinds that one thing to find left out. A request that changes
- * the plan holds its action and the places that it lists, or no value. */
-export function slotsOf(request: QueryRequest): { slots: Slots; left: string[] } {
-    const action = actionOf(request), listed = action && slotsOf(action.listed);
-    if (listed) return { ...listed, slots: { ...listed.slots, act: action!.act } };
-    const { type, what, cuisine, name, near, where: area, radius, open, min } = request;
-    // A part goes with an area on the route: the server reads none near a place, the rider or a point.
-    const { part: _, ...loose } = area ?? {}, where = area?.part && (area.near || area.anchor || area.scope === 'here') ? loose : area;
-    if (type === 'places' && what?.length) {
-        const { kind, left } = oneKind([what].flat());
-        return { slots: { find: { kind, ...cuisine ? { cuisine } : {} }, where, radius, open }, left };
+/** A simple action opens a choice of places. More specific edits keep their complete proposal for review. */
+export function slotsOf(request: QueryRequest): Slots {
+    const action = actionOf(request);
+    if (action) return { ...slotsOf(action.listed), act: action.act, ...action.act === 'end_day' ? { endDay: request.day as number } : {} };
+    const { type, what, cuisine, name, near, where, radius, open, min } = request;
+    if (type === 'places' && Array.isArray(what) && what.length) {
+        const [kind, ...also] = what;
+        return { find: { kind, ...also.length ? { also } : {}, ...cuisine ? { cuisine } : {} }, where, radius, open };
     }
-    if (type === 'place' && name) return { slots: { find: { name }, ...near ? { where: { near: [near] } } : {} }, left: [] };
-    if (type === 'stretches' && typeof what === 'string') return { slots: { find: { fact: what, ...min ? { min } : {} }, where, radius }, left: [] };
-    return { slots: {}, left: [] };
+    if (type === 'place' && name) return { find: { name }, ...near ? { where: { near: [near] } } : {} };
+    if (type === 'stretches' && typeof what === 'string') return { find: { fact: what, ...min ? { min } : {} }, where, radius };
+    return {};
 }
 
 /** The slots after an answer of the query model: each slot that the answer holds a value of takes it, and the others keep
@@ -157,16 +148,16 @@ export function slotsOf(request: QueryRequest): { slots: Slots; left: string[] }
 export function fill(slots: Slots, found: Slots): Slots {
     const area = found.where || found.radius || (found.find && 'name' in found.find) ? found : slots;
     const what = found.find ? found : slots;
-    return { find: what.find, act: what.act, where: area.where, radius: area.radius, open: found.open ?? slots.open };
+    return { find: what.find, act: what.act, endDay: what.endDay, where: area.where, radius: area.radius, open: found.open ?? slots.open };
 }
 
 /** The slots with action `act`, or none for "Find". An action is on a place, so a fact of the route leaves "Find". */
 export const withAct = (slots: Slots, act: Act | undefined): Slots =>
-    ({ ...slots, act, ...act && slots.find && 'fact' in slots.find ? { find: undefined } : {} });
+    ({ ...slots, act, endDay: undefined, ...act && slots.find && 'fact' in slots.find ? { find: undefined } : {} });
 
 /** The slots with the values of `slot` at their defaults. */
 export function resetSlot(slots: Slots, slot: SlotId): Slots {
-    return slot === 'find' ? { ...slots, find: undefined, act: undefined } : slot === 'where' ? { ...slots, where: undefined, radius: undefined } : { ...slots, open: undefined };
+    return slot === 'find' ? { ...slots, find: undefined, act: undefined, endDay: undefined } : slot === 'where' ? { ...slots, where: undefined, radius: undefined } : { ...slots, open: undefined };
 }
 
 /** The same value, whatever the order of the keys of its objects. */
@@ -202,6 +193,12 @@ export const weekdayWord = (day: string) => WEEKDAYS[day] ?? day;
 /** The words of a search area, such as "Middle of Day 1" or "Near Freiburg". */
 export function whereWords(where: Where | undefined): string[] {
     if (!where) return [];
+    const edge = edgeOf(where);
+    if (edge && !edge.along && !edge.before && !edge.after) {
+        const first = edge.part === 'start';
+        const label = edge.section ? first ? 'First section' : 'Last section' : first ? 'Near start' : 'Near finish';
+        return [edge.day ? `${label} · ${dayWord(edge.day)}` : label];
+    }
     const words = [
         where.anchor && 'Near the selected point',
         where.day !== undefined && capital(where.part ? `${where.part} of ${dayWord(where.day)}` : dayWord(where.day)),
@@ -229,11 +226,12 @@ function findWords(find: Find | undefined): string[] {
     if (!find) return [];
     if ('name' in find) return [find.name];
     if ('fact' in find) return [factWord(find.fact), ...find.min ? [`At least ${find.min.value} ${find.min.unit}`] : []];
-    return [kindWord(find.kind), ...find.cuisine ? [capital(kindLabel(find.cuisine))] : []];
+    return [[find.kind, ...find.also ?? []].map(kindWord).join(' or '), ...find.cuisine ? [capital(kindLabel(find.cuisine))] : []];
 }
 
 /** The words of each slot, in a fixed order. A slot with no words shows its default. */
 export function slotWords(slots: Slots): Record<SlotId, string[]> {
     const radius = slots.radius ? [`Within ${formatDistance(slots.radius.value * 1000)}`] : [];
-    return { find: findWords(slots.find), where: [...whereWords(slots.where), ...radius], when: openWords(slots.open) };
+    const area = slots.find && 'fact' in slots.find && edgeOf(slots.where) ? { ...slots.where, section: true as const } : slots.where;
+    return { find: findWords(slots.find), where: [...whereWords(area), ...radius], when: openWords(slots.open) };
 }

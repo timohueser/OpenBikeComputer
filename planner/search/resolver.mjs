@@ -23,11 +23,15 @@ import {
   kmQuantity,
 } from './web/geography.mjs';
 import { routeResults } from './web/route-results.mjs';
+import { partOf } from './web/sections.mjs';
 import contract from './query/contract.json' with { type: 'json' };
 import places from './place-kinds.json' with { type: 'json' };
 
 const routeKm = new Map(Object.values(places.categories).flatMap(({ kinds, routeM }) =>
   Object.keys(kinds).map(kind => [kind, routeM / 1000])));
+const hikingKm = new Map([[.25, .1], [.5, .25], [1.5, .75]]);
+const endpointKm = 1;
+const isSection = where => where.section || where.part === 'middle';
 
 /** The kind whose places a cuisine kind filters, or the kind itself. */
 export const baseKind = (k) => (Object.hasOwn(contract.cuisines, k) ? contract.cuisines[k] : k);
@@ -143,6 +147,7 @@ function scope(db, request, context) {
     line = null,
     focus = centre(context.view),
     bounds = [context.view],
+    endpoint,
     anchor,
     area = 'In this map view';
   if (
@@ -173,14 +178,10 @@ function scope(db, request, context) {
   }
   if (w.scope === 'route' || w.day || w.along || w.before || w.after) {
     line = lineOf(context);
-    range =
-      w.day && w.day !== 'every'
-        ? dayRange(w.day, context)
-        : planRange(context);
-    area =
-      w.day && w.day !== 'every'
-        ? `Along Day ${dayNumber(w.day, context)}`
-        : 'Along the route';
+    if (w.part && w.day === 'every') throw new Error('Choose a single day for this section.');
+    const day = w.day && w.day !== 'every' ? dayNumber(w.day, context) : undefined;
+    range = day !== undefined ? dayRange(day, context) : planRange(context);
+    area = day !== undefined ? `Along Day ${day}` : 'Along the route';
     if (w.day && range[0] > 0) dayStart = range[0];
     if (w.along) {
       range = alongRange(w.along, range, context);
@@ -206,21 +207,25 @@ function scope(db, request, context) {
       }
     if (range[0] > range[1])
       throw new Error('The requested points are in the opposite route order.');
-    if (w.part || range[0] === range[1]) {
-      const km =
-        w.part === 'start'
-          ? range[0]
-          : w.part === 'middle'
-            ? (range[0] + range[1]) / 2
-            : range[1];
+    const section = w.part && (isSection(w) || request.type === 'stretches' || request.type === 'split' || request.every);
+    if (section) {
+      range = partOf(range, w.part);
+      const base = day ? `Day ${day} ${w.part} ·` : 'Route';
+      area = `${base} km ${range[0].toFixed(1)}–${range[1].toFixed(1)}`;
+    }
+    if ((w.part && !section) || range[0] === range[1]) {
+      const km = w.part === 'start' ? range[0] : range[1];
       focus = at(line, km, ds);
-      radial = radius ?? 3;
+      radial = radius ?? (w.part ? endpointKm : 3);
       bounds = [around(focus, radial)];
       line = null;
-      area = `Within ${radial} km of ${w.day ? `Day ${dayNumber(w.day, context)} ${w.part}` : w.part ? `the route ${w.part}` : `km ${km.toFixed(1)}`}`;
+      if (w.part) endpoint = {coordinate: focus, radius: radial};
+      const mark = w.part && !w.along && !w.before && !w.after
+        ? `${day ? `Day ${day}` : 'the route'} ${w.part}` : `km ${km.toFixed(1)}`;
+      area = `Within ${radial} km of ${mark}`;
     } else {
       line = slice(line, ...range, ds);
-      focus = line[0];
+      focus = request.type === 'add_point' && section ? at(context.plan.coordinates, (range[0] + range[1]) / 2, ds) : line[0];
     }
   }
   if (w.near?.length) {
@@ -228,7 +233,9 @@ function scope(db, request, context) {
     if (points.length === 1) {
       anchor = points[0];
       focus = anchor.coordinate;
-      radial = radius ?? 5;
+      const point = w.near[0], end = point.plan || (point.day && point.part !== 'middle');
+      radial = radius ?? (end ? endpointKm : 5);
+      endpoint = end ? {coordinate: focus, radius: radial} : undefined;
       bounds = [around(focus, radial)];
       area = `Within ${radial} km of ${points[0].label}`;
     } else {
@@ -246,7 +253,7 @@ function scope(db, request, context) {
       area = `Between ${points[0].label} and ${points[1].label}`;
     }
   }
-  return { w, range, dayStart, line, radial, focus, bounds, area, anchor };
+  return { w, range, dayStart, line, radial, focus, bounds, area, anchor, endpoint };
 }
 
 function categoryRows(db, kinds, bounds, focus, limit = 2001) {
@@ -296,7 +303,9 @@ export function findPlaces(db, request, context, { all = false } = {}) {
       type: 'places',
       results: routeResults(results, planRange(context), context.limit || 20),
       hasMore: results.length > (context.limit || 20),
-      area: `Near every day ${where.part}`,
+      area: isSection(where) ? `${{start:'First',middle:'Middle',end:'Last'}[where.part]} section of each day`
+        : `Near every day ${where.part}`,
+      ...(answers[0].widths && { widths: answers[0].widths }),
       note: [...new Set(answers.map((a) => a.note).filter(Boolean))].join(' '),
       truncated: answers.some((a) => a.truncated),
       ...(all ? { all: results } : {}),
@@ -305,7 +314,10 @@ export function findPlaces(db, request, context, { all = false } = {}) {
   const sc = scope(db, request, context),
     { kinds, cuisine } = placeKinds(request.what, request.cuisine);
   // Only the candidate boxes share the widest radius. Unmapped kinds use 1 km.
-  const width = kind => request.radius?.value ?? routeKm.get(kind) ?? 1;
+  const width = kind => {
+    const km = routeKm.get(kind) ?? 1;
+    return request.radius?.value ?? (context.plan?.hiking ? hikingKm.get(km) ?? km : km);
+  };
   const widths = [...new Set(kinds.map(width))];
   const corridor = () => boxes(sc.line, Math.max(...widths));
   if (request.open?.day)
@@ -440,7 +452,8 @@ export function findPlaces(db, request, context, { all = false } = {}) {
     ...(sc.anchor && {anchor:sc.anchor}),
     note: notes.join(' '),
     truncated,
-    ...(all ? { all: sorted, range: sc.range, widths: sc.line && sc.radial === null ? widths : null } : {}),
+    ...(sc.line && sc.radial === null ? { range: sc.range, widths } : sc.endpoint && { endpoint: sc.endpoint }),
+    ...(all && { all: sorted }),
   };
 }
 
@@ -639,18 +652,19 @@ export function resolve(db, request, context) {
     if (request.what.startsWith('gap:')) {
       if (request.min && request.min.unit !== 'km')
         throw new Error('Use kilometres for a mapped-place gap.');
+      const where = request.where || context.pointing || { scope: 'route' };
       const found = findPlaces(
         db,
         {
           type: 'places',
           what: [request.what.slice(4)],
-          where: request.where || context.pointing || { scope: 'route' },
+          where: where.part && !isSection(where) ? { ...where, section: true } : where,
           radius: request.radius,
         },
         context,
         { all: true },
       );
-      if (!found.widths)
+      if (!found.range || !found.widths)
         throw new Error('Choose a route or a stretch to measure gaps.');
       if (found.truncated)
         throw new Error(

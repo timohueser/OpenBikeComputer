@@ -52,6 +52,7 @@ export function validateInput(input) {
     fail();
   if (input.plan) {
     const p = input.plan;
+    if (p.hiking !== undefined && typeof p.hiking !== 'boolean') fail();
     if (
       !Array.isArray(p.coordinates) ||
       p.coordinates.length > contract.line_points ||
@@ -172,6 +173,8 @@ function validateWhere(w) {
   if (w.scope && !contract.scopes.includes(w.scope)) fail();
   if (w.day && !day(w.day)) fail();
   if (w.part && !contract.parts.includes(w.part)) fail();
+  if (w.section !== undefined && (w.section !== true || !['start', 'end'].includes(w.part) ||
+      !(w.scope === 'route' || w.day || w.along || w.before || w.after))) fail();
   if (w.near) {
     if (!Array.isArray(w.near) || w.near.length < 1 || w.near.length > 2)
       fail();

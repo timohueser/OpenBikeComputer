@@ -12,7 +12,7 @@ export type Quantity = { value: number; unit: string };
 export type QueryDay = number | 'today' | 'tomorrow' | 'every';
 export type Along = { ref: string; at?: Quantity; from?: Quantity; to?: Quantity };
 export type QueryPoint = { name: string; source?: string } | { kind: string } | { here: true } | { plan: 'start' | 'end' } | { day: QueryDay; part?: string } | { along: Along };
-export type Where = { anchor?: Coordinate; scope?: string; day?: QueryDay; part?: string; near?: QueryPoint[]; along?: Along; before?: QueryPoint; after?: QueryPoint };
+export type Where = { anchor?: Coordinate; scope?: string; day?: QueryDay; part?: string; section?: true; near?: QueryPoint[]; along?: Along; before?: QueryPoint; after?: QueryPoint };
 export interface QueryRequest {
     type: string;
     what?: string[] | string; cuisine?: string; name?: string; where?: Where; near?: QueryPoint;
@@ -25,7 +25,7 @@ export interface QueryRequest {
 export interface SearchContext {
     view: [number, number, number, number]; here?: Coordinate; startDate?: string;
     /** The full route: `km` and `seconds` hold one value per coordinate. `line` is the routed line of these coordinates. */
-    plan: { coordinates: Coordinate[]; km: readonly number[]; seconds?: number[]; line?: RoutingLine; days: { number: number; from: number; to: number }[];
+    plan: { hiking?: boolean; coordinates: Coordinate[]; km: readonly number[]; seconds?: number[]; line?: RoutingLine; days: { number: number; from: number; to: number }[];
         points: { id: string; label: string; coordinate: Coordinate; kind: string; placeKind?: string }[] };
 }
 /** The status at search time; `closesAt` is the local clock time of a closure within the next hour. */
@@ -48,6 +48,7 @@ export interface QueryChange {
 }
 export interface SearchAnswer {
     type: 'places' | 'change' | 'stretches' | 'unresolved'; request: QueryRequest;
+    endpoint?: { coordinate: Coordinate; radius: number }; range?: [number, number]; widths?: number[];
     results?: SearchPlace[]; changes?: QueryChange[]; description?: string;
     stretches?: { from: number; to: number; label: string; coordinates: Coordinate[] }[];
     hasMore?: boolean; canRetry?: boolean; area?: string; note?: string; notice?: string;

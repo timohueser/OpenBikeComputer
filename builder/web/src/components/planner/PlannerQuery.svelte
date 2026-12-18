@@ -11,10 +11,12 @@
     import { unfold } from '../../lib/ui/motion';
     import type { Value } from '../../lib/ui/search-bar/read';
     import { areasAndTimes, embeddedPlace, oftenNext, PLANNER_WORDS, saysNearest, type Mark } from '../../lib/planner/search/marks';
-    import { asPlace, kindLabel } from '../../lib/planner/search/presentation';
+    import { asPlace } from '../../lib/planner/search/presentation';
     import { lookupWords, release, suggestions, type Suggestion } from '../../lib/planner/search/suggestions';
-    import { ACTS, fill, NEAREST, requestOf, resetSlot, sameValue, slotsOf, slotWords, stretchWhere, whereWords, withAct, type SlotId, type Slots, type Stretch } from '../../lib/planner/search/slots';
+    import { ACTS, baseOf, edgeOf, fill, partOf, NEAREST, requestOf, resetSlot, sameValue, slotsOf, slotWords, stretchWhere, whereWords, withAct, type SlotId, type Slots, type Stretch } from '../../lib/planner/search/slots';
     import { searchPlaces, type QueryRequest, type SearchAnswer, type SearchContext, type SearchState, type Where } from '../../lib/planner/search/types';
+    import Segmented from '../../lib/ui/Segmented.svelte';
+    import { formatDistance } from '../../lib/settings/format';
     import FindPanel from './FindPanel.svelte';
     import WherePanel from './WherePanel.svelte';
     import WhenPanel from './WhenPanel.svelte';
@@ -33,7 +35,7 @@
     const EXAMPLES = ['drinking water in the middle of day 1', 'climbs over 300 m on day 2', 'route to the next supermarket'];
     const ICONS: Record<SlotId, string> = { find: 'search', where: 'route', when: 'clock' };
 
-    const request = $derived(requestOf(slots, context.plan));
+    const request = $derived(requestOf(slots));
     /** The request of a change of the plan that the list shows: it fills no slot, so a new search asks for it again. */
     let planned = $state.raw<QueryRequest>();
     /** The text of the field. */
@@ -59,8 +61,6 @@
     }
     /** The last sentence that the query model read, and whether a slot changed since. */
     let sentence = '', edited = false;
-    /** The kinds that one thing to find left out of the last answer. */
-    let left = $state<string[]>([]);
     /** The search before the cross, for "Undo", and the last searches, the newest first. */
     let searches = $state.raw<Slots[]>([]);
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -103,17 +103,18 @@
      * slots cannot hold fills none. When the slots then give another request, they search again with no model. */
     function took(q: string, answer: SearchAnswer) {
         const found = slotsOf(answer.request);
-        [sentence, edited, left, planned] = [q, false, found.left, undefined];
-        if (!found.slots.find && !found.slots.where && !found.slots.open) {
+        [sentence, edited, planned] = [q, false, undefined];
+        if (!found.find) {
+            slots = {};
             planned = answer.request;
             return;
         }
-        // "The next supermarket" is the nearest one ahead on the route: the model reads "next" as no search area.
-        const kind = found.slots.find && 'kind' in found.slots.find;
-        if (kind && !found.slots.where && context.plan.km.length > 1 && saysNearest(q)) found.slots.where = NEAREST;
-        slots = fill(slots, found.slots);
+        // A route action carries a destination, but no search area for the list of candidates.
+        const kind = found.find && 'kind' in found.find;
+        if (found.act && kind && !found.where && saysNearest(q)) found.where = context.plan.km.length > 1 ? NEAREST : { scope: 'here' };
+        slots = fill(slots, found);
         const { ignored: _, ...asked } = answer.request;
-        if (!sameValue(requestOf(slots, context.plan), asked)) run(limit, context, answer);
+        if (!sameValue(requestOf(slots), asked)) run(limit, context, answer);
     }
     /** Searches with the request of the slots and no model. With no thing to find there is no search. */
     function run(nextLimit = 20, searchContext = context, told?: SearchAnswer) {
@@ -137,7 +138,7 @@
     }
     /** New values of the slots from a panel, a suggestion or "Undo"; `moving` while a drag changes them. */
     function set(next: Slots, moving = false) {
-        [slots, edited, left, planned] = [next, true, [], undefined];
+        [slots, edited, planned] = [next, true, undefined];
         if (request) return moving ? later() : run();
         stop();
         onClear();
@@ -175,7 +176,7 @@
     /** Empties the search and the field, such as after a change of the plan. */
     export function reset() {
         stop();
-        [slots, sentence, left, planned, typed] = [{}, '', [], undefined, ''];
+        [slots, sentence, planned, typed] = [{}, '', undefined, ''];
     }
     export function more() { run(Math.min(100, Math.max(20, limit + 20)), requestContext); }
     /** A failed or a temporary answer: the query model reads the sentence again, unless a slot changed since. */
@@ -192,17 +193,31 @@
 
     const words = $derived(slotWords(slots));
     const named = $derived(request?.type === 'place'), fact = $derived(request?.type === 'stretches');
+    const edge = $derived(!named && !fact && !planned && context.plan.km.length > 1 ? edgeOf(slots.where) : undefined);
+    const sectionLabel = $derived.by(() => {
+        const base = baseOf(edge, context.plan);
+        const [from, to] = base ? partOf(base, edge?.part) : [0, 0];
+        return (edge?.part === 'start' ? 'First ' : 'Last ') + (base ? formatDistance((to - from) * 1000).replace(/\.0(?=\s)/, '') : 'section');
+    });
+    function switchArea(mode: string) {
+        if (!edge || !!edge.section === (mode === 'section')) return;
+        const { section: _, ...where } = edge;
+        set({ ...slots, where: mode === 'section' ? { ...where, section: true } : where });
+    }
+    // The joined keys below already say how the edge is searched.
+    const whereLabel = $derived(edge && !edge.along && !edge.before && !edge.after && !edge.day
+        ? [edge.part === 'start' ? 'Route start' : 'Route end', ...words.where.slice(1)] : words.where);
     const bar = $derived<Slot[]>([
-        { id: 'find', icon: ICONS.find, label: slots.act ? ACTS[slots.act].label : 'Find', words: words.find, unset: 'Choose', set: !!slots.find || !!slots.act, wide: true },
+        { id: 'find', icon: ICONS.find, label: slots.endDay ? `End Day ${slots.endDay} at` : slots.act ? ACTS[slots.act].label : 'Find', words: words.find, unset: 'Choose', set: !!slots.find || !!slots.act, wide: true },
         // A named place is searched near a place or in the map view.
-        { id: 'where', icon: ICONS.where, label: 'Where', words: words.where, unset: whereWords(VIEW)[0], set: !!slots.where || !!slots.radius, wide: true,
+        { id: 'where', icon: ICONS.where, label: 'Where', words: whereLabel, unset: whereWords(VIEW)[0], set: !!slots.where || !!slots.radius, wide: true,
             off: named ? whereWords(request?.near ? { near: [request.near] } : VIEW)[0] : undefined },
         { id: 'when', icon: ICONS.when, label: 'When', words: words.when, unset: 'Any time', set: !!slots.open, off: named || fact ? 'Any time' : undefined },
     ]);
     const summary = (kept: Slots) => Object.values(slotWords(kept)).flat().join(' · ');
-    /** The answer has a line under the bar: the kinds left out, a notice, or a change of the plan with "Apply". An
+    /** The answer has a line under the bar: a notice, or a change of the plan with "Apply". An
      * empty field then offers nothing, as its list would cover the line. */
-    const noted = $derived(!!planned || left.length > 0 || !!searchState.answer?.notice);
+    const noted = $derived(!!planned || !!searchState.answer?.notice);
     const field = $derived<FieldProps<Mark, Suggestion>>({
         focusShortcut: true,
         table: PLANNER_WORDS, label: 'Find a place or ask about the route', placeholder: 'Ask, such as “water on day 2”', maxlength: 240, examples: searches.length || noted ? [] : EXAMPLES,
@@ -217,7 +232,7 @@
     /** The request of "Find" and "When" along the whole route while the panel of "Where" is open, as text, so that a
      * drag, which changes only the area, asks nothing. */
     const wholeRoute = $derived(open === 'where' && context.plan.km.length > 1 && slots.find && !('name' in slots.find)
-        ? JSON.stringify(requestOf({ ...slots, where: { scope: 'route' } }, context.plan)) : '');
+        ? JSON.stringify(requestOf({ ...slots, where: { scope: 'route' } })) : '');
     /** Its answer: the profile of "Where" shows its places or stretches. */
     let alongRoute = $state.raw<SearchAnswer>();
     $effect(() => {
@@ -229,6 +244,13 @@
     });
 </script>
 
+{#snippet edgeSwitch()}
+    {#if edge}
+        <Segmented compact label="Search area" value={edge.section ? 'section' : 'near'} onChange={switchArea}
+            options={[{ value: 'near', label: edge.part === 'start' ? 'Near start' : 'Near finish', icon: 'locate' },
+                { value: 'section', label: sectionLabel, icon: 'route' }]} />
+    {/if}
+{/snippet}
 <div class="planner-query" class:stretch={!!slots.where?.along && !named}>
     <SearchBar label="Search the route" slots={bar} {field} folds={!searching} bind:open bind:text={typed} empty={!slots.find && !slots.act && !slots.where && !slots.radius && !slots.open && !planned}
         onreset={id => set(resetSlot(slots, id as SlotId))} onclear={clear}>
@@ -236,14 +258,14 @@
             {#if id === 'find'}
                 <FindPanel find={slots.find} act={slots.act} onchange={find => set({ ...slots, find })} onact={act => set(withAct(slots, act))} />
             {:else if id === 'where'}
-                <WherePanel where={slots.where ?? VIEW} radius={slots.radius} plan={context.plan} found={alongRoute} {selection} problem={searchState.error} onchange={(change, moving) => set({ ...slots, ...change }, moving)} />
+                <WherePanel where={edge ?? slots.where ?? VIEW} {fact} {edgeSwitch} radius={slots.radius} plan={context.plan} found={alongRoute} {selection} problem={searchState.error} onchange={(change, moving) => set({ ...slots, ...change }, moving)} />
             {:else}
                 <WhenPanel open={slots.open} onchange={open => set({ ...slots, open })} />
             {/if}
         {/snippet}
     </SearchBar>
+    {#if edge && !open}<div class="edge">{@render edgeSwitch()}</div>{/if}
     {#if movedView}<button type="button" class="search-view obc-key obc-small" in:unfold disabled={searchState.loading} onclick={() => run(limit)}><PlannerIcon name="search" size={14} />Search this map view</button>{/if}
-    {#if left.length}<p class="note" role="status" in:unfold>One thing at a time: {left.map(kindLabel).join(', ')} {left.length > 1 ? 'were' : 'was'} left out.</p>{/if}
 </div>
 
 <style>
@@ -252,5 +274,5 @@
     .planner-query { padding: 16px 16px 12px; color: var(--ink); }
     .stretch :global([data-slot="where"]:not([aria-expanded="true"])) { background: var(--tan-1); border-color: var(--ink-soft); }
     .planner-query .search-view.obc-key { display: flex; width: 100%; margin-top: 10px; }
-    .note { margin: 8px 0 0; color: var(--ink-soft); font-size: 13px; line-height: 1.45; }
+    .edge { margin-top: 8px; }
 </style>

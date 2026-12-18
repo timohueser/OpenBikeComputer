@@ -12,6 +12,7 @@ const reply = (request: QueryRequest) => ({ok:true,json:async()=>({type:'places'
 /** The requests of the query model for the sentences of these tests. */
 const READ: Record<string, QueryRequest> = {
     'drinking water in the middle of day 1': { type: 'places', what: ['drinking_water'], where: { day: 1, part: 'middle' } },
+    'restaurants at the end of day 1': { type: 'places', what: ['restaurant'], where: { day: 1, part: 'end' }, open: { now: true } },
     'supermarket': { type: 'places', what: ['supermarket'] },
     'sunny cafe or supermarket': { type: 'places', what: ['cafe', 'supermarket'], ignored: ['sunny'] },
     'water within 400 m on day 1': { type: 'places', what: ['water'], where: { day: 1 }, radius: { value: .4, unit: 'km' } },
@@ -39,9 +40,6 @@ async function setup(props: Record<string, unknown> = {}) {
     return {target,input,enter,slot,words,press,component};
 }
 const sent = (fetch: ReturnType<typeof vi.fn>) => fetch.mock.calls.map(([, init]) => JSON.parse(String((init as RequestInit).body)));
-/** The search area of the stretch from km `from` to km `to`. */
-const km = (from: number, to: number) => ({ along: { ref: 'km', from: { value: from, unit: 'km' }, to: { value: to, unit: 'km' } } });
-
 describe('the planner search',()=>{
     it.each([
         ['Linux', { ctrlKey: true }, { metaKey: true }, 'Control+K', 'Ctrl K'],
@@ -103,13 +101,27 @@ describe('the planner search',()=>{
         expect(input.value).toBe('');
         await enter('supermarket');
         expect([words('find'), words('where')]).toEqual(['Supermarket', 'Middle of Day 1']);
-        // The slots send the middle of day 1 as its stretch, and the area that the slot kept, so they search again with no
-        // model after each answer.
+        // Only the second sentence inherits a filter.
         expect(sent(fetch).map(body => [body.q, body.request])).toEqual([
             ['drinking water in the middle of day 1', undefined],
-            ['drinking water in the middle of day 1', { type: 'places', what: ['drinking_water'], where: { day: 1, ...km(1.2, 2.8) } }],
-            ['supermarket', undefined], ['supermarket', { type: 'places', what: ['supermarket'], where: { day: 1, ...km(1.2, 2.8) } }],
+            ['supermarket', undefined], ['supermarket', { type: 'places', what: ['supermarket'], where: { day: 1, part: 'middle' } }],
         ]);
+    });
+
+    it('switches between a day endpoint and its final fifth without interpreting the words again', async () => {
+        const fetch = server();
+        vi.stubGlobal('fetch', fetch);
+        const { target, enter, words } = await setup();
+        await enter('restaurants at the end of day 1');
+        expect(sent(fetch)).toHaveLength(1);
+        expect(words('where')).toContain('Near finish');
+        const choices = target.querySelectorAll<HTMLButtonElement>('[aria-label="Search area"] button');
+        expect(choices[1].textContent).toMatch(/Last 800\s*m/);
+        choices[1].click(); await tick();
+        expect(sent(fetch).at(-1).request).toEqual({ ...READ['restaurants at the end of day 1'], where: { day: 1, part: 'end', section: true } });
+        expect(words('where')).toContain('Last section');
+        choices[0].click(); await tick();
+        expect(sent(fetch).map(r => r.request?.where)).toEqual([undefined, { day: 1, part: 'end', section: true }, { day: 1, part: 'end' }]);
     });
 
     it('shows the slots only while the rider searches: from the focus of the field, with a value, and not after the cross', async () => {
@@ -130,15 +142,16 @@ describe('the planner search',()=>{
         expect(slot('find')).toBeNull();
     });
 
-    it('keeps the words that the model ignored and finds one thing, the first of two kinds with no kind over both', async () => {
+    it('keeps the words that the model ignored and displays every requested kind', async () => {
         const fetch = server();
         vi.stubGlobal('fetch', fetch);
-        const { target, input, enter, words } = await setup();
+        const { input, enter, words } = await setup();
         await enter('sunny cafe or supermarket');
         expect(input.value).toBe('sunny');
-        expect(words('find')).toBe('Cafe');
-        expect(target.querySelector('[role="status"]')?.textContent).toBe('One thing at a time: supermarket was left out.');
-        expect(sent(fetch).at(-1).request).toEqual({ type: 'places', what: ['cafe'] });
+        expect(words('find')).toBe('Cafe or Supermarket');
+        expect(sent(fetch)).toHaveLength(1);
+        await enter('open now');
+        expect(sent(fetch).at(-1).request).toEqual({ type: 'places', what: ['cafe', 'supermarket'], open: { now: true } });
     });
 
     it('keeps the explicit radius on the whole route profile', async () => {
@@ -148,7 +161,7 @@ describe('the planner search',()=>{
         await enter('water within 400 m on day 1');
         slot('where').click(); await tick();
         expect(sent(fetch).at(-1).request).toMatchObject({ what: ['water'], radius: { value: .4, unit: 'km' },
-            where: km(0, 7.5) });
+            where: { scope: 'route' } });
     });
 
     it('keeps a part on a day that the profile cannot show, and searches near the selected point and ahead of the rider', async () => {
@@ -158,8 +171,8 @@ describe('the planner search',()=>{
         await enter('water today');
         slot('where').click(); await tick();
         const search = async (button: string) => { press(button); await vi.advanceTimersByTimeAsync(0); await tick(); return sent(fetch).at(-1).request.where; };
-        expect(await search('Start')).toEqual({ day: 'today', part: 'start' });
-        expect(words('where')).toBe('Start of today');
+        expect(await search('Start')).toEqual({ day: 'today', part: 'start', section: true });
+        expect(words('where')).toBe('First section · today');
         expect(await search('Selected point')).toEqual({ anchor: [7.9, 48] });
         expect(words('where')).toBe('Near the selected point');
         expect(await search('Ahead of me')).toEqual({ along: { ref: 'here', from: { value: 0, unit: 'km' }, to: { value: 20, unit: 'km' } } });
@@ -200,8 +213,8 @@ describe('the planner search',()=>{
         expect(onLocation).toHaveBeenCalledOnce();
         expect(sent(fetch).at(-1)).toMatchObject({ here: [7.85, 48], request: route });
         expect(state).toMatchObject({ loading: false, answer: { type: 'change' } });
-        // The slots keep the search before, and the empty field offers nothing over "Apply".
-        expect(words('find')).toBe('Supermarket');
+        // An unrelated proposal must not show the previous search as its target.
+        expect(words('find')).toBe('Choose');
         expect(target.querySelector('[role="listbox"]')).toBeNull();
         // The cross takes the change away and closes the search: it leaves no "Undo".
         target.querySelector<HTMLButtonElement>('[aria-label="Clear the search"]')!.click(); await tick();

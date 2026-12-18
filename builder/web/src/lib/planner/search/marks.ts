@@ -23,12 +23,12 @@ function area(kind: 'day' | 'part' | 'scope', label: string, icon: string, place
 }
 export const dayMark = (day: QueryDay, part?: string) => area('day', whereWords({ day, part })[0], 'calendar', where => {
     const kept = part ?? where?.part;
-    return kept ? { day, part: kept } : { day };
+    return kept ? { day, part: kept, ...!part && where?.section ? { section: true } : {} } : { day };
 });
 const partMark = (part: string) =>
-    area('part', capital(part), 'route', where => where?.day !== undefined ? { day: where.day, part } : { scope: 'route', part });
+    area('part', capital(part), 'route', where => ({ ...where?.day !== undefined ? { day: where.day } : { scope: 'route' }, part, ...part === 'start' ? { section: true } : {} }));
 export const scopeMark = (scope: string) => area('scope', whereWords({ scope })[0], scope === 'here' ? 'locate' : scope === 'view' ? 'fit' : 'route',
-    where => scope === 'route' && where?.part && where.day === undefined ? { scope, part: where.part } : { scope });
+    where => scope === 'route' && where?.part && where.day === undefined ? { scope, part: where.part, ...where.section ? { section: true } : {} } : { scope });
 
 const when = (open: NonNullable<Slots['open']>): Mark =>
     ({ label: openWords(open)[0], slot: 'when', kind: 'open', icon: open.now ? 'clock' : 'calendar', set: slots => ({ ...slots, open }) });

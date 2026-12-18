@@ -63,6 +63,43 @@ test('a search near the rider without a position tells the client to ask for it'
   const answer=await answerQuery(db,{...input,q:'bakery near me',request:{type:'places',what:['bakery'],where:{scope:'here'}}},never,hours);
   assert.equal(answer.type,'unresolved');assert.equal(answer.code,'location');
 });
+test('sentences stop at 80 characters and literal searches at 240',async t=>{
+  const q='Please reverse the planned route so that I can ride back home the very same way.';
+  const parser={parse:t.mock.fn(()=>({request:{type:'reverse'},elapsed:1}))};
+  const name='Auberge de la vallée '.repeat(11)+'des Alpes';
+  const {db,conn}=database([['n29',name,'hotel',7.85,47.99,'Freiburg',0]]);
+  t.after(()=>{db.close();conn.close();});
+  const {query}=searchRuntime({db,parser,hours});
+  assert.equal(q.length,80);
+  assert.equal((await query({...input,q})).request.type,'reverse');
+  const long=await query({...input,q:q+'!'});
+  assert.match(long.notice,/80 characters/);
+  assert.deepEqual(long.request,{type:'place',name:q+'!'});
+  assert.equal(name.length,240);
+  const literal=await query({...input,q:name});
+  assert.equal(literal.results[0].name,name);
+  assert.equal((await query({...input,q:name,request:{type:'place',name:'Kandel'}})).notice,'');
+  await assert.rejects(query({...input,q:name+'x'}),/Invalid planner search request/);
+  assert.equal(parser.parse.mock.callCount(),1);
+});
+test('token overflow and incomplete edits cannot propose changes on a real plan',async()=>{
+  const plan={coordinates:[[7.85,47.99],[7.86,47.99]],days:[]};
+  // The pinned tokenizer puts the day number just outside the 64-token window.
+  const q='reverse '+'.'.repeat(58)+' only day 2';
+  const overflow=await answerQuery(db,{...input,q,plan},{parse:()=>({
+    request:{type:'none',ignored:[q]},overflow:true,elapsed:0,
+  })},hours);
+  assert.match(overflow.notice,/entire sentence/);
+  assert.equal(overflow.canRetry,false);
+  assert.deepEqual(overflow.request,{type:'place',name:q,ignored:[q]});
+  const partial=await answerQuery(db,{...input,q:'reverse only day 2',plan},{parse:()=>({
+    request:{type:'reverse',ignored:['only day 2']},elapsed:1,
+  })},hours);
+  assert.match(partial.notice,/route change/);
+  assert.deepEqual(partial.request.ignored,['only day 2']);
+  assert.equal(partial.request.type,'place');
+  assert.equal(partial.changes,undefined);
+});
 test('out-of-domain and unavailable-model results stay visible and cannot edit the plan',async t=>{
   const out=await answerQuery(db,{...input,q:'write me a poem'}, {async parse(){return {request:{type:'none',ignored:['poem']},elapsed:1};}},hours);
   assert.equal(out.type,'places');assert.match(out.notice,/not understood/);assert.deepEqual(out.request.ignored,['poem']);

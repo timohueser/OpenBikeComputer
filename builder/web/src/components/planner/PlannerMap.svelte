@@ -36,7 +36,7 @@
         routing = false, draw = false,
         showRoute = true, hoverProgress = null,
         placeKinds = [], highlightedKind = null, mapOverlays = { network: 'none', access: false }, accessMode = 'cycling', routingPackage, dataLayer, bottomInset = 0, bottomKept = 0,
-        onPick = null, part = null, week = null, activeNight = null, lit = null, towns = [], litStop = null,
+        onPick = null, part = null, searchRing = [], week = null, activeNight = null, lit = null, towns = [], litStop = null,
         onStopHover, onStopOpen, onEmptyClick, onPointSelect, onPointHover, onPointMove, onPointPreview, onDayEndDrag, onLegClick, onInsert, onDrawn, onPlaceClick, onBounds, onRiderMove, onMoveStart, onZoom, onRouteHover, onDayClick, popup,
     }: {
         /**
@@ -74,7 +74,7 @@
         /** Route progress the elevation profile points at. */
         hoverProgress?: number | null;
         /** The part of the route the profile selects, as route progress; the rest of the line is pale. */
-        part?: [number, number] | null;
+        part?: [number, number] | null; searchRing?: Coordinate[];
         /** The week in focus of a long trip: the map draws its days in their colours and the other days quiet. */
         week?: Week | null;
         /** The riding day that the strip lights. */
@@ -351,6 +351,12 @@
         frame(began);
     }
 
+    function searchData(): FeatureCollection<Polygon> {
+        return { type: 'FeatureCollection', features: searchRing.length ? [
+            { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[...searchRing, searchRing[0]]] } },
+        ] : [] };
+    }
+
     function highlightData() {
         const properties = surfaceHighlight ? { surface: 1 } : undefined;
         return lineData(highlightedLines.filter(line => line.length >= 2).map(line => lineFeature(line, properties)));
@@ -441,6 +447,9 @@
         const labels = firstSymbol(map);
         map.addSource("trip-highlight", { type: "geojson", data: highlightData() });
         const amber = getComputedStyle(map.getContainer()).getPropertyValue("--amber").trim();
+        map.addSource("search-area", { type: "geojson", data: searchData() });
+        map.addLayer({ id: "search-area", type: "fill", source: "search-area", paint: { "fill-color": amber, "fill-opacity": .2 } }, labels);
+        map.addLayer({ id: "search-edge", type: "line", source: "search-area", paint: { "line-color": amber, "line-width": 2, "line-dasharray": [3, 2] } }, labels);
         map.addLayer({ id: "trip-highlight", type: "line", source: "trip-highlight", layout: round, paint: {
             "line-color": ["case", ["has", "surface"], amber, dark ? "#5a4622" : "#fbe6b8"],
             "line-width": ["case", ["has", "surface"], 16, 14],
@@ -820,6 +829,10 @@
     $effect(() => {
         const data = restData();
         if (map && ready) (map.getSource("trip-rest") as GeoJSONSource | undefined)?.setData(data);
+    });
+    $effect(() => {
+        searchRing;
+        if (map && ready) (map.getSource("search-area") as GeoJSONSource | undefined)?.setData(searchData());
     });
     $effect(() => {
         highlightedLines;

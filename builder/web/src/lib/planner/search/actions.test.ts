@@ -123,6 +123,8 @@ describe('the action on a place of the search list', () => {
         const at = (kind: RoutePoint['kind']) => trip([start, { ...start, id: 'p', kind, night: kind === 'night' ? 1 : undefined, label: 'Rewe', placeId: 'n/1' }, finish]);
         const late = place({ along: 9, distance: 0 });
         expect(placeCheck('end_day', place({ along: 3, distance: 0 }), plan, trip([start, finish]))).toEqual({});
+        expect(placeCheck('end_day', late, plan, trip([start, finish]), 1)).toEqual({});
+        expect(placeChange('end_day', late, plan, undefined, 1)).toEqual({ changes: [{ op: 'end_day', day: 1, point }], description: 'Day 1 now ends at Rewe' });
         expect(placeCheck('end_day', late, plan, trip([start, finish]))).toEqual({ reason: 'The last day ends at the finish.' });
         expect([placeCheck('add_point', late, plan, at('waypoint')), placeCheck('add_point', late, plan, at('night')), placeCheck('end_day', late, plan, at('waypoint'))])
             .toEqual([{ point: 'Stop on Day 2' }, { point: 'Night of Day 1' }, { reason: 'The last day ends at the finish.' }]);

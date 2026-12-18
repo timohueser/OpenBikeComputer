@@ -41,7 +41,7 @@ const DELAY_SECONDS = 10;
 /** The plan that a search request carries: the line of `view`, its days in km, and the points of `trip`. */
 export function searchPlan(trip: Trip, view: PlanView): SearchContext['plan'] {
     const { coordinates, line, total } = view;
-    return { coordinates, km: cumulative(coordinates), seconds: line?.unroutedKm === 0 ? line.elapsed : undefined, line,
+    return { hiking: trip.bike === 'hiking', coordinates, km: cumulative(coordinates), seconds: line?.unroutedKm === 0 ? line.elapsed : undefined, line,
         days: view.days.map(d => ({ number: d.number, from: d.from * total, to: d.to * total })),
         points: trip.points.map(p => ({ id: p.id, label: p.label, coordinate: p.coordinate, kind: p.kind, placeKind: p.placeKind })) };
 }

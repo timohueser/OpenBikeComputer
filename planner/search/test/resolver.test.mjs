@@ -129,7 +129,58 @@ test('route pages cover the route while an endpoint request stays near its endpo
   assert.ok(route.results.at(-1).position.along > total*.9);
   const end = findPlaces(db,{type:'places',what:['restaurant'],where:{scope:'route',part:'end'}},ctx);
   assert.ok(end.results.length);
-  assert.ok(end.results.every(p=>p.distance <= 3 && p.position.along > total*.9));
+  assert.ok(end.results.every(p=>p.distance <= 1 && p.position.along > total*.9));
+});
+
+test('an endpoint circle and a section measure different distances on the same day',t=>{
+  const {db,conn}=database([
+    ['n40','At the hotel','restaurant',.8,.007,'',0],
+    ['n41','On the way','restaurant',.77,.001,'',0],
+    ['n42','Earlier','restaurant',.72,0,'',0],
+    ['n43','Too far','restaurant',.67,0,'',0],
+  ]);
+  t.after(()=>{db.close();conn.close();});
+  const plan={coordinates:[[0,0],[.8,0]],km:[0,80],hours:[0,8],
+    days:[{number:1,from:0,to:60},{number:2,from:60,to:80}]};
+  const ctx={...context,plan,startDate:'2026-01-01',now:'2026-01-01T10:00:00Z',timeZone:'UTC'};
+  const find=(where,radius)=>findPlaces(db,{type:'places',what:['restaurant'],where,radius},ctx);
+  const sources=answer=>answer.results.map(p=>p.source);
+  for(const where of [{scope:'route',part:'end'},{day:2,part:'end'},{near:[{plan:'end'}]},{near:[{day:2}]}]){
+    const circle=find(where);
+    assert.deepEqual(circle.endpoint,{coordinate:[.8,0],radius:1});
+    assert.deepEqual(sources(circle),['n40']);
+    assert.ok(Math.abs(circle.results[0].distance-.78)<.01);
+    assert.deepEqual(sources(find(where,{value:.5,unit:'km'})),[]);
+  }
+  const end={part:'end',section:true};
+  const day=find({...end,day:'tomorrow'});
+  assert.deepEqual(day.range,[76,80]);
+  assert.deepEqual(day.widths,[.5]);
+  assert.deepEqual(sources(day),['n41']);
+  const route=find({...end,scope:'route'});
+  assert.deepEqual(route.range,[68,80]);
+  assert.deepEqual(sources(route),['n42','n41']);
+  assert.deepEqual(sources(find({...end,day:'every'})),['n41']);
+  assert.deepEqual(find({day:2,part:'middle'}).range,[66,74]);
+  assert.deepEqual(find({day:2,part:'start',section:true}).range,[60,64]);
+  assert.deepEqual(find({...end,along:{ref:'start',to:{value:5,unit:'h'}}}).range,[40,50]);
+  assert.deepEqual(find({...end,after:{day:1},before:{plan:'end'}}).range,[76,80]);
+  const split=resolve(db,{type:'split',days:2,where:{day:2,part:'end'}},ctx);
+  assert.deepEqual(split.changes[0].range,[76,80]);
+  const stop=resolve(db,{type:'add_point',point:{kind:'restaurant'},where:{day:2,part:'middle'}},ctx);
+  assert.equal(stop.changes[0].point.source,'n42');
+  assert.throws(()=>validateInput({...ctx,pointing:{scope:'route',section:true}}));
+  assert.throws(()=>validateInput({...ctx,pointing:{...end,scope:'route',section:'true'}}));
+  assert.throws(()=>validateInput({...ctx,plan:{...plan,hiking:'false'}}));
+});
+
+test('route facts and gaps are clipped to the selected section of a day',()=>{
+  const plan={coordinates:[[0,0],[.8,0]],km:[0,80],days:[{number:2,from:60,to:80}],
+    segments:[{kind:'unpaved',from:58,to:80}]};
+  for(const what of ['unpaved','gap:water']){
+    const result=resolve(db,{type:'stretches',what,where:{day:2,part:'start'}},{...context,plan});
+    assert.deepEqual(result.stretches.map(s=>[s.from,s.to]),[[60,64]]);
+  }
 });
 
 test('an unresolved name does not imply the package lacks that place',()=>{
@@ -211,6 +262,14 @@ test('route widths follow each mapped kind through groups, mixed requests and ov
   assert.deepEqual(matches(['water'],undefined,km(.249)),['n100']);
   assert.deepEqual(matches(['water'],undefined,km(0)),[]);
   assert.deepEqual(matches(['water'],undefined,km(.4)),['n100','n101','n102']);
+  const hike={...ctx,plan:{...ctx.plan,hiking:true}};
+  const hiking=(what,radius)=>findPlaces(db,{type:'places',what,where:{scope:'route'},radius},hike);
+  const mapped=hiking(['water','restaurant','hotel']);
+  assert.deepEqual(mapped.widths,[.1,.25,.75]);
+  assert.deepEqual(mapped.results,[]);
+  assert.deepEqual(hiking(['atm']).widths,[1]);
+  assert.equal(hiking(['water'],km(.4)).results.length,3);
+  assert.match(resolve(db,{type:'stretches',what:'gap:water'},hike).note,/100 m/);
   for(const where of [{scope:'view'},{scope:'here'},{day:1,part:'end'},{anchor:ctx.here}])
     assert.deepEqual(matches(['water'],where),['n100','n101','n102']);
   const gap=radius=>resolve(db,{type:'stretches',what:'gap:water',radius},ctx);

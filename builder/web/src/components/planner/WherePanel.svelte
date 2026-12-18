@@ -4,19 +4,19 @@
      route are dots on the profile and its facts are bars at its foot; the ones in the stretch are marked, and the
      pointer names the one under it. -->
 <script lang="ts">
-    import { tick, untrack } from 'svelte';
+    import { tick, untrack, type Snippet } from 'svelte';
     import { Tween } from 'svelte/motion';
     import { dayColor } from '../../lib/planner/day-colors';
     import { heightRange, profileHeightAt, profilePaths, profileSamples } from '../../lib/planner/profile-data';
-    import { baseOf, kindWord, NEAREST, partOf, sameValue, stretchWhere, type Stretch } from '../../lib/planner/search/slots';
+    import { baseOf, kindWord, NEAREST, stretchOf, sameValue, stretchWhere, type Stretch } from '../../lib/planner/search/slots';
     import type { Quantity, SearchAnswer, SearchContext, Where } from '../../lib/planner/search/types';
     import { distanceIn, formatAlong, formatDistance } from '../../lib/settings/format';
     import { arrive, speed, still, unfold } from '../../lib/ui/motion';
     import Segmented from '../../lib/ui/Segmented.svelte';
     import { appearance } from '../../lib/theme.svelte';
 
-    let { where, radius, plan, found, selection, problem = '', onchange }: {
-        where: Where; radius?: Quantity; plan: SearchContext['plan'];
+    let { where, fact = false, edgeSwitch, radius, plan, found, selection, problem = '', onchange }: {
+        where: Where; fact?: boolean; edgeSwitch?: Snippet; radius?: Quantity; plan: SearchContext['plan'];
         /** The point that the map selects. */
         selection?: Where;
         /** The places or the stretches of "Find" along the whole route. */
@@ -33,7 +33,7 @@
     const total = $derived(plan.km.at(-1) ?? 0);
     const days = $derived(plan.days);
     const base = $derived(baseOf(where, plan));
-    const stretch = $derived(base && partOf(base, where.part));
+    const stretch = $derived(stretchOf(where, plan, fact));
     const [from, to] = $derived(stretch ?? [0, total]);
     const samples = $derived(profileSamples(plan.line));
     const { low, high } = $derived(heightRange(samples));
@@ -95,7 +95,7 @@
 
     /** A day keeps the part of the area; a second press on the day removes the day. */
     function setDay(day: number) {
-        const kept = where.part ? { part: where.part } : undefined;
+        const kept = where.part ? { part: where.part, section: where.section } : undefined;
         onchange({ where: where.day !== day ? { day, ...kept } : kept && { scope: 'route', ...kept } });
     }
     function end(event: Event & { currentTarget: HTMLInputElement }, last: boolean) {
@@ -105,8 +105,10 @@
     }
     /** A part of the area on the route, such as of today, else of the whole route. */
     function setPart(part: string) {
-        const { part: _, ...rest } = where, onRoute = base || where.day !== undefined || where.along;
-        if (part !== (where.part ?? 'any')) onchange({ where: part === 'any' ? rest : onRoute ? { ...rest, part } : { scope: 'route', part } });
+        const { part: _, section: __, ...rest } = where, onRoute = base || where.day !== undefined || where.along;
+        if (part === (where.part ?? 'any')) return;
+        const area = onRoute ? rest : { scope: 'route' };
+        onchange({ where: part === 'any' ? rest : { ...area, part, ...part === 'start' && !fact ? { section: true } : {} } });
     }
     const around = $derived(where.scope === 'route' ? 'route' : where.scope === 'here' ? 'here' : sameValue(where, NEAREST) ? 'nearest' : where.anchor ? 'anchor' : '');
     /** An area by a place off the route has no part. */
@@ -117,12 +119,13 @@
     ]);
     function setAround(next: string) {
         if (next === around) return;
-        onchange({ where: next === 'route' ? { scope: 'route', ...where.part ? { part: where.part } : {} } : next === 'here' ? { scope: 'here' } : next === 'nearest' ? NEAREST : selection ?? where });
+        onchange({ where: next === 'route' ? { scope: 'route', ...where.part ? { part: where.part, section: where.section } : {} } : next === 'here' ? { scope: 'here' } : next === 'nearest' ? NEAREST : selection ?? where });
     }
 </script>
 
 <div class="where">
     {#if total}
+        {@render edgeSwitch?.()}
         <p class="hint"><em>{readout}</em><span>{days.length > 1 ? 'Drag on the profile, or tap a day' : 'Drag on the profile'}</span></p>
         <!-- The handles under the profile are the keys of the drag. -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -188,6 +191,7 @@
         padding: 12px;
         font-size: 13px;
     }
+    .hint:not(:first-child) { margin-top: 10px; }
     /* One line: where the two do not fit, the hint wraps out of sight and the reading stays. */
     .hint {
         display: flex;

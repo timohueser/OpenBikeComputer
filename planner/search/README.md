@@ -268,8 +268,14 @@ routing service. Search does not call routing.
   A list keeps one result per source. A gap uses one closest point per continuous visit
   within the corridor, including a new visit after the route leaves it and returns.
   Each mapped kind uses its category's `routeM` from `place-kinds.json`, with 1 km for
-  unmapped kinds. An explicit radius replaces these widths. A search around a day
-  end uses a circle. Only a complete corridor search can report a supply gap.
+  unmapped kinds. For `plan.hiking`, widths of 250, 500 and 1500 m become 100, 250 and
+  750 m. An explicit radius overrides these defaults. Only a complete corridor search
+  can report a supply gap.
+- For places, `where.part` at the start or end searches a 1 km circle. Set
+  `where.section` to true to follow the first or last 20% of the selected route,
+  day or interval, capped at 12 km. The middle covers the central 40%. Route facts
+  and gaps always use sections. A single circle returns `endpoint` with its centre
+  and radius. A corridor returns its `range` and category `widths`, in km.
 - Opening filters use mapped `opening_hours`, each place's country holidays and the region time
   zone. Unknown hours are excluded and counted. Trip-day filters need a start date. Weekday filters
   need no date; date-dependent rules remain unknown. No filter predicts arrival time.
