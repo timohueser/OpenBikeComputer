@@ -51,6 +51,13 @@ def test_sentence_overlap_keeps_language_substrings_and_decoder_gold_separate():
     assert (hits['exact'], hits['normalized'], hits['sameExact'], hits['sameNormalized']) == (2, 3, 1, 1)
     assert hits['ids'] == [0, 1, 2] and hits['substringOnly'] == 1
     assert list(decoder_inputs('("place", "[A|NAME]", {"name": "B"})')) == ['A']
+    source = '''
+@pytest.mark.parametrize("phrase", ["[water|WHAT] at [the start|DAY]"])
+def test_edge(phrase):
+    test_decode("places", phrase, {})
+    test_decode("places", "[food|WHAT] [nearby|SCOPE]", {"name": "B"})
+'''
+    assert sorted(decoder_inputs(source)) == ['food nearby', 'water at the start']
 
 
 def test_development_tasks_are_matched_and_counted_once_per_language():
@@ -77,6 +84,11 @@ def test_correct_diagnostic_or_top_hit_cannot_hide_a_lost_limiter():
     result = score(row, dict(invoked=False, request={**gold, 'where': {'day': 2}}, top1=True))
     assert result['standalone'] and result['stage'] == 'bypass'
     assert result['dropped'] == ['where.part'] and result['silent'] and not result['passed']
+    row.update(overflow=False, parsed={**gold, 'where': {'day': 1, 'part': 'end'}})
+    result = score(row, dict(invoked=True, request=row['parsed'], top1=True))
+    assert result['inferred'] and result['changed'] == ['where.day'] and not result['passed']
+    result = score({**row, 'overflow': True}, dict(invoked=True, request={'type': 'place', 'name': 'dinner'}))
+    assert not result['inferred'] and result['stage'] == 'overflow'
 
 
 def test_refusal_excludes_parser_crashes_and_silent_edits():

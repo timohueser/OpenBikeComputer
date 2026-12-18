@@ -41,7 +41,14 @@ def cases():
         ("end", ["food at a restaurant by the finish", "Restaurant am Tourende",
                  "un resto à l’arrivée", "ristorante all’arrivo"]),
     ]:
-        yield from task(part, "endpoint", endpoint(part), part, texts, group="ends")
+        for row in task(part, "endpoint", endpoint(part), part, texts, group="ends"):
+            # "by the start" specifies proximity. The other starts default to the first section.
+            if part == "start" and row["lang"] != "en":
+                row["request"] = places("restaurant", where={"scope": "route", "part": part, "section": True})
+            yield row
+    yield from task("section", "section", places("restaurant", where={"scope": "route", "part": "end", "section": True}),
+                    "end", ["restaurants on the last stretch", "Restaurants im letzten Abschnitt",
+                            "des restaurants sur le dernier tronçon", "ristoranti nell’ultimo tratto"])
     yield from task("day", "day", places("restaurant", where={"day": 2, "part": "end"}), "end",
                     ["Where can I find a restaurant as day two ends?", "Restaurants zum Abschluss von Tag 2",
                      "Un resto à la fin de la deuxième étape", "Dove trovo un ristorante a fine tappa 2?"])

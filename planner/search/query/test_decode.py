@@ -465,42 +465,56 @@ def test_route_parts(scope, part):
 
 
 @pytest.mark.parametrize("phrase", [
-    "at [the start|SCOPE]", "[the start of the route|SCOPE]", "in [the beginning|SCOPE]",
-    "[am Anfang|SCOPE]", "[au début|SCOPE]", "[all’inizio|DAY]",
+    "[restaurant|WHAT] at [the start|SCOPE]",
+    "[restaurant|WHAT] [the start of the route|SCOPE]",
+    "[restaurant|WHAT] in [the beginning|SCOPE]",
+    "[restaurant|WHAT] [am Anfang|SCOPE]",
+    "[restaurant|WHAT] [au début|SCOPE]",
+    "[restaurant|WHAT] [all’inizio|DAY]",
 ])
 def test_first_section(phrase):
-    test_decode("places", f"[restaurant|WHAT] {phrase}", {
+    test_decode("places", phrase, {
         "type": "places", "what": ["restaurant"],
         "where": {"scope": "route", "part": "start", "section": True}})
 
 
 @pytest.mark.parametrize("phrase", [
-    "[at the end|SCOPE]", "[end of|DAY] [route|SCOPE]", "[am Ende|SCOPE]",
-    "[à la fin|SCOPE]", "[alla fine|SCOPE]",
+    "[restaurant|WHAT] [at the end|SCOPE]",
+    "[restaurant|WHAT] [end of|DAY] [route|SCOPE]",
+    "[restaurant|WHAT] [am Ende|SCOPE]",
+    "[restaurant|WHAT] [à la fin|SCOPE]",
+    "[restaurant|WHAT] [alla fine|SCOPE]",
 ])
 def test_finish(phrase):
-    test_decode("places", f"[restaurant|WHAT] {phrase}", {
+    test_decode("places", phrase, {
         "type": "places", "what": ["restaurant"], "where": {"scope": "route", "part": "end"}})
 
 
 @pytest.mark.parametrize("phrase", [
-    "towards [the end|TO]", "gegen [Ende|AFTER]", "[vers la fin|SCOPE]", "[verso la fine|SCOPE]",
+    "[water|WHAT] towards [the end|TO]",
+    "[water|WHAT] gegen [Ende|AFTER]",
+    "[water|WHAT] [vers la fin|SCOPE]",
+    "[water|WHAT] [verso la fine|SCOPE]",
 ])
 def test_last_section(phrase):
-    test_decode("places", f"[water|WHAT] {phrase}", {
+    test_decode("places", phrase, {
         "type": "places", "what": ["water"],
         "where": {"scope": "route", "part": "end", "section": True}})
 
 
 def test_endpoint_constraints():
-    test_decode("places", "[water|WHAT] near [the start|SCOPE] [open now|OPEN]", {
+    test_decode("places",
+    "[water|WHAT] near [the start|SCOPE] [open now|OPEN]", {
         "type": "places", "what": ["water"], "where": {"scope": "route", "part": "start"},
         "open": {"now": True}})
-    test_decode("places", "[water|WHAT] towards [the end of day 2|BEFORE]", {
+    test_decode("places",
+    "[water|WHAT] towards [the end of day 2|BEFORE]", {
         "type": "places", "what": ["water"], "where": {"day": 2, "part": "end", "section": True}})
-    test_decode("places", "[water|WHAT] after [the start|AFTER]", {
+    test_decode("places",
+    "[water|WHAT] after [the start|AFTER]", {
         "type": "places", "what": ["water"], "where": {"after": {"plan": "start"}}})
-    test_decode("places", "[water|WHAT] near [West End|NEAR]", {
+    test_decode("places",
+    "[water|WHAT] near [West End|NEAR]", {
         "type": "places", "what": ["water"], "where": {"near": [{"name": "West End"}]}})
 
 

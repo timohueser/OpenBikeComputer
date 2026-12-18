@@ -16,14 +16,16 @@ MODEL = {
 }
 
 
-def missing(gold, actual, prefix=""):
+def differences(gold, actual, prefix=""):
     for key, value in gold.items():
         if key == "type" or key == "ignored" and not value:
             continue
         if key not in actual or key == "ignored" and not actual[key]:
-            yield prefix + key
+            yield prefix + key, "dropped"
         elif isinstance(value, dict):
-            yield from missing(value, actual[key], prefix + key + ".")
+            yield from differences(value, actual[key], prefix + key + ".")
+        elif value != actual[key]:
+            yield prefix + key, "changed"
 
 
 def score(row, result):
@@ -66,8 +68,11 @@ def score(row, result):
         stage = "destination"
     else:
         stage = "ok"
-    return dict(standalone=standalone, invoked=invoked, fallback=fallback, exact=exact,
-                dropped=list(missing(gold, final)), ignoredMismatch=not flagged,
+    diff = dict(differences(gold, final))
+    return dict(standalone=standalone, invoked=invoked, inferred=invoked and not row.get("overflow", False),
+                fallback=fallback, exact=exact, top1=result.get("top1"),
+                dropped=[k for k in diff if diff[k] == "dropped"], changed=[k for k in diff if diff[k] == "changed"],
+                ignoredMismatch=not flagged,
                 unsupported=unsupported, acceptedUnsupported=unsupported and accepted,
                 silent=not correct and accepted, wrongEdit=wrong_edit, silentEdit=wrong_edit and accepted, crash=crash,
                 interpreted=correct, passed=stage == "ok", stage=stage)
@@ -88,9 +93,10 @@ def summarize(rows):
             groups[key].append(row)
     for key, items in groups.items():
         counts = {field: sum(bool(r[field]) for r in items) for field in (
-            "standalone", "invoked", "fallback", "exact", "dropped", "ignoredMismatch",
+            "standalone", "invoked", "inferred", "fallback", "exact", "dropped", "changed", "ignoredMismatch", "top1",
             "unsupported", "acceptedUnsupported", "silent", "wrongEdit", "silentEdit", "crash", "interpreted", "passed")}
         counts["parserN"] = sum(r["standalone"] is not None or "parserError" in r for r in items)
+        counts["topN"] = sum(r["top1"] is not None for r in items)
         counts["parserCrashes"] = sum("parserError" in r for r in items)
         counts["stages"] = Counter(r["stage"] for r in items)
         if "/" not in key:
@@ -113,7 +119,8 @@ def main():
         row["overflow"] = bool(model.tokenizer.encode(text).overflowing)
         if len(text) <= 80:
             try:
-                row["parsed"] = model.parse(text)["request"]
+                row["prediction"] = {}
+                row["parsed"] = model.parse(text, trace=row["prediction"])["request"]
             except Exception as error:
                 row["parserError"] = repr(error)
     runner = HERE.parent / "test/interpretation.mjs"

@@ -89,9 +89,11 @@ def decoder_inputs(source):
             case ast.Tuple(elts=[ast.Constant(intent), ast.Constant(markup), _]) if intent in schema.INTENTS:
                 yield plain(markup)
             case ast.Call(func=ast.Attribute(attr="parametrize"), args=[ast.Constant(fields), ast.List(elts=items)]):
-                for case in items:
-                    text = case.elts[0].value
-                    yield "restaurant " + text if fields.startswith("scope,") else text
+                for item in items:
+                    text = (item.elts[0] if isinstance(item, ast.Tuple) else item).value
+                    yield "restaurant " + text if fields.startswith("scope,") else plain(text)
+            case ast.Call(func=ast.Name(id="test_decode"), args=[_, ast.Constant(markup), *_]):
+                yield plain(markup)
             case ast.Call(func=ast.Name(id="tag" | "Span"), args=[ast.Constant(text), *_]):
                 yield plain(text)
             case ast.Assign(targets=[ast.Name(id="script")], value=ast.Constant(script)):

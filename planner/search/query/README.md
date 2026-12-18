@@ -44,17 +44,20 @@ Keep both out of template and lexicon work.
 
 [interpretation.py](interpretation.py) runs the pinned parser once per eligible text and
 replays its output only if the [fixture](../test/interpretation.mjs) receives an inference
-call from `searchRuntime.query`. Each JSON line includes the raw diagnostic, submitted request,
-ignored words, destination and direct controls. Text over 80 characters stays in the planner
+call from `searchRuntime.query`. Each JSON line includes the predicted intent and word labels,
+decoded request, submitted request, ignored words, destination and direct controls.
+`invoked` counts parser calls. `inferred` excludes calls refused at the token limit.
+Predictions on bypassed text are diagnostic only. Text over 80 characters stays in the planner
 denominator. Overflow is measured with the actual tokenizer. The summaries count by language,
 family and their intersection.
 
 - `exact` compares final canonical requests. `interpreted` also checks the specified ignored
   phrase and credits a deliberate `none` with a fallback notice on unsupported input.
-  `dropped` lists absent fields. A wrong value also fails equality. A silent error has
+  `dropped` lists absent fields and `changed` lists wrong values. A silent error has
   neither ignored words nor a notice, including a silent bypass.
 - `passed` additionally requires the allowed first destination, an empty refusal or the
-  specified split proposal. `wrongEdit` and `silentEdit` count proposed changes. Nothing
+  specified split proposal. `top1` counts acceptable first hits out of `topN` lookups,
+  even on a wrong interpretation. `wrongEdit` and `silentEdit` count proposed changes. Nothing
   is applied. Task counts require all variants to pass, with illustrative Wilson 95% intervals.
   Synthetic stress cases cannot estimate rider accuracy.
 
