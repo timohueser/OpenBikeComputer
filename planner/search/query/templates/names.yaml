@@ -15,8 +15,16 @@ business:
   - "(Apotheke|Pharmacie|Farmacia) (am Markt|zum Löwen|Centrale|du Centre|am Rathaus|Sankt Georg|Europa|San Marco)"
   - "(Hotel Krone St. Peter|Gasthaus zum Löwen|Camping Sonnenwiese|Bäckerei Müller|Café Central|Rifugio Bonatti|Auberge du Col|Hotel Krone|Berghaus Kandel|Hofgut Sternen|Kandelhof|Café Sonne|Col Bike|Camping du Col)"
 
-# Real place names that are also common words, or that look like kind words.
+# Real names using different scripts, common words or category terms.
 common:
+  - पुणे
+  - जयपुर
+  - लखनऊ
+  - 札幌
+  - 高雄
+  - ბათუმი
+  - Θεσσαλονίκη
+  - Львів
   - Kandel
   - Col
   - Bad

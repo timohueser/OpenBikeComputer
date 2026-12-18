@@ -290,6 +290,8 @@ banks:
     biz_town: ["{name:biz} {name:town}"]
 
   DAY:
+    stage_end:
+      - ["en <fin d'étape {n}>", {day: $n, part: end}]
     default:
       - ["(le|pour le|) <jour {n}>", {day: $n}]
       - ["à <l'étape {n}>", {day: $n}]
@@ -386,6 +388,12 @@ banks:
       - ["<étapes {n}> et <{n1}>", {day: $n}]
 
   SCOPE:
+    edge:
+      - ["près du <point de départ>", {scope: route, part: start}]
+      - ["(au|près du) <point d'arrivée>", {scope: route, part: end}]
+      - ["sur (le <premier tronçon>|la <première portion>)", {scope: route, part: start, section: true}]
+      - ["sur (le <dernier passage>|la <dernière portion>)", {scope: route, part: end, section: true}]
+      - ["vers le <point d'arrivée>", {scope: route, part: end, section: true}]
     default:
       - ["(sur le|le long du) parcours", route]
       - ["(sur|le long de) (l'itinéraire|la trace|ma trace|mon itinéraire|mon parcours)", route]
@@ -683,6 +691,17 @@ points:
 
 templates:
   places:
+    - "{WHAT} {SCOPE:edge}"
+    - "{WHAT:sg} {SCOPE:edge}"
+    - "{SCOPE:edge} {WHAT}"
+    - "(on cherche des|y a des|tu me trouves des) {WHAT} {SCOPE:edge}(?|)"
+    - "{WHAT} {OPEN:now} {SCOPE:edge}"
+    - "(on cherche des|y a des|tu me trouves des) {WHAT} {DAY:stage_end}(?|)"
+    - "{WHAT:sg} {DAY:stage_end}"
+    - "{WHAT} {OPEN:now} {NEAR:intown}"
+    - "(on cherche des|y a des|tu me trouves des) {WHAT} {ALONG:here}(?|)"
+    - "(on cherche des|y a des|tu me trouves des) {WHAT} {SCOPE:here}(?|)"
+    - "(on cherche des|y a des|tu me trouves des) {WHAT} {NEAR:intown}(?|)"
     - "{WHAT} {DAY}"
     - "{DAY} {WHAT}"
     - "{WHAT:sg} {DAY}"
@@ -838,6 +857,7 @@ templates:
     - "(aller|passer) {TO:vers} par {VIA:.name} {GOAL:post}"
 
   place:
+    - "(je cherche|c'est où) {NAME:biz_town}(?|)"
     - "{NAME}"
     - "{NAME:one}"
     - "{NAME:one}"
@@ -865,6 +885,7 @@ templates:
     - "où c'est {NAME}( ?|?|)"
 
   end_day:
+    - "on va finir {DAY:plain} {POINT:a}"
     - "(finir|terminer|arrêter) {DAY:plain} {POINT:a}"
     - "{DAY:plain} (se termine|finit|s'arrête) {POINT:a}"
     - "{DAY:end} {POINT:a}"
@@ -1049,6 +1070,11 @@ templates:
     - "combien de km {WHAT:gap_sans}( ?|?|)"
 
   none:
+    - "(ne retourne pas|n'inverse surtout pas) (ma trace|ce trajet|notre parcours)"
+    - "ne termine pas le jour {n} à {name:town}"
+    - "on inverse le trajet ou on recommence?"
+    - "déplace la pause à l'autre endroit"
+    - "c'est loin d'ici {name:biz}?"
     - "(salut|bonjour|coucou|bonsoir|hello)(!|?| ?|)"
     - "(merci|merci beaucoup|ok|cool|super|au revoir|pardon|stp)(!|)"
     - "(test|aide|hmm|oui|non|quoi)( ?|?|!|)"

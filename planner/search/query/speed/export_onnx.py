@@ -13,6 +13,7 @@ import gzip
 import json
 import shutil
 import sys
+from collections import Counter
 from pathlib import Path
 
 import brotli
@@ -69,6 +70,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--checkpoint", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--unsigned-weights", action="store_true",
+                    help="Quantize weights as uint8 (default: signed int8)")
     ap.add_argument("--compression-sizes", action="store_true", help="Also measure gzip and Brotli sizes; this can take many minutes.")
     ap.add_argument("--opset", type=int, default=18)
     ap.add_argument("--outlier-limit", type=float, default=500.0,
@@ -104,15 +107,16 @@ def main():
     sentences = sentences[:200]
     feeds = [feed(tok.encode(s).ids) for s in sentences]
     keep_fp32 = outlier_matmuls(fp32, feeds, args.outlier_limit)
+    weight_type = QuantType.QUInt8 if args.unsigned_weights else QuantType.QInt8
     variants = {"fp32": fp32}
     for name, per_channel in [("int8", False), ("int8pc", True)]:
         variants[name] = out / f"model.{name}.onnx"
-        quantize_dynamic(fp32, variants[name], weight_type=QuantType.QInt8, per_channel=per_channel,
+        quantize_dynamic(fp32, variants[name], weight_type=weight_type, per_channel=per_channel,
                          nodes_to_exclude=keep_fp32)
 
     sessions = {k: ort.InferenceSession(str(p), providers=["CPUExecutionProvider"]) for k, p in variants.items()}
     report = {"sizes": {k: sizes(p, args.compression_sizes) for k, p in variants.items()}, "fp32_matmuls": keep_fp32,
-              "sentences": len(sentences), "check": {}}
+              "weight_type": weight_type.name, "sentences": len(sentences), "check": {}}
 
     with torch.no_grad():
         torch_diff = max(
@@ -121,19 +125,24 @@ def main():
     report["onnx_fp32_vs_torch_max_abs_diff"] = float(torch_diff)
 
     ref = [sessions["fp32"].run(OUTPUTS, f) for f in feeds]
+    intents = label_contract()['intents']
+    report["fp32_intents"] = Counter(intents[i.argmax()] for i, _ in ref)
     for name in ["int8", "int8pc"]:
         di = dt = 0.0
         agree_i = agree_t = n_t = 0
+        predictions = Counter()
         cos = []
         for f, (ri, rt) in zip(feeds, ref):
             qi, qt = sessions[name].run(OUTPUTS, f)
             di, dt = max(di, np.abs(qi - ri).max()), max(dt, np.abs(qt - rt).max())
             agree_i += int(qi.argmax() == ri.argmax())
+            predictions[intents[qi.argmax()]] += 1
             a, b = rt[0, 1:-1], qt[0, 1:-1]  # content tokens only: <bos> and <eos> carry no tag
             agree_t += int((a.argmax(-1) == b.argmax(-1)).sum())
             n_t += len(a)
             cos += list((a * b).sum(-1) / np.linalg.norm(a, axis=-1) / np.linalg.norm(b, axis=-1))
         report["check"][name] = {"intent_max_abs_diff": float(di), "tag_max_abs_diff": float(dt),
+                                 "intents": predictions,
                                  "intent_argmax_agree": f"{agree_i}/{len(feeds)}",
                                  "content_tag_argmax_agree": f"{agree_t}/{n_t}",
                                  "content_tag_logit_cos_mean": float(np.mean(cos)),

@@ -1,9 +1,11 @@
 """Diagnostic parser and submitted planner scores on the same development tasks."""
+import argparse
 import json
 import math
 import subprocess
 from collections import Counter, defaultdict
 from hashlib import sha256
+from pathlib import Path
 
 from development import cases
 from evaluate import HERE
@@ -109,8 +111,11 @@ def summarize(rows):
 def main():
     from runtime import Parser
 
-    model = Parser(HERE.parent / "data/model")
-    if model.identity != MODEL:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--candidate", type=Path, help="Local int8 export to replay in place of the pin")
+    candidate = parser.parse_args().candidate
+    model = Parser(candidate or HERE.parent / "data/model")
+    if candidate is None and model.identity != MODEL:
         raise ValueError("Expected the pinned query-parser-v2 int8 export")
     rows = list(cases())
     for row in rows:

@@ -288,6 +288,8 @@ banks:
     biz_town: ["{name:biz} {name:town}"]
 
   DAY:
+    stage_end:
+      - ["a <fine tappa {n}>", {day: $n, part: end}]
     default:
       - ["(il|per il|) <giorno {n}>", {day: $n}]
       - ["(nella|la|) <tappa {n}>", {day: $n}]
@@ -383,6 +385,12 @@ banks:
       - ["<giorni {n}> e <{n1}>", {day: $n}]
 
   SCOPE:
+    edge:
+      - ["vicino al <punto di partenza>", {scope: route, part: start}]
+      - ["(vicino al|al) <(traguardo|punto di arrivo)>", {scope: route, part: end}]
+      - ["(sul <primo pezzo>|nella <prima parte>)", {scope: route, part: start, section: true}]
+      - ["<ultima parte>", {scope: route, part: end, section: true}]
+      - ["verso il <traguardo>", {scope: route, part: end, section: true}]
     default:
       - ["(lungo il|sul) percorso", route]
       - ["(sull'itinerario|lungo l'itinerario|sulla traccia|sul mio percorso|sul mio giro)", route]
@@ -678,6 +686,17 @@ points:
 
 templates:
   places:
+    - "{WHAT} {SCOPE:edge}"
+    - "{WHAT:sg} {SCOPE:edge}"
+    - "{SCOPE:edge} {WHAT}"
+    - "(ci sono|mi trovi|cerchiamo) {WHAT} {SCOPE:edge}(?|)"
+    - "{WHAT} {OPEN:now} {SCOPE:edge}"
+    - "(ci sono|mi trovi|cerchiamo) {WHAT} {DAY:stage_end}(?|)"
+    - "{WHAT:sg} {DAY:stage_end}"
+    - "{WHAT} {OPEN:now} {NEAR:intown}"
+    - "(ci sono|mi trovi|cerchiamo) {WHAT} {ALONG:here}(?|)"
+    - "(ci sono|mi trovi|cerchiamo) {WHAT} {SCOPE:here}(?|)"
+    - "(ci sono|mi trovi|cerchiamo) {WHAT} {NEAR:intown}(?|)"
     - "{WHAT} {DAY}"
     - "{DAY} {WHAT}"
     - "{WHAT:sg} {DAY}"
@@ -833,6 +852,7 @@ templates:
     - "(andare|passare) {TO:a} passando per {VIA:.name} {GOAL:post}"
 
   place:
+    - "(dov'è|sto cercando) {NAME:biz_town}(?|)"
     - "{NAME}"
     - "{NAME:one}"
     - "{NAME:one}"
@@ -860,6 +880,7 @@ templates:
     - "dove sta {NAME}(?|)"
 
   end_day:
+    - "vorrei finire {DAY:plain} {POINT:at}"
     - "(finire|terminare|chiudere) {DAY:plain} {POINT:at}"
     - "{DAY:plain} (finisce|termina|si chiude) {POINT:at}"
     - "{DAY:end} {POINT:at}"
@@ -1042,6 +1063,11 @@ templates:
     - "quanti km {WHAT:gap_senza}(?|)"
 
   none:
+    - "(non invertire|non ribaltare) (il mio giro|questa traccia|il tragitto)"
+    - "non finire il giorno {n} a {name:town}"
+    - "invertiamo il giro o ripartiamo da capo?"
+    - "sposta la sosta all'altro posto"
+    - "quanto manca a {name:biz}?"
     - "(ciao|salve|buongiorno|buonasera|ehi)(!|?|)"
     - "(grazie|grazie mille|ok|ok grazie|scusa|per favore|perfetto)(!|)"
     - "(test|aiuto|boh|sì|no|cosa)(?|!|)"

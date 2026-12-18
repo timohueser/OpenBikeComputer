@@ -749,7 +749,7 @@ def build(intent: str, spans: list[tuple[dict, str]]) -> dict:
             else:
                 where.update(v)
         elif slot == "SCOPE":
-            where["scope"] = v
+            where.update(v if isinstance(v, dict) else {"scope": v})
         elif slot == "ALONG":
             where["along"] = v
         elif slot in ("OPEN", "RADIUS", "BIKE", "GOAL", "DAYS", "PER_DAY", "EVERY", "MIN",

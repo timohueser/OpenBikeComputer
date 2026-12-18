@@ -303,6 +303,8 @@ banks:
     biz_town: ["{name:biz} {name:town}"]
 
   DAY:
+    stage_end:
+      - ["zum <Ende der Etappe {n}>", {day: $n, part: end}]
     default:
       - ["(an|am|für|) <Tag {n}>", {day: $n}]
       - ["am <{n:ordn} Tag>", {day: $n}]
@@ -408,6 +410,12 @@ banks:
       - ["den <{n:ordn}> und <{n1:ordn} Tag>", {day: $n}]
 
   SCOPE:
+    edge:
+      - ["(nahe|beim) <(Startpunkt|Ausgangspunkt)>", {scope: route, part: start}]
+      - ["(beim|am) <(Endpunkt|Zielort|Streckenende)>", {scope: route, part: end}]
+      - ["im <ersten (Abschnitt|Teil)>", {scope: route, part: start, section: true}]
+      - ["im <letzten (Stück|Teil)>", {scope: route, part: end, section: true}]
+      - ["in Richtung <Zielort>", {scope: route, part: end, section: true}]
     default:
       - ["(entlang der|auf der|an der) (Route|Strecke|Tour)", route]
       - ["auf (meiner|der) (Route|Strecke|Tour)", route]
@@ -755,6 +763,17 @@ points:
 
 templates:
   places:
+    - "{WHAT} {SCOPE:edge}"
+    - "{WHAT:sg} {SCOPE:edge}"
+    - "{SCOPE:edge} {WHAT}"
+    - "(gibt's da|wir suchen|zeig uns mal) {WHAT} {SCOPE:edge}(?|)"
+    - "{WHAT} {OPEN:now} {SCOPE:edge}"
+    - "(gibt's da|wir suchen|zeig uns mal) {WHAT} {DAY:stage_end}(?|)"
+    - "{WHAT:sg} {DAY:stage_end}"
+    - "{WHAT} {OPEN:now} {NEAR:intown}"
+    - "(gibt's da|wir suchen|zeig uns mal) {WHAT} {ALONG:here}(?|)"
+    - "(gibt's da|wir suchen|zeig uns mal) {WHAT} {SCOPE:here}(?|)"
+    - "(gibt's da|wir suchen|zeig uns mal) {WHAT} {NEAR:intown}(?|)"
     - "{WHAT} {DAY}"
     - "{DAY} {WHAT}"
     - "{WHAT:sg} {DAY}"
@@ -916,6 +935,7 @@ templates:
     - "(Radreise|Tour) {FROM:von} {TO:nach} mit {PER_DAY}"
 
   place:
+    - "(wo genau liegt|ich suche) {NAME:biz_town}(?|)"
     - "{NAME}"
     - "{NAME:one}"
     - "{NAME:one}"
@@ -943,6 +963,7 @@ templates:
     - "{NAME} auf der Karte zeigen"
 
   end_day:
+    - "lass uns {DAY:plain} {POINT:bei} beenden"
     - "{DAY:plain} {POINT:bei} beenden"
     - "{DAY:plain} (endet|hört auf) {POINT:bei}"
     - "{DAY:plain} soll {POINT:bei} enden"
@@ -1148,6 +1169,11 @@ templates:
     - "wie lange (habe ich|gibt es) {WHAT:gap_kein}(?|)"
 
   none:
+    - "(meine Strecke|die Rundfahrt|den Track) (bitte nicht|auf keinen Fall) (umdrehen|umkehren)"
+    - "Tag {n} nicht in {name:town} beenden"
+    - "lieber umkehren oder neu planen?"
+    - "verschieb den Halt zum anderen"
+    - "wie weit ist es noch bis {name:biz}?"
     - "(hallo|hi|hey|servus|moin|grüß dich)(!|?|)"
     - "(danke|danke schön|ok|okay|cool|super|tschüss|sorry|bitte)(!|)"
     - "(test|hilfe|hmm|ja|nein|was|na)(?|!|)"

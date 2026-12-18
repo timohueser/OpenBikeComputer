@@ -41,6 +41,42 @@ def test_runtime_identity_names_the_opened_model_files(tmp_path):
         model_identity(tmp_path)
 
 
+@pytest.mark.parametrize('lang', ['en', 'de', 'fr', 'it'])
+def test_training_distinguishes_route_points_and_sections(lang, monkeypatch):
+    from gen.generate import Generator, Lang, parse
+
+    monkeypatch.setattr(Lang, '_names', lambda self: {})
+    generator = Generator(lang, seed=7, use_filter=True)
+    template = '[water|WHAT=water] {SCOPE:edge}'
+    generator.L.templates['places'] = [(template, parse(template))]
+    covered = set()
+    for edge in generator.L.banks['SCOPE']['edge']:
+        generator.L.banks['SCOPE']['edge'] = [edge]
+        row = generator.one('places')
+        assert row, generator.stats['examples']
+        where = row['request']['where']
+        assert where['scope'] == 'route'
+        covered.add((where['part'], where.get('section', False)))
+    assert covered == {(part, section) for part in ('start', 'end') for section in (True, False)}
+
+
+def test_expansion_filters_after_noise_and_reserves_evaluation_names_and_patterns():
+    from types import SimpleNamespace
+    from audit import pattern
+    from gen.expand import select
+
+    def place(text):
+        return dict(text=text, lang='en', intent='place', labels=['B-NAME'],
+                    request={'type': 'place', 'name': text})
+
+    tokenizer = SimpleNamespace(encode=lambda text: SimpleNamespace(ids=[1]))
+    rows = [place('Davos'), place('DAVOS'), place('Chur'), place('Bern')]
+    rows.append(dict(text='hotel', lang='en', intent='places', labels=['B-WHAT'],
+                     request={'type': 'places', 'what': ['water']}))
+    assert list(select(rows, tokenizer, {'chur'}, set(), {'bern'})) == [place('Davos')]
+    assert not list(select([place('Davos')], tokenizer, set(), {pattern(place('Biel'))}, set()))
+
+
 def test_sentence_overlap_keeps_language_substrings_and_decoder_gold_separate():
     from audit import compare, decoder_inputs
 

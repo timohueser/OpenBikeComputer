@@ -42,7 +42,9 @@ credit outside scope. The [spike README](https://github.com/timohueser/OpenBikeC
 records test-driven fixes. Neither that suite nor [development.py](development.py) is unseen.
 Keep both out of template and lexicon work.
 
-[interpretation.py](interpretation.py) runs the pinned parser once per eligible text and
+[interpretation.py](interpretation.py) uses the pinned parser by default. Pass
+`--candidate speed/work/onnx/checkpoint` to compare a local export without replacing the pin.
+It runs the parser once per eligible text and
 replays its output only if the [fixture](../test/interpretation.mjs) receives an inference
 call from `searchRuntime.query`. Each JSON line includes the predicted intent and word labels,
 decoded request, submitted request, ignored words, destination and direct controls.
@@ -82,6 +84,27 @@ tar -xzf ../data/training/query-parser-v2-checkpoint.tar.gz
 The archives restore `data/`, `speed/work/cut-50k/` and `work/ckpt-v2/`; Git ignores them. Use
 `gen/fetch_names.py` only to refresh the Wikidata names: a refresh changes the generated data.
 
+For a development run continuing the trained tagger, generate training rows only. The
+[selector](gen/expand.py) needs the audit inputs above. It removes normalized duplicates,
+known evaluation patterns and names, token overflow and examples whose spelling noise
+changes the decoded request. It prioritizes route points, sections and non-Latin text
+within each shuffled language. The pool still shares template families and names with
+the release training data. Keep independent evaluation material out of this workflow.
+
+```sh
+export PYTHONHASHSEED=0
+for lang in en de fr it; do
+  ../.venv/bin/python gen/generate.py --lang "$lang" --n 20000 --seed 23 --filter --dev-share 0 --out "work/expanded/raw/$lang.jsonl"
+done
+speed/.venv/bin/python gen/expand.py work/expanded --base work/ckpt-v2 --per-language 5120
+speed/.venv/bin/python train.py --base work/ckpt-v2 --train work/expanded/train/{en,de,fr,it}.jsonl --out work/continued --epochs 1 --batch 32 --lr 1e-5 --head-lr 5e-5 --seed 23
+(cd speed && .venv/bin/python export_onnx.py --checkpoint ../work/continued --out work/onnx/continued)
+```
+
+For NVIDIA training, check `torch.cuda.is_available()` in the training environment and
+pass `--device cuda` to `train.py`. Use a separate environment for a driver-compatible
+PyTorch build and record the build suffix. The runtime and export checks use the CPU.
+
 To regenerate the training rows and train:
 
 ```sh
@@ -98,6 +121,10 @@ lists. See `--help`. The archived encoder is the stable input for reproduction.
 The ONNX export keeps layers with large calibration activations in fp32: plain dynamic int8
 quantization of these layers damages the word labels. Keep outlier detection enabled. Labels
 refer to `words.split` words. Inference aligns each label with its first tokenizer token.
+For a comparison, export the same checkpoint with `--unsigned-weights` and a different
+`--out` directory. Check the intent counts in `export_report.json` alongside agreement.
+Two models that always select the same single intent can agree on every query. Replay
+each export through the decoder and planner as well.
 
 Training writes `training.json` with arguments, dependency versions, and SHA-256 hashes
 of the encoder and data inputs. Keep this file with the checkpoint. A seed does not

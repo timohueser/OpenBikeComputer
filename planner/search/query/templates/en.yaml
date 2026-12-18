@@ -303,6 +303,8 @@ banks:
     biz_town: ["{name:biz} {name:town}"]
 
   DAY:
+    stage_end:
+      - ["as we reach the <end of stage {n}>", {day: $n, part: end}]
     default:
       - ["(on|for|) <day {n}>", {day: $n}]
       - ["(on|for|) <stage {n}>", {day: $n}]
@@ -398,6 +400,12 @@ banks:
       - ["<day {n1}> into <{n}>", {day: $n}]
 
   SCOPE:
+    edge:
+      - ["(close to|by) <(the starting point|trailhead)>", {scope: route, part: start}]
+      - ["(by the|at the) <(finish line|destination)>", {scope: route, part: end}]
+      - ["on the <(initial|first) (segment|part)>", {scope: route, part: start, section: true}]
+      - ["on the <(closing|final) (segment|section)>", {scope: route, part: end, section: true}]
+      - ["toward the <finish line>", {scope: route, part: end, section: true}]
     default:
       - ["(along|on) (the|my) (route|way|track|trip)", route]
       - ["<along the way>", route]
@@ -676,6 +684,17 @@ points:
 
 templates:
   places:
+    - "{WHAT} {SCOPE:edge}"
+    - "{WHAT:sg} {SCOPE:edge}"
+    - "{SCOPE:edge} {WHAT}"
+    - "(could you find|we're after|any) {WHAT} {SCOPE:edge}(?|)"
+    - "{WHAT} {OPEN:now} {SCOPE:edge}"
+    - "(could you find|we're after|any) {WHAT} {DAY:stage_end}(?|)"
+    - "{WHAT:sg} {DAY:stage_end}"
+    - "{WHAT} {OPEN:now} {NEAR:intown}"
+    - "(could you find|we're after|any) {WHAT} {ALONG:here}(?|)"
+    - "(could you find|we're after|any) {WHAT} {SCOPE:here}(?|)"
+    - "(could you find|we're after|any) {WHAT} {NEAR:intown}(?|)"
     - "{WHAT} {DAY}"
     - "{DAY} {WHAT}"
     - "{WHAT:sg} {DAY}"
@@ -843,6 +862,7 @@ templates:
     - "(get|take) me to {TO} {GOAL:post}"
 
   place:
+    - "(I'd like to find|I'm after) {NAME:biz_town}(?|)"
     - "{NAME}"
     - "{NAME:one}"
     - "{NAME:one}"
@@ -870,6 +890,7 @@ templates:
     - "(is there a place called|looking for a place called) {NAME}(?|)"
 
   end_day:
+    - "can we finish {DAY:plain} {POINT:at} please"
     - "end {DAY:plain} {POINT:at}"
     - "(finish|stop|end) {DAY:plain} {POINT:at}"
     - "{DAY:plain} (ends|should end|finishes|stops) {POINT:at}"
@@ -1068,6 +1089,11 @@ templates:
     - "(where are the|show the) {WHAT:stretch}(?|)"
 
   none:
+    - "(please don't|don't ever|do not) (flip|reverse) (our ride|this track|my itinerary)"
+    - "don't end day {n} in {name:town}"
+    - "should we (reverse it|leave it as it is) or (start again|swap the stops)?"
+    - "move the stop to the other one"
+    - "(how far's|how far is) the next {name:biz} from here?"
     - "(hi|hello|hey|yo|hiya)(!|?|)"
     - "(thanks|thank you|thx|ok|okay|cool|nice|bye|sorry|please)(!|)"
     - "(test|testing|help|lol|hmm|yes|no|what)(?|!|)"

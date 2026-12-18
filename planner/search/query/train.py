@@ -18,7 +18,7 @@ from pathlib import Path
 import torch
 from torch import nn
 
-from artifacts import fingerprints, label_contract
+from artifacts import check_labels, fingerprints, label_contract
 from tagger import INTENTS, LABELS, collate, encode, joint_tagger, predict
 
 
@@ -31,7 +31,7 @@ def read(paths: list[str]) -> list[dict]:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base", required=True, help="encoder checkpoint (a cut mmBERT-small)")
+    ap.add_argument("--base", required=True, help="cut mmBERT-small encoder or trained tagger checkpoint")
     ap.add_argument("--train", nargs="+", required=True)
     ap.add_argument("--dev", nargs="*", default=[])
     ap.add_argument("--out", required=True)
@@ -47,6 +47,8 @@ def main() -> None:
         ap.error('epochs and batch must be positive')
     if not Path(args.base).is_dir():
         ap.error('base must be a local encoder directory')
+    if (Path(args.base) / 'heads.safetensors').exists():
+        check_labels(Path(args.base))
     manifest = {
         'arguments': vars(args),
         'data': fingerprints(args.train + args.dev),
