@@ -188,9 +188,8 @@ The service searches within 250 m for roads that the profile can use in a large 
 its graph. When it finds none, it searches within 1, 4, 16 and 64 km in turn. It keeps up to eight
 candidates within 3 m of the nearest snap distance. `no_snap` means that the searches found no
 eligible road: none is within 64 km, or a search past 1 km would read more roads than a snap reads
-or, on an offline install, a cell that the install lacks. `no_path`
-means that no legal route reaches a retained candidate of the next point from a reachable
-candidate of the current point.
+or, on an offline install, a cell that the install lacks. `no_path` means that no legal route
+reaches a retained candidate of the next point from a reachable candidate of the current point.
 
 `line_too_long` means that a shape line has more than 2,000 points or is longer than 200 km.
 `line_not_reproducible` means that the search found no plan of at most 64 points that follows the

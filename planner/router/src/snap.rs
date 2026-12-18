@@ -1,8 +1,8 @@
 use crate::{geometry, model::Point, Error, Result};
 
 /// The radii of the snap of a request point, each tried when the one before finds no road. The first
-/// keeps the window of a dense city below the road limit of a snap; a later window holds few roads,
-/// as the one before held none. The client draws the line from the road to the point.
+/// keeps the window of a dense city below the road limit of a snap. A later window can hold many
+/// roads that the profile cannot use; the road limit bounds its work.
 pub const RADII_M: [f64; 5] = [250.0, 1_000.0, 4_000.0, 16_000.0, 64_000.0];
 
 /// The radius up to which a snap needs each cell that its window meets: an offline install holds
@@ -80,7 +80,10 @@ pub fn window(point: Point, radius: f64) -> std::result::Result<[i32; 4], String
         || point.lat.unsigned_abs() > 85_000_000
         || point.lon.unsigned_abs() > 180_000_000
     {
-        return Err("Snap windows require a radius up to 64 km and latitude within ±85 degrees".into());
+        return Err(format!(
+            "Snap windows require a radius up to {} km and latitude within ±85 degrees",
+            RADII_M[RADII_M.len() - 1] / 1000.0
+        ));
     }
     let lat = (radius / 0.110).ceil() as i32 + 2;
     let lon = (radius / (0.110 * (point.lat as f64 * 1e-6).to_radians().cos())).ceil() as i32 + 2;

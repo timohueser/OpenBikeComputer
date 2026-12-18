@@ -453,6 +453,12 @@ fn a_far_point_attaches_to_its_nearest_road_unless_the_install_lacks_its_cells()
     let empty = Policy::default();
     assert!(full.snap(point, "touring", Policy { radius_m: REACH_M, ..empty }).unwrap().retained.is_empty());
     assert!(one.nearest(point, "touring").unwrap().retained.is_empty());
+    let request: Request = serde_json::from_value(serde_json::json!({
+        "points": [[7.42, 46.42], [7.43, 46.43]],
+        "profile": "touring",
+    }))
+    .unwrap();
+    assert!(matches!(Router::new(one).route(&request, &Control::default()), Err(Error::NoSnap(0))));
 }
 
 #[test]
