@@ -319,10 +319,9 @@ pub fn bake(
         // add: this road solver's active set moves places far from any changed input. The cost: at a crossing a
         // road reads the straight level between two vertices of the map, which on a long span can lie metres off
         // the water of the tiles.
-        for ((e, tags, parts), drawn) in waters.iter().zip(drawn) {
-            let parts: Vec<Part> = (parts.iter().zip(drawn))
-                .map(|(p, k)| k.map_or_else(|| p.clone(), |(points, z)| Part { points, z: Some(z), ..p.clone() }))
-                .collect();
+        for ((e, tags, parts), drawn) in waters.iter().zip(&drawn) {
+            let parts: Vec<Part> =
+                (parts.iter().zip(drawn)).map(|(p, k)| k.as_ref().map_or_else(|| p.clone(), river_part)).collect();
             if is_river(*e) && tags.get("bridge").is_none_or(|b| GROUND.contains(&b.as_str())) {
                 water_census.add(&kinds[*e].kind, &parts, 0.0, terrain, &|_| Some(f64::NEG_INFINITY));
             }
@@ -505,10 +504,12 @@ pub fn bake(
             ways[id as usize].1.insert("deck".into(), depth.clone());
         }
     }
+    // The solver numbers the river parts with levels. Each has one retained line in the same order.
     let rivers: Vec<_> = waters
         .iter()
         .zip(&water_ids)
-        .flat_map(|(water, &id)| rivers(water, kinds).map(move |p| (water, id, p)))
+        .zip(&drawn)
+        .flat_map(|((water, &id), lines)| lines.iter().flatten().map(move |p| (water, id, p)))
         .collect();
     let (crossings, records) = crossings::report(&solved.crossings, |on| match on {
         On::Way(n) => {
@@ -530,7 +531,7 @@ pub fn bake(
         }
         On::River(r) => {
             let ((e, tags, _), osm, part) = rivers[r];
-            let (class, line) = (kinds[*e].kind.as_str(), Some(part.clone()));
+            let (class, line) = (kinds[*e].kind.as_str(), Some(river_part(part)));
             Side { osm, class, level: "water", layer: layer(tags), deck: None, line }
         }
     });
@@ -756,6 +757,11 @@ fn solve(
     let inside = |on: On| matches!(on, On::Way(f) if f < ways.len());
     roads.crossings.extend(at_grade.apart.drain(..).filter(|c| inside(c.upper) && inside(c.lower)));
     Ok(Solution { waters, water_ids, drawn, water, roads, kept, cut: cut.len(), ways: ways.len(), at_grade })
+}
+
+/// The profile shared by tile placement and the drawn clearance in the crossing report.
+fn river_part((points, z): &water::Line) -> Part {
+    Part { points: points.clone(), z: Some(z.clone()), ..Part::default() }
 }
 
 /// The parts of a water that the road solver takes as its rivers.
@@ -1141,6 +1147,41 @@ mod tests {
 
     fn tags(pairs: &[(&str, &str)]) -> Tags {
         pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn a_streams_retained_sample_changes_the_drawn_room_but_not_the_solve() {
+        let place = [0.53, 0.3218];
+        let d = 10.0 / metres(place[1]);
+        let stream = (vec![[0.53 - d, place[1]], place, [0.53 + d, place[1]]], vec![510.0, 509.0, 500.0]);
+        let crossing = crossings::Crossing {
+            place,
+            upper: On::Way(0),
+            lower: On::River(0),
+            by: "bridge",
+            asked: 2.0,
+            deck: 1.0,
+            rule: crossings::Rule::Met,
+            solved: 5.0,
+        };
+        let (_, records) = crossings::report(&[crossing], |on| {
+            let (osm, class, level, part) = match on {
+                On::Way(_) => (
+                    1,
+                    "road",
+                    "deck",
+                    Part {
+                        points: vec![[0.53, place[1] - d], [0.53, place[1] + d]],
+                        z: Some(vec![510.0; 2]),
+                        ..Part::default()
+                    },
+                ),
+                On::River(_) => (2, "stream", "water", river_part(&stream)),
+            };
+            Side { osm, class, level, layer: 0, deck: None, line: Some(part) }
+        });
+        assert_eq!(records[0]["solved_m"], 5.0);
+        assert_eq!(records[0]["drawn_m"], 1.0);
     }
 
     #[test]

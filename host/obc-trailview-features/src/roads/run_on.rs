@@ -133,7 +133,7 @@ fn ends(all: &[&mut Feature]) -> Vec<End> {
     out
 }
 
-/// Per end, the segments on the ground about the line that goes on from it: (way, part, first vertex).
+/// Per end, the nearby segments of every kind: (way, part, first vertex).
 fn near(all: &[&mut Feature], ends: &[End]) -> Vec<Vec<(usize, usize, usize)>> {
     let widest = all.iter().map(|f| f.outer).fold(0.0, f64::max);
     let around = |e: &End| {
@@ -143,7 +143,7 @@ fn near(all: &[&mut Feature], ends: &[End]) -> Vec<Vec<(usize, usize, usize)>> {
     };
     let boxes = Boxes::new(&ends.iter().map(around).collect::<Vec<_>>());
     let mut out = vec![Vec::new(); ends.len()];
-    for (f, feature) in all.iter().enumerate().filter(|(_, f)| ground(f)) {
+    for (f, feature) in all.iter().enumerate() {
         for (part, points) in feature.parts.iter().enumerate() {
             for (i, s) in points.windows(2).enumerate() {
                 for e in boxes.overlapping(bounds(s)) {
@@ -162,7 +162,8 @@ fn near(all: &[&mut Feature], ends: &[End]) -> Vec<Vec<(usize, usize, usize)>> {
 fn reach(all: &[&mut Feature], end: &End, near: &[(usize, usize, usize)]) -> Option<f64> {
     let (deck, line) = (from_end(all, end.bridge), from_end(all, end.arms[0]));
     let chord = |&(f, part, i): &(usize, usize, usize)| [all[f].parts[part][i], all[f].parts[part][i + 1]];
-    let mut others: Vec<usize> = near.iter().map(|s| s.0).filter(|&f| end.arms.iter().all(|a| a.0 != f)).collect();
+    let mut others: Vec<usize> =
+        near.iter().map(|s| s.0).filter(|&f| ground(all[f]) && end.arms.iter().all(|a| a.0 != f)).collect();
     others.dedup();
     let meets =
         |line: &[[f64; 2]], f: usize| all[f].parts.iter().flatten().any(|&p| line.iter().any(|&q| key(p) == key(q)));
@@ -186,10 +187,23 @@ fn reach(all: &[&mut Feature], end: &End, near: &[(usize, usize, usize)]) -> Opt
         return None;
     }
     let over: Vec<usize> = others.iter().copied().filter(|&f| under.contains(&f) || passes(&line, f)).collect();
-    // Another bridge can move its own end on over the far half of an arm.
-    let arms = end.arms.iter().map(|&a| length(&from_end(all, a)) / 2.0).fold(RUN_ON_M, f64::min);
-    let met = (2..=line.len()).find(|&i| others.iter().any(|&f| meets(&line[1..i], f)));
-    let most = met.map_or(arms, |i| arms.min(length(&line[..i]) - STEP_M));
+    // Every arm is trimmed. Keep its first junction and leave the far half for another bridge.
+    let mut most = RUN_ON_M;
+    for &arm in &end.arms {
+        let points = from_end(all, arm);
+        most = most.min(length(&points) / 2.0);
+        let mut at = 0.0;
+        for pair in points.windows(2) {
+            at += distance(pair[0], pair[1]);
+            if at > most {
+                break;
+            }
+            if near.iter().any(|s| (s.0, s.1) != (arm.0, arm.1) && chord(s).contains(&pair[1])) {
+                most = at - STEP_M;
+                break;
+            }
+        }
+    }
     let mut places = (1..).map(|k| f64::from(k) * STEP_M).take_while(|&m| m <= most);
     let first = places.find(|&m| clear(m, &over))?;
     let back = first + all[end.arms[0].0].half;
@@ -232,6 +246,25 @@ mod tests {
         assert!(near(end(&place, &[&[(90.0, 0.0)]], &[road, &[(45.0, -50.0), (45.0, 50.0)]]), 49.0));
         // The line has only 5 m: the half of it clears the road.
         assert!(near(end(&place, &[&[(45.0, 0.0)]], &[road]), 42.5));
+    }
+
+    #[test]
+    fn a_junction_on_any_arm_stops_the_deck_even_where_a_tunnel_starts() {
+        let place = super::super::tests::engelberg();
+        let road: Corners = &[(39.0, -50.0), (39.0, 50.0)];
+        let arms: &[Corners] = &[&[(41.0, 0.0), (90.0, 0.0)], &[(41.0, 0.5), (70.0, 15.0)]];
+        let side: Corners = &[(41.0, 0.5), (41.0, 30.0)];
+        let (east, joined) = end(&place, arms, &[road, side]);
+        assert!(joined && (east - 40.0).abs() < 1e-3);
+
+        let line = |points: Corners| place.line(points, None);
+        let mut ways = [
+            way("footway", line(&[(0.0, 0.0), (40.0, 0.0)]), |f| f.free = true),
+            way("footway", line(&[(40.0, 0.0), (41.0, 0.0), (90.0, 0.0)]), |_| {}),
+            way("residential", line(road), |_| {}),
+            way("footway", line(&[(41.0, 0.0), (41.0, 30.0)]), |f| (f.free, f.tunnel) = (true, true)),
+        ];
+        assert!(run_on(&mut ways, &mut []).is_empty());
     }
 
     #[test]

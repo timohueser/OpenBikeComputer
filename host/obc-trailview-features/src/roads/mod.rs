@@ -625,7 +625,7 @@ pub fn solve(
     let (bores, tunnels) = rows::chains(&net, &net.tunnel, &stops);
     let bridge: Vec<bool> = (0..net.free.len()).map(|w| net.free[w] && !net.tunnel[w]).collect();
     // The decks over what they cross and the bridges that do not sag: each ≥ its value.
-    let (above, deck_ways, deck_crossings) = rows::clearances(&net, (rivers, &near.lakes), classes, terrain);
+    let (above, deck_ways, deck_crossings) = rows::clearances(&net, (rivers, &near.lakes), classes, terrain, &beds);
     let (sags, _) = rows::chains(&net, &bridge, &beds.held);
     // The covers over the culverts, tagged and untagged: each ≥ its value where its way lies on the ground.
     let (cover, cover_ways, cover_untagged) = rows::covers(&net, (&near.culverts, rivers), &untagged, classes, terrain);

@@ -340,7 +340,10 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
     and where the bridge passes each edge of the way's carriageway: along the bridge by that way's
     half-width over the sine of their angle, at most 16 m and to the end of the bridge. A bridge whose
     end still lies on the road that it crosses after the ends have moved (Ends of bridges), within
-    that road's outer half-width, meets it there and does not rise.
+    that road's outer half-width, meets it there and does not rise. One exception spans the road
+    and its sidewalk together. Where the bridge clears a path held on the crossed road's bed and
+    ends beyond the carriageway without meeting another way, it keeps the clearance over the
+    road's middle too. That free end does not limit this crossing's rise under rule 11.
 11. A bridge rises from where it lands at a height that it cannot move no more steeply than 1:1. An
     end that meets no other way or a tunnel stands on the terrain, and an end that leaves a
     junction as a side lies on the through road. A crossing that asks more lies where the bridge

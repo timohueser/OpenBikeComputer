@@ -1211,6 +1211,29 @@ fn a_short_bridge_on_the_ground_rises_over_a_path_and_is_a_culvert_where_it_land
 }
 
 #[test]
+fn a_deck_over_a_sidewalk_keeps_the_road_clear_at_its_free_end() {
+    let place = bridges();
+    let line = |points: &[(f64, f64)]| place.line(points, None);
+    let mut ways = vec![
+        way("service", line(&[(-80.0, 0.0), (-6.0, 0.0)]), plain),
+        way("service", line(&[(-6.0, 0.0), (3.5, 0.0)]), bridge),
+        way("residential", line(&[(0.0, -75.0), (0.0, 75.0)]), |f| f.outer = 4.0),
+        way("footway", line(&[(-4.0, -75.0), (-4.0, 75.0)]), |f| (f.half, f.outer) = (1.0, 1.0)),
+    ];
+    let solved = run(&ways, &flat, &[]);
+    assert_eq!(rules(&solved), [Rule::Met, Rule::Met]);
+    let (along, deck) = place.profile(&solved.ways[1][0]);
+    for (i, at, clear) in [(2, 6.0, CLEAR_ROAD_M), (3, 2.0, CLEAR_PATH_M)] {
+        let (north, below) = place.profile(&solved.ways[i][0]);
+        let room = interp(at, &along, &deck) - interp(75.0, &north, &below);
+        assert!(room >= clear + DECK_M - KEEP_M, "{room}");
+    }
+    // A real junction at the end still holds the landing.
+    ways.push(way("service", line(&[(3.5, 0.0), (3.5, 50.0)]), plain));
+    assert!(rules(&run(&ways, &flat, &[])).contains(&Rule::Tip));
+}
+
+#[test]
 fn a_deck_that_leaves_a_bed_names_the_rules_that_the_bed_drops() {
     // Two decks 5 m apart for 70 m, of which the second one then turns away, over a footway every 5 m.
     let place = bridges();

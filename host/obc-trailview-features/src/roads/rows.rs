@@ -293,6 +293,17 @@ pub(crate) struct Beds {
     pub ramp: Vec<bool>,
 }
 
+impl Beds {
+    /// Both ends of the path segment lie on this road bed. Their feet can straddle a split of the road.
+    fn beside(&self, net: &Network, path: usize, road: [usize; 2]) -> bool {
+        let i = self.runs.partition_point(|run| run.last().unwrap().0 < path);
+        let Some(run) = self.runs.get(i) else { return false };
+        let Some(j) = path.checked_sub(run[0].0) else { return false };
+        j + 1 < run.len()
+            && run[j..=j + 1].iter().all(|&(_, s, _)| road.contains(&net.a[s]) || road.contains(&net.b[s]))
+    }
+}
+
 /// Ways side by side lie on one bed. A vertex has the way beside it as its leader (`leaders`). On a run of
 /// vertices with a leader along one way, the terrain is the witness: d is the terrain under the follower
 /// less the terrain under the foot, every SAMPLE_M on the ground, and d30 is the median of d over
@@ -1017,6 +1028,7 @@ pub(crate) fn clearances(
     (rivers, lakes): (&[&River], &[&Lake]),
     classes: &Classes,
     terrain: &dyn Terrain,
+    beds: &Beds,
 ) -> (Pins<4>, Vec<usize>, Vec<Found>) {
     let bridge: Vec<bool> = (0..net.free.len()).map(|w| net.free[w] && !net.tunnel[w]).collect();
     let bridges: Vec<usize> = (0..bridge.len()).filter(|&w| bridge[w]).collect();
@@ -1051,8 +1063,8 @@ pub(crate) fn clearances(
         for length in &net.length[first - w..last - w] {
             along.push(along[along.len() - 1] + length);
         }
-        let tips: Vec<f64> =
-            [first, last].iter().filter(|&&v| continued[net.vertex_var[v]] < 2).map(|&v| along[v - first]).collect();
+        let mut tips = Vec::new();
+        let mut paths = Vec::new();
         let feet: Vec<(f64, f64)> = [first, last]
             .iter()
             .filter(|&&v| continued[net.vertex_var[v]] < 2)
@@ -1109,12 +1121,24 @@ pub(crate) fn clearances(
                 }
                 let (variables, coefficients) = ([va, vb, vk, vl], [1.0 - u, u, -(1.0 - tr), -tr]);
                 let clear = clearance(classes, net.rule[other]);
-                let row = if tips.iter().any(|&tip| (at - tip).abs() <= net.outer[other]) {
+                let tip = [first, last]
+                    .into_iter()
+                    .find(|&v| continued[net.vertex_var[v]] < 2 && (at - along[v - first]).abs() <= net.outer[other]);
+                let row = if let Some(end) = tip {
+                    if group(net, classes, other) == ROADS
+                        && !net.vertex_junction[end]
+                        && (at - along[end - first]).abs() > net.half[other]
+                    {
+                        tips.push((found.len(), [vk, vl]));
+                    }
                     Err(Rule::Tip)
                 } else {
                     let top = terrain.height([p[0] + u * (q[0] - p[0]), p[1] + u * (q[1] - p[1])]) + (clear + deck);
                     let row = add(variables, coefficients, clear + deck, top, at);
                     if row.is_ok() {
+                        if group(net, classes, other) == PATHS && beds.held[vk] && beds.held[vl] {
+                            paths.push(k);
+                        }
                         for (i, y) in edges(net, (w, v, u), (other, k, tr)) {
                             let at = along[i - first] + y * net.length[i - w];
                             if feet.iter().all(|&(foot, ground)| top - ground <= (at - foot).abs()) {
@@ -1145,6 +1169,15 @@ pub(crate) fn clearances(
                     let (value, at) = (lake.level + CLEAR_LAKE_M + deck, along[v - first] + u * net.length[v - w]);
                     let _ = add([va, vb, va, va], [1.0 - u, u, 0.0, 0.0], value, value, at);
                 }
+            }
+        }
+        // A free tip beyond the carriageway cannot land on the road while spanning its sidewalk.
+        for (index, road) in tips {
+            if paths.iter().any(|&k| beds.beside(net, k, road)) {
+                let c = &mut found[index];
+                c.row = Ok(ways.len());
+                pins.push(c.sum.0, c.sum.1, c.crossing.asked);
+                ways.push(w);
             }
         }
     }
