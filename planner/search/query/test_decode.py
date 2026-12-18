@@ -469,3 +469,12 @@ def test_short_names_do_not_become_foreign_categories():
     assert parse_what(Span("lido", "en")) == ["beach"]
     assert parse_what(Span("watr", "en")) == ["water"]
     assert parse_what(Span("restarant")) == ["restaurant"]
+
+
+def test_local_category_examples_match_decoder():
+    import json
+    from pathlib import Path
+
+    examples = Path(__file__).parent.parent / "test" / "category-cases.json"
+    for text, kind in json.loads(examples.read_text()).items():
+        assert parse_what(Span(text)) == [kind], text

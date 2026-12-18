@@ -1,0 +1,94 @@
+import vocabulary from '../query/lexicon/kinds.json' with {type:'json'};
+import qualifiers from './qualifiers.json' with {type:'json'};
+import {editDistance,norm} from './text.mjs';
+
+const cuisines = {
+  pizza: ['pizza', 'pizzas', 'pizzen', 'pizzeria', 'pizzerias', 'pizzerien', 'pizzerie'],
+  kebab: ['kebab', 'kebap', 'doner', 'doner kebab', 'doner kebap', 'doener'],
+};
+const categories=new Map();
+for(const per of [cuisines,...Object.values(vocabulary.terms)])
+  for(const [kind,terms] of Object.entries(per))
+    for(const term of terms) if(!categories.has(norm(term))) categories.set(norm(term),kind);
+
+export const cuisineOf=text=>Object.keys(cuisines).find(k=>cuisines[k].includes(norm(text)));
+export const kindOf=text=>categories.get(norm(text));
+
+function correction(key) {
+  // One typo in a whole word. A tie across categories is not evidence for either.
+  if(key.length<5 || !/^[a-z]+$/.test(key))return;
+  // One edit cannot touch both ends of a word this long.
+  const start=key.slice(0,2), end=key.slice(-2);
+  let found;
+  for(const [term,kind] of categories) {
+    if(term.length<5 || Math.abs(term.length-key.length)>1 || term.includes(' '))continue;
+    if(!term.startsWith(start) && !term.endsWith(end))continue;
+    if(editDistance(key,term)!==1)continue;
+    if(found && found!==kind)return;
+    found=kind;
+  }
+  return found;
+}
+
+const near=new Set(qualifiers.near), at=new Set(qualifiers.at);
+const here=new Set(qualifiers.here.map(norm)), next=new Set(qualifiers.next);
+const linkLength=Math.max(...[...near,...at].map(link=>link.split(' ').length));
+const places=(kind,where)=>({type:'places',what:[kind],...(where && {where})});
+
+// Offsets are half-open UTF-16 ranges in the original text, including internal whitespace.
+export function* readings(text) {
+  const words=[...text.matchAll(/\S+/gu)], n=words.length;
+  if(!n)return;
+  const span=(i,j)=>[words[i].index,words[j-1].index+words[j-1][0].length];
+  const slice=(i,j)=>text.slice(...span(i,j));
+  const exact=kindOf(text), kind=exact || correction(norm(text));
+  if(kind)yield {kind,category:span(0,n),corrected:!exact};
+  for(let i=1;i<n;i++) {
+    const left=slice(0,i), right=slice(i,n);
+    const head=kindOf(left), tail=kindOf(right);
+    if(tail) {
+      const prefix=norm(left).replace(/^(?:der|die|das|le|la|il|lo) /,'');
+      if(next.has(prefix) || here.has(prefix))
+        yield {kind:tail,category:span(i,n),scope:next.has(prefix)?'next':'here'};
+      yield {kind:tail,category:span(i,n),place:span(0,i)};
+    }
+    if(head && here.has(norm(right)))yield {kind:head,category:span(0,i),scope:'here'};
+    let start=i, relation;
+    for(let j=Math.min(n-1,i+linkLength);j>i;j--) {
+      const link=norm(slice(i,j));
+      if(near.has(link)||at.has(link)) {
+        relation=near.has(link)?'near':'at';
+        start=j;
+        break;
+      }
+    }
+    const subject=head?{kind:head,category:span(0,i)}:{name:span(0,i)};
+    yield {...subject,place:span(start,n),relation};
+  }
+}
+
+// An exact category + locality outranks a speculative name + locality in either order.
+export function interpret(text,{known=()=>false,continues,whole,prefix,routed}={}) {
+  const literal={type:'place',name:text};
+  const candidates=[...readings(text)];
+  const categories=candidates.filter(r=>r.kind);
+  const names=prefix ? [] : candidates.filter(r=>r.name);
+  for(const reading of [...categories,...names]) {
+    const {kind,place,scope,name,corrected}=reading;
+    let request;
+    if(place) {
+      const anchor={name:text.slice(...place)};
+      if((name && !known(text.slice(...name))) || !known(anchor.name,true))continue;
+      request=kind ? places(kind,{near:[anchor]}) : {type:'place',name:text.slice(...name),near:anchor};
+    } else if(scope==='next' && routed) {
+      // Same provisional look-ahead as the planner's Ahead of me control.
+      request=places(kind,{along:{ref:'here',from:{value:0,unit:'km'},to:{value:20,unit:'km'}}});
+    } else request=places(kind,scope && {scope:'here'});
+    const compoundPrefix=!whole && prefix && place && !reading.relation && !continues();
+    if(!whole && !compoundPrefix)return {request,reading};
+    if(corrected || place || scope || known(text,true))
+      return {request:literal,reading,alternatives:[request]};
+    return {request,reading,alternatives:[literal]};
+  }
+  return {request:literal};
+}

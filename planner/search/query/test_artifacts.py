@@ -10,6 +10,7 @@ def test_contract_json_is_generated_from_the_schema():
 
 
 def test_marks_json_is_generated_from_the_word_lists():
+    assert lexicon.LOCAL.read_text() == lexicon.local_json(), 'Run python3 query/lexicon.py marks'
     assert lexicon.MARKS.read_text() == lexicon.marks_json(), 'Run python3 query/lexicon.py marks'
 
 

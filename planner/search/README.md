@@ -174,10 +174,29 @@ Compare the remaining words with each street group's names, city and mapped post
 One indexed query checks up to 640 street and number pairs across all readings. If either
 the pairs or the houses exceed 640, ask the rider to narrow the search.
 
-Every selected cell still runs the probes. The model-free parser checks locality existence
-by exact name and kind. It may inspect all homonyms, without scoring or sorting them.
-Work also depends on alias lengths, FTS posting intersections and R-tree overlap. Category
+Every selected cell still runs the probes. Work also depends on alias lengths, FTS posting
+intersections and R-tree overlap. Category
 and corridor queries have their own spatial search in [the resolver](resolver.mjs).
+
+### Model-free interpretation
+
+[readings(text)](web/phrases.mjs) gives possible category, name and place spans as half-open
+UTF-16 offsets into the original text. The categories come from the decoder's vocabulary.
+Regenerate the [qualifiers](web/qualifiers.json) with `python3 planner/search/query/lexicon.py marks`.
+A single word of at least five letters may take one edit if it identifies one category.
+
+[localQuery(db, text, plan)](local-query.mjs) adds mapped evidence without inference.
+A mapped compound wins a speculative split. A bare settlement like Brunnen can return a
+category in `alternatives`. Pass a chosen request back as `request` to skip interpretation.
+Without mapped evidence, a category can stand alone. Other text stays literal for suggestions.
+On submission, a sentence without a convincing name or address goes to the model if available.
+
+A single named search anchor prefers exact settlements. Looking for one can inspect all
+homonyms, but scoring uses the posting budget and falls back to named retrieval on overflow.
+`anchor.alternatives` holds other matches. Send `{name, source}` to pin one.
+Both “in” and “near” use a radius because the index has no municipal boundaries.
+With a route, “next” uses the planner's 20 km ahead of the rider and keeps travel order.
+Without one it searches around the rider. See the [runtime examples](test/query.test.mjs).
 
 ## Reference
 

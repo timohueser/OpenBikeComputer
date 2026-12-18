@@ -11,6 +11,9 @@ export const coord = (p) =>
   p.every(Number.isFinite) &&
   Math.abs(p[0]) <= 180 &&
   Math.abs(p[1]) <= 90;
+function validateSource(source) {
+  if (typeof source !== 'string' || !/^(?:[nwr][1-9]\d{0,13}|Q[1-9]\d{0,13})$/.test(source)) fail();
+}
 export function validateInput(input) {
   if (
     !input ||
@@ -32,7 +35,7 @@ export function validateInput(input) {
   )
     fail();
   if (input.here && !coord(input.here)) fail();
-  if (input.source !== undefined && (typeof input.source !== 'string' || !/^(?:[nwr][1-9]\d{0,13}|Q[1-9]\d{0,13})$/.test(input.source))) fail();
+  if (input.source !== undefined) validateSource(input.source);
   if (
     input.limit !== undefined &&
     (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 100)
@@ -143,6 +146,10 @@ function along(a) {
 }
 function point(p) {
   if (!p || typeof p !== 'object' || Array.isArray(p)) fail();
+  if (p.source !== undefined) {
+    if (!p.name) fail();
+    validateSource(p.source);
+  }
   if (p.name) {
     if (typeof p.name !== 'string' || p.name.length > 240) fail();
   } else if (p.kind) {

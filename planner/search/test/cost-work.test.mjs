@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {openRegion} from '../installation.mjs';
 import {search} from '../web/engine.mjs';
-import {localQuery} from '../local-query.mjs';
+import {localQuery,localities} from '../local-query.mjs';
 import {database} from './database.mjs';
 import {fixture,observe} from './cost-work.mjs';
 import {workload} from './cost-cases.mjs';
@@ -99,12 +99,24 @@ test('a distant locality stays known and the selected streets share one house pr
   const probe = observe([fixture.file]);
   t.after(()=>{probe.close();fixture.db.close();fixture.conn.close();});
   const work = probe.reset();
-  assert.equal(localQuery(probe.db,'restaurant in Alpine').where.near[0].name,'Alpine');
+  assert.equal(localQuery(probe.db,'restaurant in Alpine').request.where.near[0].name,'Alpine');
   const result = search(probe.db,{q:'Alpine 10',view});
   assert.equal(result.results[0].source,'ws902');
   assert.equal(work.house.queries,1);
   assert.equal(work.house.rows,2);
   assert.ok(work.score.scored<=3);
+});
+
+test('a saturated locality name uses geographic candidates before scoring',t=>{
+  const towns=Array.from({length:1500},(_,i)=>['n'+(100+i),'Alpine','town',10+i*.001,49,'',0]);
+  const data=database([...towns,['n40','Alpine','town',8,47,'',0],['n41','Alpine','shop',8,47,'',0]]);
+  const probe=observe([data.file]);
+  t.after(()=>{probe.close();data.db.close();data.conn.close();});
+  const work=probe.reset();
+  const found=localities(probe.db,'Alpine',[8,47]);
+  assert.equal(found[0].source,'n40');
+  assert.ok(found.every(p=>p.kind==='town'));
+  assert.ok(work.category.scored<=130);
 });
 
 test('ambiguous numbers share one shortlist and one indexed house lookup on a common street',t=>{

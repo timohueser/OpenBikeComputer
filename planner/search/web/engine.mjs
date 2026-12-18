@@ -1,14 +1,10 @@
 import {norm,compact,germanAlternative,spelling,hasSpelling,searchNames,streetNorm} from './text.mjs';
 import {readings,addresses} from './addresses.mjs';
 import {retrieval,corrections} from './retrieval.mjs';
-import vocabulary from '../query/lexicon/kinds.json' with {type:'json'};
+import {cuisineOf,interpret} from './phrases.mjs';
 export {norm} from './text.mjs';
 
 export const DEFAULT_VIEW = [7.77, 47.965, 7.96, 48.06];
-const CUISINES = {
-  pizza: ['pizza', 'pizzas', 'pizzen', 'pizzeria', 'pizzerias', 'pizzerien'],
-  kebab: ['kebab', 'kebap', 'doner', 'doner kebab', 'doner kebap', 'doener'],
-};
 const STATION_PARTS = ['stop','stop_position','platform'];
 
 // Owner policy: geographic prominence may break close matches; business prominence is zero.
@@ -18,16 +14,6 @@ const prominenceSQL = `CASE WHEN p.kind IN (${PROMINENT.map(k=>"'"+k+"'").join('
   THEN MIN(1,MAX(0,COALESCE(p.importance,0)))*8 ELSE 0 END`;
 // The view centre comes in five parameters, so one prepared statement serves every view.
 const candidateScore = `${prominenceSQL}+12/(1+(sqrt((p.lon-?)*(p.lon-?)*?+(p.lat-?)*(p.lat-?))*111.2)/20)`;
-const categoryTerms=new Map();
-for(const per of Object.values(vocabulary.terms)) for(const [kind,terms] of Object.entries(per))
-  for(const term of terms) if(!categoryTerms.has(norm(term))) categoryTerms.set(norm(term),kind);
-
-export function cuisineOf(text) {
-  return Object.keys(CUISINES).find(k=>CUISINES[k].includes(norm(text)))||null;
-}
-export function kindOf(text) {
-  return cuisineOf(text)||categoryTerms.get(norm(text))||null;
-}
 
 export function distance(a, b) {
   const rad = Math.PI / 180;
@@ -86,19 +72,23 @@ function score(p,q,focus,fuzzy=false,preferred) {
   const normalize=p.kind==='street'?streetNorm:norm;
   const ns=searchNames(p).filter(Boolean).map(normalize);
   const text=normalize(q),tokens=text.split(' '), key=compact(text);
-  let match=ns.includes(text)?100:ns.some(n=>n.startsWith(text))?88:
+  const whole=ns.some(n=>compact(n)===key);
+  const prefix=ns.some(n=>compact(n).startsWith(key));
+  let evidence=whole?'whole':prefix?'prefix':null;
+  let match=whole?100:prefix?88:
     ns.some(n=>tokens.every(t=>n.split(' ').some(x=>x.startsWith(t))))?74:58;
-  if(ns.some(n=>compact(n)===key))match=Math.max(match,100);
-  if(ns.some(n=>compact(n).startsWith(key)))match=Math.max(match,88);
+  function contextual() {
+    if(!whole) { evidence='context'; match=98; }
+  }
   const context=norm(p.city+' '+p.postcode).split(' ');
   if(ns.some(n=>n&&(` ${text} `).includes(` ${n} `)&&norm(text.replace(n,'')).split(' ').filter(Boolean)
-    .every(t=>context.some(c=>c.startsWith(t))))) match=Math.max(match,98);
+    .every(t=>context.some(c=>c.startsWith(t))))) contextual();
   for(const n of ns) {
     const name=compact(n);
     const remainder=key.startsWith(name)?key.slice(name.length):key.endsWith(name)?key.slice(0,-name.length):null;
-    if(remainder&&context.some(c=>compact(c).startsWith(remainder)))match=Math.max(match,98);
+    if(remainder&&context.some(c=>compact(c).startsWith(remainder)))contextual();
   }
-  if(['city','town','village'].includes(p.kind)&&ns.some(n=>n.startsWith(text+' ')))match=Math.max(match,98);
+  if(['city','town','village'].includes(p.kind)&&ns.some(n=>n.startsWith(text+' ')))contextual();
   // A folded alternative counts as a word match when the typed spelling is itself mapped.
   if(match===100 && preferred && !hasSpelling(p,preferred))match=74;
   // A whole settlement name (including a translation) outweighs the full proximity
@@ -110,7 +100,7 @@ function score(p,q,focus,fuzzy=false,preferred) {
   const km=distance([p.lon,p.lat],focus);
   const proximity=12/(1+km/20), importance=PROMINENT.includes(p.kind)?Math.min(1,Math.max(0,p.importance))*8:0;
   return {...p, distance:km, score:match+proximity+importance+destination,
-    why:{match,proximity,importance,destination,correction:fuzzy}, precision:p.kind==='street'?'street':'place'};
+    why:{match,proximity,importance,destination,correction:fuzzy,evidence}, precision:p.kind==='street'?'street':'place'};
 }
 
 function named(db,q,view) {
@@ -178,10 +168,7 @@ export function distinct(results) {
 }
 
 export function simpleRequest(q) {
-  const nearby=norm(q).match(/^(.+?) (?:near me|around me|bei mir|in meiner nahe)$/);
-  const kind=kindOf(nearby?.[1]||q);
-  return kind?{type:'places',what:[kind],...(nearby?{where:{scope:'here'}}:{})}:
-    {type:'place',name:q};
+  return interpret(q).request;
 }
 
 export function search(db,input) {
