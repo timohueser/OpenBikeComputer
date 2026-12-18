@@ -53,3 +53,14 @@ describe('the reader', () => {
         expect(labels('lift')).toEqual(['Lifts']);
     });
 });
+
+it('matches only listed inflections with a word key, retaining positions before normalization', () => {
+    const table = { ...TABLE, wordKey: (word: string) => word.normalize('NFD').replace(/\p{M}/gu, '') };
+    expect(scan('🗺 Hu\u0308t huts', table)).toEqual([
+        { from: 0, to: 2, kind: 'unknown' },
+        { from: 3, to: 7, kind: 'value', value: HUT },
+        { from: 8, to: 12, kind: 'unknown' },
+    ]);
+    expect(suggest('Hu\u0308t', table)).toEqual([HUT]);
+    expect(scan('huts', TABLE)[0]).toMatchObject({ value: HUT });
+});

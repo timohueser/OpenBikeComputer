@@ -6,7 +6,7 @@ lexicon/kinds.json from lexicon/src/ and lexicon/kinds.yaml. lexicon/src/ is not
 presets.json and translations/{en,de,fr,it,es,nl}.json from
 https://cdn.jsdelivr.net/npm/@openstreetmap/id-tagging-schema@6.19.2/dist/. All other lists are hand-written in
 lexicon/words.yaml. Lookup is a union over all languages: the box does not know the language.
-`python lexicon.py marks` writes marks.json, the English words of the search field of the web planner; `build` writes
+`python lexicon.py marks` writes marks.json, the words of the search field of the web planner; `build` writes
 it too.
 
     WORDS[category][value][lang] -> [term]      hand-written lists (words.yaml)
@@ -356,14 +356,10 @@ def local_json() -> str:
 
 
 MARKS = Path(__file__).with_name("marks.json")
-# Terms of two values in the lists of the field, and the category whose value the field gives
-# them. The query model reads them by the other words of the sentence.
-# The field reads a last word with a plural "s" or "es" as the word too, and a term that it
-# matches exactly wins: name a plural pair by its exact term.
+# One highlight per spelling. A mapped name can still win on submission.
 SHARED_MARKS = {
-    "hill": "stretch",      # "hills on day 2" asks for climbs; a summit is "summit" or "peak"
-    "lunch": "kind",        # "lunch" alone asks for food; "midday" is the middle of a day
-    "mornings": "day",      # each morning, not the start of one day ("morning" + "s")
+    "hill": "stretch", "mornings": "day", "mittag": "part",
+    "lunch": "kind", "mittagessen": "kind", "dejeuner": "kind", "pranzo": "kind", "vista": "kind",
 }
 # The phrases of the actions on a place, by request type, which the field marks as the label of
 # "Find", and the words of the nearest place ahead ("the next supermarket"), which the query model
@@ -383,54 +379,76 @@ MEANINGFUL = {"before", "after", "between", "until", "till", "from", "to", "sinc
 
 
 def marks_json() -> str:
-    """The English words that the search field of the web planner marks and suggests while the
-    rider types, by their value. The query model reads the sentence at Enter, so the list holds
-    only the words of single values. Terms are folded, with a space for a hyphen, as the field
-    compares them. Raises ValueError for a term of two values that SHARED_MARKS does not name."""
+    """The field marks exact words of one value. Only a choice commits that value."""
     from decode import _DAY_VALUES  # decode imports this module
 
     def terms(ts) -> list[str]:
         return list(dict.fromkeys(" ".join(fold(t).replace("-", " ").split()) for t in ts))
 
-    def en(category: str) -> dict[str, list[str]]:
-        return {str(v): terms(per["en"]) for v, per in WORDS[category].items()
-                if per and per.get("en")}
+    def words(category: str, langs=LANGS) -> dict[str, list[str]]:
+        return {str(v): terms(t for lang in langs for t in per.get(lang, ()))
+                for v, per in WORDS[category].items() if per}
 
-    def tokens(*categories: str) -> set[str]:
-        return {t for c in categories for ts in en(c).values() for term in ts for t in term.split()
+    def tokens(*categories: str, langs=LANGS) -> set[str]:
+        return {t for c in categories for ts in words(c, langs).values() for term in ts for t in term.split()
                 if re.fullmatch(r"[\w']+", t)}
 
+    # As in web/phrases.mjs, a cuisine wins over a general kind of food.
+    kinds = json.loads(LOCAL.with_name("cuisines.json").read_text())
+    cuisine = {t for ts in kinds.values() for t in ts}
+    vocabulary = _load_kinds()["terms"]
+    for lang in LANGS:
+        for kind, ts in vocabulary[lang].items():
+            kinds[kind] = terms([*kinds.get(kind, []), *(t for t in ts if fold(t) not in cuisine)])
+
+    def opening(category: str) -> dict[str, list[str]]:
+        result = words(category)
+        for lang, formats in {
+            "en": ["open {}", "open on {}"] if category == "weekday" else [],
+            "de": ["{} geöffnet", "am {} geöffnet"] if category == "weekday" else ["{} geöffnet", "{} offen"],
+            "fr": ["ouvert le {}", "ouverte le {}"] if category == "weekday" else ["ouvert {}", "ouverte {}"],
+            "it": ["aperto {}", "aperta {}"],
+        }.items():
+            for value, ts in words(category, [lang]).items():
+                result[value] += terms(fmt.format(t) for fmt in formats for t in ts)
+        return result
+
     values = {
-        "kind": {k: terms(ts) for k, ts in _load_kinds()["terms"]["en"].items() if ts},
-        "stretch": en("stretch"),
-        "part": en("part"),
-        "day": {" ".join(p for p in _DAY_VALUES[v] if p): ts for v, ts in en("day_value").items()},
-        "scope": en("scope"),
-        "now": en("now"),
-        "weekday": en("weekday"),
+        "kind": kinds,
+        "stretch": words("stretch"),
+        "part": words("part"),
+        "day": {" ".join(p for p in _DAY_VALUES[v] if p): ts for v, ts in words("day_value").items()},
+        "scope": words("scope"),
+        "now": opening("now"),
+        "weekday": opening("weekday"),
         "action": {act: terms(ts) for act, ts in ACTION_MARKS.items()},
     }
-    for term, category in SHARED_MARKS.items():
-        for other in set(values) - {category}:
-            values[other] = {v: [t for t in ts if t != term] for v, ts in values[other].items()}
-    owners: dict[str, set[str]] = defaultdict(set)
+    owners = {}
     for category, by_value in values.items():
-        for term in {t for ts in by_value.values() for t in ts}:
-            for form in (term, term + "s", term + "es"):
-                owners[form].add(category)
-    for term, categories in sorted(owners.items()):
-        if len(categories) > 1 and SHARED_MARKS.get(term) not in categories:
-            raise ValueError(f"marks: {term!r} has a value in {sorted(categories)}; add it to SHARED_MARKS")
+        for value, ts in by_value.items():
+            by_value[value] = [t for t in ts if SHARED_MARKS.get(t, category) == category]
+            for term in by_value[value]:
+                if term in owners:
+                    raise ValueError(f"marks: {term!r} belongs to {owners[term]} and {(category, value)}")
+                owners[term] = category, value
+
+    links = json.loads(local_json())
     doc = {
         **values,
-        "day_noun": en("day_noun")["day"],
-        "nearest": NEAREST_MARKS,
-        "ordinal": en("ordinal"),
-        "number": {v: [t for t in ts if " " not in t and t not in schema.ARTICLES]
-                   for v, ts in en("number").items() if v.isdigit() and v != "0"},
-        # The faint words, and those of them that carry no meaning.
+        "days": [{
+            "nouns": words("day_noun", [lang])["day"],
+            "ordinal": words("ordinal", [lang]),
+            "number": {v: [t for t in ts if " " not in t and t not in schema.ARTICLES]
+                       for v, ts in words("number", [lang]).items() if v.isdigit() and v != "0"},
+        } for lang in LANGS],
+        "nearest": [t for t in links["next"] if " " not in t],
+        # A weak link can be part of a name (“Brunnen am Markt”, “Café de Flore”).
+        "locality": sorted(set(links["near"]) | {"in", "dans", "a", "at"}, key=lambda t: (-len(t), t)),
+        "units": sorted({t for ts in words("unit").values() for t in ts}),
         "glue": sorted(tokens("stop", "nearest", "prep")),
-        "stop": sorted(tokens("stop") - MEANINGFUL),
+        # Never swallow a relation, negation or conjunction in an area-only shortcut.
+        "stop": sorted((tokens("stop", langs=["en"]) - MEANINGFUL)
+                       | {"am", "im", "der", "des", "du", "del", "della", "al"}),
     }
     return json.dumps(doc, ensure_ascii=False, indent=1) + "\n"
 

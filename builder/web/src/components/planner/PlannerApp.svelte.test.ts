@@ -268,6 +268,8 @@ describe('planner app transitions', () => {
         saved.points.push({ id: 'visit', kind: 'waypoint', autoLabel: true, label: 'Dorfstraße 12, Teningen', coordinate: [7.84, 48] });
         saved.routeOrder = ['visit'];
         stored.set('trip', JSON.stringify(saved));
+        // While online, patientFetch retries failed overnight searches after unmount.
+        vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
         vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Search offline')));
         await startApp(); await tick();
         expect(button('Map point: Dorfstraße 12, Teningen')).toBeDefined();
@@ -456,10 +458,29 @@ describe('planner app transitions', () => {
         dayButton(1).click(); await tick();
         expect(bodies()).toHaveLength(requests);
         await search('campsites day 2');
+        document.querySelector<HTMLButtonElement>('.results .place-row')!.click(); await tick();
+        const before = moves.count;
         button('Clear the search').click();
         await tick();
+        expect(moves.count).toBe(before + 1);
         expect([openDay(), openTitle()]).toEqual(['Day 1 of 3', title]);
         expect(document.querySelector('.itinerary')!.textContent).not.toContain('Meadow camp');
+    });
+
+    it('keeps the open day without fitting it when the rider pans and resets Find', async () => {
+        await startApp();
+        const trip = written();
+        dayButton(1).click(); await tick();
+        await search('campsites');
+        document.querySelector<HTMLButtonElement>('.results .place-row')!.click(); await tick();
+        button('Pan map').click(); await tick();
+        const before = moves.count;
+        document.querySelector<HTMLButtonElement>('[data-slot="find"]')!.click(); await tick();
+        button('Reset', document.querySelector('#search-panel')!).click(); await tick();
+        expect(openDay()).toBe('Day 1 of 3');
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+        expect(moves.count).toBe(before);
+        expect(written()).toEqual(trip);
     });
 
     it('keeps the profile mounted while an overnight reroutes and when the reply arrives', async () => {

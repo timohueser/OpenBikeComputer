@@ -211,7 +211,7 @@ describe('planner day views', () => {
         // The places stand in route order, each with the distance of the day that ends there.
         const places = [...seam().querySelectorAll('label.place')];
         expect(places.map(row => [row.querySelector('strong')?.textContent, row.querySelector('small')?.textContent])).toEqual([
-            ['Hotel Bären', 'hotel · 1.0 km off the route'], ['Bern camping', 'campsite · 0.2 km off the route'], ['Unnamed campsite', '0.5 km off the route']]);
+            ['Hotel Bären', 'hotel · 1.0\u00a0km off the route'], ['Bern camping', 'campsite · 200\u00a0m off the route'], ['Unnamed campsite', '500\u00a0m off the route']]);
         expect(confirm().textContent?.trim()).toBe('End day in Bern');
         confirm().click();
         expect(endHere).toHaveBeenCalledWith(1, bern);
@@ -321,7 +321,7 @@ describe('planner day views', () => {
         await tick();
 
         const night = document.querySelector('.night')!;
-        expect([night.querySelector('strong')?.textContent, night.querySelector('small')?.textContent]).toEqual(['Laufen camping', 'Suggested · Laufen · 0.2 km off the route']);
+        expect([night.querySelector('strong')?.textContent, night.querySelector('small')?.textContent]).toEqual(['Laufen camping', 'Suggested · Laufen · 200\u00a0m off the route']);
         button('Keep both').click();
         expect(keepCampsites).toHaveBeenCalledOnce();
     });

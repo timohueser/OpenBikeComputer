@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
+import { settings } from '../../lib/settings/settings.svelte';
 import { mount, tick, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import QueryResults from './QueryResults.svelte';
 import { dayColor } from '../../lib/planner/day-colors';
+import { ICON_PATHS } from '../../lib/ui/Icon.svelte';
+import { placeIcon } from '../../lib/planner/poi-kinds';
 import type { SearchPlace } from '../../lib/planner/search/types';
 
 const days = [{ number: 1, from: 0, to: 60 }, { number: 3, from: 60, to: 120 }];
@@ -27,28 +30,61 @@ describe('search results', () => {
         expect(heads.map(head => head.textContent)).toEqual(['Day 1', 'Day 3']);
         expect(heads[1].nextElementSibling?.querySelector('strong')?.textContent).toBe('c');
         expect(heads[1].querySelector('span')!.style.background).toBe(dayColor(2, 'light'));
-        expect(rows).toEqual([['Eich', 'km 5.8', '0.2 km off'], ['Eich', 'km 60.0', 'on route'], ['Eich', 'km 61.0', 'on route']]);
+        expect(rows).toEqual([['Hotel · Eich', 'km 5.8', '210\u00a0m off'], ['Hotel · Eich', 'km 60.0', '40\u00a0m off'], ['Hotel · Eich', 'km 61.0', 'on route']]);
+    });
+    it('shows short offsets in the rider’s units', async ({ onTestFinished }) => {
+        settings.units = 'mi';
+        onTestFinished(() => { settings.units = 'km'; });
+        expect(await show([place('a', 'hotel', { along: 1.61, distance: .25 })]))
+            .toEqual([['Hotel · Eich', 'mi 1.0', '0.2\u00a0mi off']]);
     });
     it('shows no day headings for results ranked out of route order', async () => {
         await show([place('a', 'campsite', { along: 70, distance: 0.1 }), place('b', 'campsite', { along: 50, distance: 0.1 }), place('c', 'campsite', { along: 80, distance: 0.1 })]);
         expect(document.querySelector('.day-head')).toBeNull();
     });
-    it('shows the kind only when the results mix kinds, and the distance without a route', async () => {
-        expect(await show([place('a', 'hotel'), place('b', 'hotel')])).toEqual([['Eich', '2.3 km'], ['Eich', '2.3 km']]);
+    it('names the kind even for a single kind, and shows distance without a route', async () => {
+        expect(await show([place('a', 'hotel'), place('b', 'hotel')])).toEqual([['Hotel · Eich', '2.3 km'], ['Hotel · Eich', '2.3 km']]);
         expect(document.querySelector('.day-head')).toBeNull();
-        expect(await show([place('a', 'hotel'), place('b', 'campsite')])).toEqual([['hotel · Eich', '2.3 km'], ['campsite · Eich', '2.3 km']]);
+        expect(await show([place('a', 'hotel'), place('b', 'campsite')])).toEqual([['Hotel · Eich', '2.3 km'], ['Campsite · Eich', '2.3 km']]);
+    });
+    it('distinguishes namesakes and selects the source described by each row', async () => {
+        const onSelect = vi.fn();
+        const places = ['village', 'train_station', 'restaurant', 'street', 'address'].map((kind, i) => ({
+            ...place('n' + i, kind), name: 'Engelberg', lon: 8 + i / 100, country: 'ch', city: 'Engelberg', region: 'Obwalden',
+        }));
+        Object.assign(places[3], { precision: 'street', city: 'Eriz', region: 'Bern' });
+        Object.assign(places[4], { precision: 'house', name: 'Dorfstrasse 5' });
+        const rows = await show(places, { onSelect });
+        expect(rows.map(row => row[0])).toEqual(['Village · Obwalden · CH', 'Station · Obwalden · CH', 'Restaurant · Obwalden · CH',
+            'Street location only · Eriz · Bern · CH', 'Address · Engelberg · Obwalden · CH']);
+        const icons = [...document.querySelectorAll('.place-row .place-icon')];
+        expect(icons.map(icon => icon.querySelector('path')?.getAttribute('d'))).toEqual([
+            ICON_PATHS.settlement, placeIcon('station'), placeIcon('food'), ICON_PATHS.street, ICON_PATHS.address,
+        ]);
+        expect(icons.map(icon => icon.classList.contains('geographic'))).toEqual([true, false, false, true, true]);
+        expect(icons[3].classList.contains('street')).toBe(true);
+        expect([...document.querySelectorAll('.place-row small b')].map(b => b.textContent))
+            .toEqual(['Village', 'Station', 'Restaurant', 'Street location only', 'Address']);
+        document.querySelectorAll<HTMLButtonElement>('.place-row').forEach(button => button.click());
+        expect(onSelect.mock.calls.map(([p]) => [p.id, p.placeKind, p.coordinate, p.label]))
+            .toEqual(places.map(p => [p.source, p.kind, [p.lon, p.lat], p.name]));
+        expect(onSelect.mock.calls[3][0].description).toBe('Street location only');
+    });
+    it('keeps locality secondary when the name already says the kind', async () => {
+        expect(await show([{ ...place('n1', 'restaurant'), name: 'Restaurant' }])).toEqual([['Eich', '2.3 km']]);
+        expect(document.querySelector('.place-row small b')).toBeNull();
     });
     it('gives each place the action of "Find", amber on the first where it applies, and says what an action changed with "Undo"', async () => {
         const onAct = vi.fn(), onUndo = vi.fn(), none = () => ({});
         const actions = () => [...document.querySelectorAll<HTMLButtonElement>('.result .act')]
             .map(button => [button.getAttribute('aria-label'), button.classList.contains('obc-amber'), button.disabled]);
         await show([place('a', 'hotel'), place('b', 'hotel')], { action: { button: 'Add as a stop', chosen: false, check: none } });
-        expect(actions()).toEqual([['Add as a stop: a', false, false], ['Add as a stop: b', false, false]]);
+        expect(actions()).toEqual([['Add as a stop: a, Hotel · Eich', false, false], ['Add as a stop: b, Hotel · Eich', false, false]]);
         // A place where the action cannot apply has it off, with the reason once, over the first such place; a place that
         // is a stop already has none.
         const check = ({ source }: SearchPlace) => source === 'a' ? { reason: 'The last day ends at the finish.' } : source === 'c' ? { point: 'Stop on Day 3' } : {};
         await show([place('c', 'hotel'), place('b', 'hotel'), place('a', 'hotel')], { action: { button: 'End the day here', chosen: true, check }, done: 'Day 1 now ends at b', onAct, onUndo });
-        expect(actions()).toEqual([['End the day here: b', true, false], ['End the day here: a', false, true]]);
+        expect(actions()).toEqual([['End the day here: b, Hotel · Eich', true, false], ['End the day here: a, Hotel · Eich', false, true]]);
         const reason = document.querySelector('.reason')!;
         expect([reason.textContent, reason.nextElementSibling!.querySelector('strong')?.textContent, document.querySelector('.result .point')?.textContent]).toEqual(['The last day ends at the finish.', 'a', 'Stop on Day 3']);
         document.querySelector<HTMLButtonElement>('.result .act')!.click();
@@ -60,7 +96,7 @@ describe('search results', () => {
         // While the list loads, no action applies to a place that may have moved.
         await show([place('b', 'hotel')], { action: { button: 'Route here', chosen: true, check: none }, state: { loading: true, error: '',
             answer: { type: 'places', request: { type: 'places', what: ['hotel'] }, results: [place('b', 'hotel')] } } });
-        expect(actions()).toEqual([['Route here: b', true, true]]);
+        expect(actions()).toEqual([['Route here: b, Hotel · Eich', true, true]]);
     });
     it('shows a change of the plan that the slots cannot hold as one action row with "Apply"', async () => {
         const onApply = vi.fn();

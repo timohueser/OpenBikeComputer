@@ -49,7 +49,7 @@
         setDrawnLeg, setLegMode, setSplit, setEndpoint, removeRoutePoint, endpointLabel, isWaypointLabel, waypointLabel,
         type Day, type LegMode, type Place, type PlaceRef, type RoutePoint, type Trip,
     } from '../../lib/planner/editor';
-    import { coordinateAt, nearestProgress, routeSlice, type Coordinate } from '../../lib/planner/geo';
+    import { coordinateAt, kmPerDegree, nearestProgress, routeSlice, type Coordinate } from '../../lib/planner/geo';
     import type { PlaceCategory } from '../../lib/planner/poi-kinds';
     import { placeChoice } from '../../lib/planner/place-choice.svelte';
     import { config } from '../../lib/planner/map-data';
@@ -122,7 +122,9 @@
     const routingMessage = $derived(session.dragging ? session.previewStatus : currentRoute
         ? [currentRoute.unroutedKm && `${distance(currentRoute.unroutedKm)} manual / access unverified`, currentRoute.unknownElevationKm && 'elevation incomplete'].filter(Boolean).join(' · ')
         : '');
-    let searching = $state(false);
+    // A rider move gives up automatic return for the whole search, even after another result moves the map.
+    let searchView = $state<'restore' | 'keep' | null>(null);
+    const searching = $derived(searchView !== null);
     let night = $state(1);
     let expandedDay = $state<number | null>(null);
     // The night that the rider chooses: its seam is open in the day list.
@@ -354,18 +356,27 @@
     // The slots of the search. The stretch of "Where" is the part of the route that the profile selects and the map
     // shows, as route progress; a stretch of the whole route is none.
     let searchSlots = $state.raw<Slots>({});
+    const endpoint = $derived(searching && !searchState.loading && !searchState.error ? searchState.answer?.endpoint : undefined);
+    const searchRing = $derived.by<Coordinate[]>(() => {
+        if (!endpoint) return [];
+        const { coordinate: [lon, lat], radius } = endpoint;
+        const dy = radius / kmPerDegree, dx = dy / Math.cos(lat * Math.PI / 180);
+        return Array.from({ length: 64 }, (_, i) => [lon + dx * Math.cos(i * Math.PI / 32), lat + dy * Math.sin(i * Math.PI / 32)]);
+    });
     const part = $derived.by<[number, number] | null>(() => {
-        const stretch = stretchOf(searchSlots.where, queryPlan);
+        const stretch = stretchOf(searchSlots.where, queryPlan, !!searchSlots.find && 'fact' in searchSlots.find)
+            ?? (!searchState.loading && searchSlots.where?.part && searchState.answer?.range);
         return stretch && total && (stretch[0] > 0 || stretch[1] < total) ? [stretch[0] / total, stretch[1] / total] : null;
     });
     // The map fits the part when the rider changes the area, not when the route changes under it.
     let fitted: Where | undefined;
     $effect(() => {
-        const where = searchSlots.where;
+        const where = searchSlots.where, ring = searchRing, selected = part;
         untrack(() => {
-            if (sameValue(where, fitted)) return;
+            if (!where) fitted = undefined;
+            if (sameValue(where, fitted) || (!ring.length && !selected)) return;
             fitted = where;
-            if (part) map?.fitCoordinates(routeSlice(coordinates, part[0], part[1]), true);
+            map?.fitCoordinates(ring.length ? ring : routeSlice(coordinates, selected![0], selected![1]), true);
         });
     });
     // The rider moves, so a position older than five minutes is left out and the search asks for a new one.
@@ -819,17 +830,21 @@
 
     function exitSearch() {
         if (!searching) return;
-        searching = false;
+        searchView = null;
         searchDone = null;
         searchBox?.reset();
     }
 
     function clearSearch() {
         if (!searching) return;
-        searching = false;
+        const restore = searchView === 'restore';
+        searchView = null;
         searchDone = null;
-        if (multi && expandedDay !== null) showDay(expandedDay);
-        else { clearSelection(); map?.fitRoute(); }
+        if (restore && multi && expandedDay !== null) showDay(expandedDay);
+        else {
+            clearSelection();
+            if (restore) map?.fitRoute();
+        }
     }
 
     /** Opens a day and fits its route on the map. */
@@ -1217,7 +1232,7 @@
             const text = await applyChanges(async () => {
                 // A route goes from the rider, else from the start: with no start, the page asks for the position first.
                 if (slots.act === 'route' && !searchContext.here && !queryPlan.points.some(point => point.kind === 'start')) await locate();
-                return placeChange(slots.act ?? 'add_point', $state.snapshot(place), queryPlan, $state.snapshot(searchContext.here));
+                return placeChange(slots.act ?? 'add_point', $state.snapshot(place), queryPlan, $state.snapshot(searchContext.here), slots.endDay);
             });
             if (text) searchDone = { text, slots, view };
         });
@@ -1311,7 +1326,7 @@
                 onGpx={roads => roads === null ? session.gpxLines = null : importGpx(roads)} onDownload={plan => session.download(plan)} />
         {/if}
         <aside class="planner-pane" aria-label="Trip planning" inert={!session.ready || session.busy}>
-            <div class="query-slot" style:display={seamNight !== null ? 'none' : 'contents'}><Query bind:this={searchBox} bind:searchState={searchState} bind:slots={searchSlots} context={searchContext} selection={calloutCoordinate ? { anchor: calloutCoordinate } : undefined} {searching} revision={searchRevision} viewRevision={searchViewRevision} onSearch={() => { searching = true; queryApplyError = ''; }} onClear={clearSearch} onLocation={locate} /></div>
+            <div class="query-slot" style:display={seamNight !== null ? 'none' : 'contents'}><Query bind:this={searchBox} bind:searchState={searchState} bind:slots={searchSlots} context={searchContext} selection={calloutCoordinate ? { anchor: calloutCoordinate } : undefined} {searching} revision={searchRevision} viewRevision={searchViewRevision} onSearch={() => { searchView ??= 'restore'; queryApplyError = ''; }} onClear={clearSearch} onLocation={locate} onPlace={place => { exitSearch(); selectPlace(place); }} /></div>
             {#if !searching && seamNight === null}
                 <div class="settings obc-frame">
                     {#key planId}<RoutePreferences {trip} onChange={edit} />{/key}
@@ -1324,8 +1339,8 @@
             {#if searching}
                 <div class="pane-scroll">
                     <QueryResults attribution={config.attribution} state={searchState} days={queryPlan.days} {theme} {selectedId} {hoveredId} onHover={(id) => hoveredId = id} onSelect={selectPlace} applying={applyingQuery} applyError={queryApplyError} onApply={applySearch}
-                        action={searchSlots.act || hasEndpoints ? { button: ACTS[searchSlots.act ?? 'add_point'].button, chosen: !!searchSlots.act,
-                            check: place => placeCheck(searchSlots.act ?? 'add_point', place, queryPlan, trip) } : undefined}
+                        action={searchSlots.act || hasEndpoints ? { button: searchSlots.endDay ? `End Day ${searchSlots.endDay} here` : ACTS[searchSlots.act ?? 'add_point'].button, chosen: !!searchSlots.act,
+                            check: place => placeCheck(searchSlots.act ?? 'add_point', place, queryPlan, trip, searchSlots.endDay) } : undefined}
                         done={searchDone && sameValue(searchDone.slots, searchSlots) ? searchDone.text : ''} onAct={actOn} onUndo={undoAction} onMore={() => searchBox?.more()} onRetry={() => searchBox?.retry()} onStretch={stretch => searchBox?.setStretch(stretch)} />
                 </div>
             {:else if !hasEndpoints}
@@ -1379,7 +1394,7 @@
             <div class="map-area" bind:clientHeight={mapHeight} style:--map-height={`${mapHeight}px`} ondragover={dragOver} ondrop={drop}
                 ondragleave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) dropping = false; }}>
                 <PlannerMap {active}
-                    bind:this={map} {part} {segments} gaps={gaps.map(gap => gap.coordinates)} {coordinates} points={mapPoints} action={selectedId === 'add' ? probe?.kind : undefined} {selectedId} {hoveredId} onPointHover={(id) => hoveredId = id} callout={calloutCoordinate} {drawing}
+                    bind:this={map} {part} {searchRing} {segments} gaps={gaps.map(gap => gap.coordinates)} {coordinates} points={mapPoints} action={selectedId === 'add' ? probe?.kind : undefined} {selectedId} {hoveredId} onPointHover={(id) => hoveredId = id} callout={calloutCoordinate} {drawing}
                     {theme} {contours} {slopeAngle} {wayLayer} {mapOverlays} dataLayer={{ layers: dataLayers, shown: dataLayer, date: shownDate, notes: layerNotes }} bottomInset={legends.length ? legendsHeight + legendBottom : legendBottom - 8} bottomKept={dateHeight ? dateHeight + legendBottom : 0} onZoom={zoom => mapZoom = zoom} accessMode={trip.bike === 'hiking' ? 'walking' : 'cycling'} {showRoute} {hoverProgress} highlightedLines={highlighted} surfaceHighlight={!!litSurface} pickMode={picking} routingPackage={currentRoute?.package}
                     onPick={mapMode?.kind === 'look' ? openTrailView : null}
                     highlightedPlaceIds={searching ? results.map(result => result.place.id) : []}
@@ -1387,7 +1402,7 @@
                     routing={calculating} draw={drawNext}
                     onBounds={(bounds, preserveSearch) => { viewBounds = bounds; if (!preserveSearch) searchViewRevision++; }} onEmptyClick={emptyClick} onPointSelect={selectPoint} onPointMove={movePoint} onPointPreview={(id, coordinate) => coordinate ? session.previewMove(id, coordinate) : session.cancelPreview()} onDayEndDrag={moveDayEnd}
                     onLegClick={legClick} onInsert={(legEndId, coordinate) => insert(legEndId, coordinate, true)} onDrawn={drawn} onPlaceClick={choosePlace}
-                    onRiderMove={() => nightToShow = null} onMoveStart={() => fitWeek = false} onRouteHover={progress => mapHover = progress}
+                    onRiderMove={() => { nightToShow = null; if (searching) searchView = 'keep'; }} onMoveStart={() => fitWeek = false} onRouteHover={progress => mapHover = progress}
                     {week} activeNight={seamNight ?? focusedDay?.number ?? null} lit={week ? litDay : null} onDayClick={showDay}
                     {towns} {litStop} onStopHover={id => litStop = id} onStopOpen={id => nights.open(id)}
                 >

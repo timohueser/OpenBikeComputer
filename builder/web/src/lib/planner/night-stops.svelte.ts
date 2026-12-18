@@ -57,7 +57,6 @@ export class StopFinder {
         const abort = new AbortController();
         this.aborts.set(key, abort);
         const where = along(from, to), { from: start, to: end } = where.along;
-        // Search widens a stretch with no match; a place outside the stretch is no stop of this night.
         const inside = (places: SearchPlace[] = []) => places.filter(p => p.position && p.position.along >= start.value - 1e-6 && p.position.along <= end.value + 1e-6);
         const settle = (answer: NightStops) => {
             if (abort.signal.aborted) return;

@@ -133,7 +133,8 @@ export async function applyQueryChanges(
 }
 
 /** The day of the plan in which a place of the list lies: by its km along the route, else by the nearest point of the route. */
-function dayOf(place: SearchPlace, plan: SearchContext['plan']) {
+function dayOf(place: SearchPlace, plan: SearchContext['plan'], requested?: number) {
+  if (requested !== undefined) return plan.days.find(day => day.number === requested);
   const along = place.position?.along ?? nearestProgress(plan.coordinates, [place.lon, place.lat]) * (plan.km.at(-1) ?? 0);
   return plan.days.find((d) => along <= d.to) ?? plan.days.at(-1);
 }
@@ -142,9 +143,9 @@ function dayOf(place: SearchPlace, plan: SearchContext['plan']) {
  * Why action `act` cannot apply to a place of the list (`reason`), or, for a stop, the point that the plan has at the
  * place already (`point`), in words. A route always applies: it goes from the rider or the start.
  */
-export function placeCheck(act: Act, place: SearchPlace, plan: SearchContext['plan'], trip: Trip): { reason?: string; point?: string } {
+export function placeCheck(act: Act, place: SearchPlace, plan: SearchContext['plan'], trip: Trip, endDay?: number): { reason?: string; point?: string } {
   if (act === 'route') return {};
-  const day = dayOf(place, plan);
+  const day = dayOf(place, plan, endDay);
   if (!day || !hasEndpoints(trip)) return { reason: 'Choose a start and finish first.' };
   const point = act === 'add_point' ? trip.points.find((p) => p.placeId === place.source) : undefined;
   const stop = plan.days.length > 1 ? `Stop on Day ${day.number}` : 'Stop on the route';
@@ -157,14 +158,14 @@ export function placeCheck(act: Act, place: SearchPlace, plan: SearchContext['pl
 
 /**
  * The change of action `act` on a place of the search list, and the line that says what it changed. A route goes from
- * the rider, else from the start of the plan, as the server routes. A stop and a day end go to the day in which the
- * place lies.
+ * the rider, else from the start of the plan. An explicit day takes precedence over the nearest pass.
  */
 export function placeChange(
   act: Act,
   place: SearchPlace,
   plan: SearchContext['plan'],
   here?: Coordinate,
+  endDay?: number,
 ): { changes: QueryChange[]; description: string } {
   const point: ResolvedPoint = { coordinate: [place.lon, place.lat], label: place.name, source: place.source, kind: place.kind };
   if (act === 'route') {
@@ -173,7 +174,7 @@ export function placeChange(
     if (!from) throw new Error('Set a start, or allow location access, to route to a place.');
     return { changes: [{ op: 'route', points: [from, point] }], description: `The route now ends at ${place.name}` };
   }
-  const day = dayOf(place, plan);
+  const day = dayOf(place, plan, endDay);
   if (!day) throw new Error('Choose a start and finish before editing the route.');
   if (act === 'end_day') return { changes: [{ op: 'end_day', day: day.number, point }], description: `Day ${day.number} now ends at ${place.name}` };
   return {

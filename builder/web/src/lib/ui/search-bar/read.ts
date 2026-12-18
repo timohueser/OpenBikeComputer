@@ -10,6 +10,8 @@ export type Meaning<V extends Value> = V | string;
 
 /** The words of a page. Words are lower case with no accents. */
 export interface Table<V extends Value> {
+    /** The table supplies every inflection. Normalize tokens after locating them, so offsets stay in the original text. */
+    wordKey?: (folded: string) => string;
     /** `value` is what the words mean alone, and `not` what they mean after a word of `not`, such as "no". A phrase
      * with no `value` gets no mark alone. */
     phrases: { words: string; value?: Meaning<V>; not?: Meaning<V> }[];
@@ -42,8 +44,8 @@ export const fold = (text: string) => text.replace(/./gsu, char => {
 /** A number with what follows it, a word, or a stop. A comma before three digits groups thousands: "1,500" is one
  * number, and "1,5" a decimal. A dash between letters splits words: "snow-free" is "snow free". */
 const TOKEN = /(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+(?:[.,]\d+)?)[^\s,;.!?]*|[^\s,;.!?\-–]+|[,;.!?]/g;
-function tokens(folded: string): Token[] {
-    return [...folded.matchAll(TOKEN)].map(match => ({ word: match[0], from: match.index, to: match.index + match[0].length, stop: /^[,;.!?]$/.test(match[0]) }));
+function tokens(folded: string, key?: Table<Value>['wordKey']): Token[] {
+    return [...folded.matchAll(TOKEN)].map(match => ({ word: key ? key(match[0]) : match[0], from: match.index, to: match.index + match[0].length, stop: /^[,;.!?]$/.test(match[0]) }));
 }
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -72,7 +74,7 @@ function known<V extends Value>(table: Table<V>, list: Token[], i: number): bool
     while (list[i] && !list[i].stop && glue.has(list[i].word)) i++;
     const token = list[i];
     return !token || token.stop || not.has(token.word) || leads.some(lead => lead.split(' ')[0] === token.word)
-        || phrases.some(phrase => same(token.word, phrase.words[0], phrase.words.length === 1));
+        || phrases.some(phrase => same(token.word, phrase.words[0], !table.wordKey && phrase.words.length === 1));
 }
 
 /** The longest phrase or quantity that starts at token `i`: where it ends, the next token, and what it means. Of two
@@ -82,7 +84,7 @@ function longest<V extends Value>(table: Table<V>, folded: string, list: Token[]
     let best: { to: number; next: number; value?: Meaning<V>; not?: Meaning<V>; exact?: boolean } | undefined;
     for (const phrase of compiled(table).phrases) {
         const count = phrase.words.length;
-        if (i + count > list.length || !phrase.words.every((word, j) => !list[i + j].stop && same(list[i + j].word, word, j === count - 1))) continue;
+        if (i + count > list.length || !phrase.words.every((word, j) => !list[i + j].stop && same(list[i + j].word, word, !table.wordKey && j === count - 1))) continue;
         const to = list[i + count - 1].to, exact = list[i + count - 1].word === phrase.words[count - 1];
         if (!best || to > best.to || (to === best.to && exact && !best.exact)) best = { to, next: i + count, value: phrase.value, not: phrase.not, exact };
     }
@@ -108,7 +110,7 @@ function part<V extends Value>(from: number, to: number, meaning: Meaning<V> | u
  * and accents do not matter.
  */
 export function scan<V extends Value>(text: string, table: Table<V>): Part<V>[] {
-    const { glue, not, leads } = compiled(table), folded = fold(text), list = tokens(folded), parts: Part<V>[] = [];
+    const { glue, not, leads } = compiled(table), folded = fold(text), list = tokens(folded, table.wordKey), parts: Part<V>[] = [];
     for (let i = 0; i < list.length;) {
         const token = list[i];
         if (token.stop) {
@@ -150,7 +152,7 @@ export function typing<V extends Value>(text: string, table: Table<V>): number {
     const { phrases, texts, leads, not, pending } = compiled(table);
     const trimmed = text.trimEnd(), spaced = trimmed.length < text.length;
     if (!trimmed || /[,;.!?]$/.test(trimmed)) return text.length;
-    const folded = fold(trimmed), all = tokens(folded), words = all.slice(all.map(token => token.stop).lastIndexOf(true) + 1);
+    const folded = fold(trimmed), all = tokens(folded, table.wordKey), words = all.slice(all.map(token => token.stop).lastIndexOf(true) + 1);
     if (!words.length) return text.length;
     const tails = words.slice(-5).map((token, i, last) => ({ at: token.from, count: last.length - i, tail: last.slice(i).map(one => one.word).join(' ') }));
     const gap = spaced ? ' ' : '';
@@ -208,10 +210,12 @@ function score(typed: string, phrase: string): number {
 export function suggest<V extends Value>(fragment: string, table: Table<V>): V[] {
     const { phrases, glue, not } = compiled(table);
     let typed = fold(fragment).trim().replace(/\s+/g, ' ');
+    if (table.wordKey) typed = table.wordKey(typed);
     const first = typed.split(' ')[0], negated = not.has(first);
     if (negated) typed = typed.slice(first.length).trim();
     if (!typed && !negated) return [];
     const words = typed.split(' '), exactly = (text: string) => {
+        if (table.wordKey) return text === typed;
         const own = text.split(' ');
         return own.length === words.length && own.every((word, i) => same(words[i], word, i === own.length - 1));
     };

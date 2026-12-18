@@ -175,6 +175,11 @@ Angriffs verfügbar zu halten.
 
 Der Server erhält:
 
+- für Ortsvorschläge im Routenplaner nach einer kurzen Eingabepause den Text des
+  möglichen Ortsnamens oder der Adresse und die nach außen auf Hundertstelgrad
+  gerundeten Grenzen des sichtbaren Kartenausschnitts. Die geplante Route, Reisedaten,
+  der Gerätestandort und frühere Suchanfragen werden dabei nicht mitgesendet.
+  Kategorien schlägt der Routenplaner direkt im Browser vor.
 - bei der Suche den eingegebenen Text, einen Kartenausschnitt, das Startdatum und die
   geplante Route mit Wegpunkten, Tagesetappen und Bezeichnungen. Der Kartenausschnitt ist
   die sichtbare Karte, auf der Seite „Home“ das Gebiet der neuesten Route. Die Suchfelder
