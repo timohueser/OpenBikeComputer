@@ -1,11 +1,8 @@
 import vocabulary from '../query/lexicon/kinds.json' with {type:'json'};
 import qualifiers from './qualifiers.json' with {type:'json'};
+import cuisines from './cuisines.json' with {type:'json'};
 import {editDistance,norm} from './text.mjs';
 
-const cuisines = {
-  pizza: ['pizza', 'pizzas', 'pizzen', 'pizzeria', 'pizzerias', 'pizzerien', 'pizzerie'],
-  kebab: ['kebab', 'kebap', 'doner', 'doner kebab', 'doner kebap', 'doener'],
-};
 const categories=new Map();
 for(const per of [cuisines,...Object.values(vocabulary.terms)])
   for(const [kind,terms] of Object.entries(per))

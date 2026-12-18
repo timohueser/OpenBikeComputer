@@ -154,10 +154,11 @@
     });
     const shown = $derived(listing && (list.rows.length > 0 || list.lines.length > 0));
 
-    // A new text marks the first suggestion, which Enter takes for the words in progress.
+    // A whole-sentence reader gets the original text until the rider chooses a row.
+    const first = $derived(fragment ? list.rows.findIndex(row => row.value) : -1);
     $effect.pre(() => {
         void [text, listing];
-        untrack(() => active = fragment ? list.rows.findIndex(row => row.value) : -1);
+        untrack(() => active = read ? -1 : first);
     });
     $effect(() => {
         if (active >= 0) listbox?.querySelector(`#search-option-${active}`)?.scrollIntoView({ block: 'nearest' });
@@ -197,11 +198,9 @@
     }
     /** Enter: each marked phrase goes to its slot, and the unknown words stay. `last` takes the place of the words in
      * progress, so all values go in one call, in the order of the text. Without `whole`, the words in progress are not
-     * read: they stay too. With `read`, the page reads the whole text; the words of `last` complete the words in progress
-     * only when they begin with them, as "Drinking water" does "drinking wat": "Day 1" for the "1" of "day 1" would repeat
-     * a word. */
+     * read: they stay too. */
     function commit(last?: [V, DOMRect | undefined], whole = true) {
-        if (read) return void ask(last && fold(last[0].label).startsWith(fold(fragment)) ? text.trimEnd() + last[0].label.slice(fragment.length) : text);
+        if (read) return void ask(text);
         if (last) text = text.slice(0, start);
         sealed = whole;
         flushSync();
@@ -234,9 +233,9 @@
     }
     function enter() {
         const row = list.rows[active];
-        if (row?.value && fragment) return commit([row.value, optionRect(active)]);
+        if (row?.value && fragment && !read) return commit([row.value, optionRect(active)]);
         row?.pick(optionRect(active));
-        if (!row || row.value) commit();
+        if (!row || (row.value && !read)) commit();
     }
     function choose(place: P) {
         text = text.slice(0, name.from);
@@ -272,8 +271,10 @@
     $effect(() => stop);
 
     function keydown(event: KeyboardEvent) {
+        if (read && event.isComposing) return;
         stop();
         const count = list.rows.length;
+        const tab = read && active < 0 ? first : active;
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
             if (!listing) listing = true;
@@ -281,9 +282,9 @@
         } else if (event.key === 'Enter') {
             event.preventDefault();
             enter();
-        } else if (event.key === 'Tab' && !event.shiftKey && list.rows[active]) {
+        } else if (event.key === 'Tab' && !event.shiftKey && list.rows[tab]) {
             event.preventDefault();
-            list.rows[active].pick(optionRect(active));
+            list.rows[tab].pick(optionRect(tab));
         } else if (event.key === 'Escape' && listing) {
             event.preventDefault();
             listing = false;

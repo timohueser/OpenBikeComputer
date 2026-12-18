@@ -1,6 +1,4 @@
-/** The English words of the planner search that the text field marks and suggests while the rider types: the actions on a
- * place, kinds of places, facts of the route, days and their parts, search areas and opening times. The lexicon builder of the query model
- * writes them to `marks.json`. Each gives the value of one slot; the query model reads a sentence at Enter. */
+/** Local highlights and optional completions. The submitted text and mapped evidence decide intent. */
 import marks from '../../../../../../planner/search/query/marks.json' with { type: 'json' };
 import { capital } from '../../format';
 import { fold, scan, type Table, type Value } from '../../ui/search-bar/read';
@@ -38,6 +36,8 @@ export const OPEN_NOW = when({ now: true });
 /** "The next supermarket": the nearest one ahead on the route. */
 const NEAREST_MARK = area('scope', whereWords(NEAREST)[0], 'locate', () => NEAREST);
 
+const wordKey = (word: string) => word.replace(/[’‘`]/g, "'").replace(/ß/g, 'ss').replace(/œ/g, 'oe').replace(/æ/g, 'ae').replace(/([a-z])[\u0300-\u036f]+/g, '$1');
+
 function table(): Table<Mark> {
     const phrases: Table<Mark>['phrases'] = [];
     const add = (terms: string[], value: Mark) => phrases.push(...terms.map(words => ({ words, value })));
@@ -49,14 +49,16 @@ function table(): Table<Mark> {
         const [day, part] = key.split(' ');
         add(terms, dayMark(day as QueryDay, part));
     }
-    for (const [n, terms] of Object.entries(marks.ordinal)) add(terms.flatMap(term => marks.day_noun.map(noun => `${term} ${noun}`)), dayMark(Number(n)));
-    for (const [n, terms] of Object.entries(marks.number)) add(terms.flatMap(term => marks.day_noun.map(noun => `${noun} ${term}`)), dayMark(Number(n)));
+    for (const { ordinal, number, nouns } of marks.days) {
+        for (const [n, terms] of Object.entries(ordinal)) add(terms.flatMap(term => nouns.map(noun => `${term} ${noun}`)), dayMark(Number(n)));
+        for (const [n, terms] of Object.entries(number)) add(terms.flatMap(term => nouns.map(noun => `${noun} ${term}`)), dayMark(Number(n)));
+    }
     for (const [scope, terms] of Object.entries(marks.scope)) add(terms, scopeMark(scope));
     add(marks.now.now, OPEN_NOW);
-    for (const [weekday, terms] of Object.entries(marks.weekday)) add(terms.flatMap(term => [term, `open ${term}`, `open on ${term}`]), when({ weekday }));
-    const nouns = marks.day_noun.join('|');
+    for (const [weekday, terms] of Object.entries(marks.weekday)) add(terms, when({ weekday }));
+    const nouns = marks.days.flatMap(day => day.nouns).join('|');
     return {
-        phrases, starts: [], units: [], not: [], glue: marks.glue,
+        phrases, starts: [], units: marks.units, not: [], glue: marks.glue, wordKey,
         patterns: [
             { match: new RegExp(`^(?:${nouns})\\s+(\\d{1,2})(?![\\p{L}\\d])`, 'u'), values: ([, n]) => [dayMark(Number(n))] },
             // Only before a kind of place: "next to", "next Sunday" and "the next 20 km" are other things.
@@ -67,13 +69,35 @@ function table(): Table<Mark> {
 /** The words of the planner search for the reader of the text field. */
 export const PLANNER_WORDS = table();
 
+/** Possible place lookups, as half-open UTF-16 ranges. A category or connector may itself belong to a name,
+ * so always offer the complete text. Only a leading category and an explicit locality link give a second range. */
+export function placeSpans(text: string) {
+    const from = text.length - text.trimStart().length, to = text.trimEnd().length;
+    if (from >= to) return [];
+    const spans = [{ from, to }];
+    const parts = scan(text, PLANNER_WORDS);
+    const head = parts.find(part => /[\p{L}\p{N}]/u.test(text.slice(part.from, part.to)));
+    if (head?.kind !== 'value' || head.value.kind !== 'place') return spans;
+    const link = locality.exec(fold(text.slice(head.to)));
+    if (!link || areasAndTimes(text.slice(head.to))) return spans;
+    const start = head.to + link[0].length;
+    const last = parts.at(-1)!;
+    const end = last.kind === 'value' && last.value.kind === 'open' && last.from > start && /\s/.test(text.slice(last.from, last.to))
+        ? text.slice(0, last.from).trimEnd().length : to;
+    if (start < end) spans.push({ from: start, to: end });
+    return spans;
+}
+const locality = new RegExp(`^\\s+(?:${marks.locality.map(term => term.replaceAll(' ', '\\s+')).join('|')})\\s+`, 'u');
+
 /** A text says "the next" or "the nearest" of a place: the query model reads these words as no search area. */
 export const saysNearest = (text: string) => scan(text, PLANNER_WORDS).some(part => part.kind === 'value' && part.value === NEAREST_MARK);
 
 const STOP = new Set(marks.stop);
+// Looking ahead for a category must not recursively look ahead for another “next”.
+const withoutPatterns = { ...PLANNER_WORDS, patterns: [] };
 /** A folded text starts with a kind of place, after words that carry no meaning. */
 function placeFollows(text: string): boolean {
-    const next = scan(text, PLANNER_WORDS).find(part => part.kind !== 'glue' || !STOP.has(text.slice(part.from, part.to)));
+    const next = scan(text, withoutPatterns).find(part => part.kind !== 'glue' || !STOP.has(text.slice(part.from, part.to)));
     return next?.kind === 'value' && next.value.kind === 'place';
 }
 /** Two values that one search area or opening time cannot hold together: two of one kind, or a scope and a day. A part

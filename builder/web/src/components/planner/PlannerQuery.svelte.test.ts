@@ -235,3 +235,39 @@ describe('the planner search',()=>{
         expect(sent(fetch).at(-1)).toMatchObject({view:panned.view,limit:60});
     });
 });
+
+it('offers a local completion without committing it, submitting composition or rewriting a possible name', async () => {
+    const fetch = server();
+    vi.stubGlobal('fetch', fetch);
+    const { target, input, enter, words } = await setup();
+    input.focus();
+    const type = async (text: string) => {
+        input.value = text;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await tick();
+    };
+    const key = async (key: string, isComposing = false) => {
+        input.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing, bubbles: true }));
+        await vi.advanceTimersByTimeAsync(0);
+        await tick();
+    };
+    await type('restaurrant');
+    expect(target.querySelector('[role="option"]')?.textContent).toContain('Restaurant');
+    await key('Enter', true);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(words('find')).toBe('Choose');
+    expect(fetch).not.toHaveBeenCalled();
+    await enter('  Brunnen  Caf');
+    expect(sent(fetch)).toHaveLength(1);
+    expect(sent(fetch)[0].q).toBe('  Brunnen  Caf');
+    expect(sent(fetch)[0].request).toBeUndefined();
+
+    await type('restaurrant');
+    await key('ArrowDown');
+    await key('Enter');
+    expect(sent(fetch).at(-1).request).toEqual({ type: 'places', what: ['restaurant'] });
+    await type('  Zürich  Trinkbrunn');
+    await key('Tab');
+    expect(input.value).toBe('  Zürich  ');
+    expect(sent(fetch).at(-1).request).toEqual({ type: 'places', what: ['drinking_water'] });
+});
