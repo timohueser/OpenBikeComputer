@@ -38,6 +38,14 @@ def prompts(directory):
             raise ValueError(f'{lang}: missing {len(pending)} tasks')
 
 
+def overlaps(rows, prior, exposed):
+    patterns = set(map(pattern, prior))
+    entities = {n for r in prior for n in names(r['request'])}
+    for r in rows:
+        yield r, dict(text=norm(r['text']) in exposed, pattern=pattern(r) in patterns,
+                      entity=bool(entities.intersection(names(r['request']))))
+
+
 def audit(rows, files):
     prior = list(cases()) + load_testset(None)
     for part in archive().values():
@@ -45,11 +53,7 @@ def audit(rows, files):
     for path in files:
         prior.extend(read(path))
     exposed = {norm(t) for _, data in sources({'prior': prior}) for _, t in data}
-    patterns = set(map(pattern, prior))
-    entities = {n for r in prior for n in names(r['request'])}
-    for r in rows:
-        matches = dict(text=norm(r['text']) in exposed, pattern=pattern(r) in patterns,
-                       entity=bool(entities.intersection(names(r['request']))))
+    for r, matches in overlaps(rows, prior, exposed):
         if any(matches.values()):
             print(json.dumps(dict(id=r['id'], **matches)))
 
@@ -88,6 +92,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--audit', type=Path, help='Directory with task cards and independent queries')
+    mode.add_argument('--exclude', nargs=2, type=Path, metavar=('SAMPLE', 'TRAIN'),
+                      help='Print training rows with no overlap with a retired sample')
     mode.add_argument('--compare', nargs=2, type=Path, metavar=('PIN', 'CANDIDATE'))
     parser.add_argument('--prior', type=Path, nargs='+', help='Training and development JSONL files')
     args = parser.parse_args()
@@ -95,6 +101,14 @@ if __name__ == '__main__':
         if not args.prior:
             parser.error('Supply all training and development inputs with --prior')
         audit(list(prompts(args.audit)), args.prior)
+    elif args.exclude:
+        sample, train = args.exclude
+        held = list(prompts(sample))
+        exposed = {norm(r['text']) for r in held}
+        with train.open() as stream:
+            for row, matches in overlaps(map(json.loads, stream), held, exposed):
+                if not any(matches.values()):
+                    print(json.dumps(row, ensure_ascii=False))
     else:
         for report in paired(*map(read, args.compare)):
             print(json.dumps(report))

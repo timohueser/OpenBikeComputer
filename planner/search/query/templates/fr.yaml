@@ -274,6 +274,7 @@ stretches:
 
 banks:
   WHAT:
+    plural: ["{kind:pl}"]
     single: ["{art:indef} {kind:sg}"]
     default: ["{kind:any}"]
     sg: ["{kind:sg}"]
@@ -391,8 +392,13 @@ banks:
 
   SCOPE:
     rider:
+      - ["(de <ma position>|de <moi>|<d’ici>|de <là où je suis>)", here]
       - ["(de <moi>|<d’ici>)", here]
     edge:
+      - ["(près du|à côté du) <(point de départ|début|départ)>", {scope: route, part: start}]
+      - ["(à|près de) <(l’arrivée|la fin du parcours)>", {scope: route, part: end}]
+      - ["sur la <première (portion|partie) du parcours>", {scope: route, part: start, section: true}]
+      - ["sur le <dernier (tronçon|passage) du trajet>", {scope: route, part: end, section: true}]
       - ["près du <début du parcours>", {scope: route, part: start}]
       - ["à <l’arrivée du parcours>", {scope: route, part: end}]
       - ["sur le <premier passage>", {scope: route, part: start, section: true}]
@@ -427,6 +433,9 @@ banks:
       - ["du <tracé>", route]
 
   ALONG:
+    interval:
+      - ["sur les <{ks} prochains (km|kilomètres)>", {ref: here, to: {value: $ks, unit: km}}]
+      - ["dans les <{ks} derniers (km|kilomètres)>", {ref: end, to: {value: $ks, unit: km}}]
     default:
       - ["du <km {k1} au km {k2}>", {ref: km, from: {value: $k1, unit: km}, to: {value: $k2, unit: km}}]
       - ["<entre le km {k1} et le km {k2}>", {ref: km, from: {value: $k1, unit: km}, to: {value: $k2, unit: km}}]
@@ -481,6 +490,8 @@ banks:
 
   RADIUS:
     distance:
+      - ["<(à moins de|au plus|maximum|pas plus de|dans un rayon de) {v} (km|kilomètres)>", {value: $v, unit: km}]
+      - ["<(à moins de|au plus|maximum|pas plus de|dans un rayon de) {metres} (m|mètres)>", {value: $metres/1000, unit: km}]
       - ["<(à moins de|au plus|maximum) {x} km>", {value: $x, unit: km}]
       - ["<(à moins de|au plus|maximum) {m} m>", {value: $m/1000, unit: km}]
     pre:
@@ -1147,3 +1158,16 @@ templates:
     - "quel {kind:sg} a les meilleurs avis( ?|?|)"
     - "(pourquoi|comment) ça marche( ?|?|)"
     - "(tu es là|t'es qui|c'est quoi cette appli)( ?|?|)"
+
+conversation:
+  places:
+    - "(je cherche|est-ce qu’il y a|je voudrais|on peut trouver|tu me trouves|connais-tu|il me faudrait|j’aimerais trouver) {WHAT:single} AREA( stp| si possible| merci|)?"
+    - "AREA, (y a-t-il|je cherche|on a|tu connais|tu vois|est-ce qu’on trouve) {WHAT:single} ?"
+    - "(où sont les|il reste des|on trouve des|tu peux me montrer les|est-ce qu’il y a des|y a des) {WHAT:plural} AREA ?"
+    - "{WHAT:sg} AREA( si possible|, une idée|, merci|)"
+    - "(où est-ce que je peux|je voudrais|on peut|tu sais où|où peut-on) {WHAT:verb} AREA ?"
+    - "(il nous faut|j’aimerais repérer|cherche) {WHAT:single}, (de préférence|plutôt|) AREA"
+  place:
+    - "(je cherche|tu peux localiser|montre-moi où se trouve|je voudrais situer|tu peux me montrer|j’aimerais trouver|aide-moi à retrouver) BUSINESS( sur la carte| stp| merci|)"
+    - "(c’est où exactement|tu sais où se trouve|tu connais l’emplacement de|je peux voir où est|où se situe donc) BUSINESS ?"
+    - "BUSINESS(, ça se trouve où|, c’est par où|, tu peux me le montrer| sur la carte stp) ?"

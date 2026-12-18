@@ -15,7 +15,7 @@ from audit import archive, names, norm, pattern, sources
 from decode import decode
 from development import LANGS, cases
 from evaluate import load_testset
-from gen.generate import Generator, SHARE
+from gen.generate import Generator, SHARE, parse
 from schema import canonical
 
 
@@ -68,6 +68,21 @@ def focused(generator, eligible):
     ]:
         generator.L.templates[intent] = [t for t in templates[intent] if marker in t[0]]
         yield from generate(generator, intent, count, eligible)
+
+
+def conversation(generator, eligible):
+    phrases = generator.L.data['conversation']
+    for area, count in [
+        ('{RADIUS:distance} {SCOPE:rider}', 10000), ('{SCOPE:edge}', 7000),
+        ('{ALONG:interval}', 4500), ('{DAY:dated}', 4000), ('{SCOPE:here}', 2500),
+    ]:
+        templates = [p.replace('AREA', area) for p in phrases['places']]
+        generator.L.templates['places'] = [(p, parse(p)) for p in templates]
+        yield from generate(generator, 'places', count, eligible)
+    templates = [p.replace('BUSINESS', slot) for p in phrases['place']
+                 for slot in ('{NAME:business}', '{NAME:biz_town}', '{NAME}')]
+    generator.L.templates['place'] = [(p, parse(p)) for p in templates]
+    yield from generate(generator, 'place', 6500, eligible)
 
 
 VERBS = {'en': ('add', 'insert', 'include'), 'de': ('einplanen', 'einfügen', 'hinzufügen'),
@@ -127,6 +142,7 @@ def main():
     mode.add_argument('--archive-multiple', type=int, help='Generate to a multiple of each supported release count')
     mode.add_argument('--contrast-from', type=Path, help='Replay prior training rows and add lookup/edit pairs')
     mode.add_argument('--focus-from', type=Path, nargs='+', help='Replay training sets and add spatial and business lookups')
+    mode.add_argument('--conversation-from', type=Path, nargs='+', help='Mix prior rows with conversational lookups')
     parser.add_argument('--exclude', type=Path, help='Additional evaluation rows in JSONL format')
     parser.add_argument('--seed', type=int, default=7)
     args = parser.parse_args()
@@ -145,7 +161,7 @@ def main():
 
     if args.per_language is None and os.environ.get('PYTHONHASHSEED') != '0':
         parser.error('Use PYTHONHASHSEED=0 for reproducible generation')
-    replay_dirs = [args.contrast_from] if args.contrast_from else args.focus_from
+    replay_dirs = [args.contrast_from] if args.contrast_from else args.focus_from or args.conversation_from
     if replay_dirs:
         replay_seen = seen.copy()
         prior = {}
@@ -168,11 +184,17 @@ def main():
             rng = Random(f'{args.seed}:{lang}')
             rng.shuffle(prior[lang])
             rows = select(prior[lang], tokenizer, replay_seen, patterns, entities)
-            sample = list(islice(rows, 4000))
-            if len(sample) != 4000:
-                parser.error(f'{lang} needs 4000 eligible prior rows')
-            generator = Generator(lang, args.seed, True)
-            sample.extend(focused(generator, eligible) if args.focus_from else contrasts(generator, rng, eligible))
+            count = 18000 if args.conversation_from else 4000
+            sample = list(islice(rows, count))
+            if len(sample) != count:
+                parser.error(f'{lang} needs {count} eligible prior rows')
+            generator = Generator(lang, args.seed, not args.conversation_from)
+            if args.conversation_from:
+                sample.extend(conversation(generator, eligible))
+            elif args.focus_from:
+                sample.extend(focused(generator, eligible))
+            else:
+                sample.extend(contrasts(generator, rng, eligible))
         elif args.archive_multiple:
             local = [r for r in original if r['lang'] == lang]
             replay = [r for r in retained if r['lang'] == lang]

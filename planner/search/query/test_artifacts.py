@@ -52,12 +52,34 @@ def test_training_distinguishes_route_points_and_sections(lang, monkeypatch):
     covered = set()
     for edge in generator.L.banks['SCOPE']['edge']:
         generator.L.banks['SCOPE']['edge'] = [edge]
+        # Two banks can render the same wording. Validate each in isolation.
+        generator.seen.clear()
         row = generator.one('places')
         assert row, generator.stats['examples']
         where = row['request']['where']
         assert where['scope'] == 'route'
         covered.add((where['part'], where.get('section', False)))
     assert covered == {(part, section) for part in ('start', 'end') for section in (True, False)}
+
+
+@pytest.mark.parametrize('lang', ['en', 'de', 'fr', 'it'])
+def test_conversation_covers_each_spatial_constraint_and_names(lang, monkeypatch):
+    from gen import expand
+    from gen.generate import Generator, Lang, parse
+
+    monkeypatch.setattr(Lang, '_names', lambda self: dict.fromkeys(
+        ['towns', 'passes', 'peaks', 'huts', 'lakes', 'common'], ['Baden']) | {'biz': [parse('Hotel Adler')]})
+    generate = expand.generate
+    monkeypatch.setattr(expand, 'generate', lambda gen, intent, n, eligible: generate(gen, intent, 1, eligible))
+    gen = Generator(lang, seed=53, use_filter=True)
+    radius, edge, interval, day, nearby, business = [
+        r['request'] for r in expand.conversation(gen, lambda rows: rows)]
+    assert radius['radius']['unit'] == 'km' and radius['where'] == {'scope': 'here'}
+    assert edge['where']['part'] in ('start', 'end')
+    assert interval['where']['along']['ref'] in ('here', 'end')
+    assert 'day' in day['where']
+    assert nearby['where']['scope'] == 'here'
+    assert business['type'] == 'place' and business['name']
 
 
 @pytest.mark.parametrize('lang', ['en', 'de', 'fr', 'it'])

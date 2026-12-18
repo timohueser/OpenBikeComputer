@@ -162,6 +162,21 @@ speed/.venv/bin/python train.py --base work/contrast-checkpoint --train work/foc
 (cd speed && .venv/bin/python export_onnx.py --checkpoint ../work/focused-checkpoint --out work/onnx/focused-u8 --unsigned-weights)
 ```
 
+For conversational lookups, mix prior commands with questions about rider distance,
+route sections, days and businesses. Reserve development probes with `--exclude` on
+the generator. After generation, filter out any overlap with retired samples before
+training. Keep the next evaluation separate and audit it against all selected rows.
+
+```sh
+PYTHONHASHSEED=0 speed/.venv/bin/python gen/expand.py work/conversation --base work/focused-checkpoint --conversation-from work/{mixed,expanded,contrasts,focused}/train --seed 53 --exclude work/conversation/exclude.jsonl
+mkdir -p work/conversation/selected
+for lang in en de fr it; do
+  ../.venv/bin/python blind.py --exclude work/blind work/conversation/train/$lang.jsonl > work/conversation/selected/$lang.jsonl || exit 1
+done
+speed/.venv/bin/python train.py --base work/focused-checkpoint --train work/conversation/selected/{en,de,fr,it}.jsonl --out work/conversation-checkpoint --epochs 1 --batch 48 --group-lengths --lr 9e-6 --head-lr 4.5e-5 --seed 23
+(cd speed && .venv/bin/python export_onnx.py --checkpoint ../work/conversation-checkpoint --out work/onnx/conversation-u8 --unsigned-weights)
+```
+
 For NVIDIA training, check `torch.cuda.is_available()` in the training environment and
 pass `--device cuda` to `train.py`. Use a separate environment for a driver-compatible
 PyTorch build and record the build suffix. The runtime and export checks use the CPU.

@@ -286,6 +286,7 @@ stretches:
 
 banks:
   WHAT:
+    plural: ["{kind:pl}"]
     single: ["~(einen|eine|ein) {kind:sg}"]
     default: ["{kind:any}"]
     sg: ["{kind:sg}"]
@@ -413,8 +414,13 @@ banks:
 
   SCOPE:
     rider:
+      - ["von <(hier|mir|meinem Standort|meiner Position)>", here]
       - ["von <(hier|mir)>", here]
     edge:
+      - ["(nahe|in der Nähe von|beim) <(Start|Ausgangspunkt|Startpunkt)>", {scope: route, part: start}]
+      - ["(am|beim|nahe dem) <(Ziel|Zielort|Ende der Tour)>", {scope: route, part: end}]
+      - ["im <ersten (Teil|Abschnitt|Stück) der Strecke>", {scope: route, part: start, section: true}]
+      - ["im <letzten (Teil|Abschnitt|Stück) der Route>", {scope: route, part: end, section: true}]
       - ["in der Nähe vom <Startpunkt>", {scope: route, part: start}]
       - ["am <Ziel der Tour>", {scope: route, part: end}]
       - ["im <ersten Stück>", {scope: route, part: start, section: true}]
@@ -448,6 +454,9 @@ banks:
       - ["von <meiner Route>", route]
 
   ALONG:
+    interval:
+      - ["auf den <(nächsten|kommenden) {ks} (km|Kilometern)>", {ref: here, to: {value: $ks, unit: km}}]
+      - ["auf den <letzten {ks} (km|Kilometern)>", {ref: end, to: {value: $ks, unit: km}}]
     default:
       - ["(von|) <km {k1} bis {k2}>", {ref: km, from: {value: $k1, unit: km}, to: {value: $k2, unit: km}}]
       - ["<zwischen km {k1} und {k2}>", {ref: km, from: {value: $k1, unit: km}, to: {value: $k2, unit: km}}]
@@ -502,6 +511,8 @@ banks:
 
   RADIUS:
     distance:
+      - ["<(höchstens|maximal|unter|weniger als|nicht weiter als|bis) {v} (km|Kilometer|Kilometern)>", {value: $v, unit: km}]
+      - ["<(höchstens|maximal|unter|weniger als|nicht weiter als|bis) {metres} (m|Meter|Metern)>", {value: $metres/1000, unit: km}]
       - ["<(maximal|höchstens|unter) {x} km>", {value: $x, unit: km}]
       - ["<(maximal|höchstens|unter) {m} m>", {value: $m/1000, unit: km}]
     pre:
@@ -1258,3 +1269,16 @@ templates:
     - "wie weit bin ich (heute|bisher) gefahren(?|)"
     - "wie (exportiere|teile|lade) ich (die Route|den Track|das GPX)( hoch|)(?|)"
     - "(zzz|???|...|?!|hmm hmm|test test|abc|12345|km km)"
+
+conversation:
+  places:
+    - "(gibt es|gibt’s|ich bräuchte|findest du noch|ich hätte gern|ich suche noch|findest du|zeig mir bitte|hast du) {WHAT:single} AREA( für mich| bitte|)?"
+    - "AREA (bräuchte ich|suche ich|hätte ich gern|findest du|gibt es da|brauche ich) {WHAT:single}"
+    - "(wo sind|haben wir|kommen da noch|sind da|zeig mir|kennst du|gibt es noch) AREA (irgendwelche|auch|noch|) {WHAT:plural}?"
+    - "{WHAT:sg} AREA(, ist da was|, wenn möglich| bitte|)"
+    - "(können wir|wo kann ich|ich möchte|lässt sich|wo könnte man) AREA {WHAT:verb}?"
+    - "(kennst du|zeig mir mal|finde bitte|gibt es da) {WHAT:plural} AREA?"
+  place:
+    - "(ich suche|zeig mir bitte|such nach|findest du) BUSINESS (auf der Karte|bitte|)"
+    - "(wo finde ich|wo genau ist denn|wo liegt eigentlich|wo ist denn|wo wäre|kennst du den Standort von) BUSINESS?"
+    - "BUSINESS(, wo ist das genau|, kannst du mir das zeigen| auf der Karte bitte|, kennst du das)?"

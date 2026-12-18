@@ -245,6 +245,21 @@ _ADD_CUES += ["via", "waypoint", "to see", "let's see", "über", "ueber", "mitne
               "Abstecher", "mets", "comme étape", "comme point de passage", "détour par", "metti",
               "come tappa intermedia", "come punto di passaggio", "deviazione", "passa per"]
 TABLES["add_cue"] = Table(((t, "add") for t in _ADD_CUES), typos=None, stem=False)
+_EDIT_PHRASES = {
+    "route": ["to", "nach", "zum", "zur", "vers", "jusqu’à", "fino a"],
+    "end": ["ends", "finishes", "move", "set", "sleep", "stay", "overnight", "verlege",
+            "verschiebe", "übernachten", "schlafen", "déplace", "dormir", "dormire", "sposta"],
+}
+TABLES["edit_cue"] = Table([(t, k) for t, k in pairs("intent") if k in _EDIT_PHRASES] +
+                           [(t, k) for k, ts in _EDIT_PHRASES.items() for t in ts], typos=None, stem=False)
+_REMOVE = [t for t, k in pairs("intent") if k == "remove"]
+_REMOVE += ["leave out", "without", "out of the plan", "ohne", "lass weg", "verzichten", "auslassen",
+            "sans", "oublie", "senza", "leva", "lascia perdere", "dimentica"]
+TABLES["remove_verb"] = Table(((t, "remove") for t in _REMOVE), typos=5, stem=False)
+TABLES["rider_anchor"] = Table(
+    ((prep + term, "here") for lang, prefixes in {
+        "en": ("from ", "of "), "de": ("von ", "ab "), "fr": ("de ", "d’"), "it": ("da ", "dalla ")
+    }.items() for prep in prefixes for term in WORDS["here"]["here"][lang]), typos=None, stem=False)
 
 
 @functools.cache

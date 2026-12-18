@@ -38,6 +38,18 @@ def h(v):
 
 
 CASES = [
+    ("route", "[Hotel Atlas|TO] please", {"type": "none"}),
+    ("route", "where is [water|TO] on the route", {"type": "none"}),
+    ("route", "nach [Bern|TO]", {"type": "route", "to": {"name": "Bern"}}),
+    ("end_day", "[day 4|DAY] [water|POINT]", {"type": "none"}),
+    ("end_day", "[water|POINT] at the end of [day 4|DAY]", {"type": "none"}),
+    ("remove_point", "show [Delete Café|POINT]", {"type": "none"}),
+    ("remove_point", "take [Bern|POINT] out", {"type": "remove_point", "point": {"name": "Bern"}}),
+    ("remove_point", "remvoe [Bern|POINT]", {"type": "remove_point", "point": {"name": "Bern"}}),
+    ("places", "show me [water|WHAT] within 2.5km",
+     {"type": "places", "what": ["water"], "ignored": ["2.5km"]}),
+    ("places", "show me [water|WHAT] [within 500 m|RADIUS]",
+     {"type": "places", "what": ["water"], "radius": km(.5)}),
     # English
     ("add_point", "add [water|POINT] [stops|KIND] [every three hours|EVERY] to [route|SCOPE]",
      {"type": "add_point", "point": {"kind": "water"}, "kind": "stop", "every": h(3)}),
@@ -568,6 +580,9 @@ def test_endpoint_constraints():
 
 @pytest.mark.parametrize("phrase", [
     "[water|WHAT] [within 500 m|RADIUS] of [me|SCOPE]",
+    "[water|WHAT] [within 500 m|RADIUS] of me",
+    "[water|WHAT] [within 500 m|RADIUS] [from here|ALONG]",
+    "[water|WHAT] [500 m|RADIUS] d’ici",
     "[water|WHAT] [500 m|RADIUS] von [mir|SCOPE]",
     "[à 500 m|RADIUS] de moi, [water|WHAT]",
     "[water|WHAT] [500 m|RADIUS] [da qui|ALONG]",

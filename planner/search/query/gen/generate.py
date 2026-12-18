@@ -154,6 +154,8 @@ VARS = {
     "ks": (_steps(1, 30), [4, 6, 6, 5, 6, 3, 2, 3, 2, 5] + [1] * 20),
     "min": ([15, 20, 30, 40, 45, 90], None),
     "x": ([v / 4 for v in range(1, 48) if v % 4], None),
+    "v": ([v / 20 for v in range(4, 201)], None),
+    "metres": (_steps(50, 1500, 25), None),
 }
 
 

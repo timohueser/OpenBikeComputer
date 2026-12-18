@@ -420,7 +420,7 @@ def first(table: str):
 
 def _from_rider(ts: list[str]) -> bool:
     # "ahead" and "from now" also use from_here, but neither anchors a circle.
-    return T["qualifier"].whole(ts) == ("from_here", 0) and bool(T["here"].whole(ts[1:]))
+    return bool(T["rider_anchor"].whole(ts))
 
 
 def parse_scope(sp: Span) -> dict | None:
@@ -503,8 +503,8 @@ def _place_labels(text: str, labels: list[str]) -> list[str]:
                 labels[i] = "I-RADIUS"
                 continue
             sp = Span(text[start:])
-            match = T["qualifier"].match_at(sp.t, 0)
-            if match and _from_rider(sp.t[:match[0]]):
+            match = T["rider_anchor"].match_at(sp.t, 0)
+            if match:
                 end = i + sp.wi[match[0] - 1] + 1
                 if all(tag == "O" or tag.endswith("-ALONG") for tag in labels[i:end]):
                     labels[i:end] = ["B-SCOPE"] + ["I-SCOPE"] * (end - i - 1)
@@ -701,15 +701,55 @@ def _add_cue(text: str, labels: list[str], req: dict) -> bool:
     return False
 
 
+_EDITS = {"route", "end_day", "add_point", "remove_point", "split", "join", "reverse"}
+
+
+def _edit_cue(text: str, labels: list[str], req: dict) -> bool:
+    intent = req["type"]
+    if _negated(text, labels):
+        return False
+    if intent == "add_point":
+        return _add_cue(text, labels, req)
+    if intent == "route" and req.keys() & {"from", "via", "bike", "goal", "days", "per_day"}:
+        return True
+    if intent in {"split", "join", "reverse"}:
+        return True
+    # A name, a day number or an endpoint on its own cannot authorize a change.
+    sp = Span(text)
+    sp.used = [labels[i] != "O" for i in sp.wi]
+    if intent == "remove_point":
+        # A separable verb can straddle the target ("take Bern out").
+        outside = [t for t, used in zip(sp.t, sp.used) if not used]
+        return any(T["remove_verb"].match_at(outside, i) for i in range(len(outside)))
+    target = "end" if intent == "end_day" else "route"
+    for i, j, _, action in sp.scan("edit_cue"):
+        if action != target:
+            continue
+        # A route noun or preposition inside a lookup can describe its location.
+        if i and target == "route" and j == i + 1 and sp.t[i] in {
+                "route", "weg", "percorso", "strada", "to", "nach", "zum", "zur", "vers"}:
+            continue
+        if i and target == "end" and sp.t[i] in {"end", "fin", "schluss"}:
+            if sp.t[i - 1] in {"the", "at", "la", "am", "zum"}:
+                continue
+        return True
+    return False
+
+
 def decode(text: str, intent: str, labels: list[str]) -> dict:
-    if intent in {"route", "end_day", "add_point", "remove_point", "split", "join", "reverse"} and _negated(text, labels):
-        return {"type": "none", "ignored": []}
     r = _Req(text, _place_labels(text, labels) if intent == "places" else labels)
     build = _BUILD.get(intent)
     req = build(r) if build else None
-    if req is None or (intent == "add_point" and not _add_cue(text, labels, req)):
+    if req is None or (intent in _EDITS and not _edit_cue(text, labels, req)):
         return {"type": "none", "ignored": []}
     req = r.done(req)
+    # An untagged distance must not silently become an unrestricted request.
+    ws = words.split(text)
+    for i, (word, start, _) in enumerate(ws[:-1]):
+        if labels[i] == labels[i + 1] == "O" and _DIGITS.fullmatch(word):
+            unit, _, end = ws[i + 1]
+            if T["unit"].whole([fold(unit)]) in (("km", 0), ("mi", 0), ("m", 0)):
+                req["ignored"].append(text[start:end])
     try:
         schema.validate(req)
     except schema.Invalid:

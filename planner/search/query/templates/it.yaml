@@ -272,6 +272,7 @@ stretches:
 
 banks:
   WHAT:
+    plural: ["{kind:pl}"]
     single: ["{art:indef} {kind:sg}"]
     default: ["{kind:any}"]
     sg: ["{kind:sg}"]
@@ -388,8 +389,13 @@ banks:
 
   SCOPE:
     rider:
+      - ["(da <qui>|da <me>|dalla <mia posizione>|da <dove mi trovo>)", here]
       - ["da <(qui|me)>", here]
     edge:
+      - ["(vicino alla|nei pressi della) <(partenza|partenza del giro)>", {scope: route, part: start}]
+      - ["(al|vicino al) <(traguardo|punto di arrivo)>", {scope: route, part: end}]
+      - ["nella <prima (parte|sezione) del percorso>", {scope: route, part: start, section: true}]
+      - ["<nell’ultima (parte|sezione) del percorso>", {scope: route, part: end, section: true}]
       - ["vicino alla <partenza del giro>", {scope: route, part: start}]
       - ["al <punto di arrivo>", {scope: route, part: end}]
       - ["<nel primo tratto>", {scope: route, part: start, section: true}]
@@ -423,6 +429,9 @@ banks:
       - ["dalla <traccia>", route]
 
   ALONG:
+    interval:
+      - ["nei <prossimi {ks} (km|chilometri)>", {ref: here, to: {value: $ks, unit: km}}]
+      - ["negli <ultimi {ks} (km|chilometri)>", {ref: end, to: {value: $ks, unit: km}}]
     default:
       - ["dal <km {k1} al km {k2}>", {ref: km, from: {value: $k1, unit: km}, to: {value: $k2, unit: km}}]
       - ["<tra il km {k1} e il km {k2}>", {ref: km, from: {value: $k1, unit: km}, to: {value: $k2, unit: km}}]
@@ -477,6 +486,8 @@ banks:
 
   RADIUS:
     distance:
+      - ["<(entro|nel raggio di|non oltre|al massimo|meno di) {v} (km|chilometri)>", {value: $v, unit: km}]
+      - ["<(entro|nel raggio di|non oltre|al massimo|meno di) {metres} (m|metri)>", {value: $metres/1000, unit: km}]
       - ["<(entro|non oltre|meno di) {x} km>", {value: $x, unit: km}]
       - ["<(entro|non oltre|meno di) {m} m>", {value: $m/1000, unit: km}]
     pre:
@@ -1139,3 +1150,16 @@ templates:
     - "quale {kind:sg} ha le recensioni migliori(?|)"
     - "(perché|come) funziona(?|)"
     - "(ci sei|chi sei tu|cos'è questa app)(?|)"
+
+conversation:
+  places:
+    - "(mi serve|mi trovi|ci sarebbe|sai se c’è|cerco|mi indichi|vorrei trovare|ci sarà|troviamo) {WHAT:single} AREA( per favore| grazie| magari|)?"
+    - "AREA (c’è|ci sarebbe|si trova|riesci a trovare|conosci|trovo) {WHAT:single}?"
+    - "(ci sono|posso trovare|si trovano|puoi mostrarmi|sai se ci sono|incontriamo) {WHAT:plural} AREA?"
+    - "{WHAT:sg} AREA(, qualcosa| per favore|, se possibile|)"
+    - "(è possibile|dove potrei|possiamo|vorrei|dove si può) {WHAT:verb} AREA?"
+    - "(vorrei|avrei bisogno di|mi servirebbe) {WHAT:single}, (possibilmente|magari|) AREA"
+  place:
+    - "(puoi cercare|cerco proprio|mi indichi|vorrei vedere|mi aiuti a trovare|mi fai vedere|mostrami dove si trova|riesci a localizzare) BUSINESS( sulla mappa| per favore| grazie|)"
+    - "(dove si trova esattamente|mi dici dov’è|sai dove si trova|dov’è di preciso|dove trovo) BUSINESS?"
+    - "BUSINESS(, mi fai vedere dove si trova|, dov’è esattamente|, dove lo trovo| sulla mappa grazie)?"
