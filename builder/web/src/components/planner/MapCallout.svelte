@@ -96,7 +96,7 @@
         { value: 'marker', label: 'Marker', icon: 'pin', note: 'Leaves the route unchanged.' },
     ] as { value: EditableKind; label: string; icon: string; note: string }[]).filter(type => multi || type.value !== 'night'));
     const sleeps = $derived(hasEndpoints && sleepNights.length > 0);
-    /** A spot picked for the night, or a place with beds or pitches: the night is its likely use. */
+    /** A spot picked for the night, or a place with beds or pitches: the night is its likely use, so the popup asks for its day only there. */
     const sleepFirst = $derived(!place || sleepCategories.some(category => category === place.category));
     const preview = $derived(sleeps ? provisionalDays(trip, line, sleepDay, progress!)[sleepDay - 1] : null);
     const removeTile: Tile = { id: 'remove', label: 'Remove', name: 'Remove point', icon: 'trash', note: 'Removes this point.', key: 'Delete', danger: true, run: () => onRemove() };
@@ -251,7 +251,7 @@
                     <div><h2>Overnight spot</h2></div>
                 </header>
             {/if}
-            {#if sleeps}
+            {#if sleeps && sleepFirst}
                 {@const pinned = days[sleepDay - 1]?.pinned}
                 <div class="night">
                     <span class="stepper obc-join">

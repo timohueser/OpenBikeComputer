@@ -105,7 +105,7 @@ function worthRetrying(cause: unknown): boolean {
  * The wait that a `Retry-After` header asks for: digits are seconds, and an HTTP date names a weekday or a month.
  * Undefined for any other value, which `Date.parse` might still read, such as "1.5".
  */
-function retryAfterMs(header: string | null): number | undefined {
+export function retryAfterMs(header: string | null): number | undefined {
     const value = header?.trim() ?? "";
     if (/^\d+$/.test(value)) return Number(value) * 1000;
     if (!/Mon|Tue|Wed|Thu|Fri|Sat|Sun|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec/i.test(value)) return undefined;

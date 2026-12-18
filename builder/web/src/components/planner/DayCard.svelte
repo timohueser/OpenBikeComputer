@@ -5,7 +5,7 @@
 <script lang="ts" module>
     import type { Day } from '../../lib/planner/editor';
     import type { NightChoices } from '../../lib/planner/night-stops.svelte';
-    import { kindLabel, sleepIcon } from '../../lib/planner/search/presentation';
+    import { kindLabel, routeOffset, sleepIcon } from '../../lib/planner/search/presentation';
     import { stayNouns, stopCounts, suits } from '../../lib/planner/stops';
     import { settings } from '../../lib/settings/settings.svelte';
 
@@ -17,7 +17,7 @@
             sub: [pinned.placeKind && kindLabel(pinned.placeKind), pinned.locality !== pinned.label && pinned.locality].filter(Boolean).join(' · ') || `Night ${day.number}` };
         const around = nights.around(day.number);
         if (around) return { icon: 'moon', label: around.place?.place.label ?? `Sleep near ${around.stop.name}`, sub: !around.place ? stopCounts(around.stop, kinds, true)
-            : `${around.stop.name} · ${around.place.off < .15 ? 'on the route' : `${distanceIn(around.place.off * 1000).toFixed(1)} ${settings.units} off the route`}` };
+            : `${around.stop.name} · ${routeOffset(around.place.off)}` };
         const found = nights.found(day.number);
         const towns = found?.state === 'ready' ? found.stops.filter(stop => suits(stop, kinds)).length : 0;
         const wanted = kinds.length === 1 ? stayNouns[kinds[0]] : 'town with a place to sleep';

@@ -19,7 +19,7 @@
         unpaved: { unit: 'km', max: 30, step: 1 }, 'gap:water': { unit: 'km', max: 60, step: 5 },
     };
 
-    const kind = $derived(find && 'kind' in find ? find.kind : undefined);
+    const kind = $derived(find && 'kind' in find && !find.also ? find.kind : undefined);
     const fact = $derived(find && 'fact' in find ? find : undefined);
     /** The size under the thumb while it moves; the search runs when it stops. */
     let moving = $state<number>();

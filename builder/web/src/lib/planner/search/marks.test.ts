@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { scan } from '../../ui/search-bar/read';
-import { areasAndTimes, PLANNER_WORDS, saysNearest, type Mark } from './marks';
-import { NEAREST } from './slots';
+import { scan, suggest, typing } from '../../ui/search-bar/read';
+import { areasAndTimes, placeSpans, PLANNER_WORDS, saysNearest, type Mark } from './marks';
+import { NEAREST, requestOf } from './slots';
 
 /** Each marked phrase of a text with the label and the slot of its value. */
 const marked = (text: string) => scan(text, PLANNER_WORDS).flatMap(part => part.kind === 'value' ? [[text.slice(part.from, part.to), (part.value as Mark).label, part.value.slot]] : []);
@@ -43,6 +43,73 @@ describe('the words of the planner search', () => {
         for (const text of ['open tomorrow', 'open on day 2', 'after day 2', 'between day 1 and day 2', 'water on day 2', 'day 1 or day 2',
             'tonight and tomorrow', 'over day 2', 'around day 2', 'day 2 near me']) expect(areasAndTimes(text), text).toBeUndefined();
         // An exact term wins over a plural of another: each morning, not the start of a day.
-        expect(marked('mornings')).toEqual([['mornings', 'Start of every day', 'where']]);
+        expect(marked('mornings')).toEqual([['mornings', 'Near start · every day', 'where']]);
+    });
+});
+
+describe('local planner vocabulary', () => {
+    it.each([
+        ['drinking water', 'food', 'pizza', 'middle of day 2', 'open now', 'open on Sundays'],
+        ['Trinkbrunnen', 'Essen', 'Pizzerien', 'Mitte des zweiten Tages', 'jetzt geöffnet', 'Sonntags geöffnet'],
+        ['eau potable', 'déjeuner', 'pizzas', 'milieu du deuxième jour', 'ouvert maintenant', 'ouvert le dimanche'],
+        ['acqua potabile', 'pranzo', 'pizzerie', 'metà della seconda tappa', 'aperta adesso', 'aperto domenica'],
+    ])('offers and marks %s, %s and %s with a section and an opening time', (water, food, pizza, section, now, sunday) => {
+        for (const [term, kind] of [[water, 'drinking_water'], [food, 'food'], [pizza, 'pizza']]) {
+            const prefix = term.slice(0, -1);
+            const fragment = prefix.slice(typing(prefix, PLANNER_WORDS));
+            expect(suggest(fragment, PLANNER_WORDS).map(choice => choice.set({}))).toContainEqual({ find: { kind } });
+            expect(applied(term)).toEqual({ find: { kind } });
+        }
+        expect(areasAndTimes(`${section}, ${now}`)?.reduce((slots, mark) => mark.set(slots), {}))
+            .toEqual({ where: { day: 2, part: 'middle' }, open: { now: true } });
+        expect(applied(sunday)).toEqual({ open: { weekday: 'sun' } });
+    });
+
+    it('agrees with the model-free interpreter about cuisine, nearby and the nearest ahead on a route', async () => {
+        const { interpret } = await import(new URL('../../../../../../planner/search/web/phrases.mjs', import.meta.url).href);
+        for (const text of ['Döner', 'pizza', 'Pizzerien', 'pizzerie', 'next cafe', 'nächster Supermarkt', 'prochaine gare',
+            'prossima stazione', 'cafe nearby', 'Café in der Nähe', 'café près de moi', 'caffè vicino a me']) {
+            const submitted = interpret(text, { routed: true }).request;
+            expect(submitted.type, text).toBe('places');
+            expect(requestOf(applied(text)), text).toEqual(submitted);
+        }
+        for (const text of ['next 20 miles', 'nächsten 2 Kilometern', 'prochains 4 kilomètres', 'prossimi 5 chilometri']) {
+            expect(saysNearest(text), text).toBe(false);
+            expect(areasAndTimes(text), text).toBeUndefined();
+            expect(text.slice(typing(text, PLANNER_WORDS))).toMatch(/^\d/);
+        }
+    });
+
+    it('keeps corrections optional, rejects invented inflections and respects word boundaries', () => {
+        expect(suggest('restaurrant', PLANNER_WORDS)[0].set({})).toEqual({ find: { kind: 'restaurant' } });
+        for (const text of ['restaurrant', 'Brunnens', 'giorno zwei', 'Tag two', 'Wasserburg', '東京', 'Wasserstraße 12']) {
+            expect(marked(text), text).toEqual([]);
+        }
+        expect(marked('Cafe\u0301s')).toEqual([['Cafe\u0301s', 'Cafe', 'find']]);
+        expect(marked('Straßensperrungen')).toEqual([['Straßensperrungen', 'Closures', 'find']]);
+        expect(marked('Brunnen')).toEqual([['Brunnen', 'Fountain', 'find']]);
+        for (const text of ['Brunnen', 'La Tour', 'Frankfurt an der Oder', 'après le deuxième jour', 'nach Tag 2', 'dopo la seconda tappa'])
+            expect(areasAndTimes(text), text).toBeUndefined();
+    });
+
+    it('keeps a possible literal intact, including a connector or a category within a proper name', () => {
+        expect(placeSpans('  ')).toEqual([]);
+        for (const text of ['Brunnen', 'Frankfurt an der Oder', 'Dorfstrasse 5, 6390 Engelberg', 'Café de Flore',
+            'Brunnen am Markt', 'Route du Café', 'Berlin Mitte', '東京 駅', 'Meiringen station', 'restaurants near me', 'Restaurants in der Nähe', 'water on day 1']) {
+            expect(placeSpans(text), text).toEqual([{ from: 0, to: text.length }]);
+        }
+    });
+
+    it('locates an embedded place in UTF-16 and leaves the rest of the sentence untouched', () => {
+        expect(placeSpans('restaurants in Le Dimanche')[1]).toEqual({ from: 15, to: 26 });
+        const text = '🍕 restaurants in Brunnen open now';
+        expect(placeSpans(text)).toEqual([{ from: 0, to: 34 }, { from: 18, to: 25 }]);
+        for (const lead of ['restaurants in', 'Restaurants in der Nähe von', 'restaurants près de', 'ristoranti vicino a']) {
+            const name = 'Zu\u0308rich  HB, 1';
+            const original = `  ${lead}  ${name} open now  `;
+            const [, { from, to }] = placeSpans(original);
+            expect(original.slice(from, to)).toBe(name);
+            expect(original.slice(0, from) + 'Zürich' + original.slice(to)).toBe(`  ${lead}  Zürich open now  `);
+        }
     });
 });

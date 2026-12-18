@@ -168,6 +168,7 @@ export function nearestOnScreen<L extends { coordinates: Coordinate[] }>(lines: 
  * skips far pieces at once. A one-point line is its point.
  */
 export function routeDistance(coordinates: Coordinate[], km: number): (point: Point) => number {
+    km += 1e-9; // Include exact edges after coordinate subtraction.
     const pieces: { line: Coordinate[]; box: number[] }[] = [];
     for (let i = 0; i < coordinates.length; i += 64) {
         const line = coordinates.slice(Math.max(0, i - 1), i + 64);

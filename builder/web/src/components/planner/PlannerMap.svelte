@@ -36,7 +36,7 @@
         routing = false, draw = false,
         showRoute = true, hoverProgress = null,
         placeKinds = [], highlightedKind = null, mapOverlays = { network: 'none', access: false }, accessMode = 'cycling', routingPackage, dataLayer, bottomInset = 0, bottomKept = 0,
-        onPick = null, part = null, week = null, activeNight = null, lit = null, towns = [], litStop = null,
+        onPick = null, part = null, searchRing = [], week = null, activeNight = null, lit = null, towns = [], litStop = null,
         onStopHover, onStopOpen, onEmptyClick, onPointSelect, onPointHover, onPointMove, onPointPreview, onDayEndDrag, onLegClick, onInsert, onDrawn, onPlaceClick, onBounds, onRiderMove, onMoveStart, onZoom, onRouteHover, onDayClick, popup,
     }: {
         /**
@@ -74,7 +74,7 @@
         /** Route progress the elevation profile points at. */
         hoverProgress?: number | null;
         /** The part of the route the profile selects, as route progress; the rest of the line is pale. */
-        part?: [number, number] | null;
+        part?: [number, number] | null; searchRing?: Coordinate[];
         /** The week in focus of a long trip: the map draws its days in their colours and the other days quiet. */
         week?: Week | null;
         /** The riding day that the strip lights. */
@@ -265,9 +265,15 @@
         return map ? 40_075_016.686 * Math.cos(latitude * Math.PI / 180) / (512 * 2 ** map.getZoom()) : 0;
     }
 
+    function riderMove() {
+        wholeRoute = false;
+        if (selectedId && highlightedPlaceIds.includes(selectedId)) calloutPopup?.keepView();
+        onRiderMove?.();
+    }
+
     export function zoomBy(delta: number) {
         if (!map) return;
-        wholeRoute = false;
+        riderMove();
         map.zoomTo(map.getZoom() + delta, { duration: motionDuration() });
     }
 
@@ -343,6 +349,12 @@
         };
         // The first frame now, so the old line never shows again.
         frame(began);
+    }
+
+    function searchData(): FeatureCollection<Polygon> {
+        return { type: 'FeatureCollection', features: searchRing.length ? [
+            { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[...searchRing, searchRing[0]]] } },
+        ] : [] };
     }
 
     function highlightData() {
@@ -435,6 +447,9 @@
         const labels = firstSymbol(map);
         map.addSource("trip-highlight", { type: "geojson", data: highlightData() });
         const amber = getComputedStyle(map.getContainer()).getPropertyValue("--amber").trim();
+        map.addSource("search-area", { type: "geojson", data: searchData() });
+        map.addLayer({ id: "search-area", type: "fill", source: "search-area", paint: { "fill-color": amber, "fill-opacity": .2 } }, labels);
+        map.addLayer({ id: "search-edge", type: "line", source: "search-area", paint: { "line-color": amber, "line-width": 2, "line-dasharray": [3, 2] } }, labels);
         map.addLayer({ id: "trip-highlight", type: "line", source: "trip-highlight", layout: round, paint: {
             "line-color": ["case", ["has", "surface"], amber, dark ? "#5a4622" : "#fbe6b8"],
             "line-width": ["case", ["has", "surface"], 16, 14],
@@ -598,8 +613,8 @@
             // zoom of the source, and keeps only the source layers that a style layer draws. The route details read a source
             // layer that no style layer draws.
             map = new maplibregl.Map({ container, center: [8.8, 48.65], zoom: 7, maxBounds: config.bounds, style: mapStyle(theme, styleConfig), attributionControl: false, maxPitch: 0, renderWorldCopies: false, zoomLevelsToOverscale: undefined });
-            // The script of the tile pictures moves the map.
-            if (import.meta.env.DEV) Object.assign(window, { plannerMap: map });
+            // The tile pictures move the map and browser tests read its camera.
+            if (import.meta.env.DEV || import.meta.env.VITE_FAKE_DEVICE) Object.assign(window, { plannerMap: map });
             // The callout fits clear of the controls column and the bottom strip.
             calloutPopup = mapCallout(map, popupContent, { offset: calloutOffset,
                 // A callout that the bar over the bottom would cut takes the room of that bar, but for the part of it that stays.
@@ -673,7 +688,13 @@
             map.on("mouseout", () => {
                 if (!press) hover = null; overOverlay = false; overStop = null; overlayLayer?.hover();
             });
-            map.on("movestart", (event) => { onMoveStart?.(); if (event.originalEvent) { wholeRoute = false; onRiderMove?.(); } overOverlay = false; overlayLayer?.hover(); });
+            map.on("movestart", (event) => {
+                onMoveStart?.();
+                // MapLibre can start a single wheel tick after a delay without its originalEvent.
+                if (event.originalEvent || map?.scrollZoom.isActive()) riderMove();
+                overOverlay = false;
+                overlayLayer?.hover();
+            });
             map.on("moveend", reportView);
             map.on("zoom", drawTowns);
             const reportZoom = () => {
@@ -808,6 +829,10 @@
     $effect(() => {
         const data = restData();
         if (map && ready) (map.getSource("trip-rest") as GeoJSONSource | undefined)?.setData(data);
+    });
+    $effect(() => {
+        searchRing;
+        if (map && ready) (map.getSource("search-area") as GeoJSONSource | undefined)?.setData(searchData());
     });
     $effect(() => {
         highlightedLines;

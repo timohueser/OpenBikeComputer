@@ -4,11 +4,11 @@
     import { tick } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import PlaceRow from './PlaceRow.svelte';
-    import { asPlace } from '../../lib/planner/search/presentation';
+    import { asPlace, resultFacts, routeOffset } from '../../lib/planner/search/presentation';
     import { dayColor } from '../../lib/planner/day-colors';
     import type { SearchPlace, SearchState } from '../../lib/planner/search/types';
     import type { Place } from '../../lib/planner/editor';
-    import { distanceIn } from '../../lib/settings/format';
+    import { distanceIn, formatDistance } from '../../lib/settings/format';
     import { settings } from '../../lib/settings/settings.svelte';
     import { curve, rise, speed, still, unfold } from '../../lib/ui/motion';
     const tenths = (km: number) => distanceIn(km * 1000).toFixed(1);
@@ -29,15 +29,14 @@
     } = $props();
     const answer = $derived(state.answer);
     const results = $derived(answer?.type === 'places' ? answer.results ?? [] : []);
-    const showKind = $derived(new Set(results.map(result => result.kind)).size > 1);
     // A place at a day end belongs to the day that ends there.
     const dayIndex = (along: number) => { const index = days.findIndex(day => along <= day.to); return index < 0 ? days.length - 1 : index; };
     const alongs = $derived(results.flatMap(({ position }) => position ? [position.along] : []));
     // A list ranked by anything but route order would repeat its day headings.
-    const grouped = $derived(days.length > 1 && alongs.length > 0 && alongs.length === results.length && alongs.every((along, index) => index === 0 || along >= alongs[index - 1]));
+    const grouped = $derived(!answer?.endpoint && days.length > 1 && alongs.length > 0 && alongs.length === results.length && alongs.every((along, index) => index === 0 || along >= alongs[index - 1]));
     const resultDays = $derived(grouped ? alongs.map(dayIndex) : []);
-    const distanceOf = ({ position, distance }: SearchPlace) => position
-        ? { main: `${settings.units} ${tenths(position.along)}`, sub: position.distance < 0.05 ? 'on route' : `${tenths(position.distance)} ${settings.units} off` }
+    const distanceOf = ({ position, distance }: SearchPlace) => answer?.endpoint ? { main: formatDistance(distance * 1000) } : position
+        ? { main: `${settings.units} ${tenths(position.along)}`, sub: routeOffset(position.distance, true) }
         : { main: `${tenths(distance)} ${settings.units}` };
     /** The size of the list with its noun, such as "3 places", "20+ places" when the server has more, or "1 stretch". */
     const count = $derived.by(() => {
@@ -45,6 +44,8 @@
         if (answer?.type !== 'places') return '';
         return results.length === 1 && !answer.hasMore ? '1 place' : `${results.length}${answer.hasMore ? '+' : ''} places`;
     });
+    const area = $derived(answer?.widths?.length === 1 && answer.request.where?.section
+        ? `${answer.area} · within ${formatDistance(answer.widths[0] * 1000)}` : answer?.area);
     const summary = $derived(answer?.type === 'change' ? answer.description : count && `${count} found.`);
     const checks = $derived(results.map(result => action?.check(result) ?? {}));
     const lead = $derived(action?.chosen ? checks.findIndex(check => !check.reason && !check.point) : -1);
@@ -83,7 +84,7 @@
 <!-- The line over a list: its size, and the area that the search used, which an empty list shows too. -->
 {#snippet heading(size: number)}
     {#if size || answer?.area}
-        <div class="result-heading" tabindex="-1">{#if size}<h2>{#key count}<span in:rise>{count}</span>{/key}</h2>{/if}{#if answer?.area}<span>{answer.area}</span>{/if}</div>
+        <div class="result-heading" tabindex="-1">{#if size}<h2>{#key count}<span in:rise>{count}</span>{/key}</h2>{/if}{#if area}<span>{area}</span>{/if}</div>
     {/if}
 {/snippet}
 <div class="results" aria-busy={state.loading} bind:this={list} {@attach fade}>
@@ -99,7 +100,7 @@
             <div class="action-row">
                 <span class="action-icon"><Icon name="route" size={16} /></span>
                 <span class="action-text"><strong>{answer.description}</strong>{#if points}<small>{points}</small>{/if}</span>
-                <button type="button" class="obc-key obc-small obc-amber" disabled={applying} onclick={onApply}>{applying ? 'Applying…' : 'Apply'}</button>
+                <button type="button" class="obc-key obc-small obc-amber" disabled={applying || state.loading || !!state.error} onclick={onApply}>{applying ? 'Applying…' : 'Apply'}</button>
             </div>
             {#if applyError}<p class="obc-line obc-warn" role="alert"><Icon name="warning" size={18} />{applyError}</p>{/if}
         {:else if answer.type === 'stretches'}
@@ -111,15 +112,18 @@
             {#if applyError}<p class="obc-line obc-warn" role="alert"><Icon name="warning" size={18} />{applyError}</p>{/if}
             {@render heading(results.length)}
             {#each results as result, index (result.source)}
+                {@const facts = resultFacts(result)}
                 {#if grouped && resultDays[index] !== resultDays[index - 1]}
                     <h3 class="day-head"><span style:background={dayColor(resultDays[index] + 1, theme)}></span>Day {days[resultDays[index]].number}</h3>
                 {/if}
                 {#if index === firstOff}<p class="reason" id="action-reason"><Icon name="info" size={14} />{reasons}</p>{/if}
                 <div class="result" class:planned={!!checks[index].point}>
-                    <PlaceRow place={asPlace(result)} distance={distanceOf(result)} detail={result.precision === 'street' ? 'Street location only' : ''} {showKind} selected={selectedId === result.source} hovered={hoveredId === result.source} {onHover} {onSelect} />
+                    <PlaceRow place={asPlace(result)} distance={distanceOf(result)} {facts} selected={selectedId === result.source} hovered={hoveredId === result.source} {onHover} {onSelect} />
                     {#if checks[index].point}<span class="point" in:rise>{checks[index].point}</span>
-                    {:else if action}<button type="button" class="act obc-key obc-small" class:obc-amber={index === lead} aria-label="{action.button}: {result.name}"
-                        aria-describedby={checks[index].reason ? 'action-reason' : undefined} disabled={applying || state.loading || !!checks[index].reason} onclick={() => act(result)}
+                    {:else if action}
+                        {@const detail = [facts.kind, facts.locality].filter(Boolean).join(' · ')}
+                        <button type="button" class="act obc-key obc-small" class:obc-amber={index === lead} aria-label="{action.button}: {[result.name, detail].filter(Boolean).join(', ')}"
+                        aria-describedby={checks[index].reason ? 'action-reason' : undefined} disabled={applying || state.loading || !!state.error || !!checks[index].reason} onclick={() => act(result)}
                         onmouseenter={() => onHover?.(result.source)} onmouseleave={() => onHover?.(null)} onfocus={() => onHover?.(result.source)} onblur={() => onHover?.(null)}>{action.button}</button>{/if}
                 </div>
             {:else}<p>No mapped places match this request in this package.</p>{/each}
@@ -161,7 +165,7 @@
     .act:disabled:not([aria-describedby]) { transition: all 0s var(--open); }
     .point { color: var(--ink); font-size: 13px; font-weight: 700; }
     /* A place that is in the plan already. */
-    .planned :global(.place-icon) { background: var(--ink); color: var(--panel); }
+    .planned :global(.place-icon) { border-color: var(--ink); background: var(--ink); color: var(--panel); }
     .reason { display: flex; gap: 6px; margin: 8px 0 6px; }
     .reason > :global(svg) { flex: none; margin-top: 2px; color: var(--ink-soft); }
     .note { margin-top: 12px; }
