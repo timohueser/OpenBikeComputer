@@ -386,6 +386,20 @@ impl<H: Host> Region<H> {
         Ok(snap::select(found, policy))
     }
 
+    /// The candidates of `point` for `metric` at the first of `snap::RADII_M` that finds a road, or
+    /// none. Past `snap::REACH_M`, a window that meets a cell the install lacks, or holds more roads
+    /// than a snap reads, ends the search with none.
+    pub fn nearest(&self, point: Point, metric: &str) -> Result<Candidates> {
+        for radius_m in snap::RADII_M {
+            match self.snap(point, metric, Policy { radius_m, ..Policy::default() }) {
+                Ok(found) if found.retained.is_empty() => {}
+                Err(Error::MissingRegion(_) | Error::Limit) if radius_m > snap::REACH_M => break,
+                found => return found,
+            }
+        }
+        Ok(Candidates { truncated: false, retained: Vec::new() })
+    }
+
     /// The IDs of the installed roads.
     pub fn road_ids(&self) -> impl Iterator<Item = u32> + '_ {
         self.shared.cells.iter().flat_map(|cell| cell.first_road..cell.first_road + cell.roads)

@@ -185,8 +185,10 @@ point, from 0; a `no_path` answer also has `leg`, the index of the leg from 0, b
 and `leg + 1`. It never contains a substitute route.
 
 The service searches within 250 m for roads that the profile can use in a large connected part of
-its graph. When it finds none, it searches within 1 km. It keeps up to eight candidates within 3 m
-of the nearest snap distance. `no_snap` means that no eligible road is within 1 km. `no_path`
+its graph. When it finds none, it searches within 1, 4, 16 and 64 km in turn. It keeps up to eight
+candidates within 3 m of the nearest snap distance. `no_snap` means that the searches found no
+eligible road: none is within 64 km, or a search past 1 km would read more roads than a snap reads
+or, on an offline install, a cell that the install lacks. `no_path`
 means that no legal route reaches a retained candidate of the next point from a reachable
 candidate of the current point.
 

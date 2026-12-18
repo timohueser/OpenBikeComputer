@@ -1,8 +1,12 @@
 use crate::{geometry, model::Point, Error, Result};
 
-/// The snap radius for a point with no road within `Policy::radius_m`, and for a point whose
-/// nearest road no route reaches. The client shows the gap. Farther away, the nearest road is often
-/// on another ridge or across a valley.
+/// The radii of the snap of a request point, each tried when the one before finds no road. The first
+/// keeps the window of a dense city below the road limit of a snap; a later window holds few roads,
+/// as the one before held none. The client draws the line from the road to the point.
+pub const RADII_M: [f64; 5] = [250.0, 1_000.0, 4_000.0, 16_000.0, 64_000.0];
+
+/// The radius up to which a snap needs each cell that its window meets: an offline install holds
+/// the cells within it of its areas.
 pub const REACH_M: f64 = 1_000.0;
 
 impl Default for Policy {
@@ -72,11 +76,11 @@ pub struct Candidates {
 /// of `point`.
 pub fn window(point: Point, radius: f64) -> std::result::Result<[i32; 4], String> {
     if !radius.is_finite()
-        || !(0.0..=5_000.0).contains(&radius)
+        || !(0.0..=RADII_M[RADII_M.len() - 1]).contains(&radius)
         || point.lat.unsigned_abs() > 85_000_000
         || point.lon.unsigned_abs() > 180_000_000
     {
-        return Err("Snap windows require a radius up to 5 km and latitude within ±85 degrees".into());
+        return Err("Snap windows require a radius up to 64 km and latitude within ±85 degrees".into());
     }
     let lat = (radius / 0.110).ceil() as i32 + 2;
     let lon = (radius / (0.110 * (point.lat as f64 * 1e-6).to_radians().cos())).ceil() as i32 + 2;
