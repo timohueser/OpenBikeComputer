@@ -178,6 +178,7 @@
      * empty field then offers nothing, as its list would cover the line. */
     const noted = $derived(!!planned || left.length > 0 || !!searchState.answer?.notice);
     const field = $derived<FieldProps<Mark, Place>>({
+        focusShortcut: true,
         table: PLANNER_WORDS, label: 'Find a place or ask about the route', placeholder: 'Ask, such as “water on day 2”', maxlength: 240, examples: searches.length || noted ? [] : EXAMPLES,
         recent: noted ? [] : searches.filter(kept => !sameValue(kept, slots)).map(kept => ({ text: summary(kept), run: () => set(kept) })),
         often: () => noted ? [] : oftenNext(slots, days.length), changes: mark => !sameValue(mark.set(slots), slots),

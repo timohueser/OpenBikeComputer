@@ -42,6 +42,57 @@ const sent = (fetch: ReturnType<typeof vi.fn>) => fetch.mock.calls.map(([, init]
 const km = (from: number, to: number) => ({ along: { ref: 'km', from: { value: from, unit: 'km' }, to: { value: to, unit: 'km' } } });
 
 describe('the planner search',()=>{
+    it.each([
+        ['Linux', { ctrlKey: true }, { metaKey: true }, 'Control+K', 'Ctrl K'],
+        ['MacIntel', { metaKey: true }, { ctrlKey: true }, 'Meta+K', '⌘ K'],
+    ] as const)('focuses the visible search on %s and leaves other keys and editors alone', async (platform, modifier, other, aria, hint) => {
+        vi.stubGlobal('navigator', { platform });
+        const { target, input } = await setup();
+        const shortcut = { key: 'k', ...modifier }, slash = { key: '/' };
+        expect(input.getAttribute('aria-keyshortcuts')).toBe(aria);
+        expect(target.querySelector('.say kbd')?.textContent).toBe(hint);
+
+        function press(init: KeyboardEventInit, focus = false, prevented = false) {
+            const from = document.activeElement!;
+            const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+            if (prevented) event.preventDefault();
+            from.dispatchEvent(event);
+            expect(event.defaultPrevented).toBe(focus || prevented);
+            expect(document.activeElement).toBe(focus ? input : from);
+            if (focus) input.blur();
+        }
+        press(shortcut, true);
+        press({ ...shortcut, key: 'K' }, true);
+        press(slash, true);
+        press({ key: 'k' });
+        press({ key: 'k', ...other });
+        press({ key: 'f', ...modifier });
+        press({ key: 'f', ...other });
+        for (const extra of [other, { shiftKey: true }, { altKey: true }, { isComposing: true }, { repeat: true }]) press({ ...shortcut, ...extra });
+        press(shortcut, false, true);
+
+        for (const key of [shortcut, slash]) {
+            for (const tag of ['input', 'textarea', 'select', 'div']) {
+                const editor = document.createElement(tag);
+                if (tag === 'div') editor.contentEditable = 'true';
+                document.body.append(editor);
+                editor.focus(); expect(document.activeElement).toBe(editor);
+                press(key);
+                editor.remove();
+            }
+            const dialog = document.createElement('dialog');
+            document.body.append(dialog); dialog.show(); press(key); dialog.remove();
+            target.style.display = 'none'; press(key); target.style.display = 'contents';
+            target.inert = true; press(key); target.inert = false;
+            input.disabled = true; press(key); input.disabled = false;
+        }
+        input.value = 'water';
+        input.dispatchEvent(new Event('input', { bubbles: true })); await tick();
+        expect(target.querySelector('.say kbd')).toBeNull();
+        press(shortcut, true);
+        expect(input.value).toBe('water');
+    });
+
     it('fills the slots from what the query model read, and a slot that the answer leaves empty keeps its value', async () => {
         const fetch = server();
         vi.stubGlobal('fetch', fetch);

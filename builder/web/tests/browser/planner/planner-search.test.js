@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { CORS_PREFLIGHT, respond } from './stubs.js';
+import { CORS_PREFLIGHT, respond, stubHosts } from './stubs.js';
 
 const FOUNTAIN = { source: 'n/1', name: 'Brunnen am Markt', kind: 'drinking_water', lon: 8.12, lat: 47.001, precision: 'place', distance: 1 };
 /** The request that the query model reads in the sentence of this test. */
@@ -155,6 +155,59 @@ test('the rider keeps the latest search view, even after selecting another place
   expect(await camera(page)).toEqual(first);
   await close();
   expect(await camera(page)).toEqual(route);
+});
+
+test('the shortcut focuses only a visible planner field and leaves slash to the visible page', async ({ page }) => {
+  await stubHosts(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openPlan(page);
+  const field = page.locator('.planner-query [role="combobox"]');
+  const hint = page.locator('.planner-query .say kbd');
+  await expect(hint).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(hint).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 1100 });
+
+  const map = page.locator('.maplibregl-canvas');
+  await map.focus();
+  await expect(map).toBeFocused();
+  const queries = [];
+  page.on('request', request => { if (request.url().endsWith('/query')) queries.push(request.url()); });
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(field).toBeFocused();
+  await expect(hint).toBeHidden();
+  await expect(field).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.type('water');
+  await page.keyboard.press('Escape');
+  await expect(field).toHaveAttribute('aria-expanded', 'false');
+  await expect(field).toHaveValue('water');
+  expect(queries).toEqual([]);
+
+  // A hidden input cannot take focus even when its handler cancels the key. Check both outcomes.
+  const unhandled = async (from, key) => {
+    await from.focus();
+    expect(await from.evaluate((node, key) => node.dispatchEvent(new KeyboardEvent('keydown', {
+      key, bubbles: true, cancelable: true, ...(key === '/' ? {} : navigator.platform.startsWith('Mac') ? { metaKey: true } : { ctrlKey: true }),
+    })), key)).toBe(true);
+    await expect(from).toBeFocused();
+  };
+  await page.getByRole('button', { name: 'Change night 1' }).click();
+  await expect(field).toBeHidden();
+  await unhandled(map, 'k');
+  await unhandled(map, '/');
+  await page.keyboard.press('Escape');
+  await expect(field).toBeVisible();
+
+  const explore = page.getByRole('link', { name: 'Explore' });
+  await explore.click();
+  const other = page.getByRole('combobox', { name: 'Say what you want' });
+  await expect(other).toBeVisible();
+  await expect(field).toBeAttached();
+  await expect(field).toBeHidden();
+  await expect(other).not.toHaveAttribute('aria-keyshortcuts');
+  await unhandled(explore, 'k');
+  await page.keyboard.press('/');
+  await expect(other).toBeFocused();
 });
 
 /** Supermarkets at km 2, 5 and 9 of the plan. */

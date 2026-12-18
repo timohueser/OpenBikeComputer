@@ -14,6 +14,8 @@
         table: Table<V>;
         label: string;
         placeholder: string;
+        /** Also focus with Ctrl K (⌘ K on Mac). */
+        focusShortcut?: boolean;
         /** The most characters of the text, such as the limit of a server that reads it. */
         maxlength?: number;
         /** Sentences for an empty field before the first search: a click types one and presses Enter. */
@@ -47,7 +49,7 @@
     import { drop, pop, still } from '../motion';
     import { fold, scan, suggest, typing, type Part } from './read';
 
-    let { table, label, placeholder, maxlength, examples, recent, often, changes, onvalues, read, places, onplace, placesLabel, onsearch, text = $bindable(), listing = $bindable(), slots, land, end }: FieldProps<V, P> & {
+    let { table, label, placeholder, focusShortcut, maxlength, examples, recent, often, changes, onvalues, read, places, onplace, placesLabel, onsearch, text = $bindable(), listing = $bindable(), slots, land, end }: FieldProps<V, P> & {
         text: string;
         /** The list is open. */
         listing: boolean;
@@ -290,28 +292,34 @@
             listing = false;
         }
     }
-    /** The key `/` puts the cursor in the field, unless the rider types in another field. */
-    function slash(event: KeyboardEvent) {
+    const mac = navigator.platform.startsWith('Mac');
+    function focusField(event: KeyboardEvent) {
+        const slash = event.key === '/' && !event.ctrlKey && !event.metaKey;
+        const shortcut = focusShortcut && event.key.toLowerCase() === 'k' && !event.shiftKey
+            && (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
+        if ((!slash && !shortcut) || event.altKey || event.isComposing || event.repeat || event.defaultPrevented) return;
         const at = document.activeElement as HTMLElement | null;
-        if (event.key !== '/' || event.defaultPrevented || event.ctrlKey || event.metaKey || at?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(at?.tagName ?? '')
-            || document.querySelector('dialog[open]')) return;
-        event.preventDefault();
-        input?.focus();
+        if (at?.isContentEditable || at?.matches('input, textarea, select') || document.querySelector('dialog[open]')) return;
+        if (!input || input.disabled || input.closest('[inert]') || !input.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return;
+        input.focus();
+        if (document.activeElement === input) event.preventDefault();
     }
 </script>
 
-<svelte:window onkeydown={slash} />
+<svelte:window onkeydown={focusField} />
 
 <div class="field obc-field" bind:offsetWidth={fieldWidth}>
-    <label class="say">
+    <label class="say" class:shortcut={focusShortcut}>
         <Icon name="search" size={20} />
         <span class="type">
             <span class="mirror" aria-hidden="true" bind:this={mirror}>{#each pieces as piece, i (i)}{#if piece.kind}<span class="m-{piece.kind}" data-part={piece.at}>{piece.text}</span>{:else}{piece.text}{/if}{/each}</span>
             <input bind:this={input} bind:value={text} type="text" role="combobox" aria-label={label} {placeholder} {maxlength} aria-expanded={shown && list.rows.length > 0} aria-controls="search-list"
+                aria-keyshortcuts={focusShortcut ? mac ? 'Meta+K' : 'Control+K' : undefined}
                 aria-autocomplete="list" aria-activedescendant={active >= 0 ? `search-option-${active}` : undefined} autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"
                 onfocus={() => { if (!listing) [listing, session] = [true, false]; }} onblur={() => listing = false} onclick={() => listing = true}
                 oninput={() => { stop(); listing = true; }} onkeydown={keydown} onscroll={() => { if (mirror && input) mirror.scrollLeft = input.scrollLeft; }} />
         </span>
+        {#if focusShortcut && !text}<kbd class="obc-kbd" aria-hidden="true">{mac ? '⌘ K' : 'Ctrl K'}</kbd>{/if}
     </label>
     {#if text.trim()}
         <button type="button" class="go obc-key obc-amber obc-square" aria-label="Put the words in the slots" title="Enter" in:pop onpointerdown={event => event.preventDefault()} onclick={() => { stop(); enter(); }}>
@@ -372,6 +380,19 @@
         gap: 10px;
         min-width: 0;
         cursor: text;
+    }
+    .shortcut {
+        container-type: inline-size;
+    }
+    .shortcut kbd {
+        display: none;
+    }
+    @media (width > 760px) and (hover: hover) and (pointer: fine) {
+        @container (min-width: 20em) {
+            .shortcut:not(:focus-within) kbd {
+                display: inline-block;
+            }
+        }
     }
     .type {
         position: relative;
