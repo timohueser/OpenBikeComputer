@@ -1,7 +1,8 @@
 //! `trailview-features --osm OSM.pbf --terrain TERRAIN.mbtiles --bounds W,S,E,N --output OUT.pmtiles
-//! [--sea water-polygons-split-3857.zip]`: the archive of a box without `obc data`, with the kind table,
+//! [--sea water-polygons-split-3857.zip] [--crossings CROSSINGS.jsonl]`: the archive of a box without `obc data`, with the kind table,
 //! the road classes and the finishes of the checkout, and the terrain of a `planner-dem` MBTiles.
-//! Prints the metrics.
+//! Prints the metrics. `--crossings` writes a record per crossing of the road solver (`crossings::report`), with the IDs
+//! of the OSM.
 
 use std::path::{Path, PathBuf};
 
@@ -21,7 +22,8 @@ fn run() -> Result<(), String> {
         let at = args.iter().position(|a| a == name).ok_or(format!("{name} is missing"))?;
         args.get(at + 1).map(String::as_str).ok_or(format!("{name} takes a value"))
     };
-    let usage = "usage: trailview-features --osm OSM.pbf --terrain TERRAIN.mbtiles --bounds W,S,E,N --output OUT.pmtiles [--sea ZIP]";
+    let file = |name: &str| args.iter().any(|a| a == name).then(|| arg(name).map(PathBuf::from)).transpose();
+    let usage = "usage: trailview-features --osm OSM.pbf --terrain TERRAIN.mbtiles --bounds W,S,E,N --output OUT.pmtiles [--sea ZIP] [--crossings JSONL]";
     let (osm, terrain, bounds, output) = match (arg("--osm"), arg("--terrain"), arg("--bounds"), arg("--output")) {
         (Ok(o), Ok(t), Ok(b), Ok(out)) => (o, t, b, PathBuf::from(out)),
         _ => return Err(usage.into()),
@@ -45,7 +47,8 @@ fn run() -> Result<(), String> {
         parts: obc_trailview_parts::Ladder::parse(&kinds::part_rows(&table(include_str!(
             "../../../data/trailview/parts.json"
         ))?))?,
-        sea: args.iter().any(|a| a == "--sea").then(|| arg("--sea").map(PathBuf::from)).transpose()?,
+        sea: file("--sea")?,
+        crossings: file("--crossings")?,
     };
     let terrain = terrain::Tiles::mbtiles(Path::new(terrain))?;
     let parent = output.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));

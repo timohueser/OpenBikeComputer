@@ -6,12 +6,11 @@
 //! λ = smooth_m⁴ of its class. A way on the ground lies within GROUND_M of the terrain across its width, up to the
 //! rims of a pit whose sides rise faster than its grade (`pits::rims`), and no other segment is steeper than the
 //! grade of its class. Ways that share a vertex share its height, and a side road leaves a junction on the surface
-//! of the through road. A
-//! bridge or a tunnel ignores the terrain under it and runs between its ends, a tunnel in a straight
-//! line, and so does a short path between two decks on a cliff (`Network::between_decks`, CLIFF), from the
-//! terrain at its ends; a bridge never sags under the straight line between its ends, and rises where it would pass
-//! too low over the river, the road, the path or the track that it crosses; a short bridge that lies
-//! on the terrain is a culvert and does not. A tunnel sinks under a road, a path or a track that
+//! of the through road. A bridge or a tunnel ignores the terrain under it and runs between its ends, and so does a
+//! short path between two decks on a cliff (`Network::between_decks`, CLIFF), from the terrain at its ends. A tunnel
+//! keeps to a straight line that breaks where it must sink under a way. A bridge never sags under the straight line
+//! between its ends, and rises where it would pass too low over the river, the lake, the road, the path or the track
+//! that it crosses; a short bridge that lies on the terrain is a culvert and does not. A tunnel sinks under a road, a path or a track that
 //! crosses over it, which does not move. Of two bridges that cross, the one of the higher layer
 //! passes over the other, at one layer the better class, and of one class the later one. A path's ford,
 //! and a ford over water wider than a culvert's, lies FORD_M below the water it crosses, and a road, a
@@ -31,6 +30,7 @@ mod fit;
 mod network;
 mod pits;
 mod rows;
+mod run_on;
 mod sidewalks;
 #[cfg(test)]
 mod tests;
@@ -48,10 +48,13 @@ pub use area::{context, solve_by_area};
 pub use at_grade::{join, Joined};
 use fit::{fit, settle, Block, Graph, Limits, Rows, Term};
 use network::{hypot, sub, Network};
+pub(crate) use rows::crossing;
 use rows::union;
+pub use run_on::run_on;
 use sidewalks::Town;
 pub use sidewalks::Walks;
 
+use crate::crossings::{Crossing, Rule, SHORT_M};
 use crate::geometry::{abreast, key, percentile};
 use crate::structures::{BORE_M, BORE_PATH_M, BORE_RAIL_M};
 use crate::{degrees, metres, Plan, Terrain};
@@ -90,6 +93,8 @@ const CULVERT_RISE_M: f64 = 1.0;
 /// The least height of a deck's road over the water, the road, the path and the track that it
 /// crosses: the clearance under the deck and the deck's depth (DECK_M for a road, DECK_PATH_M for a path).
 pub const CLEAR_WATER_M: f64 = 1.5;
+/// The room under a deck over a lake, from shore to shore: the least that the ground plan draws as an opening.
+pub const CLEAR_LAKE_M: f64 = 0.5;
 pub const CLEAR_ROAD_M: f64 = 4.5;
 pub const CLEAR_PATH_M: f64 = 2.5;
 pub const CLEAR_RAIL_M: f64 = 6.0;
@@ -124,7 +129,7 @@ const FREE: f64 = 1e-4;
 const PIN: f64 = 1e8;
 /// The weight of a row that holds a tunnel on the straight line between the ends of its chain. It is a value
 /// from a window, not from a rule: a lighter line lets a side tunnel lift the line out of the mountain, and a
-/// heavier one is a lever that carries a pass or a slope at one portal to the other.
+/// heavier one is a lever that carries a slope at one portal to the other.
 const BORE: f64 = 1e3;
 const LEVEL: f64 = 1e-3;
 /// The cost of a limit per square metre past its band: GROUND for the ground of a sample, LIMIT for a
@@ -192,6 +197,12 @@ impl Class {
     pub(crate) fn ramp_m(&self) -> f64 {
         (HARD_M / self.grade).max(VERTEX_M)
     }
+
+    /// How far from its ends the straight line of a tunnel of the class may break: the length in which the class
+    /// leaves the terrain by HARD_M at its grade. None for a class that climbs as steeply as a ramp.
+    fn break_m(&self) -> Option<f64> {
+        (self.grade < RAMP_GRADE).then(|| HARD_M / self.grade)
+    }
 }
 
 /// The classes from the most important down, as the junctions rank them; a class from `path` on is
@@ -241,20 +252,29 @@ pub struct River {
     pub untagged_culvert: bool,
 }
 
-/// What the ways of a region meet besides the terrain: the solved waterways, the culvert parts with the
-/// levels of their water, and the box of each building.
+/// The rings of a lake and its level.
+#[derive(Clone, Debug)]
+pub struct Lake {
+    pub rings: Vec<Vec<[f64; 2]>>,
+    pub level: f64,
+}
+
+/// What the ways of a region meet besides the terrain: the solved waterways, the lakes, the culvert
+/// parts with the levels of their water, and the box of each building.
 #[derive(Default)]
 pub struct Surroundings {
     pub rivers: Vec<River>,
+    pub lakes: Vec<Lake>,
     pub culverts: Vec<River>,
     pub buildings: RTree<Rectangle<[f64; 2]>>,
 }
 
-/// What the ways of one solve meet: the solved waterways and the culvert parts near them, and the boxes
-/// of the buildings.
+/// What the ways of one solve meet: the solved waterways, the lakes and the culvert parts near them, and
+/// the boxes of the buildings.
 #[derive(Default)]
 pub struct Near<'a> {
     pub rivers: Vec<&'a River>,
+    pub lakes: Vec<&'a Lake>,
     pub culverts: Vec<&'a River>,
     pub buildings: Option<&'a RTree<Rectangle<[f64; 2]>>>,
 }
@@ -301,10 +321,11 @@ pub struct Metrics {
     pub capped: [usize; SCALES.len()],
     pub capped_step_m: [f64; SCALES.len()],
     pub held: usize,
+    /// The rows of the decks and of the ways that pass over each other, and those that miss by more than 1 cm.
     pub clearances: usize,
-    pub clearances_low_cm: usize,
+    pub clearances_low_over_1cm: usize,
     pub passes: usize,
-    pub passes_near_cm: usize,
+    pub passes_low_over_1cm: usize,
     pub grade_excess_m: f64,
     /// Where the grade excess is largest: latitude, longitude.
     pub grade_excess_at: [f64; 2],
@@ -347,9 +368,9 @@ impl Metrics {
             (&mut self.culverts, other.culverts),
             (&mut self.held, other.held),
             (&mut self.clearances, other.clearances),
-            (&mut self.clearances_low_cm, other.clearances_low_cm),
+            (&mut self.clearances_low_over_1cm, other.clearances_low_over_1cm),
             (&mut self.passes, other.passes),
-            (&mut self.passes_near_cm, other.passes_near_cm),
+            (&mut self.passes_low_over_1cm, other.passes_low_over_1cm),
             (&mut self.grade_excess_over_1cm, other.grade_excess_over_1cm),
             (&mut self.grounded, other.grounded),
             (&mut self.beds_apart, other.beds_apart),
@@ -381,13 +402,14 @@ impl Metrics {
 }
 
 /// The ways of a solve; the ways that run on from each other as (feature, part, at its last vertex);
-/// the features that are culverts; the tunnels that pass under a road or a path; and the metrics.
+/// the features that are culverts; the tunnels that pass under a road or a path; the crossings; and the metrics.
 #[derive(Debug, Default)]
 pub struct Solved {
     pub ways: Ways,
     pub joins: Vec<[(usize, usize, bool); 2]>,
     pub culverts: BTreeSet<usize>,
     pub underpasses: BTreeSet<usize>,
+    pub crossings: Vec<Crossing>,
     pub metrics: Metrics,
 }
 
@@ -564,13 +586,22 @@ pub fn solve(
     for (&i, &rim) in centre.iter().zip(&rims).filter(|(&i, _)| t[i] == 0.0 || t[i] == 1.0) {
         pit[at_end(i)] |= rim > h[i] + GROUND_M;
     }
-    // A follower on a bed has the height of its leader and nothing of its own: no row whose variables all lie
-    // on a bed, and no row that pins or bounds a variable on a bed against what it crosses: such a row, on a
-    // segment that leaves a bed, would lever its other end.
+    // A follower on a bed has the height of its leader and nothing of its own: no row of its own whose variables
+    // all lie on a bed, and no row that pins a variable on a bed to water. A row that holds it apart from what it
+    // crosses acts through its pins on the leader, but on a segment that leaves a bed it would lever the other end.
     let beds = rows::beds(&net, classes, terrain, &pit);
     let on_bed = |variables: &[usize]| variables.iter().all(|&v| beds.held[v]);
     let touches = |variables: &[usize]| variables.iter().any(|&v| beds.held[v]);
     let bedded = |s: usize| beds.held[a[s]] && beds.held[b[s]];
+    // Why the solve drops a row that holds two ways, or a way and water, apart: the variables are the ends of segments.
+    let dropped = |ends: &[usize]| -> Option<Rule> {
+        let leaves = ends.chunks(2).any(|s| beds.held[s[0]] != beds.held[s[1]]);
+        match () {
+            _ if !all_known(ends) => Some(Rule::Unknown),
+            _ if leaves => Some(Rule::BedEnd),
+            _ => None,
+        }
+    };
     for i in (0..seg.len()).filter(|&i| bedded(seg[i])) {
         weight[i] = 0.0;
     }
@@ -594,7 +625,7 @@ pub fn solve(
     let (bores, tunnels) = rows::chains(&net, &net.tunnel, &stops);
     let bridge: Vec<bool> = (0..net.free.len()).map(|w| net.free[w] && !net.tunnel[w]).collect();
     // The decks over what they cross and the bridges that do not sag: each ≥ its value.
-    let (above, deck_ways) = rows::clearances(&net, rivers, classes, terrain);
+    let (above, deck_ways, deck_crossings) = rows::clearances(&net, (rivers, &near.lakes), classes, terrain, &beds);
     let (sags, _) = rows::chains(&net, &bridge, &beds.held);
     // The covers over the culverts, tagged and untagged: each ≥ its value where its way lies on the ground.
     let (cover, cover_ways, cover_untagged) = rows::covers(&net, (&near.culverts, rivers), &untagged, classes, terrain);
@@ -609,9 +640,9 @@ pub fn solve(
     }
     let mut c_rows = Rows::default();
     let (mut least, mut deck_way, mut deck_first) = (Vec::new(), Vec::new(), Vec::new());
+    let deck_drop: Vec<Option<Rule>> = above.variables.iter().map(|v| dropped(v)).collect();
     for (i, &w) in deck_ways.iter().enumerate() {
-        let v = above.variables[i];
-        if all_known(&v) && !touches(&v) {
+        if deck_drop[i].is_none() {
             c_rows.push(above.variables[i].into_iter().zip(above.coefficients[i]));
             least.push(above.values[i]);
             deck_way.push(Some(w));
@@ -627,16 +658,12 @@ pub fn solve(
         }
     }
     let under = rows::passes(&net, classes);
-    let held_up: Vec<bool> = (0..under.margin.len())
-        .map(|i| {
-            let (upper, lower) = (&under.upper[i].0, &under.lower[i].0);
-            all_known(upper) && all_known(lower) && !touches(upper) && !touches(lower)
-        })
-        .collect();
+    let pass_drop: Vec<Option<Rule>> =
+        (0..under.margin.len()).map(|i| dropped(&[under.upper[i].0, under.lower[i].0].concat())).collect();
     let (mut u_rows, mut l_rows, mut apart) = (Rows::default(), Rows::default(), Rows::default());
     let (mut need, mut moves) = (Vec::new(), Vec::new());
     let mut pass_first = Vec::new();
-    for i in (0..held_up.len()).filter(|&i| held_up[i]) {
+    for i in (0..pass_drop.len()).filter(|&i| pass_drop[i].is_none()) {
         let (upper, lower) = (under.upper[i], under.lower[i]);
         u_rows.push(upper.0.into_iter().zip(upper.1));
         l_rows.push(lower.0.into_iter().zip(lower.1));
@@ -646,26 +673,28 @@ pub fn solve(
         moves.push(under.moves[i]);
         pass_first.push(upper.0[0]);
     }
-    let mut p_rows = Rows::default();
-    let (mut values, mut counted, mut p_w) = (Vec::new(), Vec::new(), Vec::new());
-    for (k, pins) in [&approach, &fords, &bores, &beds.pins].into_iter().enumerate() {
-        let mut count = 0;
-        for i in 0..pins.values.len() {
-            let v = &pins.variables[i];
-            let follower = match k {
-                0 => beds.held[v[0]],
-                1 => touches(v),
-                _ => false,
-            };
-            if all_known(v) && !follower {
-                p_rows.push(pins.variables[i].into_iter().zip(pins.coefficients[i]));
-                values.push(pins.values[i]);
-                p_w.push(if k == 2 { BORE } else { PIN });
-                count += usize::from(var_mine[pins.variables[i][0]]);
+    // The rows of the pins, and how many of each kind this solve owns.
+    let pinned_rows = |bores: &rows::Pins<3>| {
+        let (mut rows, mut values, mut weights, mut counted) = (Rows::default(), Vec::new(), Vec::new(), [0; 4]);
+        for (k, pins) in [&approach, &fords, bores, &beds.pins].into_iter().enumerate() {
+            for i in 0..pins.values.len() {
+                let v = &pins.variables[i];
+                let follower = match k {
+                    0 => beds.held[v[0]],
+                    1 => touches(v),
+                    _ => false,
+                };
+                if all_known(v) && !follower {
+                    rows.push(pins.variables[i].into_iter().zip(pins.coefficients[i]));
+                    values.push(pins.values[i]);
+                    weights.push(if k == 2 { BORE } else { PIN });
+                    counted[k] += usize::from(var_mine[pins.variables[i][0]]);
+                }
             }
         }
-        counted.push(count);
-    }
+        ((rows, weights, values), counted)
+    };
+    let (held_rows, counted) = pinned_rows(&bores);
 
     // Smoothness: per vertex inside a way, the change of grade over the mean of its two segments. A
     // lower class never moves a higher one: no row ties a side to the vertex of its junction.
@@ -678,7 +707,10 @@ pub fn solve(
     let smooth = |rule: usize| classes.rows[rule].smooth_m.powi(4);
     let mut d2 = Rows::default();
     let mut lam = Vec::new();
+    // Per variable, whether a bend holds the grade across it.
+    let mut stiff = vec![false; n];
     let mut add_bend = |triple: [usize; 3], la: f64, lb: f64, smooth: f64| {
+        stiff[triple[1]] = true;
         d2.push(triple.into_iter().zip([1.0 / la, -1.0 / la - 1.0 / lb, 1.0 / lb]));
         lam.push(smooth / ((la + lb) / 2.0));
     };
@@ -708,7 +740,7 @@ pub fn solve(
     // portals has the grade of its class too, TUNNEL_GRADE where its class has none, so a pass near a portal does
     // not dig a step into it; but at least the terrain's rise from portal to portal over its length, so the grade
     // never pulls a portal off the terrain. A side tunnel or a shaft that ends on another tunnel has the grade that
-    // its ends give it, so it never lifts that tunnel; so has a bridge. The pieces run portal to portal along the
+    // its ends give it, so it never lifts that tunnel. The pieces run portal to portal along the
     // straightest line of a chain, so a tunnel that branches inside the mountain grades only that line: its
     // branch has no grade, as a side tunnel. Nor has the approach of a side road, or a segment between two
     // approaches: the through roads give them their heights. A ramp rises at most RAMP_GRADE off the grade of the
@@ -750,7 +782,9 @@ pub fn solve(
     let tunnel = |s: usize| graded[s].is_some();
     let limited: Vec<usize> = (0..a.len())
         .filter(|&s| {
-            ((grade(s).is_finite() && !approached[s] || rise[s].is_finite()) && !free[s] || tunnel(s))
+            (grade(s).is_finite() && !approached[s] && !net.tunnel[net.segment_way[s]]
+                || rise[s].is_finite() && !free[s]
+                || tunnel(s))
                 && known[a[s]]
                 && known[b[s]]
                 && !(pinned[a[s]] && pinned[b[s]])
@@ -867,19 +901,63 @@ pub fn solve(
     }
     let zeros = vec![0.0; unknown.len()];
     // The rows (A, w, c) of the least squares Σ w·(A·z − c)² that every solve holds.
-    let fixed = [level(d2, lam), level(level_rows, level_w), (p_rows, p_w, values), held_at(unknown, 1.0, zeros)];
+    let mut fixed = [level(d2, lam), level(level_rows, level_w), held_rows, held_at(unknown, 1.0, zeros)];
     let samples = Block::Samples { seg: &seg, t: &t, a, b };
     // The first solve, without limits, gives the Huber weights, the culverts and the covers.
     let (mut z, converged) = fit(&terms(&fixed, samples, (&weight, &h)), n, None);
     let mut unconverged = usize::from(!converged);
+    // The straight line of a tunnel breaks where it leaves too little room under a way: one line from end to end is
+    // a lever, and a pass near one portal would push the other one off its place. A break keeps `break_m` from both
+    // ends: over that length the line takes the floor and the portal down together. Without the grade of its class a
+    // tunnel would dive from a pass at its portal to the break, so a path or a lane has none, and its underpass is
+    // level under all of the ways over it. A vertex that no bend holds would be a hinge, and a dead end would follow
+    // a break down: there the line goes on.
+    let dead = |v: usize| !net.vertex_junction[v] && !stops[net.vertex_var[v]];
+    // Per piece, the variables along it and their places; per variable, its piece and its place on it.
+    let mut lines: Vec<Vec<(f64, usize)>> = Vec::new();
+    let mut place: HashMap<usize, (usize, f64)> = HashMap::new();
+    for piece in tunnels.iter().filter(|piece| !dead(piece[0]) && !dead(piece[piece.len() - 1])) {
+        let mut at = 0.0;
+        let mut line = vec![(at, net.vertex_var[piece[0]])];
+        for pair in piece.windows(2) {
+            at += span(pair[0], pair[1]);
+            line.push((at, net.vertex_var[pair[1]]));
+        }
+        place.extend(line.iter().map(|&(at, v)| (v, (lines.len(), at))));
+        lines.push(line);
+    }
+    let mut breaks = stops.clone();
+    for i in (0..pass_drop.len()).filter(|&i| pass_drop[i].is_none() && net.tunnel[under.lower_way[i]]) {
+        let height = |(v, c): ([usize; 2], [f64; 2])| z[v[0]] * c[0] + z[v[1]] * c[1];
+        let (v, c) = under.lower[i];
+        if height(under.upper[i]) - height(under.lower[i]) >= under.margin[i] {
+            continue;
+        }
+        let Some(&(line, at)) = place.get(&v[usize::from(c[1] > c[0])]) else { continue };
+        let Some(keep) = classes.rows[net.rule[under.lower_way[i]]].break_m() else { continue };
+        let free = keep..=lines[line][lines[line].len() - 1].0 - keep;
+        let inside = lines[line].iter().filter(|(m, v)| free.contains(m) && stiff[*v]);
+        if let Some(&(_, v)) = inside.min_by(|x, y| (x.0 - at).abs().total_cmp(&(y.0 - at).abs())) {
+            breaks[v] = true;
+        }
+    }
+    (fixed[2], _) = pinned_rows(&rows::chains(&net, &net.tunnel, &breaks).0);
     let w: Vec<f64> = (0..seg.len())
         .map(|i| {
             let residual = (z[a[seg[i]]] * (1.0 - t[i]) + z[b[seg[i]]] * t[i] - h[i]).abs();
             weight[i] * (HUBER_M / residual.max(1e-9)).min(1.0)
         })
         .collect();
-    // A short bridge that lies on the terrain is a culvert; the cover that lifts one keeps it a culvert.
-    let culvert = culverts(&net, &z, &seg, &t, &h, &finite);
+    // A short bridge that lies on the terrain is a culvert, but not over a way that it must clear: a row that the
+    // solve drops lifts nothing, and there the bridge lies on that way. The cover that lifts a culvert keeps it one.
+    let clears: HashSet<usize> = deck_crossings
+        .iter()
+        .filter_map(rows::Found::way_row)
+        .filter(|&i| deck_drop[i].is_none())
+        .map(|i| deck_ways[i])
+        .collect();
+    let mut culvert = culverts(&net, &z, &seg, &t, &h, &finite);
+    clears.iter().for_each(|&w| culvert[w] = false);
     // Per cover row, its lift over the first solve; whether its way holds the cover: on the ground or a
     // culvert, and lifted by no more than its most; and whether its lift passes the most.
     let kz = k_rows.times(&z);
@@ -1014,9 +1092,9 @@ pub fn solve(
             &mut (limited.len()..hard).map(|i| held[i] && segment_mine[seg[ground_samples[i - limited.len()]]]),
         ),
         clearances: count(&mut deck_mine.iter().copied()),
-        clearances_low_cm: count(&mut (0..least.len()).map(|i| cz[i] < least[i] - 0.01 && deck_mine[i])),
+        clearances_low_over_1cm: count(&mut (0..least.len()).map(|i| cz[i] < least[i] - SHORT_M && deck_mine[i])),
         passes: count(&mut pass_mine.iter().copied()),
-        passes_near_cm: count(&mut (0..need.len()).map(|i| uz[i] - lz[i] < need[i] - 0.01 && pass_mine[i])),
+        passes_low_over_1cm: count(&mut (0..need.len()).map(|i| uz[i] - lz[i] < need[i] - SHORT_M && pass_mine[i])),
         grade_excess_m: worst.map_or(0.0, |(e, _)| e.max(0.0)),
         grade_excess_at: worst.map_or([0.0, 0.0], |(_, s)| degrees(net.vertex_xy[net.segment_start[s]])),
         grade_excess_over_1cm: excess.iter().filter(|e| e.0 > 0.01).count(),
@@ -1048,10 +1126,15 @@ pub fn solve(
             .fold(0.0, f64::max),
         sidewalks: walks,
     };
-    solved.underpasses = (0..held_up.len())
-        .filter(|&i| held_up[i] && under.underpass[i] && way_mine[under.lower_way[i]])
+    solved.underpasses = (0..pass_drop.len())
+        .filter(|&i| pass_drop[i].is_none() && under.underpass[i] && way_mine[under.lower_way[i]])
         .map(|i| net.way_feature[under.lower_way[i]].0)
         .collect();
+    let height = |v: usize| if known[v] { z[v] } else { f64::NAN };
+    let deck_idle = |i: usize| deck_drop[i].or(culvert[deck_ways[i]].then_some(Rule::Culvert));
+    let decks = deck_crossings.into_iter().filter(|c| mine[c.vertex]).map(|c| c.solved(&height, &deck_idle));
+    let passes = under.found.into_iter().filter(|c| mine[c.vertex]).map(|c| c.solved(&height, &|i| pass_drop[i]));
+    solved.crossings = decks.chain(passes).collect();
     solved
 }
 

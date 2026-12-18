@@ -73,8 +73,15 @@ pub fn reach(tiles: &Tiles, zoom: u8, reach_m: f64) -> [f64; 4] {
 
 /// The OSM of `pbf` that the bake can read, in the order of `pbf`: each object that an active kind can
 /// select within one zoom-13 tile and LIFT_REACH_M of the region, and each that a kind below zoom 13
-/// can select within one tile of its zoom.
-pub fn selected(entries: &[Entry], pbf: &Path, binary: &Path, tiles: &Tiles, work: &Path) -> Result<PathBuf, String> {
+/// can select within one tile of its zoom. With `ids` the objects keep the IDs of `pbf`.
+pub fn selected(
+    entries: &[Entry],
+    pbf: &Path,
+    binary: &Path,
+    tiles: &Tiles,
+    work: &Path,
+    ids: bool,
+) -> Result<PathBuf, String> {
     let active: Vec<&Entry> = entries.iter().filter(|e| e.active).collect();
     let low: Vec<&Entry> = active.iter().copied().filter(|e| e.min_zoom < MAX_ZOOM).collect();
     // A filter that keeps each object that a selector of the entries matches: by its first key.
@@ -90,9 +97,9 @@ pub fn selected(entries: &[Entry], pbf: &Path, binary: &Path, tiles: &Tiles, wor
     };
     let area = |zoom: u8, reach_m: f64| reach(tiles, zoom, reach_m).map(|v| format!("{v:.7}")).join(",");
     // Renumbered from 1 in the order of the file, the IDs of the cut take MBs in the bit sets of the extract
-    // and of the filter. The export writes no IDs, so the objects that it gives stay the same.
+    // and of the filter. The tiles hold no IDs, so they stay the same.
     let size = std::fs::metadata(pbf).map_err(|e| format!("{}: {e}", pbf.display()))?.len();
-    let numbered = (size <= RENUMBER_MAX_BYTES).then(|| work.join("numbered.osm.pbf"));
+    let numbered = (!ids && size <= RENUMBER_MAX_BYTES).then(|| work.join("numbered.osm.pbf"));
     if let Some(numbered) = &numbered {
         run(binary, &[&"renumber", &pbf, &"-o", numbered])?;
     }
@@ -135,9 +142,9 @@ pub enum Selected {
     Landuse,
 }
 
-/// An exported object: what it becomes, the tags that it keeps, and its parts. A ring does not repeat
-/// its first point, and each outer ring precedes its holes.
-pub type Object = (Selected, Tags, Vec<Part>);
+/// An exported object: what it becomes, the tags that it keeps, its parts, and its ID in the cut. A ring does not
+/// repeat its first point, and each outer ring precedes its holes.
+pub type Object = (Selected, Tags, Vec<Part>, i64);
 
 /// The geometry types of an export of Osmium: of the points and the lines, and of the areas.
 pub const ALL: [&str; 2] = ["point,linestring", AREAS];
@@ -157,7 +164,18 @@ pub fn objects(
         let mut child = Command::new(binary)
             .arg("export")
             .arg(pbf)
-            .args(["-f", "geojsonseq", "--geometry-types", types, "-x", "print_record_separator=false", "-o", "-"])
+            .args([
+                "-f",
+                "geojsonseq",
+                "-u",
+                "type_id",
+                "--geometry-types",
+                types,
+                "-x",
+                "print_record_separator=false",
+                "-o",
+                "-",
+            ])
             .stdout(Stdio::piped())
             .spawn()
             .map_err(|e| e.to_string())?;
@@ -233,7 +251,9 @@ fn object(entries: &[Entry], feature: &Value) -> Option<Object> {
         }
     };
     let kept: Tags = keep.iter().filter_map(|k| Some((k.clone(), tags.get(k)?.clone()))).collect();
-    Some((selected, kept, parts))
+    // An ID is the letter of its type and the number.
+    let id = feature["id"].as_str().and_then(|id| id.get(1..)?.parse().ok()).unwrap_or(0);
+    Some((selected, kept, parts, id))
 }
 
 #[cfg(test)]
@@ -253,7 +273,7 @@ mod tests {
         let table = serde_json::from_str(include_str!("../../../data/trailview/kinds.json")).unwrap();
         let entries = crate::kinds::validate(&table).unwrap();
         let of = |geometry: Value, properties: Value| {
-            let (selected, kept, _) =
+            let (selected, kept, ..) =
                 object(&entries, &serde_json::json!({"geometry": geometry, "properties": properties})).unwrap();
             let Selected::Entry(entry) = selected else { panic!("no entry takes {kept:?}") };
             (entries[entry].kind.clone(), kept)
@@ -318,7 +338,7 @@ mod tests {
         let table = serde_json::from_str(include_str!("../../../data/trailview/kinds.json")).unwrap();
         let entries = crate::kinds::validate(&table).unwrap();
         let tiles = Tiles::new([west, south, east, north]);
-        let chosen = selected(&entries, &root.join("region.osm.pbf"), &binary, &tiles, root).unwrap();
+        let chosen = selected(&entries, &root.join("region.osm.pbf"), &binary, &tiles, root, false).unwrap();
         let out = Command::new(&binary).args(["cat", "-f", "opl"]).arg(&chosen).output().unwrap();
         let kept: Vec<u64> = String::from_utf8(out.stdout)
             .unwrap()

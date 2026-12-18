@@ -1,6 +1,7 @@
 //! The road solver on synthetic terrain.
 
 use super::*;
+use crate::crossings::On;
 use crate::geometry::interp;
 use crate::metres;
 
@@ -112,6 +113,11 @@ fn run_solved(features: &[Feature], terrain: &dyn Terrain) -> Solved {
     tight.rows.iter_mut().for_each(|row| row.keep_m = 0.005);
     let refs: Vec<&Feature> = features.iter().collect();
     solve(&refs, terrain, &Near::default(), &tight, None)
+}
+
+/// The rule of each crossing of a solve.
+fn rules(solved: &Solved) -> Vec<Rule> {
+    solved.crossings.iter().map(|c| c.rule).collect()
 }
 
 fn height_at(part: &Option<Way>, point: [f64; 2]) -> f64 {
@@ -631,6 +637,7 @@ fn a_way_on_the_ground_of_a_higher_layer_passes_over_and_one_indoors_stays_on_th
         let (sa, sz) = place.profile(&solved.ways[0][0]);
         let above = interp(50.0, &ca, &cz) - interp(105.0, &sa, &sz);
         assert_eq!(solved.metrics.passes, usize::from(rise > 0.0));
+        assert_eq!(rules(&solved), [if rise > 0.0 { Rule::Met } else { Rule::Indoor }]);
         assert!(above >= rise - KEEP_M && above < rise + 0.5);
     }
 }
@@ -952,7 +959,7 @@ fn a_road_bridge_clears_the_track_under_it() {
         way("tertiary", line(&[(0.0, 30.0), (0.0, 150.0)]), plain),
     ];
     let solved = run(&features, &terrain, &[]);
-    assert_eq!(solved.metrics.clearances_low_cm, 0);
+    assert_eq!(solved.metrics.clearances_low_over_1cm, 0);
     let (along, z) = place.profile(&solved.ways[2][0]);
     let (ra, rz) = place.profile(&solved.ways[0][0]);
     assert!(interp(30.0, &along, &z) - interp(300.0, &ra, &rz) >= CLEAR_RAIL_M + DECK_M - 0.01);
@@ -1045,13 +1052,57 @@ fn a_deck_rises_over_the_water_and_the_road_that_it_crosses() {
         untagged_culvert: true,
     };
     let solved = run(&features, &flat, &[river]);
-    assert_eq!((solved.metrics.clearances, solved.metrics.clearances_low_cm), (2, 0));
+    // The water has one row, the road one at its middle and at each edge.
+    assert_eq!((solved.metrics.clearances, solved.metrics.clearances_low_over_1cm), (1 + 3, 0));
     let (along, z) = place.profile(&solved.ways[1][0]);
     assert!(interp(20.0, &along, &z) >= 499.0 + CLEAR_WATER_M + DECK_M - KEEP_M);
     let (below_along, below_z) = place.profile(&solved.ways[3][0]);
     // The row holds the deck and the road at the crossing; the tiles keep their curves within KEEP_M of it.
     let below = interp(80.0, &below_along, &below_z);
     assert!(interp(45.0, &along, &z) - below >= CLEAR_ROAD_M + DECK_M - 2.0 * KEEP_M);
+}
+
+#[test]
+fn a_steep_deck_clears_both_edges_of_the_road_under_it_but_not_an_edge_that_it_comes_down_beside() {
+    let place = bridges();
+    let line = |corners: &[(f64, f64)]| place.line(corners, None);
+    let terrain = place.terrain(|e, _| 500.0 + 0.15 * e);
+    let features = |end: f64| {
+        [
+            way("residential", line(&[(-150.0, 0.0), (-40.0, 0.0)]), plain),
+            way("residential", line(&[(-40.0, 0.0), (end, 0.0)]), bridge),
+            way("residential", line(&[(end, 0.0), (150.0, 0.0)]), plain),
+            way("residential", place.line(&[(0.0, -80.0), (0.0, 80.0)], Some(10.0)), plain),
+        ]
+    };
+    let solved = run_solved(&features(40.0), &terrain);
+    let [(da, dz), (ra, rz)] = [1, 3].map(|f| place.profile(&solved.ways[f][0]));
+    for edge in [37.0, 43.0] {
+        assert!(interp(edge, &da, &dz) - interp(80.0, &ra, &rz) >= CLEAR_ROAD_M + DECK_M - 0.02);
+    }
+    assert_eq!(solved.metrics.clearances, 3);
+    // A bridge that ends 6.5 m past the road, on the terrain, has no row at the edge on that side.
+    let mut short = features(6.5).to_vec();
+    short.remove(2);
+    assert_eq!(run(&short, &terrain, &[]).metrics.clearances, 2);
+}
+
+#[test]
+fn a_deck_clears_a_lake_from_shore_to_shore() {
+    let place = bridges();
+    let line = |corners: &[(f64, f64)]| place.line(corners, None);
+    let features = [
+        way("residential", line(&[(-100.0, 0.0), (0.0, 0.0)]), plain),
+        way("residential", line(&[(0.0, 0.0), (60.0, 0.0)]), bridge),
+        way("residential", line(&[(60.0, 0.0), (160.0, 0.0)]), plain),
+    ];
+    let lake = Lake { rings: vec![line(&[(5.0, -50.0), (55.0, -50.0), (55.0, 50.0), (5.0, 50.0)])], level: 499.7 };
+    let refs: Vec<&Feature> = features.iter().collect();
+    let near = Near { lakes: vec![&lake], ..Default::default() };
+    let (along, z) = place.profile(&solve(&refs, &flat, &near, &table().1, None).ways[1][0]);
+    for at in [5.0, 30.0, 55.0] {
+        assert!(interp(at, &along, &z) >= 499.7 + CLEAR_LAKE_M + DECK_M - KEEP_M, "{z:?}");
+    }
 }
 
 #[test]
@@ -1092,11 +1143,13 @@ fn a_stream_by_the_end_of_a_footbridge_neither_levers_it_up_nor_lifts_it_off_the
     let features = [path(line(&[(-50.0, 0.0), (50.0, 0.0)]), plain), path(line(&[(0.0, 0.0), (0.0, 9.0)]), bridge)];
     let solved = run(&features, &flat, &[river]);
     assert!(solved.ways[1][0].as_ref().unwrap().z.iter().all(|&z| z < 500.05));
+    assert_eq!(rules(&solved), [Rule::Landed, Rule::Tip]);
     // A bridge whose end lies on a road, within its half-width, meets it and does not pass over it.
     let road = way("residential", line(&[(0.5, -50.0), (0.5, 50.0)]), plain);
     let features =
         [path(line(&[(-50.0, 0.0), (0.0, 0.0)]), plain), path(line(&[(0.0, 0.0), (9.0, 0.0)]), bridge), road];
-    assert_eq!(run(&features, &flat, &[]).metrics.clearances, 0);
+    let solved = run(&features, &flat, &[]);
+    assert_eq!((solved.metrics.clearances, rules(&solved)), (0, vec![Rule::Tip]));
 }
 
 #[test]
@@ -1123,8 +1176,144 @@ fn a_short_bridge_over_a_ditch_clears_its_water_and_one_on_the_ground_is_a_culve
         .collect();
     let solved = run(&features, &terrain, &rivers);
     assert_eq!(solved.culverts, BTreeSet::from([4]));
+    assert_eq!(rules(&solved), [Rule::Met, Rule::Culvert]);
     let (along, z) = place.profile(&solved.ways[1][0]);
     assert!(interp(3.0, &along, &z) >= 498.2 + CLEAR_WATER_M + DECK_M - KEEP_M);
+}
+
+#[test]
+fn a_short_bridge_on_the_ground_rises_over_a_path_and_is_a_culvert_where_it_lands_on_one() {
+    // A stream and a path pass under a bridge of 6 m that lies on the terrain.
+    let place = bridges();
+    let line = |corners: &[(f64, f64)]| place.line(corners, None);
+    let stream = River {
+        points: vec![place.at(1.5, -20.0), place.at(1.5, 20.0)],
+        levels: vec![499.9, 499.9],
+        half: 0.5,
+        cover: 1.0,
+        lift: 1.5,
+        untagged_culvert: true,
+    };
+    let path = |east: f64| way("path", line(&[(east, -60.0), (east, 60.0)]), |f| (f.half, f.outer) = (0.5, 0.5));
+    let mut features = vec![
+        way("track", line(&[(-100.0, 0.0), (0.0, 0.0)]), plain),
+        way("track", line(&[(0.0, 0.0), (6.0, 0.0)]), bridge),
+        path(4.0),
+        way("track", line(&[(6.0, 0.0), (100.0, 0.0)]), plain),
+    ];
+    let over = run(&features, &flat, std::slice::from_ref(&stream));
+    assert_eq!((rules(&over), over.culverts.len()), (vec![Rule::Met, Rule::Met], 0));
+    // A bridge that ends on the path has no rule there.
+    features.truncate(2);
+    features.push(path(5.7));
+    let on = run(&features, &flat, &[stream]);
+    assert_eq!((rules(&on), on.culverts), (vec![Rule::Culvert, Rule::Tip], BTreeSet::from([1])));
+}
+
+#[test]
+fn a_deck_over_a_sidewalk_keeps_the_road_clear_at_its_free_end() {
+    let place = bridges();
+    let line = |points: &[(f64, f64)]| place.line(points, None);
+    let mut ways = vec![
+        way("service", line(&[(-80.0, 0.0), (-6.0, 0.0)]), plain),
+        way("service", line(&[(-6.0, 0.0), (3.5, 0.0)]), bridge),
+        way("residential", line(&[(0.0, -75.0), (0.0, 75.0)]), |f| f.outer = 4.0),
+        way("footway", line(&[(-4.0, -75.0), (-4.0, 75.0)]), |f| (f.half, f.outer) = (1.0, 1.0)),
+    ];
+    let solved = run(&ways, &flat, &[]);
+    assert_eq!(rules(&solved), [Rule::Met, Rule::Met]);
+    let (along, deck) = place.profile(&solved.ways[1][0]);
+    for (i, at, clear) in [(2, 6.0, CLEAR_ROAD_M), (3, 2.0, CLEAR_PATH_M)] {
+        let (north, below) = place.profile(&solved.ways[i][0]);
+        let room = interp(at, &along, &deck) - interp(75.0, &north, &below);
+        assert!(room >= clear + DECK_M - KEEP_M, "{room}");
+    }
+    // A real junction at the end still holds the landing.
+    ways.push(way("service", line(&[(3.5, 0.0), (3.5, 50.0)]), plain));
+    assert!(rules(&run(&ways, &flat, &[])).contains(&Rule::Tip));
+}
+
+#[test]
+fn a_deck_that_leaves_a_bed_names_the_rules_that_the_bed_drops() {
+    // Two decks 5 m apart for 70 m, of which the second one then turns away, over a footway every 5 m.
+    let place = bridges();
+    let road = |corners: &[(f64, f64)], edit: fn(&mut Feature)| way("primary", place.line(corners, Some(10.0)), edit);
+    let mut features = vec![
+        road(&[(0.0, 0.0), (140.0, 0.0)], bridge),
+        road(&[(0.0, 5.0), (70.0, 5.0), (140.0, 45.0)], bridge),
+        road(&[(-100.0, 0.0), (0.0, 0.0)], plain),
+        road(&[(-100.0, 5.0), (0.0, 5.0)], plain),
+    ];
+    for k in 0..24 {
+        let east = 12.5 + 5.0 * f64::from(k);
+        features.push(way("footway", place.line(&[(east, -60.0), (east, 60.0)], None), |f| f.half = 1.0));
+    }
+    let solved = run(&features, &flat, &[]);
+    let of = |deck: usize| {
+        let mut found: Vec<_> = solved.crossings.iter().filter(|c| c.upper == On::Way(deck)).collect();
+        found.sort_by(|a, b| a.place[0].total_cmp(&b.place[0]));
+        let mut rules: Vec<Rule> = found.iter().map(|c| c.rule).collect();
+        rules.dedup();
+        rules
+    };
+    assert_eq!((of(0), of(1)), (vec![Rule::Met], vec![Rule::Met, Rule::BedEnd, Rule::Met]));
+}
+
+#[test]
+fn each_of_two_decks_on_one_bed_clears_the_road_under_it() {
+    // Two decks 5 m apart over one road that climbs 12 % under them: the second one lies at the height of the first,
+    // and the road lies higher under it.
+    let place = bridges();
+    let terrain = place.terrain(|e, n| if (e - 43.0).abs() < 25.0 { 500.0 + 0.12 * n } else { 500.0 });
+    let mut features = vec![way("residential", place.line(&[(43.0, -83.0), (43.0, 87.0)], Some(10.0)), plain)];
+    for north in [0.0, 5.0] {
+        let road = |from: f64, to: f64, edit: fn(&mut Feature)| {
+            way("primary", place.line(&[(from, north), (to, north)], Some(10.0)), edit)
+        };
+        features.extend([road(-100.0, 0.0, plain), road(0.0, 90.0, bridge), road(90.0, 190.0, plain)]);
+    }
+    let solved = run_solved(&features, &terrain);
+    let decks = [2, 5].map(|f| {
+        let (e, z) = along_east(&place, &solved.ways[f][0]);
+        interp(43.0, &e, &z)
+    });
+    let road = solved.ways[0][0].as_ref().unwrap();
+    let (n, z): (Vec<f64>, Vec<f64>) =
+        road.points.iter().zip(&road.z).map(|(&p, &z)| (place.east_north(p).1, z)).unzip();
+    let rooms = [decks[0] - interp(0.0, &n, &z), decks[1] - interp(5.0, &n, &z)];
+    assert!((decks[0] - decks[1]).abs() < APART_M && rooms[1] < rooms[0], "{decks:?} {rooms:?}");
+    assert!(rooms.iter().all(|&room| room >= CLEAR_ROAD_M + DECK_M - 0.02), "{rooms:?}");
+}
+
+#[test]
+fn two_tunnels_two_bridges_of_one_structure_and_water_without_a_level_cross_with_no_rule() {
+    let place = bridges();
+    let line = |corners: &[(f64, f64)]| place.line(corners, Some(20.0));
+    let bore = |layer: i64| move |f: &mut Feature| (f.free, f.tunnel, f.layer, f.layered) = (true, true, layer, true);
+    let tunnels = [
+        way("primary", line(&[(-85.0, 0.0), (95.0, 0.0)]), bore(-2)),
+        way("primary", line(&[(0.0, -85.0), (0.0, 95.0)]), bore(-1)),
+    ];
+    let solved = run(&tunnels, &flat, &[]);
+    assert_eq!((rules(&solved), solved.crossings[0].upper), (vec![Rule::Tunnels], On::Way(1)));
+    let spiral = [
+        way("footway", line(&[(0.0, 0.0), (60.0, 0.0), (60.0, 60.0)]), bridge),
+        way("footway", line(&[(60.0, 60.0), (25.0, 60.0), (25.0, -30.0)]), bridge),
+    ];
+    assert_eq!(rules(&run(&spiral, &flat, &[])), [Rule::Structure]);
+    let river = |level: f64| River {
+        points: [-50.0, 0.0, 50.0].map(|north| place.at(0.0, north)).to_vec(),
+        levels: vec![level; 3],
+        half: 1.0,
+        cover: 1.0,
+        lift: 1.5,
+        untagged_culvert: true,
+    };
+    let deck = [way("residential", line(&[(-40.0, 0.0), (40.0, 0.0)]), bridge)];
+    assert_eq!(rules(&run(&deck, &flat, &[river(f64::NAN)])), [Rule::WaterLevel]);
+    // A vertex of both lines has a row for each pair of their segments, and is one crossing.
+    let solved = run(&deck, &flat, &[river(499.0)]);
+    assert_eq!((solved.metrics.clearances, rules(&solved)), (4, vec![Rule::Met]));
 }
 
 #[test]
@@ -1146,7 +1335,7 @@ fn of_two_bridges_at_one_layer_the_better_class_passes_over_and_moves_less() {
     let (over, under) = (interp(50.0, &oa, &oz), interp(30.0, &ua, &uz));
     assert!(over - under >= CLEAR_ROAD_M + DECK_M - KEEP_M);
     assert!((over - 500.0).abs() < (under - 500.0).abs());
-    assert_eq!((solved.metrics.passes, solved.metrics.passes_near_cm), (1, 0));
+    assert_eq!((solved.metrics.passes, solved.metrics.passes_low_over_1cm), (3, 0));
 }
 
 #[test]
@@ -1176,6 +1365,57 @@ fn a_long_tunnel_runs_straight_between_its_portals_and_a_shaft_does_not_lift_it(
         assert!((z - interp(e, &[-3000.0, 3000.0], &[first, last])).abs() < 0.02);
     }
     assert!(vertices.iter().all(|&(_, z)| z < 1001.0));
+}
+
+#[test]
+fn a_short_underpass_is_level_under_the_two_tracks_over_it() {
+    let place = bridges();
+    let line = |corners: &[(f64, f64)]| place.line(corners, None);
+    let features = [
+        way("footway", line(&[(-100.0, 0.0), (0.0, 0.0)]), plain),
+        way("footway", line(&[(0.0, 0.0), (40.0, 0.0)]), tunnel),
+        way("footway", line(&[(40.0, 0.0), (140.0, 0.0)]), plain),
+        way("rail", line(&[(8.0, -200.0), (8.0, 200.0)]), plain),
+        way("rail", line(&[(32.0, -200.0), (32.0, 200.0)]), plain),
+    ];
+    let (_, z) = place.profile(&run(&features, &flat, &[]).ways[1][0]);
+    let [low, high] = z.iter().fold([f64::MAX, f64::MIN], |[l, h], &z| [l.min(z), h.max(z)]);
+    assert!(high - low < 0.5, "{low} {high}");
+}
+
+#[test]
+fn a_bridge_between_two_heights_keeps_the_grade_of_its_class() {
+    // The ground rises 14 m under a bridge of 100 m, where a motorway climbs 6 m: the ground gives way at both ends.
+    let place = bridges();
+    let terrain = place.terrain(|e, _| if e < 50.0 { 500.0 } else { 514.0 });
+    let line = |corners: &[(f64, f64)]| place.line(corners, Some(10.0));
+    let features = [
+        way("motorway", line(&[(-400.0, 0.0), (0.0, 0.0)]), plain),
+        way("motorway", line(&[(0.0, 0.0), (100.0, 0.0)]), bridge),
+        way("motorway", line(&[(100.0, 0.0), (500.0, 0.0)]), plain),
+    ];
+    let (along, z) = place.profile(&run(&features, &terrain, &[]).ways[1][0]);
+    let steepest = (1..z.len()).map(|k| ((z[k] - z[k - 1]) / (along[k] - along[k - 1])).abs()).fold(0.0, f64::max);
+    assert!(steepest <= 0.065, "{steepest}");
+}
+
+#[test]
+fn a_way_over_one_end_of_a_long_tunnel_does_not_move_its_other_end() {
+    // The east end of the tunnel meets a bridge, so the ground does not hold it. The street crosses 60 m inside the
+    // west portal.
+    let place = bridges();
+    let line = |corners: &[(f64, f64)]| place.line(corners, None);
+    let street = way("residential", line(&[(60.0, -200.0), (60.0, 200.0)]), plain);
+    let main = [
+        way("motorway", line(&[(-300.0, 0.0), (0.0, 0.0)]), plain),
+        way("motorway", line(&[(0.0, 0.0), (1500.0, 0.0)]), tunnel),
+        way("motorway", line(&[(1500.0, 0.0), (1600.0, 0.0)]), bridge),
+        way("motorway", line(&[(1600.0, 0.0), (1900.0, 0.0)]), plain),
+    ];
+    let mouth = |features: &[Feature]| *run(features, &flat, &[]).ways[1][0].as_ref().unwrap().z.last().unwrap();
+    let alone = mouth(&main);
+    let crossed = mouth(&main.into_iter().chain([street]).collect::<Vec<_>>());
+    assert!((crossed - alone).abs() < 1.0, "{alone} {crossed}");
 }
 
 #[test]

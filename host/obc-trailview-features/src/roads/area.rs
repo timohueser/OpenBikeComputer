@@ -12,6 +12,7 @@ use super::fit::Graph;
 use super::network::{distinct, hypot, sub, unique};
 use super::rows::{root, union};
 use super::{align, solve, Classes, Feature, Metrics, Near, Solved, Surroundings, Way};
+use crate::crossings::{Crossing, On};
 use crate::geometry::{bounds, Boxes};
 use crate::step::{release, resident};
 use crate::{metres, Plan, Terrain};
@@ -239,6 +240,7 @@ pub fn solve_by_area(
     let every: Vec<&Feature> = features.iter().chain(context).copied().collect();
     let region = Region::new(&every);
     let boxes = Boxes::new(&rivers.iter().map(|r| bounds(&r.points)).collect::<Vec<_>>());
+    let lake_boxes = Boxes::new(&around.lakes.iter().map(|l| bounds(&l.rings.concat())).collect::<Vec<_>>());
     let wanted: BTreeSet<Area> = (0..region.vertex.len())
         .filter(|&o| region.feature[o] < count)
         .map(|o| area_of(region.point[region.vertex[o]]))
@@ -282,7 +284,7 @@ pub fn solve_by_area(
         for _ in 0..cores.min(jobs.len()) {
             scope.spawn(|| {
                 while let Some((k, mut held)) = budget.next(&estimates) {
-                    let boxes = (&boxes, &culvert_boxes);
+                    let boxes = (&boxes, &lake_boxes, &culvert_boxes);
                     let job = solve_area(&every, terrain, around, boxes, classes, &near[k], jobs[k]);
                     // glibc keeps what a thread frees for that thread: without this, each thread would hold the
                     // memory of the largest job that it ran.
@@ -304,6 +306,8 @@ pub fn solve_by_area(
         solved.joins.extend(job.joins.into_iter().filter(|join| join.iter().all(|end| end.0 < count)));
         solved.culverts.extend(job.culverts.into_iter().filter(|&f| f < count));
         solved.underpasses.extend(job.underpasses.into_iter().filter(|&f| f < count));
+        let inside = |on: On| !matches!(on, On::Way(f) if f >= count);
+        solved.crossings.extend(job.crossings.into_iter().filter(|c| inside(c.upper) && inside(c.lower)));
         solved.metrics.add(&job.metrics);
     }
     for ((f, p), mut runs) in pieces.into_iter().filter(|((f, _), _)| *f < count) {
@@ -327,6 +331,7 @@ struct Job {
     joins: Vec<[(usize, usize, bool); 2]>,
     culverts: BTreeSet<usize>,
     underpasses: BTreeSet<usize>,
+    crossings: Vec<Crossing>,
     metrics: Metrics,
 }
 
@@ -342,7 +347,7 @@ fn solve_area(
     features: &[&Feature],
     terrain: &dyn Terrain,
     around: &Surroundings,
-    (boxes, culvert_boxes): (&Boxes, &Boxes),
+    (boxes, lake_boxes, culvert_boxes): (&Boxes, &Boxes, &Boxes),
     classes: &Classes,
     chosen: &[usize],
     area: Area,
@@ -350,10 +355,15 @@ fn solve_area(
     let owned = |xy: [f64; 2]| area_of(xy) == area;
     let points: Vec<[f64; 2]> =
         chosen.iter().flat_map(|&f| &features[f].parts).flat_map(|points| distinct(points)).collect();
-    let rivers = boxes.overlapping(bounds(&points)).into_iter().map(|i| &around.rivers[i]).collect();
+    let rivers = boxes.overlapping(bounds(&points));
     let culverts = culvert_boxes.overlapping(bounds(&points)).into_iter().map(|i| &around.culverts[i]).collect();
     let subset: Vec<&Feature> = chosen.iter().map(|&f| features[f]).collect();
-    let near = Near { rivers, culverts, buildings: Some(&around.buildings) };
+    let near = Near {
+        rivers: rivers.iter().map(|&i| &around.rivers[i]).collect(),
+        lakes: lake_boxes.overlapping(bounds(&points)).into_iter().map(|i| &around.lakes[i]).collect(),
+        culverts,
+        buildings: Some(&around.buildings),
+    };
     let solved = solve(&subset, terrain, &near, classes, Some(&owned));
     let mut found = Vec::new();
     for (&f, parts) in chosen.iter().zip(&solved.ways) {
@@ -371,11 +381,17 @@ fn solve_area(
             found.push(((f, p), runs));
         }
     }
+    let named = |on: On| match on {
+        On::Way(f) => On::Way(chosen[f]),
+        On::River(r) => On::River(rivers[r]),
+    };
+    let crossings = solved.crossings.into_iter();
     Job {
         found,
         joins: solved.joins.iter().map(|join| join.map(|(f, p, end)| (chosen[f], p, end))).collect(),
         culverts: solved.culverts.iter().map(|&i| chosen[i]).collect(),
         underpasses: solved.underpasses.iter().map(|&i| chosen[i]).collect(),
+        crossings: crossings.map(|c| Crossing { upper: named(c.upper), lower: named(c.lower), ..c }).collect(),
         metrics: solved.metrics,
     }
 }
