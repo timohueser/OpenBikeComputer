@@ -54,10 +54,10 @@
     header {
         display: flex;
         align-items: center;
-        gap: 28px;
-        height: 56px;
+        gap: 24px;
+        height: var(--head-h);
         flex: none;
-        padding: 0 24px;
+        padding: 0 16px;
         background: var(--rust);
         color: var(--cream);
     }
@@ -65,17 +65,17 @@
         display: flex;
         flex: none;
         align-items: center;
-        gap: 11px;
+        gap: 9px;
         color: inherit;
         text-decoration: none;
     }
     .brand img {
-        width: 30px;
-        height: 30px;
+        width: 26px;
+        height: 26px;
         border-radius: var(--radius-frame);
     }
     .brand span {
-        font: 700 17px var(--mono);
+        font: 700 16px var(--mono);
     }
     /* The pages are folder tabs that stand on the page: the current one takes the colour of the page. */
     nav {
@@ -92,7 +92,7 @@
     nav a {
         display: flex;
         align-items: center;
-        height: 40px;
+        height: 36px;
         padding: 0 15px;
         scroll-margin-inline: 4px;
         border-radius: var(--radius-frame) var(--radius-frame) 0 0;
@@ -191,9 +191,5 @@
         header:has(.sync) nav a { padding-inline: 5px; }
         .end:has(.sync) { gap: 2px; }
         .end:has(.sync) .chip { padding-inline: 7px; }
-    }
-    /* A low window, such as a phone on its side, keeps its height for the page. */
-    @media (max-height: 480px) {
-        header { height: 48px; }
     }
 </style>

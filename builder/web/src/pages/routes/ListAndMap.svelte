@@ -239,30 +239,29 @@
         flex-direction: column;
         height: 100%;
     }
-    /* The head is on the page. Its texts stand on one line: on the last baseline, since the first baseline of a key with
-       an icon is the bottom of the icon. The title or the tabs reach down to the line of the head. */
     header {
         display: flex;
         flex: none;
         align-items: center;
-        align-items: last baseline;
         gap: 20px;
-        padding: 0 24px;
+        padding: 0 16px;
         border-bottom: 1px solid var(--line);
     }
     /* A title is as an open tab, so the head has one form with tabs and with none. */
     h1, .tabs {
         margin: 0;
-        font: 800 24px/1 var(--sans);
+        font: 800 20px/1 var(--sans);
         letter-spacing: -.01em;
     }
     h1, .tabs :global([role="tab"]) {
-        padding: 16px 0 22px;
+        min-height: calc(var(--page-bar-height) - 1px);
+        align-content: center;
     }
     .buttons {
         display: flex;
         gap: 8px;
         margin-left: auto;
+        padding-bottom: 2px;
     }
     .body {
         display: flex;
@@ -349,17 +348,8 @@
         left: 12px;
         --card-height: min(100cqh - 24px, max(65cqh, 330px));
     }
-    /* A low window, such as a phone on its side: the head and the page are tighter, so the card keeps room for its text. */
+    /* A low window, such as a phone on its side, keeps room for the text of the card. */
     @media (max-height: 480px) and (min-width: 761px) {
-        header {
-            padding-top: 4px;
-        }
-        h1, .tabs {
-            font-size: 20px;
-        }
-        h1, .tabs :global([role="tab"]) {
-            padding-block: 4px 17px;
-        }
         .body {
             gap: 6px;
             padding-block: 6px;
@@ -389,10 +379,6 @@
             width: 100%;
             padding-inline: 16px;
             border-bottom: 1px solid var(--line);
-            font-size: clamp(20px, 6.2vw, 24px);
-        }
-        h1, .tabs :global([role="tab"]) {
-            padding-block: 14px;
         }
         .tabs :global([role="tablist"]) {
             column-gap: clamp(16px, 25vw - 64px, 26px);

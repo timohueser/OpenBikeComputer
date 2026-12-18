@@ -1550,7 +1550,7 @@
         height: 100%;
         min-width: 760px;
         /* Trip bar, map, separator and the minimum drawer height. */
-        min-height: max(580px, calc(56px + var(--map-min) + 1px + var(--drawer-min)));
+        min-height: max(580px, calc(var(--page-bar-height) + var(--map-min) + 1px + var(--drawer-min)));
     }
     main {
         position: relative;
