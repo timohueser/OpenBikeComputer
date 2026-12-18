@@ -29,6 +29,7 @@ function correction(key) {
 
 const near=new Set(qualifiers.near), at=new Set(qualifiers.at);
 const here=new Set(qualifiers.here.map(norm)), next=new Set(qualifiers.next);
+const endpoints=new Map(Object.entries(qualifiers.endpoint).map(([term,part])=>[norm(term),part]));
 const linkLength=Math.max(...[...near,...at].map(link=>link.split(' ').length));
 const places=(kind,where)=>({type:'places',what:[kind],...(where && {where})});
 
@@ -50,8 +51,8 @@ export function* readings(text) {
       yield {kind:tail,category:span(i,n),place:span(0,i)};
     }
     if(head && here.has(norm(right)))yield {kind:head,category:span(0,i),scope:'here'};
-    if(head && i===n-1 && Object.hasOwn(qualifiers.endpoint,norm(right)))
-      yield {kind:head,category:span(0,i),scope:qualifiers.endpoint[norm(right)]};
+    const part=head && i===n-1 && endpoints.get(norm(right));
+    if(part)yield {kind:head,category:span(0,i),scope:part};
     let start=i, relation;
     for(let j=Math.min(n-1,i+linkLength);j>i;j--) {
       const link=norm(slice(i,j));
