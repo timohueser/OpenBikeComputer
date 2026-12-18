@@ -168,6 +168,10 @@ attack.
 
 The server receives:
 
+- for place suggestions in the route planner, after a pause in typing, the text of the
+  possible place or address and the visible map area rounded outwards to hundredths of a
+  degree. These requests omit your planned route, trip dates, device location and search
+  history. The planner suggests categories in your browser.
 - for a search: the text you enter, a map area, the start date and the planned route with
   waypoints, daily stages and labels. The map area is the visible map; on the Home page it is
   the area of your newest route. The search fields of the Home page, the Routes page and the
