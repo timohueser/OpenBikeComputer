@@ -246,7 +246,12 @@ def parse_day(sp: Span) -> tuple[Any, str | None, list[int]]:
             day = day or d
             part = part or p
         elif name == "part":
-            part = part or v
+            # "Before noon" cannot be represented as the middle of the day.
+            if any(T["prep"].whole(sp.t[k:i]) in (("before", 0), ("after", 0))
+                   for k in range(max(0, i - 2), i)):
+                sp.used[i:j] = [False] * (j - i)
+            else:
+                part = part or v
         elif name == "ordinal":
             ints.append(int(v))
         elif name == "every":
@@ -558,6 +563,8 @@ class _Req:
                 continue
             sp = Span(text, self.lang)
             val = parse(sp, *args)
+            if slot == "ALONG" and val is not None:
+                sp.scan("trip_context")
             self.ignore(i, sp.leftover() if val is not None else [text])
         return val
 
@@ -600,6 +607,7 @@ class _Req:
             if _day_point(day_text):
                 self.spans[i] = ("DAY", day_text)
             else:
+                sp.scan("trip_context")
                 rest = sp.scan("direction", "prep", "scope", strict=True)
                 if sp.leftover() or any(v not in ("route", "at", "near", "to", "towards") for _, _, _, v in rest):
                     continue
@@ -621,6 +629,8 @@ class _Req:
         for i, text in days:
             sp = Span(text)
             day, part, extra = parse_day(sp)
+            if day is not None:
+                sp.scan("trip_context")
             rest = sp.leftover()
             if day is not None and "day" in w and w["day"] != day:
                 rest = [text]
@@ -681,6 +691,10 @@ def _add_cue(text: str, labels: list[str], req: dict) -> bool:
     sp.used = [labels[i] != "O" and not labels[i].endswith("-KIND") for i in sp.wi]
     if sp.scan("add_cue"):
         return True
+    # Passing a category on a specified stretch is also a discovery question.
+    if "name" in req["point"] or not req.get("where"):
+        if sp.scan("visit_cue"):
+            return True
     if sp.t and not sp.used[0] and sp.t[0] in ("see", "par") and "name" in req["point"]:
         return True
     if "every" in req and any(slot == "EVERY" and Span(s).scan("every", strict=True)
@@ -712,11 +726,13 @@ def _edit_cue(text: str, labels: list[str], req: dict) -> bool:
         return _add_cue(text, labels, req)
     if intent == "route" and req.keys() & {"from", "via", "bike", "goal", "days", "per_day"}:
         return True
-    if intent in {"split", "join", "reverse"}:
+    if intent in {"split", "join"}:
         return True
     # A name, a day number or an endpoint on its own cannot authorize a change.
     sp = Span(text)
     sp.used = [labels[i] != "O" for i in sp.wi]
+    if intent == "reverse":
+        return bool(sp.scan("reverse_cue"))
     if intent == "remove_point":
         # A separable verb can straddle the target ("take Bern out").
         outside = [t for t, used in zip(sp.t, sp.used) if not used]

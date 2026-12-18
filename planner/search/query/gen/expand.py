@@ -70,19 +70,26 @@ def focused(generator, eligible):
         yield from generate(generator, intent, count, eligible)
 
 
-def conversation(generator, eligible):
-    phrases = generator.L.data['conversation']
-    for area, count in [
+def conversation(generator, eligible, constraints=False):
+    phrases = generator.L.data['constraints' if constraints else 'conversation']
+    areas = [
+        ('{SCOPE:boundary}', 3000), ('{ALONG:distance}', 2500),
+        ('{DAY:numbered}', 2200), ('{RADIUS:distance} {SCOPE:rider}', 1500),
+    ] if constraints else [
         ('{RADIUS:distance} {SCOPE:rider}', 10000), ('{SCOPE:edge}', 7000),
         ('{ALONG:interval}', 4500), ('{DAY:dated}', 4000), ('{SCOPE:here}', 2500),
-    ]:
+    ]
+    for area, count in areas:
         templates = [p.replace('AREA', area) for p in phrases['places']]
         generator.L.templates['places'] = [(p, parse(p)) for p in templates]
         yield from generate(generator, 'places', count, eligible)
     templates = [p.replace('BUSINESS', slot) for p in phrases['place']
                  for slot in ('{NAME:business}', '{NAME:biz_town}', '{NAME}')]
     generator.L.templates['place'] = [(p, parse(p)) for p in templates]
-    yield from generate(generator, 'place', 6500, eligible)
+    yield from generate(generator, 'place', 1000 if constraints else 6500, eligible)
+    if constraints:
+        generator.L.templates['none'] = [(p, parse(p)) for p in phrases['unsupported']]
+        yield from generate(generator, 'none', 600, eligible)
 
 
 VERBS = {'en': ('add', 'insert', 'include'), 'de': ('einplanen', 'einfügen', 'hinzufügen'),
@@ -143,6 +150,7 @@ def main():
     mode.add_argument('--contrast-from', type=Path, help='Replay prior training rows and add lookup/edit pairs')
     mode.add_argument('--focus-from', type=Path, nargs='+', help='Replay training sets and add spatial and business lookups')
     mode.add_argument('--conversation-from', type=Path, nargs='+', help='Mix prior rows with conversational lookups')
+    mode.add_argument('--constraints-from', type=Path, nargs='+', help='Mix prior rows with route qualifiers and refusals')
     parser.add_argument('--exclude', type=Path, help='Additional evaluation rows in JSONL format')
     parser.add_argument('--seed', type=int, default=7)
     args = parser.parse_args()
@@ -161,7 +169,8 @@ def main():
 
     if args.per_language is None and os.environ.get('PYTHONHASHSEED') != '0':
         parser.error('Use PYTHONHASHSEED=0 for reproducible generation')
-    replay_dirs = [args.contrast_from] if args.contrast_from else args.focus_from or args.conversation_from
+    replay_dirs = [args.contrast_from] if args.contrast_from else (
+        args.focus_from or args.conversation_from or args.constraints_from)
     if replay_dirs:
         replay_seen = seen.copy()
         prior = {}
@@ -184,13 +193,13 @@ def main():
             rng = Random(f'{args.seed}:{lang}')
             rng.shuffle(prior[lang])
             rows = select(prior[lang], tokenizer, replay_seen, patterns, entities)
-            count = 18000 if args.conversation_from else 4000
+            count = 18000 if args.conversation_from else 5500 if args.constraints_from else 4000
             sample = list(islice(rows, count))
             if len(sample) != count:
                 parser.error(f'{lang} needs {count} eligible prior rows')
-            generator = Generator(lang, args.seed, not args.conversation_from)
-            if args.conversation_from:
-                sample.extend(conversation(generator, eligible))
+            generator = Generator(lang, args.seed, not (args.conversation_from or args.constraints_from))
+            if args.conversation_from or args.constraints_from:
+                sample.extend(conversation(generator, eligible, bool(args.constraints_from)))
             elif args.focus_from:
                 sample.extend(focused(generator, eligible))
             else:

@@ -239,12 +239,20 @@ TABLES["split_verb"] = Table(((t, "split") for ts in WORDS["intent"]["split"].va
                               for t in ts), typos=5)
 # "Plan" can name the existing route. An edit cue must match without stemming or typo correction.
 _ADD_CUES = [t for t, v in pairs("intent") if v == "add" and t != "plan"]
-_ADD_CUES += [t for t, v in pairs("point_kind") if v in ("visit", "pass") and t != "see"]
 _ADD_CUES += ["via", "waypoint", "to see", "let's see", "über", "ueber", "mitnehmen", "aufnehmen", "sehen",
               "als Wegpunkt", "als Zwischenziel", "hinzufuegen", "einfuegen", "fuege", "fueg",
               "Abstecher", "mets", "comme étape", "comme point de passage", "détour par", "metti",
               "come tappa intermedia", "come punto di passaggio", "deviazione", "passa per"]
 TABLES["add_cue"] = Table(((t, "add") for t in _ADD_CUES), typos=None, stem=False)
+TABLES["visit_cue"] = Table(((t, v) for t, v in pairs("point_kind") if v in ("visit", "pass")
+                             and t != "see"), typos=None, stem=False)
+_REVERSE = [t for t, k in pairs("intent") if k == "reverse"]
+_REVERSE += ["invert", "other way", "swap start and finish", "andersrum", "andersherum",
+             "Start und Ziel tauschen", "autre sens", "fais demi-tour", "senso contrario", "al rovescio"]
+TABLES["reverse_cue"] = Table(((t, "reverse") for t in _REVERSE), typos=5, stem=False)
+TABLES["trip_context"] = Table([(t, v) for t, v in pairs("scope") if v == "route"] +
+                               [(t, v) for t, v in pairs("trip_noun") if t != "loop"],
+                               typos=None, stem=False)
 _EDIT_PHRASES = {
     "route": ["to", "nach", "zum", "zur", "vers", "jusqu’à", "fino a"],
     "end": ["ends", "finishes", "move", "set", "sleep", "stay", "overnight", "verlege",

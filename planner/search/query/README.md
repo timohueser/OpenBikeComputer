@@ -177,6 +177,18 @@ speed/.venv/bin/python train.py --base work/focused-checkpoint --train work/conv
 (cd speed && .venv/bin/python export_onnx.py --checkpoint ../work/conversation-checkpoint --out work/onnx/conversation-u8 --unsigned-weights)
 ```
 
+To emphasize the boundaries of day, section and distance phrases, use
+`--constraints-from` with the previous training directories. This mix includes
+unsupported requests. Apply the exclusion step above for each retired sample
+in turn, passing the filtered rows to the next step.
+
+```sh
+PYTHONHASHSEED=0 speed/.venv/bin/python gen/expand.py work/constraints --base work/conversation-checkpoint --constraints-from work/{mixed,expanded,contrasts,focused}/train work/conversation/selected --seed 67 --exclude work/conversation/exclude.jsonl
+# After filtering the generated training rows into work/constraints/selected/
+speed/.venv/bin/python train.py --base work/conversation-checkpoint --train work/constraints/selected/{en,de,fr,it}.jsonl --out work/constraints-checkpoint --epochs 1 --batch 48 --group-lengths --lr 7e-6 --head-lr 3.5e-5 --seed 37
+(cd speed && .venv/bin/python export_onnx.py --checkpoint ../work/constraints-checkpoint --out work/onnx/constraints-u8 --unsigned-weights)
+```
+
 For NVIDIA training, check `torch.cuda.is_available()` in the training environment and
 pass `--device cuda` to `train.py`. Use a separate environment for a driver-compatible
 PyTorch build and record the build suffix. The runtime and export checks use the CPU.

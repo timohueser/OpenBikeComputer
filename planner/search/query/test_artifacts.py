@@ -80,6 +80,14 @@ def test_conversation_covers_each_spatial_constraint_and_names(lang, monkeypatch
     assert 'day' in day['where']
     assert nearby['where']['scope'] == 'here'
     assert business['type'] == 'place' and business['name']
+    edge, interval, day, radius, business, refusal = [
+        r['request'] for r in expand.conversation(gen, lambda rows: rows, constraints=True)]
+    assert edge['where']['part'] in ('start', 'end')
+    assert interval['where']['along']['ref'] in ('here', 'end')
+    assert isinstance(day['where']['day'], int)
+    assert radius['radius']['unit'] == 'km' and radius['where'] == {'scope': 'here'}
+    assert business['type'] == 'place' and business['name']
+    assert refusal['type'] == 'none'
 
 
 @pytest.mark.parametrize('lang', ['en', 'de', 'fr', 'it'])

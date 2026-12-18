@@ -327,6 +327,9 @@ banks:
       - ["<(ogni sera|tutte le sere)>", {day: every, part: end}]
       - ["alla <fine di ogni giorno>", {day: every, part: end}]
       - ["<ogni mattina>", {day: every, part: start}]
+    numbered:
+      - ["(il|per il) <giorno {n}> (del nostro giro|di viaggio|di questo itinerario|della gita)", {day: $n}]
+      - ["(il|durante il) <{n:ordm} giorno> (del viaggio|in sella|di pedalata|del giro)", {day: $n}]
     dated:
       - ["(il|per il|) <giorno {n}>", {day: $n}]
       - ["il <{n:ordm} giorno>", {day: $n}]
@@ -391,6 +394,11 @@ banks:
     rider:
       - ["(da <qui>|da <me>|dalla <mia posizione>|da <dove mi trovo>)", here]
       - ["da <(qui|me)>", here]
+    boundary:
+      - ["(vicino alla|nei pressi della|accanto alla) <partenza> (del nostro giro|della gita|di questo percorso|)", {scope: route, part: start}]
+      - ["(nei pressi del|vicino al|al) <(traguardo|punto di arrivo)> (della gita|del viaggio|del giro|)", {scope: route, part: end}]
+      - ["<(nella prima parte|nel primo tratto|nella prima sezione)> (del giro|del nostro itinerario|del tragitto|del viaggio)", {scope: route, part: start, section: true}]
+      - ["<(nell’ultima parte|nell’ultimo tratto|nell’ultima sezione)> (del giro|del nostro itinerario|del tragitto|del viaggio)", {scope: route, part: end, section: true}]
     edge:
       - ["(vicino alla|nei pressi della) <(partenza|partenza del giro)>", {scope: route, part: start}]
       - ["(al|vicino al) <(traguardo|punto di arrivo)>", {scope: route, part: end}]
@@ -429,6 +437,9 @@ banks:
       - ["dalla <traccia>", route]
 
   ALONG:
+    distance:
+      - ["nei <prossimi {ks} (km|chilometri)> (del giro|del nostro itinerario|da percorrere|del tragitto)", {ref: here, to: {value: $ks, unit: km}}]
+      - ["negli <ultimi {ks} (km|chilometri)> (di percorso|del giro|del viaggio|prima del traguardo)", {ref: end, to: {value: $ks, unit: km}}]
     interval:
       - ["nei <prossimi {ks} (km|chilometri)>", {ref: here, to: {value: $ks, unit: km}}]
       - ["negli <ultimi {ks} (km|chilometri)>", {ref: end, to: {value: $ks, unit: km}}]
@@ -1150,6 +1161,21 @@ templates:
     - "quale {kind:sg} ha le recensioni migliori(?|)"
     - "(perché|come) funziona(?|)"
     - "(ci sei|chi sei tu|cos'è questa app)(?|)"
+
+constraints:
+  places:
+    - "(troverò|si incontra|puoi indicarmi|potrei trovare|mi sai indicare) {WHAT:single} AREA?"
+    - "AREA, (si vedono|ci saranno|si incontrano|riesci a vedere) {WHAT:plural}?"
+    - "(quali|che) {WHAT:plural} (si trovano|incontrerò|ci sono|possiamo trovare) AREA?"
+    - "(vorrei sapere se c’è|puoi cercarmi|dovrei trovare|sai indicarmi) {WHAT:single} AREA?"
+    - "(ci sono|troviamo|vedi) AREA (anche|per caso|magari|ancora) {WHAT:plural}?"
+  place:
+    - "(trova per favore|riesci a trovare|potresti mostrarmi|dove sarebbe) BUSINESS( sulla carta| sulla mappa|)?"
+    - "(vorrei sapere dove si trova|dimmi dove si trova|puoi cercare) BUSINESS?"
+  unsupported:
+    - "(puoi|potresti|per favore) (prenotare una camera|chiamare un taxi|ordinare da mangiare|acquistare biglietti) a {name:town}?"
+    - "(non|non devi) (invertire il percorso|cambiare il piano|aggiungere una sosta) a {name:town}"
+    - "(c’è vento|piove|nevica|troverò traffico) a {name:town}?"
 
 conversation:
   places:
