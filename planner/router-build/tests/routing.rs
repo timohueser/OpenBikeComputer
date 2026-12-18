@@ -57,17 +57,9 @@ fn attachment(route: &Route, request: &Request, k: usize) -> (Point, f64) {
     let attached = route.points[if k == 0 { 0 } else { route.legs[k - 1].to_index }];
     (attached, attached.distance(point(request.points[k])))
 }
-/// The candidates a route request attaches a point to: within 250 m, or else within reach.
+/// The candidates a route request attaches a point to.
 fn snaps(router: &Router<Memory>, coordinate: [f64; 2], profile: &str) -> Vec<Candidate> {
-    let package = router.package();
-    let found = package.snap(point(coordinate), profile, Policy::default()).unwrap();
-    if found.retained.is_empty() {
-        return package
-            .snap(point(coordinate), profile, Policy { radius_m: REACH_M, ..Policy::default() })
-            .unwrap()
-            .retained;
-    }
-    found.retained
+    router.package().nearest(point(coordinate), profile).unwrap().retained
 }
 
 fn fixture() -> Graph {
@@ -368,7 +360,7 @@ fn via_direction_pace_and_failure_states_are_explicit() {
 }
 
 #[test]
-fn a_point_without_a_road_nearby_attaches_to_the_nearest_road_within_reach() {
+fn a_point_without_a_road_nearby_attaches_to_the_nearest_road() {
     // A short road that no other road joins, 333 m from the far point.
     let mut graph = fixture();
     let first = graph.points.len() as u32;
@@ -399,7 +391,10 @@ fn a_point_without_a_road_nearby_attaches_to_the_nearest_road_within_reach() {
     assert!((Policy::default().radius_m..=REACH_M).contains(&distance));
     assert_eq!((end.lat, end.lon), (0, 15_000));
     request.points[1] = [0.015, -0.012];
-    assert!(matches!(router.route(&request, &Control::default()), Err(Error::NoSnap(1))));
+    let route = router.route(&request, &Control::default()).unwrap();
+    let (end, distance) = attachment(&route, &request, 1);
+    assert!(distance > REACH_M);
+    assert_eq!((end.lat, end.lon), (0, 15_000));
 }
 
 /// A route on `graph` through the points at `fractions` of `road`.

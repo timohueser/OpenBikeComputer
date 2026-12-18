@@ -53,8 +53,9 @@ fn along(shape: &[Point], fraction: f64) -> Point {
     shape[shape.len() - 1]
 }
 
-/// The candidates of `point` as the router snaps it: within 250 m, else within `REACH_M`. `None`
-/// when it has none or the data has no roads there.
+/// The candidates of `point` as the router snaps it, when a road is within `REACH_M`: a drawn
+/// point farther away would attach a request to the edge of the roads. `None` otherwise or when
+/// the data has no roads there.
 fn snap<H: Host>(data: &Region<H>, point: Point, profile: &str) -> Option<Candidates> {
     let found = data.snap(point, profile, Policy::default()).ok()?;
     let found = if found.retained.is_empty() {

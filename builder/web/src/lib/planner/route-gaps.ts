@@ -15,7 +15,7 @@ export interface RouteGap {
 }
 
 /** The points that the route does not reach, because no accessible road is nearer. The router attaches such a point to
- * the nearest road within 1 km (`specs/route-api.md`). */
+ * its nearest road (`specs/route-api.md`). */
 export function routeGaps(stops: { point: RoutePoint; distance: number }[], coordinates: Coordinate[]): RouteGap[] {
     const total = cumulative(coordinates).at(-1) ?? 0;
     if (!total) return [];

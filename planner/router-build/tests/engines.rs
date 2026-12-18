@@ -441,6 +441,27 @@ fn tables_give_the_costs_and_candidates_of_open_cells() {
 }
 
 #[test]
+fn a_far_point_attaches_to_its_nearest_road_unless_the_install_lacks_its_cells() {
+    let bake = bake("far");
+    let directory = Directory::new(&bake.directory).unwrap();
+    let ids = [directory.cell(0).unwrap().id];
+    let (full, one) = (bake.region(None), bake.region(Some(&ids)));
+    // Kilometres south-west of the town, in the bounds of the package.
+    let point = Point { lat: 46_420_000, lon: 7_420_000, elevation: 0.0 };
+    let found = full.nearest(point, "touring").unwrap().retained;
+    assert!(found[0].snap_distance_m > REACH_M, "{found:?}");
+    let empty = Policy::default();
+    assert!(full.snap(point, "touring", Policy { radius_m: REACH_M, ..empty }).unwrap().retained.is_empty());
+    assert!(one.nearest(point, "touring").unwrap().retained.is_empty());
+    let request: Request = serde_json::from_value(serde_json::json!({
+        "points": [[7.42, 46.42], [7.43, 46.43]],
+        "profile": "touring",
+    }))
+    .unwrap();
+    assert!(matches!(Router::new(one).route(&request, &Control::default()), Err(Error::NoSnap(0))));
+}
+
+#[test]
 fn an_install_of_some_cells_routes_on_its_roads() {
     let bake = bake("some");
     let directory = Directory::new(&bake.directory).unwrap();

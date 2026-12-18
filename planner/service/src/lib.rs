@@ -94,11 +94,7 @@ pub(crate) fn error_body(error: Error) -> (u16, Value) {
         Error::MissingRegion(_) => {
             (422, "missing_region", "The installed region does not cover these points or is incomplete.".into())
         }
-        Error::NoSnap(index) => (
-            422,
-            "no_snap",
-            format!("No accessible road within {} km of point {}.", planner_router::snap::REACH_M / 1000.0, index + 1),
-        ),
+        Error::NoSnap(index) => (422, "no_snap", format!("No accessible road near point {}.", index + 1)),
         Error::NoPath(_) => (422, "no_path", "No legal route connects these points in this region.".into()),
         Error::Cancelled => (408, "cancelled", "The routing request was cancelled or timed out.".into()),
         Error::Limit => {

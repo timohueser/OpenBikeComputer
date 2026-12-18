@@ -5,7 +5,7 @@ use crate::{
     model::{Pace, Point, Profile, Surface, Totals, BIKE, NO_ELEVATION, PUSH},
     overlay::{Found, Query, Seed},
     region::{digest, Region},
-    snap::{self, Candidate, Policy, Position},
+    snap::{self, Candidate, Position},
     Error, Result,
 };
 use serde::{Deserialize, Serialize};
@@ -223,11 +223,7 @@ impl<H: Host> Router<H> {
             {
                 found.clone()
             } else {
-                let mut found = self.package.snap(point, &request.profile, Policy::default())?;
-                if found.retained.is_empty() {
-                    let far = Policy { radius_m: snap::REACH_M, ..Policy::default() };
-                    found = self.package.snap(point, &request.profile, far)?;
-                }
+                let found = self.package.nearest(point, &request.profile)?;
                 if self.snaps.len() == 32 {
                     self.snaps.pop_front();
                 }
