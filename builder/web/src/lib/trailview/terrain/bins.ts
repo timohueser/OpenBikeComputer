@@ -201,6 +201,8 @@ export interface Line {
      */
     deckWalk?: number;
     deck?: number; bridge?: Feature['tags']; gallery?: 1 | -1; abut?: [boolean, boolean]; shut?: [boolean, boolean];
+    /** Outer edge of a shared gallery path in metres from the road axis. Zero on ways under that roof. */
+    valley?: number;
     /** A pedestrian access leg that reaches the next open junction before the first measured cover. */
     ramp?: boolean;
     /** Space from the bore axis to the neighbouring portal, per end and side (right, left). */
@@ -565,7 +567,8 @@ function addLines(lines: Line[], bridges: Shapes['bridges'], { kind, tags, parts
                     const line: Line = {
                         kind: type, xy: shape.xy.slice(2 * from, 2 * to + 2), z: shape.z.slice(from, to + 1), anchors: shape.anchors.slice(from, to + 1), plan: shape.plan && planPart(shape.plan, from, to + 1),
                         h: paved[from] ? halfWidth(tags, 'paving', rule.half_m) : h, code: paved[from] ? PAVING_CODE : code, profile, deck, bridge: bridge ? tags : undefined,
-                        gallery: kind === 'gallery' ? (tags.uphill === 'right' ? -1 : 1) : undefined, wire, sidewalks: walks?.slice(from, to), sideWays: sideWays?.slice(from, to + 1), marked, roundabout: tags.junction === 'roundabout' || undefined, stroke,
+                        gallery: kind === 'gallery' ? (tags.uphill === 'right' ? -1 : 1) : undefined,
+                        valley: kind === 'gallery' && tags.valley_m ? Number(tags.valley_m) : undefined, wire, sidewalks: walks?.slice(from, to), sideWays: sideWays?.slice(from, to + 1), marked, roundabout: tags.junction === 'roundabout' || undefined, stroke,
                         parts: bore ? tags.parts : undefined,
                     };
                     if (deckWalk) line.deckWalk = deckWalk;

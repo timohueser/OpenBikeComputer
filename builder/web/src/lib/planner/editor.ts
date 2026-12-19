@@ -5,7 +5,7 @@ import { profileAscent, profileDescent } from './profile-data';
 import { ridingProfiles } from './riding-profiles';
 import { cumulative, firstIndex, nearestOnLine, nearestProgress, routeSlice, segmentDistances, type Coordinate } from './geo';
 import type { MapSegment } from './map-types';
-import type { PlaceCategory } from './poi-kinds';
+import type { PlaceSymbol } from './poi-kinds';
 import { formatMinutes } from '../settings/format';
 
 /** A vertex of a drawn leg; a third number is its elevation in metres. */
@@ -42,9 +42,7 @@ export interface RoutePoint {
      * nearest that leg shows it. */
     legEnd?: string;
 }
-export type Place = RoutePoint & {
-    /** Undefined for a place of no category, such as a river that search found. */
-    category?: PlaceCategory;
+export type Place = RoutePoint & PlaceSymbol & {
     description: string;
     openingHours?: string;
     website?: string;

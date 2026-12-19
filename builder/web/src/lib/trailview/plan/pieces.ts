@@ -272,18 +272,14 @@ export class Pieces {
     }
 
     /**
-     * Picks the cells that draw: those in level 18's range whose mesh holds its heights, at the mesh level. A cell `rests` where
-     * a page of the mesh level in it found no room and a page coarser than COARSEST_MESH stands in its place (Pages.fallback);
-     * then every cell in range rests, as below COARSEST_MESH, and draws again after CALM frames. So inside the range, a shortage
-     * leaves every cell with its mesh or none: a resting cell beside a drawing one would show a step or a slit where a road
-     * crosses their border. Over a page of level 17 in place of one of 18 a mesh draws as it does in a load: the strip and the
-     * plain corners read that page through the terrain's own code. `block` gives each cell's records block, `reads` the key of the
-     * pages that the pass reads in a box (Pages.reads), which can change only where a page of `touched` lies; `visible` whether
+     * The selected grid determines the mesh level. Where a height page falls back to an ancestor,
+     * the strip and plain corners read that same ancestor as the terrain.
+     * `block` gives each cell's records block, `reads` the key of the pages that the pass reads in a box (Pages.reads),
+     * which can change only where a page of `touched` lies; `visible` whether
      * a cell can show, `settled` whether a cell's mesh came or never comes. Returns whether what draws changed.
      */
     update(rule: Rule, eye: Eye, block: (node: Node) => number | undefined, reads: (box: [number, number, number, number], stored: boolean) => string, touched: Node[],
-        visible: (node: Node) => boolean, settled: (node: Node) => boolean, rests: (cell: Node) => boolean = () => false): boolean {
-        // At rest the recovery from the shortage that took the level away comes first: the pieces keep what they hold.
+        visible: (node: Node) => boolean, settled: (node: Node) => boolean): boolean {
         // `touched` names only this frame's pages, so a piece reads its page keys again after a rest.
         const resting = rule.finest < COARSEST_MESH;
         this.eye = eye;
@@ -325,9 +321,8 @@ export class Pieces {
         const next = due.sort((a, b) => +visible(b.piece.node) - +visible(a.piece.node) || distances(eye, a.piece.node)[0] - distances(eye, b.piece.node)[0])[0];
         if (next) this.split(next.piece, next.boxes);
         const before = this.drawn.map(piece => key(piece.node)).join();
-        const range = cellsAbout(eye, WINDOW >> 1).filter(cell => inRange(rule, eye, cell));
-        ({ level: this.meshLevel, calm: this.calm } = meshLevel(range.some(rests) ? 0 : rule.finest, this.calm));
-        const cells = this.meshLevel ? range : [];
+        ({ level: this.meshLevel, calm: this.calm } = meshLevel(rule.finest, this.calm));
+        const cells = this.meshLevel ? cellsAbout(eye, WINDOW >> 1).filter(cell => inRange(rule, eye, cell)) : [];
         const near = (piece: Piece) => distances(eye, piece.node)[0];
         // The plateau of level 18 ends here; a triangle's reach and a little more stay whole past it.
         const plateau = rule.range / 2 ** (18 + rule.morph) - FADE_MARGIN_M;

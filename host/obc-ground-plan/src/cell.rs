@@ -190,3 +190,57 @@ fn angled_deck_ends_share_the_ground_carriageway_label() {
     }
     assert_eq!(ends.len(), 2);
 }
+
+#[cfg(all(test, feature = "storeys"))]
+#[test]
+fn staggered_decks_keep_barriers_only_on_exposed_sides() {
+    use crate::faces::tests::{cell, input_of, line, main_road, mpu, Line};
+    use crate::frame::CELL_UNITS;
+
+    let rules = Rules::embedded();
+    let half = CELL_UNITS as f64 / 2.0;
+    let barriers = |path: bool, offset: f64, mut neighbours: Vec<Line>| {
+        let (kind, class) = if path { ("path", "footway") } else { ("road", "tertiary") };
+        let tags = [("highway", class), ("bridge", "yes"), ("levels", "D 25 A O")];
+        neighbours.push(line(kind, &tags, &[[offset - 25.0, 0.0], [offset + 25.0, 0.0]]));
+        let input = input_of(cell(), &neighbours);
+        let mut b = level_0(&input, rules, 0.0, &mut || 0.0);
+        add_storeys(&mut b, &input, rules, true);
+        let mesh = mesh::shell::mesh_storeys(cell(), &b.storeys, &b.records, &rules.structures).unwrap();
+        let mut sides = [false; 2];
+        let parts: &[_] = if path { &["railing", "post"] } else { &["parapet"] };
+        for name in parts {
+            let part = mesh::shell::PARTS.iter().position(|p| p == name).unwrap();
+            for t in &mesh.triangles[mesh.part(part)] {
+                let [x, y] = [0, 1].map(|i| {
+                    let centre = t.iter().map(|&v| f64::from(mesh.corner(v as usize).0[i])).sum::<f64>() / 3.0;
+                    (centre - half) * mpu()
+                });
+                if (-5.0..0.0).contains(&(x - offset)) && y.abs() < 4.0 {
+                    sides[usize::from(y > 0.0)] = true;
+                }
+            }
+        }
+        sides
+    };
+    for (path, y) in [(false, 5.0), (true, 3.0)] {
+        let next = |y, offset: f64, end: f64, storey| {
+            let tags = [("highway", "tertiary"), ("levels", "D 20 A O"), ("storey", storey)];
+            line("road", &tags, &[[offset - 25.0, y], [offset + end, y]])
+        };
+        let approach = next(y, 0.0, 25.0, "1");
+        let mut below = approach.clone();
+        below.z.fill(495.0);
+        let split = vec![next(y, 0.0, -3.0, "1"), main_road(&[[-3.0, y], [25.0, y]])];
+        let unrelated = main_road(&[[-25.0, y], [25.0, y]]);
+        let cut = half * mpu() + 2.5;
+        assert_eq!(barriers(path, 0.0, vec![approach]), [true, false]);
+        assert_eq!(barriers(path, 0.0, split), [true, false]);
+        assert_eq!(barriers(path, 0.0, vec![below]), [true, true]);
+        assert_eq!(barriers(path, 0.0, vec![unrelated]), [true, true]);
+        assert_eq!(barriers(path, 0.0, vec![next(10.0, 0.0, 25.0, "1")]), [true, true]);
+        assert_eq!(barriers(path, 0.0, vec![next(y, 0.0, 25.0, "2")]), [true, true]);
+        assert_eq!(barriers(path, 0.0, vec![next(y, 0.0, -4.5, "1")]), [true, true]);
+        assert_eq!(barriers(path, cut, vec![next(y, cut, 25.0, "1")]), [true, true]);
+    }
+}

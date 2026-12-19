@@ -9,7 +9,9 @@ use obc_ground_plan::graph::SNAP_REACH_M;
 use obc_ground_plan::sections::GRAZE_DEG;
 
 use super::network::sub;
+use super::rows::{clearance, deck};
 use super::{Classes, Feature};
+use crate::crossings::{Crossing, On, Rule};
 use crate::geometry::{bounds, key, Boxes};
 use crate::metres;
 use crate::parts::distance;
@@ -28,13 +30,14 @@ type Crossings = BTreeMap<(usize, usize), Vec<(usize, f64, usize)>>;
 type Order = (f64, usize, [u64; 2]);
 
 /// The pairs that `join` gave a vertex: ends joined end to end, ends joined to a way, and crossings, and each vertex
-/// with its rule (`end`, `foot`, `crossing`), for the bake's log.
+/// with its rule (`end`, `foot`, `crossing`), for the bake's log. Last the crossings on one layer that it leaves apart.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Joined {
     pub ends: usize,
     pub feet: usize,
     pub crossings: usize,
     pub places: Vec<(&'static str, [f64; 2])>,
+    pub apart: Vec<Crossing>,
 }
 
 /// A segment of a way on the ground: its way, part and first vertex, 12 bytes, as a region holds millions.
@@ -213,16 +216,21 @@ fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>,
         for k in boxes.overlapping(bounds([&sa, &sb])) {
             let o = &segs[k];
             let [oa, ob] = [o.a(all), o.b(all)];
-            if o.f() <= s.f() || all[o.f()].layer != all[s.f()].layer || (rail(s.f()) && rail(o.f())) {
+            if o.f() <= s.f() || all[o.f()].layer != all[s.f()].layer {
                 continue;
             }
             let Some((t, u)) = crossing(sa, sb, oa, ob) else { continue };
             let (r, q) = (sub(sb, sa), sub(ob, oa));
-            if cross(r, q).abs() < graze * r[0].hypot(r[1]) * q[0].hypot(q[1]) || at_opening(s, t) || at_opening(o, u) {
+            let p = [sa[0] + t * r[0], sa[1] + t * r[1]];
+            let grazes = cross(r, q).abs() < graze * r[0].hypot(r[1]) * q[0].hypot(q[1]);
+            if rail(s.f()) && rail(o.f()) || grazes || at_opening(s, t) || at_opening(o, u) {
+                // The shares of a vertex of both can lie inside by a rounding: there the two meet.
+                if ![oa, ob].contains(&sa) && ![oa, ob].contains(&sb) {
+                    joined.apart.push(apart(all, classes, (s.f(), o.f()), p));
+                }
                 continue;
             }
             // A crossing within ON_CHORD_M of a vertex of either way is that vertex, which the other way takes.
-            let p = [sa[0] + t * r[0], sa[1] + t * r[1]];
             let vertex = [(s, 0.0, sa), (s, 1.0, sb), (o, 0.0, oa), (o, 1.0, ob)]
                 .into_iter()
                 .map(|(g, at, v)| (distance(p, v), g.f(), at, v))
@@ -334,6 +342,17 @@ fn find(all: &[&Feature], classes: &Classes) -> (BTreeMap<(usize, usize), Edit>,
     (edits, joined)
 }
 
+/// The crossing of two ways on the ground of one layer that get no vertex: the better class counts as the upper one,
+/// of one class the later way.
+fn apart(all: &[&Feature], classes: &Classes, (a, b): (usize, usize), place: [f64; 2]) -> Crossing {
+    let rule = |f: usize| all[f].rule;
+    let (upper, lower) = if rule(b) <= rule(a) { (b, a) } else { (a, b) };
+    let by = if rule(a) == rule(b) { "order" } else { "class" };
+    let deck = deck(classes, rule(upper));
+    let (asked, solved) = (clearance(classes, rule(lower)) + deck, f64::NAN);
+    Crossing { place, upper: On::Way(upper), lower: On::Way(lower), by, asked, deck, rule: Rule::OneLayer, solved }
+}
+
 /// The ways that end `e` reaches within `SNAP_REACH_M` along the ways from it, through their shared vertices, and the
 /// ways that the ways on that walk cross there: as the graph's `reached`.
 fn reached(all: &[&Feature], vertices: &Vertices, crossings: &Crossings, e: &End) -> BTreeSet<usize> {
@@ -408,6 +427,27 @@ mod tests {
         assert_eq!(counts(joined), (0, 1, 0));
         assert_eq!(shared(&ways[0], &ways[1]), 1);
         assert_eq!(ways[1].parts[0].last(), Some(&ways[0].parts[0][1]));
+    }
+
+    #[test]
+    fn two_tracks_that_cross_stay_apart_and_are_named() {
+        let place = engelberg();
+        let track = |corners: &[(f64, f64)]| way("rail", place.line(corners, None), plain);
+        let mut ways = vec![track(&[(-50.0, 0.0), (50.0, 0.0)]), track(&[(0.0, -50.0), (0.0, 50.0)])];
+        let joined = join(&mut ways, &mut [], &table().1);
+        assert_eq!((joined.crossings, joined.apart.len()), (0, 1));
+        let c = &joined.apart[0];
+        assert_eq!((c.upper, c.lower, c.by, c.rule), (On::Way(1), On::Way(0), "order", Rule::OneLayer));
+        // Two that end on one vertex meet there, also where the shares of the vertex lie inside by a rounding.
+        let mut inside = 0;
+        for k in 0..20 {
+            let north = 3.0 + f64::from(k);
+            let mut fork = vec![track(&[(-50.0, 0.0), (50.0, 7.0)]), track(&[(-50.0, north), (50.0, 7.0)])];
+            let [a, b] = [&fork[0].parts[0], &fork[1].parts[0]];
+            inside += usize::from(crossing(a[0], a[1], b[0], b[1]).is_some());
+            assert_eq!(join(&mut fork, &mut [], &table().1).apart, []);
+        }
+        assert!(inside > 0);
     }
 
     #[test]

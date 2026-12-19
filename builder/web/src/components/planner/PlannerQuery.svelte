@@ -11,13 +11,14 @@
     import { unfold } from '../../lib/ui/motion';
     import type { Value } from '../../lib/ui/search-bar/read';
     import { areasAndTimes, embeddedPlace, oftenNext, PLANNER_WORDS, saysNearest, type Mark } from '../../lib/planner/search/marks';
-    import { asPlace } from '../../lib/planner/search/presentation';
+    import { asPlace, resultSymbol } from '../../lib/planner/search/presentation';
     import { lookupWords, release, suggestions, type Suggestion } from '../../lib/planner/search/suggestions';
     import { ACTS, baseOf, edgeOf, fill, partOf, NEAREST, requestOf, resetSlot, sameValue, slotsOf, slotWords, stretchWhere, whereWords, withAct, type SlotId, type Slots, type Stretch } from '../../lib/planner/search/slots';
     import { searchPlaces, type QueryRequest, type SearchAnswer, type SearchContext, type SearchState, type Where } from '../../lib/planner/search/types';
     import Segmented from '../../lib/ui/Segmented.svelte';
     import { formatDistance } from '../../lib/settings/format';
     import FindPanel from './FindPanel.svelte';
+    import PlaceIcon from './PlaceIcon.svelte';
     import WherePanel from './WherePanel.svelte';
     import WhenPanel from './WhenPanel.svelte';
 
@@ -229,7 +230,7 @@
     const field = $derived<FieldProps<Mark, Suggestion>>({
         focusShortcut: true,
         table: PLANNER_WORDS, label: 'Find a place or ask about the route', placeholder: 'Ask, such as “water on day 2”', maxlength: 240, examples: searches.length || noted ? [] : EXAMPLES,
-        places, onplace: choose, placesLabel: 'Places', completion: { words: lookupWords, delay: 180, revision: viewRevision },
+        places, placeIcon, onplace: choose, placesLabel: 'Places', completion: { words: lookupWords, delay: 180, revision: viewRevision },
         recent: noted ? [] : searches.filter(kept => !sameValue(kept, slots)).map(kept => ({ text: summary(kept), run: () => set(kept) })),
         often: () => noted ? [] : oftenNext(slots, days.length), changes: mark => !sameValue(mark.set(slots), slots),
         onvalues: marks => set(marks.reduce((next, mark) => mark.set(next), slots)), read,
@@ -251,6 +252,10 @@
         return () => asked.abort();
     });
 </script>
+
+{#snippet placeIcon(place: Suggestion)}
+    <PlaceIcon place={resultSymbol(place)} />
+{/snippet}
 
 {#snippet edgeSwitch()}
     {#if edge}

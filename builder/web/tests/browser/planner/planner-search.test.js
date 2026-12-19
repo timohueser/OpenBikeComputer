@@ -65,10 +65,29 @@ test('typing sends only the words and coarse view, and Enter opens the chosen pl
   await field.press('ArrowUp');
   await expect(village).toHaveAttribute('aria-selected', 'true');
   await expect(field).toHaveAttribute('aria-activedescendant', await village.getAttribute('id'));
+  const villageIcon = await village.locator('path').getAttribute('d');
   await field.press('Enter');
   await expect(page.getByRole('dialog', { name: 'Map details' })).toContainText('Engelberg');
+  await expect(page.locator('.planner-map-pin.place path')).toHaveAttribute('d', villageIcon);
+  await expect(page.getByRole('dialog', { name: 'Map details' }).locator('.place-icon path')).toHaveAttribute('d', villageIcon);
   await expect.poll(() => sent.slice(2)).toEqual([detailsOf(ENGELBERG)]);
   await expect(distance).toHaveText('15.2 km');
+});
+
+test('search pins match the list, including a place without a category', async ({ page }) => {
+  const forest = { ...ENGEL, kind: 'forest', name: 'Engelwald' };
+  await submittedSearch(page, ({ q }) => ({ type: 'places', request: { type: 'place', name: q },
+    results: [ENGELBERG, forest].map(place => ({ ...place, distance: 1 })) }));
+  await openPlan(page);
+  const field = page.getByRole('combobox', { name: 'Find a place or ask about the route' });
+  await field.fill('Engel');
+  await field.press('Enter');
+  for (const { name } of [ENGELBERG, forest]) {
+    const icon = page.locator('.place-row').filter({ hasText: name }).locator('.place-icon');
+    const pin = page.locator(`.planner-map-pin.place[aria-label="${name}"]`);
+    await expect(pin.locator('path')).toHaveAttribute('d', await icon.locator('path').getAttribute('d'));
+    if (name === ENGELBERG.name) await expect(pin).toHaveCSS('background-color', await icon.evaluate(el => getComputedStyle(el).backgroundColor));
+  }
 });
 
 test('Enter without a selection submits the original words whether suggestions are ready or pending', async ({ page }) => {
@@ -107,10 +126,12 @@ test.describe('suggestions on a narrow touch screen', () => {
     await field.fill(street.name + ' 77');
     await page.getByRole('option', { name: /^Kaiser-Joseph-Straße.*street/i }).tap();
     await expect(details).toContainText('Street location only');
+    await expect(page.locator('.planner-map-pin.place.selected')).toHaveAttribute('data-marker', 'street');
     await details.getByRole('button', { name: 'Close' }).tap();
     await field.fill(house.name);
     await page.getByRole('option', { name: /^Kaiser-Joseph-Straße 12/ }).tap();
     await expect(details).toContainText(house.name);
+    await expect(page.locator('.planner-map-pin.place.selected')).toHaveAttribute('data-marker', 'address');
     await expect.poll(() => sent.filter(input => !input.suggest)).toEqual([detailsOf(house)]);
   });
 });

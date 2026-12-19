@@ -4,7 +4,7 @@ import { wgsl } from '../gpu/wgsl';
 import { CASTER_DEPTH, CASTER_PRIMITIVE, NEAR_CASTERS_M } from '../light/shadow';
 import { DEPTH, sceneFormat } from '../resolve/targets';
 import { metresPerUnit } from '../terrain/bins';
-import { key, OWNER, size, type Node } from '../terrain/lod';
+import { key, OWNER, ownerOf, size, type Node } from '../terrain/lod';
 import type { Stamps } from '../terrain/stamps';
 import { ANCHOR_WORDS, ANCHORED_VERTEX } from './anchored';
 import { STRUCTURE_VERTEX, type StructureMesh } from './mesh';
@@ -108,10 +108,10 @@ export class Structures {
      */
     update(drawn: Node[], eye: { x: number; y: number; unit: number }): boolean {
         const owners = new Map<string, { node: Node; near: boolean }>();
-        for (const { level, x, y } of drawn) {
-            if (level < OWNER) continue;
-            const node = { level: OWNER, x: x >> (level - OWNER), y: y >> (level - OWNER) }, name = key(node);
-            owners.set(name, { node, near: owners.get(name)?.near || level >= NEAR_LEVEL });
+        for (const terrain of drawn) {
+            if (terrain.level < OWNER) continue;
+            const node = ownerOf(terrain), name = key(node);
+            owners.set(name, { node, near: owners.get(name)?.near || terrain.level >= NEAR_LEVEL });
         }
         const side = size(OWNER), reach = NEAR_CASTERS_M / eye.unit;
         for (let y = Math.floor((eye.y - reach) / side); y <= Math.floor((eye.y + reach) / side); y++) {

@@ -8,10 +8,10 @@ use super::{
     boundaries, encode, BEYOND, BLEND, CAND, DISC, HEADER, JR, JR_ARM, LABEL, LEG_SHIFT, LINE, SAMPLE, STOREY,
 };
 use super::{BINS, JUNCTION};
-use crate::faces::deck::{clearance, mouths, DeckWay, Decks, Storeys, PIER_NEAR_M};
+use crate::faces::deck::{clearance, ends, mouths, DeckWay, Decks, Storeys, PIER_NEAR_M};
 use crate::faces::{candidates, window, Rules, Sliced, LAYERS};
 use crate::frame::CellKey;
-use crate::graph::WayGraph;
+use crate::graph::{Level, PointRef, WayGraph};
 use crate::tile::Geometry;
 use crate::CellInput;
 
@@ -66,8 +66,30 @@ pub fn storeys(
         });
     }
     if !out.plans.is_empty() {
+        for (deck, stub, _) in ends(graph) {
+            let origin = Some((deck.way, decks.storey[deck.way as usize]));
+            let mut add = |way| {
+                out.approaches
+                    .entry(way)
+                    .and_modify(|d| {
+                        if *d != origin {
+                            *d = None;
+                        }
+                    })
+                    .or_insert(origin);
+            };
+            add(stub.way);
+            // The bridge tag may end inside the approach. Follow its stroke through one joint.
+            if let Some(PointRef::Joint(id)) = stub.next {
+                let next = &graph.joints[id as usize];
+                if let Some(a) = next.arms.iter().find(|a| next.stroke && a.way != stub.way && a.level == Level::Ground)
+                {
+                    add(a.way);
+                }
+            }
+        }
         for (deck, _, id, _) in mouths(graph, input, rules) {
-            let arms = graph.junctions[id as usize].arms.iter().filter(|a| a.level == crate::graph::Level::Ground);
+            let arms = graph.junctions[id as usize].arms.iter().filter(|a| a.level == Level::Ground);
             out.mouths.entry(deck.way).or_default().extend(arms.map(|a| a.way));
         }
         let o = cell.origin();

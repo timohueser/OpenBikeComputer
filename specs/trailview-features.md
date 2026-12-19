@@ -148,6 +148,24 @@ height of the feature, which starts at 0. A height is in metres in the vertical 
   engine reads the same rules.
 - A bridge is a way with a `bridge` tag other than `no`, `boardwalk` and `low_water_crossing`.
 
+#### Ends of bridges
+
+OSM often ends a bridge over the road that it crosses. Before the solve, the bake moves such an end on along the line
+that goes on from it, so the deck spans the whole road:
+
+1. The end line of a deck is as wide as its carriageway with the band `edge_band_m` of `plan.json` on both sides. The
+   end moves where this line touches the outermost band of a way on the ground that the bridge crosses with no shared
+   vertex.
+2. One bridge holds the point. Every other way there is on the ground, ends there and goes on within 60° of straight
+   on. The one of the first class, then the straightest, carries the line. It is of the bridge's class.
+3. The end moves to the first place, in steps of 0.25 m, where the end line is clear of each way that the bridge or the
+   line crosses, and from there on by the half-width of the way that goes on, as far as the end line stays clear.
+4. The end moves at most 30 m, at most half the length of each way that goes on, and not as far as a vertex that
+   another way holds. With no clear place before that, it stays.
+5. The other ways at the point start at the new end.
+
+A bridge that fails rule 2 lands on the way, and keeps its end. The bake's log gives the number of ends that moved.
+
 #### At grade
 
 Before the solve, the bake gives two ways that meet at grade with no shared vertex one vertex, the same point in
@@ -245,6 +263,19 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
    height at its foot on that arm. The end stays in the alignment. On leaving the overlap the grade
    limit applies, or the ramp of rule 5 runs from the end of the extended approach.
 7. Beds: ways side by side lie on one bed (rule 8).
+
+   A path tunnel may share a road tunnel's bed through a covered approach at **both** ends.
+   From each path portal a single path gallery, short covered path link and road gallery must
+   lead to the corresponding portal of the same road tunnel. Each pair of galleries and the
+   tunnel pair run within 26° for at least 30 m end to end. Each vertex is within the two
+   half-widths plus 2 m of the other line. The link and distance between portals fit that same
+   reach. The path galleries lie on the valley side. A rail, split way, ambiguous connection or
+   explicit path layer different from the road's excludes the match. If two path corridors
+   claim the same road gallery, neither matches.
+
+   For rule 8 only, each paired path takes its road's layer, including at the openings.
+   On a gallery run led throughout by its own paired road, skip the terrain trend test. The slope
+   there measures the cliff. Crossing order still uses the mapped layers.
 8. A vertex of a way is beside the nearest way that meets each of these conditions:
    1. That way runs within 26° of the way, it is not of the way's stroke (see Alignment), and the
       foot of the vertex on it is not past an end of its stroke.
@@ -282,8 +313,9 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
    stretch of 30 m or more that has a run on the ground is a bed. On a bed the way has the height
    of its leader at its foot and no forces of its own: no terrain sample, no ground bound, no grade
    and no smoothness between vertices of the bed, no line of its tunnel chain (a chain stops at
-   each vertex of a bed), no approach, and no ford, cover, deck or pass that holds a vertex of the
-   bed. Where a way leaves a bed, its first 15 m are a ramp (rule 5), also on the ways that it runs
+   each vertex of a bed), no approach, and no ford or cover that holds a vertex of the bed. A deck
+   and a pass hold it, and through it its leader, but not on a segment with one end on the bed.
+   Where a way leaves a bed, its first 15 m are a ramp (rule 5), also on the ways that it runs
    on into.
 9. The solver ignores the terrain under a bridge and in a tunnel, and under a ledge between decks:
    a way on the ground of a class without a grade, shorter than 30 m (two ramps, rule 5), whose two
@@ -293,7 +325,13 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
    bridge whose two ends stand on the terrain (rule 3); the beds, the openings, the clearances, the
    passes and the sidewalks take it as a way on the ground. A tunnel keeps to a straight line
    between the two ends of its chain of tunnel ways that meet end to end. The line weighs less than the
-   ground: the ground at a portal and the limits along the tunnel bend it. A way on the ground that
+   ground: the ground at a portal and the limits along the tunnel bend it. The line breaks at the
+   vertex nearest to a way that the line alone passes too close under (rule 12), so a crossing near
+   one portal does not move the other portal. A break keeps a distance from both ends: the length in
+   which the class leaves the terrain by the 8 m of rule 3 at its grade. A class with a grade limit of
+   25 % or more, or without one, has no break: the floor of an underpass is level under all of the
+   ways over it. The line does not break at a vertex beside a junction of a side way, where no bend
+   holds the grade, or on a chain with an end that meets no way. A way on the ground that
    meets a tunnel ends its chain there: a portal, on the ground. A tunnel chain with an end that
    meets no way runs level from its other end: a row as heavy as the line holds that end at the
    height of the other one. A bridge never sags under the straight line between the two ends of its
@@ -309,20 +347,34 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
     | Path | 2.5 m |
     | Track | 6 m |
 
-    The way below may sink to give the room. A bridge whose end lies on the road that it crosses,
-    within that road's outer half-width, meets it there and does not rise.
+    Over a lake the road lies at least 0.5 m plus the deck over the water, from shore to shore.
+
+    The way below may sink to give the room. Over a way the room holds where the middle lines cross
+    and where the bridge passes each edge of the way's carriageway: along the bridge by that way's
+    half-width over the sine of their angle, at most 16 m and to the end of the bridge. A bridge whose
+    end still lies on the road that it crosses after the ends have moved (Ends of bridges), within
+    that road's outer half-width, meets it there and does not rise. One exception spans the road
+    and its sidewalk together. Where the bridge clears a path held on the crossed road's bed and
+    ends beyond the carriageway without meeting another way, it keeps the clearance over the
+    road's middle too. That free end does not limit this crossing's rise under rule 11.
 11. A bridge rises from where it lands at a height that it cannot move no more steeply than 1:1. An
     end that meets no other way or a tunnel stands on the terrain, and an end that leaves a
     junction as a side lies on the through road. A crossing that asks more lies where the bridge
-    lands and does not raise it.
+    lands and does not raise it, and so does an edge that asks more from any end of the bridge.
 12. A tunnel sinks where a road, a path or a track crosses over it without meeting it: the tunnel's
     road lies at least its bore + 1 m under that road's middle and both its edges, each on the
     segment of the tunnel under it. A road on the ground over a tunnel does not move.
+    Where two tunnels cross, only the lower tunnel sinks, by the same rule at the crossing of
+    their middle lines. Both must tag different `layer` values and no chain of tunnels sharing
+    vertices may connect them. The lower segment must be on a graded line between portals
+    (rule 4), wholly outside the distance from each end that rule 9 keeps straight. A class
+    without a break keeps its line. Such a crossing does not make an underpass on the ground.
 13. Passes: one way passes over the other where two bridges cross that no bridge joins or that both
     tag a different `layer`, and where two ways on the ground with a different `layer` cross,
     without meeting. The upper way is the one of the higher `layer`; at an equal layer, of the first
     class of the table; of one class, the later one in the OSM data. It lies over the other by the
-    clearance and the deck of rule 10. Both ways may move to give the room. No way on the ground
+    clearance and the deck of rule 10, a bridge at the edges of the other way too. Both ways may move
+    to give the room. No way on the ground
     passes over or under a way on the ground of a negative `layer` without a `tunnel` tag.
 14. Fords: these vertices lie 0.2 m below the water:
     - A vertex that a road or a path shares with a river or a stream, where each passes through it
@@ -405,8 +457,8 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
   of its parts meet end to end, and stops where open water has a level. A longer chain is a buried
   stream: it has no cover, and the roads over it keep their heights.
 - A bridge shorter than 8 m whose deck lies no more than 1 m above the terrain after the first
-  solve is a culvert. The tiles keep such a bridge without its `bridge` tag, as a road on the
-  ground, and it holds the cover over the water that it crosses.
+  solve is a culvert, unless rule 10 raises it over a way. The tiles keep such a bridge without its
+  `bridge` tag, as a road on the ground, and it holds the cover over the water that it crosses.
 - A tunnel whose terrain lies less than its bore (5 m, 2.6 m for a path, 6.5 m for a track) over it
   everywhere, and that rises nowhere more than 5 m over the terrain, is shallow: the tiles keep it
   as a way of its class, with its `tunnel` tag. A tunnel under a road, a path or a track stays a
@@ -575,6 +627,7 @@ The bake adds these to the features of the road solver:
 | tag `deck` | each way of a bridge | The final slab depth in metres, the same at every zoom (see Levels) |
 | tag `bridge:structure` | each way of a bridge that hangs | `simple-suspension`, where OSM does not tag a cable bridge: a path bridge longer than 40 m that runs more than 25 m over the terrain |
 | tag `uphill` | each `gallery` | `left` or `right` of its way: the side where the terrain 10 m from it lies higher on average |
+| tag `valley_m` | shared `gallery` (Road solver, rule 7) | on the road, metres to the outer edge of the path and its link, rounded up to centimetres. Zero on the path and link, which keep their surfaces under the road roof. Their finished curves must stay within the road's end caps and lateral reach, differing from its height by less than the slab drop of 0.15 m. The path stays on the valley side. The sill and posts remain beyond the path even where the uphill wall tapers to a narrower bridge |
 | point `bridge-pier` | each pier of a bridge | Its height is the bridge's road there, on the curve of its deck (see Alignment). Its kind has the `min_zoom` of its bridge |
 | tag `stations` | each `aerialway` with an end that has no station of its own | `start`, `end` or `none`: the ends that have one |
 | point `catenary-mast` | each mast of the contact wire of a `railway` tagged `electrified` `contact_line` or `yes`, but not a funicular | Its height is its track's rail there. Tag `on` `deck` on a bridge |

@@ -11,17 +11,24 @@ use crate::CellInput;
 use i_overlay::core::overlay_rule::OverlayRule;
 use obc_trailview_parts::Deck;
 
-/// Only a ground stub split from the same road shares the deck's end line. A junction
-/// within a deck half-width can reach across it.
+/// Only a ground stub split from the same road shares the deck's end line.
+pub(super) fn ends(g: &WayGraph) -> impl Iterator<Item = (&Arm, &Arm, P)> {
+    g.joints.iter().filter_map(move |joint| {
+        let deck = joint.arms.iter().find(|a| super::on_deck(g, a.way))?;
+        let way = &g.ways[deck.way as usize];
+        let stub = joint.arms.iter().find(|a| a.level == Level::Ground && g.ways[a.way as usize].part == way.part)?;
+        Some((deck, stub, joint.pos))
+    })
+}
+
+/// A junction within a deck half-width can reach across the end line.
 pub(super) fn mouths<'a>(
     g: &'a WayGraph,
     input: &'a CellInput,
     rules: &'a super::Rules,
 ) -> impl Iterator<Item = (&'a Arm, P, u32, f64)> {
-    g.joints.iter().filter_map(move |joint| {
-        let deck = joint.arms.iter().find(|a| super::on_deck(g, a.way))?;
+    ends(g).filter_map(move |(deck, stub, pos)| {
         let way = &g.ways[deck.way as usize];
-        let stub = joint.arms.iter().find(|a| a.level == Level::Ground && g.ways[a.way as usize].part == way.part)?;
         let PointRef::Junction(id) = stub.next? else { return None };
         if way.family != Family::Road
             || !g.junctions[id as usize]
@@ -42,7 +49,7 @@ pub(super) fn mouths<'a>(
                 0.0
             };
         let half = paved + rules.structures.edge_band_m;
-        (stub.room_m < half).then_some((deck, joint.pos, id, half))
+        (stub.room_m < half).then_some((deck, pos, id, half))
     })
 }
 
@@ -256,6 +263,8 @@ pub(crate) fn open_ends(line: &WayLine, open: [bool; 2]) -> Vec<[f64; 5]> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Storeys {
     pub plans: Vec<super::FacePlan>,
+    /// Ground way to its deck and storey. A way between two different decks has no unique approach.
+    pub(crate) approaches: std::collections::BTreeMap<u32, Option<(u32, i8)>>,
     /// Ground arms at each deck's adjoining junctions where a parapet might block a turn.
     pub mouths: std::collections::BTreeMap<u32, Vec<u32>>,
     /// Per deck way of the plans, by way: its slab, its edge feature and its piers.

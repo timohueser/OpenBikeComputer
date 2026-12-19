@@ -2,6 +2,7 @@
 //! one archive.
 
 mod bridge_walks;
+mod galleries;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -12,12 +13,13 @@ use obc_ground_plan::sections::{is_track, leading_number, water_width_m, WidthRu
 use rstar::primitives::Rectangle;
 use serde_json::{json, Map, Value};
 
+use crate::crossings::{self, On, Side};
 use crate::gate::{Census, GATE_M};
 use crate::geometry::{area, bounds, contains, key, Boxes};
 use crate::kinds::{kind_of, Entry, Waterway};
 use crate::osm::{self, Selected, LANDUSE, LIFT_REACH_M};
 use crate::pmtiles::{self, Header};
-use crate::roads::{self, Classes, River, Surroundings};
+use crate::roads::{self, Classes, Lake, River, Surroundings};
 use crate::structures::{self, is_bridge, KeepOut, GROUND};
 use crate::tiles::{simplified, Geometry, Tiles, BUFFER_M, EXTENT, FORMAT, MAX_ZOOM, MIN_ZOOM, TOLERANCE};
 use crate::water::{self, Kind, Level};
@@ -53,7 +55,8 @@ const UNPAVED: [&str; 12] = [
 ];
 
 /// What the step bakes: the kind table, the region, the credit, the road classes, their widths and the
-/// archive of the water polygons, without which the tiles hold no sea.
+/// archive of the water polygons, without which the tiles hold no sea. `crossings` is the file that takes a record per
+/// crossing of the road solver, as JSON lines.
 pub struct Options {
     pub kinds: Vec<Entry>,
     pub bounds: [f64; 4],
@@ -64,6 +67,7 @@ pub struct Options {
     pub waterways: BTreeMap<String, Waterway>,
     pub parts: obc_trailview_parts::Ladder,
     pub sea: Option<PathBuf>,
+    pub crossings: Option<PathBuf>,
 }
 
 /// A feature as it enters the tiles: its kind, geometry and lowest zoom, its tags and parts.
@@ -119,15 +123,17 @@ fn line(points: Vec<[f64; 2]>, z: Option<Vec<f64>>) -> Vec<Part> {
     vec![Part { outer: false, points, z, plan: None }]
 }
 
-/// What the solvers give the placement: the waters with their levels, the vertices that the levels add to
+/// What the solvers give the placement: the waters with their levels and their OSM IDs, the vertices that the levels add to
 /// each river part and the metrics of the water; the solved roads, the ways of the region that they solve
 /// and the number of ways whose bridge or tunnel the input cuts.
 struct Solution {
     waters: Vec<(usize, Tags, Vec<Part>)>,
+    water_ids: Vec<i64>,
     drawn: water::Kept,
     water: Value,
     roads: roads::Solved,
     kept: Vec<usize>,
+    galleries: Vec<galleries::Pair>,
     cut: usize,
     ways: usize,
     at_grade: roads::Joined,
@@ -149,16 +155,26 @@ pub fn bake(
         Placer { tiles: Tiles::new(options.bounds), low: Vec::new(), shared: HashMap::new(), counts: BTreeMap::new() };
     let mut metrics = Map::new();
     let started = Instant::now();
-    let cut = osm::selected(kinds, pbf, &binary, &placer.tiles, work)?;
-    let Solution { waters, drawn, water, roads: solved, kept, cut: cut_features, ways: solved_ways, at_grade } =
-        solve(options, &cut, &binary, &placer.tiles, terrain, memory)?;
+    let cut = osm::selected(kinds, pbf, &binary, &placer.tiles, work, options.crossings.is_some())?;
+    let Solution {
+        waters,
+        water_ids,
+        drawn,
+        water,
+        roads: solved,
+        kept,
+        galleries,
+        cut: cut_features,
+        ways: solved_ways,
+        at_grade,
+    } = solve(options, &cut, &binary, &placer.tiles, terrain, memory)?;
     // The second read places the features in the order of the file. The lifts wait for the other lifts, as the
     // lifts that end at one point share a station, and for the roads, which their pylons keep off. The features
     // of the solvers wait for all of their kind.
     let (mut lift_ways, mut lift_entry, mut landuse) = (Vec::new(), None, Vec::new());
-    let (mut ways, mut stations, mut river_areas) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut ways, mut way_ids, mut stations, mut river_areas) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let (mut crosses, mut peaks, mut barriers) = (Vec::new(), Vec::new(), Vec::new());
-    osm::objects(kinds, &cut, &binary, &osm::ALL, |(selected, mut tags, mut parts)| {
+    osm::objects(kinds, &cut, &binary, &osm::ALL, |(selected, mut tags, mut parts, id)| {
         let Selected::Entry(e) = selected else {
             if placer.tiles.meets(MAX_ZOOM, &parts) {
                 landuse.push((tags, parts));
@@ -190,6 +206,7 @@ pub fn bake(
             }
             if solves_road(kind, &tags) {
                 ways.push((e, tags, parts));
+                way_ids.push(id);
                 return;
             }
             if rails::solves(kind) {
@@ -227,7 +244,7 @@ pub fn bake(
     let ends = lifts::Ends::new(&lift_ways);
     let landuse_at = landuse_of(&landuse);
     let (mut station_buildings, mut counts) = (0usize, [0usize; LANDUSE.len()]);
-    osm::objects(kinds, &cut, &binary, &[osm::AREAS], |(selected, mut tags, parts)| {
+    osm::objects(kinds, &cut, &binary, &[osm::AREAS], |(selected, mut tags, parts, _)| {
         let Selected::Entry(e) = selected else { return };
         if kinds[e].kind != "building" || !placer.tiles.meets(MAX_ZOOM, &parts) {
             return;
@@ -301,14 +318,14 @@ pub fn bake(
                 }
             }
         }
+        galleries::roofs(&mut ways, &galleries, terrain);
         // The roads read the levels at the map's vertices, the tiles and the census the vertices that the levels
         // add: this road solver's active set moves places far from any changed input. The cost: at a crossing a
         // road reads the straight level between two vertices of the map, which on a long span can lie metres off
         // the water of the tiles.
-        for ((e, tags, parts), drawn) in waters.iter().zip(drawn) {
-            let parts: Vec<Part> = (parts.iter().zip(drawn))
-                .map(|(p, k)| k.map_or_else(|| p.clone(), |(points, z)| Part { points, z: Some(z), ..p.clone() }))
-                .collect();
+        for ((e, tags, parts), drawn) in waters.iter().zip(&drawn) {
+            let parts: Vec<Part> =
+                (parts.iter().zip(drawn)).map(|(p, k)| k.as_ref().map_or_else(|| p.clone(), river_part)).collect();
             if is_river(*e) && tags.get("bridge").is_none_or(|b| GROUND.contains(&b.as_str())) {
                 water_census.add(&kinds[*e].kind, &parts, 0.0, terrain, &|_| Some(f64::NEG_INFINITY));
             }
@@ -491,6 +508,42 @@ pub fn bake(
             ways[id as usize].1.insert("deck".into(), depth.clone());
         }
     }
+    // The solver numbers the river parts with levels. Each has one retained line in the same order.
+    let rivers: Vec<_> = waters
+        .iter()
+        .zip(&water_ids)
+        .zip(&drawn)
+        .flat_map(|((water, &id), lines)| lines.iter().flatten().map(move |p| (water, id, p)))
+        .collect();
+    let (crossings, records) = crossings::report(&solved.crossings, |on| match on {
+        On::Way(n) => {
+            let (e, tags, parts) = &ways[n];
+            let kind = kinds[*e].kind.as_str();
+            let level = match kind {
+                "tunnel" => "tunnel",
+                _ if is_bridge(kind, tags) => "deck",
+                _ => "ground",
+            };
+            Side {
+                osm: way_ids[n],
+                class: &options.class_names[options.widths.way(kind, tags, false).rank],
+                level,
+                layer: layer(tags),
+                deck: tags.get("deck").and_then(|d| d.parse().ok()),
+                line: parts.first().cloned(),
+            }
+        }
+        On::River(r) => {
+            let ((e, tags, _), osm, part) = rivers[r];
+            let (class, line) = (kinds[*e].kind.as_str(), Some(river_part(part)));
+            Side { osm, class, level: "water", layer: layer(tags), deck: None, line }
+        }
+    });
+    metrics.insert("crossings".into(), crossings);
+    if let Some(path) = &options.crossings {
+        let lines: String = records.iter().map(|r| format!("{r}\n")).collect();
+        std::fs::write(path, lines).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
     // The tunnel parts read the tiles with the tags of the levels, and come after the sea.
     let pass = Instant::now();
     let input = parts::Input {
@@ -593,9 +646,9 @@ fn solve(
 ) -> Result<Solution, String> {
     let kinds = &options.kinds;
     let started = Instant::now();
-    let (mut waters, mut ways, mut beyond, mut culverts, mut boxes) =
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    osm::objects(kinds, cut, binary, &osm::ALL, |(selected, tags, parts)| {
+    let (mut waters, mut water_ids, mut ways, mut beyond, mut culverts, mut boxes) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    osm::objects(kinds, cut, binary, &osm::ALL, |(selected, tags, parts, id)| {
         let Selected::Entry(e) = selected else { return };
         let kind = kinds[e].kind.as_str();
         // The sidewalks count the buildings near a road by the boxes of their outer rings: a large building's
@@ -612,6 +665,7 @@ fn solve(
         if tiles.meets(MAX_ZOOM, &parts) {
             if solves_water(kind, &tags) {
                 waters.push((e, tags, parts));
+                water_ids.push(id);
                 return;
             }
             if solves_road(kind, &tags) {
@@ -649,12 +703,17 @@ fn solve(
         *parts = feature.parts.into_iter().zip(z).map(|(p, z)| Part { z, ..p }).collect();
     }
     eprintln!("water: {:.1} s", started.elapsed().as_secs_f64());
-    let is_river = |e: usize| RIVERS.contains(&kinds[e].kind.as_str());
     around.rivers = waters
         .iter()
-        .filter(|(e, _, _)| is_river(*e))
-        .flat_map(|(e, tags, parts)| parts.iter().map(move |p| (kinds[*e].kind.as_str(), tags, p)))
+        .flat_map(|water| rivers(water, kinds).map(move |p| (kinds[water.0].kind.as_str(), &water.1, p)))
         .filter_map(|(kind, tags, p)| Some(River { levels: p.z.clone()?, ..river(kind, tags, &p.points, options) }))
+        .collect();
+    let lakes = waters.iter().filter(|water| LAKES.contains(&kinds[water.0].kind.as_str()));
+    around.lakes = lakes
+        .filter_map(|(_, _, parts)| {
+            let level = parts.iter().find_map(|p| p.z.as_ref()?.first().copied()).filter(|z| z.is_finite())?;
+            Some(Lake { rings: parts.iter().map(|p| p.points.clone()).collect(), level })
+        })
         .collect();
     around.culverts = culvert_levels(&culverts, &around.rivers, options);
     drop(culverts);
@@ -664,7 +723,9 @@ fn solve(
     let ([x0, y1], [x1, y0]) = (world(west, south), world(east, north));
     let inside = |[x, y]: [f64; 2]| x > x0 && x < x1 && y > y0 && y < y1;
     let pass = Instant::now();
-    let at_grade = roads::join(&mut ways, &mut beyond, &options.classes);
+    let run_on = roads::run_on(&mut ways, &mut beyond);
+    eprintln!("ends of bridges: {} moved on past the way below", run_on.len());
+    let mut at_grade = roads::join(&mut ways, &mut beyond, &options.classes);
     eprintln!(
         "at grade: {} crossings, {} ends joined end to end, {} ends joined to a way in {:.1} s",
         at_grade.crossings,
@@ -681,7 +742,8 @@ fn solve(
     // Of the ways past the region, the solve reads only its context.
     let context: Vec<roads::Feature> = context.into_iter().map(|f| std::mem::take(&mut beyond[f])).collect();
     drop(beyond);
-    let roads = roads::solve_by_area(
+    let galleries = galleries::pair(&mut ways, &kept, &options.classes, terrain);
+    let mut roads = roads::solve_by_area(
         &kept.iter().map(|&f| &ways[f]).collect::<Vec<_>>(),
         &context.iter().collect::<Vec<_>>(),
         terrain,
@@ -690,7 +752,27 @@ fn solve(
         memory,
     );
     eprintln!("roads: {:.1} s", started.elapsed().as_secs_f64());
-    Ok(Solution { waters, drawn, water, roads, kept, cut: cut.len(), ways: ways.len(), at_grade })
+    for c in &mut roads.crossings {
+        for on in [&mut c.upper, &mut c.lower] {
+            if let On::Way(f) = on {
+                *f = kept[*f];
+            }
+        }
+    }
+    let inside = |on: On| matches!(on, On::Way(f) if f < ways.len());
+    roads.crossings.extend(at_grade.apart.drain(..).filter(|c| inside(c.upper) && inside(c.lower)));
+    Ok(Solution { waters, water_ids, drawn, water, roads, kept, galleries, cut: cut.len(), ways: ways.len(), at_grade })
+}
+
+/// The profile shared by tile placement and the drawn clearance in the crossing report.
+fn river_part((points, z): &water::Line) -> Part {
+    Part { points: points.clone(), z: Some(z.clone()), ..Part::default() }
+}
+
+/// The parts of a water that the road solver takes as its rivers.
+fn rivers<'a>((e, _, parts): &'a (usize, Tags, Vec<Part>), kinds: &[Entry]) -> impl Iterator<Item = &'a Part> {
+    let river = RIVERS.contains(&kinds[*e].kind.as_str());
+    parts.iter().filter(move |p| river && p.z.is_some())
 }
 
 /// The curves of the `ways`, (outer half-width, part), whose boxes meet a segment of `lines` grown by REACH_M.
@@ -951,6 +1033,8 @@ fn road(kind: &str, tags: &Tags, parts: &[Part], options: &Options) -> roads::Fe
         tunnel: kind == "tunnel",
         ford,
         stones,
+        gallery: kind == "gallery",
+        gallery_bed: None,
         layer,
         layered: tags.contains_key("layer"),
         indoor: !free && layer < 0 && tag("tunnel").is_none_or(|t| t == "no"),
@@ -973,7 +1057,7 @@ fn road_metrics(m: &roads::Metrics) -> Map<String, Value> {
         "culverts": m.culverts, "rounds": m.rounds, "rounds_capped": m.capped,
         "rounds_capped_step_m": m.capped_step_m.map(|v| round(v, 3)),
         "held": m.held, "clearances": m.clearances,
-        "clearances_low_cm": m.clearances_low_cm, "passes": m.passes, "passes_near_cm": m.passes_near_cm,
+        "clearances_low_over_1cm": m.clearances_low_over_1cm, "passes": m.passes, "passes_low_over_1cm": m.passes_low_over_1cm,
         "grade_excess_m": round(m.grade_excess_m, 4), "grade_excess_at": m.grade_excess_at.map(|v| round(v, 5)),
         "grade_excess_over_1cm": m.grade_excess_over_1cm, "grounded": m.grounded,
         "bed_m": m.bed_m.round(), "beds_apart": m.beds_apart, "beside_apart": m.beside_apart,
@@ -1073,6 +1157,41 @@ mod tests {
     }
 
     #[test]
+    fn a_streams_retained_sample_changes_the_drawn_room_but_not_the_solve() {
+        let place = [0.53, 0.3218];
+        let d = 10.0 / metres(place[1]);
+        let stream = (vec![[0.53 - d, place[1]], place, [0.53 + d, place[1]]], vec![510.0, 509.0, 500.0]);
+        let crossing = crossings::Crossing {
+            place,
+            upper: On::Way(0),
+            lower: On::River(0),
+            by: "bridge",
+            asked: 2.0,
+            deck: 1.0,
+            rule: crossings::Rule::Met,
+            solved: 5.0,
+        };
+        let (_, records) = crossings::report(&[crossing], |on| {
+            let (osm, class, level, part) = match on {
+                On::Way(_) => (
+                    1,
+                    "road",
+                    "deck",
+                    Part {
+                        points: vec![[0.53, place[1] - d], [0.53, place[1] + d]],
+                        z: Some(vec![510.0; 2]),
+                        ..Part::default()
+                    },
+                ),
+                On::River(_) => (2, "stream", "water", river_part(&stream)),
+            };
+            Side { osm, class, level, layer: 0, deck: None, line: Some(part) }
+        });
+        assert_eq!(records[0]["solved_m"], 5.0);
+        assert_eq!(records[0]["drawn_m"], 1.0);
+    }
+
+    #[test]
     fn a_road_beside_a_deck_holds_its_piers_off_and_one_far_away_gets_no_polyline() {
         let y = 0.3218;
         let unit = 1.0 / metres(y);
@@ -1092,7 +1211,7 @@ mod tests {
     }
 
     /// The options of the committed tables, with no kinds.
-    fn options() -> Options {
+    pub(super) fn options() -> Options {
         let table = |text: &str| serde_json::from_str::<Value>(text).unwrap();
         let roads = crate::kinds::solver_rows(&table(include_str!("../../../data/trailview/roads.json")));
         let finishes = crate::kinds::finish_rows(&table(include_str!("../../../data/trailview/finishes.json")));
@@ -1111,6 +1230,7 @@ mod tests {
             ))))
             .unwrap(),
             sea: None,
+            crossings: None,
         }
     }
 

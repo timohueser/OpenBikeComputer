@@ -13,7 +13,7 @@ import { PAGE } from '../stream/heights';
 import type { TerrainSource } from '../stream/terrain';
 import { DEPTH, sceneFormat, type Targets } from '../resolve/targets';
 import { featureTile, NEAR, profileTable, STAMP_WORDS, waterAt } from './bins';
-import { CALM, cdlod, CELL_LEVEL, cellOf, COARSEST, distances, EYE_M, FINEST, GRID, key, MAP, NEAR_M, select, size, type Node, type Rule } from './lod';
+import { CALM, cdlod, CELL_LEVEL, cellOf, COARSEST, distances, EYE_M, FINEST, GRID, key, MAP, NEAR_M, ownerOf, select, size, type Node, type Rule } from './lod';
 import { ARRIVALS, copies, MODE, NO_LIMIT, Pages, type Kind, type Page, type Stamp, type Work } from './pages';
 import { Stamps, type BakedNodes, type FeatureTiles } from './stamps';
 import { Water, type LastPicture } from './water';
@@ -190,6 +190,16 @@ interface Resources extends Pipelines {
  */
 export const stampRank = (first: boolean, metres: number, meshes = false): number => (first && !meshes ? 0 : NO_LIMIT) + metres;
 
+/** A page can paint the approaches while its mesh builds once the local structures or roadside models arrive. */
+export function pageWaits(node: Node, records: Pick<Records, 'waits' | 'meshComing'>, pieces: Pick<Pieces, 'level' | 'ready'>, stamps: Pick<Stamps, 'known'>): boolean {
+    if (records.waits(node)) return true;
+    if (node.level !== pieces.level) return false;
+    const cell = cellOf(node);
+    if (!records.meshComing(cell) && pieces.ready(cell) !== false) return false;
+    const meshes = stamps.known(ownerOf(node))?.meshes;
+    return !meshes?.far.structures && !meshes?.points;
+}
+
 /**
  * The terrain: CDLOD by distance over pages of the stored terrain and of
  * levels synthesized below it, in fixed pools. One instanced grid mesh draws every node.
@@ -284,9 +294,7 @@ export class Terrain {
         this.structures = new Structures(this.stamps);
         const pieces = this.pieces = new Pieces(node => this.stamps.get(node));
         const records = this.records = new Records(features, (z, x, y) => this.pages.body(z, x, y), changed, stop, mesh => pieces.add(mesh.node, mesh.bytes, mesh.block, mesh.mouths), node => pieces.remove(node), cache && { release: cache.release, version: cache.plan }, budget);
-        // A near page waits for its cell's records. A page of the level that the meshes draw over also waits for its cell's mesh
-        // to hold its heights: until then the coarser page draws, never the far look up close.
-        const waits = (node: Node) => records.waits(node) || (node.level === pieces.level && (records.meshComing(cellOf(node)) || pieces.ready(cellOf(node)) === false));
+        const waits = (node: Node) => pageWaits(node, records, pieces, this.stamps);
         const stamps = { get: (node: Node) => (waits(node) ? undefined : this.stamps.get(node)), known: (node: Node) => (waits(node) ? undefined : this.stamps.known(node)), ways: (node: Node) => records.source(node) };
         this.strokes = new Strokes(budget.strokeTiles);
         this.pages = new Pages(source, { stored: Math.round(budget.terrainShare * (pages - SYNTH_PAGES)), synth: Math.round(budget.terrainShare * SYNTH_PAGES) }, this.bounds, changed, stamps, MASKS, budget);
@@ -560,7 +568,7 @@ export class Terrain {
         const records = this.records;
         // The corners read the drawn and the raw stored heights of the finest level and coarser: the LOD map changes with them.
         const meshed = this.pieces.update(rule, eye, node => records.block(node), (box, stored) => this.pages.reads(box, FINEST, stored), work.touched,
-            node => this.visible(node, eye, forward, view), node => records.settled(node), cell => this.pages.fallback(cell, rule.finest) < COARSEST_MESH);
+            node => this.visible(node, eye, forward, view), node => records.settled(node));
         // The slots per pool that the pages coarser than the meshes' levels need at a quality, from its own selection.
         const coarse = (quality: number) => this.pages.demand([...select(this.rule(eye, view.pixels, quality), this.bounds, node => this.visible(node, eye, forward, view)).wanted, ...reads],
             anchor, COARSEST_MESH);

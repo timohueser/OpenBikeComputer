@@ -3,6 +3,8 @@ import { mount, tick, unmount } from 'svelte';
 import { writable, fromStore } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../../lib/planner/map-data';
+import { placeIcon } from '../../lib/planner/poi-kinds';
+import { ICON_PATHS } from '../../lib/ui/Icon.svelte';
 import Query from './PlannerQuery.svelte';
 import type { SearchContext, SearchState, QueryRequest } from '../../lib/planner/search/types';
 import '../../../test-support/planner/animations';
@@ -368,6 +370,21 @@ describe('destination suggestions', () => {
         const rows = () => [...target.querySelectorAll<HTMLButtonElement>('.places [role="option"]')];
         return { input, component, type, key, rows, onPlace, wait };
     }
+
+    it('distinguishes settlements, POIs, streets and addresses while typing', async () => {
+        vi.stubGlobal('fetch', async () => results(town,
+            { ...town, kind: 'train_station' },
+            { ...town, kind: 'street', precision: 'street' },
+            { ...town, kind: 'address', precision: 'house' }));
+        const { type, rows } = await field();
+        await type('Engel');
+        const icons = rows().map(row => row.querySelector('.place-icon')!);
+        expect(icons.map(icon => icon.querySelector('path')?.getAttribute('d'))).toEqual([
+            ICON_PATHS.settlement, placeIcon('station'), ICON_PATHS.street, ICON_PATHS.address,
+        ]);
+        expect(icons.map(icon => icon.classList.contains('geographic'))).toEqual([true, false, true, true]);
+        expect(icons[2].classList.contains('street')).toBe(true);
+    });
 
     it('coalesces edits and sends just the place span and coarse view, including digits and composed text', async () => {
         const fetch = vi.fn(async () => results());
