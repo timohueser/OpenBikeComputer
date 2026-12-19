@@ -54,6 +54,23 @@ test('the terrain has no crack, and drawnHeight is the drawn mesh: no pixel show
     expect(errors).toEqual([]);
 });
 
+test('a road across a missing mesh keeps its neighbours and leaves no crack', { tag: '@gpu' }, async ({ page }) => {
+    const errors = errorsOf(page);
+    await open(page, '?lat=46.822555&lon=8.416512&alt=1096&pitch=-82&heading=48&tier=phone&date=2026-08-15&time=10:30&weather=sunny');
+    await page.addStyleTag({ content: '#hud { display: none; }' });
+    const before = await page.evaluate(() => {
+        const tv = window.trailView, count = tv.stats().terrain.pieces.inView;
+        // The southern half of the bend keeps its records and height pages but has no mesh.
+        tv.terrain.pieces.remove({ level: 16, x: 34300, y: 23098 });
+        return count;
+    });
+    await debug(page, 'cracks');
+    expect(before).toBeGreaterThan(1);
+    expect(await page.evaluate(() => window.trailView.stats().terrain.pieces.inView)).toBe(before - 1);
+    expect(await redPixels(page)).toBe(0);
+    expect(errors).toEqual([]);
+});
+
 test('coarser height pages keep the road meshes on the selected grid', { tag: '@gpu' }, async ({ page }) => {
     const errors = errorsOf(page);
     await open(page, VILLAGE + '&tier=phone');

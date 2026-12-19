@@ -164,6 +164,13 @@ function inRange(rule: Rule, eye: Eye, cell: Node): boolean {
     return false;
 }
 
+/** All nine cells must draw, including the diagonals where the pieces meet at a corner. */
+function surrounded({ x, y }: Node, drawn: Piece[]): boolean {
+    let count = 0;
+    for (const { node } of drawn) if (Math.abs(node.x - x) <= 1 && Math.abs(node.y - y) <= 1) count++;
+    return count === 9;
+}
+
 /** The coarsest terrain level that the meshes draw over. With a coarser finest level they rest. */
 export const COARSEST_MESH = 17;
 
@@ -191,7 +198,7 @@ export function meshCells(rule: Rule, eye: Eye): { node: Node; distance: number 
 export class Pieces {
     private pieces = new Map<string, Piece>();
     private resources?: Resources;
-    /** The cells that draw, nearest first, those in view, and those of them that reach past the level-18 plateau, where they fade out. */
+    /** The cells that draw, nearest first, those in view, and those that fade at the level-18 plateau or beside a missing mesh. */
     private drawn: Piece[] = [];
     private inView: Piece[] = [];
     private cut = new Set<Piece>();
@@ -326,13 +333,16 @@ export class Pieces {
         const near = (piece: Piece) => distances(eye, piece.node)[0];
         // The plateau of level 18 ends here; a triangle's reach and a little more stay whole past it.
         const plateau = rule.range / 2 ** (18 + rule.morph) - FADE_MARGIN_M;
-        this.cut.clear();
         this.drawn = cells.flatMap(cell => {
             const piece = this.pieces.get(key(cell));
-            if (piece?.computed && distances(eye, cell)[1] >= plateau) this.cut.add(piece);
             return piece?.computed ? [piece] : [];
         }).sort((a, b) => near(a) - near(b));
         this.inView = this.drawn.filter(piece => visible(piece.node));
+        this.cut.clear();
+        // Whole pieces skip the fragment test. At an exposed edge they need the same fade as a cut piece.
+        for (const piece of this.inView) {
+            if (distances(eye, piece.node)[1] >= plateau || !surrounded(piece.node, this.drawn)) this.cut.add(piece);
+        }
         const waiting = cells.some(cell => !this.pieces.get(key(cell))?.computed && !settled(cell));
         const now = performance.now();
         if (waiting) this.readyFrom ??= now;
@@ -664,7 +674,7 @@ export async function piecePipelines(gpu: Gpu) {
     // A stop arm's mouth reads the records in the fragment stage (plan/mouth-in.wgsl); a pixel near a box reads the boxes.
     const drawLayout = device.createBindGroupLayout({ entries: [
         { binding: 0, visibility: V | F, buffer: { type: 'uniform' } }, { binding: 1, visibility: V, buffer: { type: 'read-only-storage' } },
-        { binding: 2, visibility: V | F, buffer: { type: 'uniform' } }, { binding: 3, visibility: V, buffer: { type: 'read-only-storage' } },
+        { binding: 2, visibility: V | F, buffer: { type: 'uniform' } }, { binding: 3, visibility: V | F, buffer: { type: 'read-only-storage' } },
         { binding: 4, visibility: F, buffer: { type: 'read-only-storage' } }, { binding: 8, visibility: F, texture: { sampleType: 'uint' } },
     ] });
     const computeLayout = device.createBindGroupLayout({ entries: [

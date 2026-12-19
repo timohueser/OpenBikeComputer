@@ -54,17 +54,14 @@ const CULVERT_INSIDE: vec3f = vec3f(0.018, 0.02, 0.018);
 override PIECE: bool = false;
 // A stop arm's junction faces of the ground plan's mesh (plan/pieces.ts): their pixels find the mouth (corridor_in).
 override MOUTH: bool = false;
-// A piece that reaches past the level-18 plateau of the LOD fades out by a dither across the band where the
-// terrain morphs to level 17, and the terrain's far look shows through: the frames resolve the two. A piece's
-// triangles near a box draw with it too, and drop their pixels in a box (`corridor_dropped`).
+// A piece fades into the page at the end of the plateau and beside a missing mesh.
+// Triangles near a box also use this pipeline to drop their pixels in the box (`corridor_dropped`).
 override CUT: bool = false;
 // A piece's edge looks (lines, fray, grass) lie within this of its frame's edge. Its edge opens by how much farther
 // the paved area goes on past the frame's edge, from the first to the second.
 const EDGE_LOOK_M: f32 = 0.6;
 const OPEN_FROM_M: f32 = 0.15;
 const OPEN_TO_M: f32 = 0.35;
-// Moves the dither of a detail's fade off the paint's.
-const DETAIL_DITHER: vec2f = vec2f(61.0, 7.0);
 
 fn across_of(place: u32) -> f32 {
     return f32(bitcast<i32>(place << 20u) >> 20u) * ACROSS_STEP_M;
@@ -267,18 +264,11 @@ fn piece_fragment(raw: PieceOut) -> @location(0) vec4f {
     if (PIECE) {
         in = corridor_in(raw);
     }
-    // Whole two level-17 cells past where the terrain sinks (level 18's morph start), as far as its sunk
-    // corners' triangles reach and the terrain takes no snap (PLAN_TRIANGLE_UNITS of cells.wgsl); gone
-    // where level 18 ends. In metres, so the same at the finest level 17.
-    if (PIECE && CUT) {
-        let sink = surface.range * exp2(-18.0 - surface.morph);
-        let d = length(vec3f(lod_space(in.u), surface.above));
-        if (dither(in.clip.xy + DETAIL_DITHER) >= 1.0 - smoothstep(sink + 256.0 * surface.unit, surface.range * exp2(-18.0), d)) {
-            discard;
-        }
+    if (PIECE && CUT && dither(in.clip.xy + PLAN_DITHER) >= plan_share(in.u)) {
+        discard;
     }
     let mat = in.word & MAT_BITS;
-    if (!PIECE && mat >= LOOK_TREAD && mat <= LOOK_LOG && dither(in.clip.xy + DETAIL_DITHER) < detail_fade(length(in.relative.xy))) {
+    if (!PIECE && mat >= LOOK_TREAD && mat <= LOOK_LOG && dither(in.clip.xy + PLAN_DITHER) < detail_fade(length(in.relative.xy))) {
         discard;
     }
     let su = lod_space(in.u);
