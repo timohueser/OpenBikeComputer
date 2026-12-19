@@ -11,6 +11,8 @@ import { BUDGETS, MiB, type Budget } from '../budget';
 /** The deepest stored zoom: the planner's zooms 0 to 12, and zoom 13 where a national model holds the ground. */
 export const TILE_ZOOM = 13;
 const WORKERS = 2;
+/** Remember failures for one records retry interval (terrain/model.ts), spacing repeated reads half an interval apart. */
+const FEATURE_WINDOW_MS = 1000;
 
 /** Where the stored terrain comes from: the body of tile z/x/y (undefined where it is absent) and its pages. */
 export interface TerrainSource {
@@ -153,10 +155,28 @@ export function featureTiles(config: PlannerConfig, stop = new AbortController()
         console.warn(`Unsupported TrailView features_format ${format}. TrailView shows no features.`);
         return undefined;
     };
+    // Let the next reader retry an isolated failure immediately. During an outage, nodes share
+    // the error without holding a worker or extending the wait with each read.
+    const failed = new Map<string, { timer: ReturnType<typeof setTimeout>; retryAt: number; error: unknown }>();
     const tiles = decodedTiles(async (z, x, y, signal) => {
+        stop.throwIfAborted();
+        const key = `${z}/${x}/${y}`, prior = failed.get(key);
+        if (prior) {
+            if (performance.now() < prior.retryAt) throw prior.error;
+            clearTimeout(prior.timer);
+            failed.delete(key);
+        }
         source ??= open();
         source.catch(() => (source = undefined));
-        return (await source)?.get(z, x, y, AbortSignal.any([signal, stop]));
+        try {
+            return await (await source)?.get(z, x, y, AbortSignal.any([signal, stop]));
+        } catch (error) {
+            if (!stop.aborted && !stopped(error)) {
+                const retryAt = prior ? performance.now() + FEATURE_WINDOW_MS / 2 : 0;
+                failed.set(key, { error, retryAt, timer: setTimeout(() => failed.delete(key), FEATURE_WINDOW_MS) });
+            }
+            throw error;
+        }
     }, body => body.buffer, keptMiB * MiB, body => body.byteLength);
     return async (z, x, y) => (await tiles.tile(z, x, y))?.slice(0);
 }
