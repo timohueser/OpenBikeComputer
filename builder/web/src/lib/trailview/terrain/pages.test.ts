@@ -230,7 +230,6 @@ describe('the page pools', () => {
     it('leave out the farthest pages of the finest level first, draw their parents in their place, and change nothing else', async () => {
         const drawnOf = (pages: Pages) => wanted.filter(node => pages.pages.get(key(node))?.drawn !== undefined).map(key);
         const levels = (counts: Record<number, number>) => Array.from({ length: 19 }, (_, level) => counts[level] ?? 0);
-        const cell = ({ level, x, y }: Node) => ({ level: 16, x: x >> (level - 16), y: y >> (level - 16) });
         const all = new Pages(source(), { stored: 400, synth: 600 }, BOUNDS, () => {});
         await settle(all, wanted);
         const synth = all.wanted.synth, full = new Pages(source(), { stored: 400, synth }, BOUNDS, () => {});
@@ -250,8 +249,7 @@ describe('the page pools', () => {
         const centre = (node: Node) => Math.hypot((node.x + 0.5) * s - ex, (node.y + 0.5) * s - ey);
         expect(left.level).toBe(18);
         expect(wanted.filter(node => node.level === 18).every(node => centre(node) <= centre(left))).toBe(true);
-        expect(short.drawing(left)?.level).toBe(17);
-        expect(short.fallback(cell(left), 18)).toBe(17);
+        expect(short.drawing(left)).toEqual({ level: 17, x: left.x >> 1, y: left.y >> 1 });
         const slots = [...short.pages.values()].flatMap(page => (page.copy === undefined ? [page.slot] : [page.slot, page.copy]));
         expect(new Set(slots).size).toBe(slots.length);
 
@@ -262,7 +260,7 @@ describe('the page pools', () => {
         expect(wanted.filter(node => node.level >= 17).some(node => tiny.pages.get(key(node))?.drawn !== undefined)).toBe(false);
         expect(wanted.filter(node => node.level <= 14).every(node => tiny.pages.get(key(node))?.drawn !== undefined)).toBe(true);
         const eye = { level: 18, x: Math.floor(ex / s), y: Math.floor(ey / s) };
-        expect(tiny.fallback(cell(eye), 18)).toBeLessThan(17);
+        expect(tiny.drawing(eye)?.level).toBeLessThan(17);
     });
 
     it('keep the same pages in a short pool whatever the order in which the tiles arrive', async () => {

@@ -5,7 +5,7 @@ import { Failures } from '../stream/failures';
 import { PAGE, type PageData } from '../stream/heights';
 import { TILE_ZOOM, type TerrainSource, stopped } from '../stream/terrain';
 import { NEAR, STAMP_WORDS, type NodeStamps } from './bins';
-import { CELL_LEVEL, cellOf, COARSEST, distances, FINEST, key, MAP, size, type Node } from './lod';
+import { COARSEST, distances, FINEST, key, MAP, size, type Node } from './lod';
 import type { Source } from './model';
 
 /** The level of the pages that fill the holes: one small tile of zoom 6 spans a view, so the view's own coarse tiles can come after the near field. */
@@ -143,9 +143,8 @@ export class Pages {
     failed = 0;
     /** Per level, the pages that the last frame needed and left out: they found no room in their pool. */
     readonly left: number[] = Array<number>(FINEST + 1).fill(0);
-    /** The wanted pages that the last frame left out, by name, and `fallback` by `level:cell`. */
+    /** The wanted pages that the last frame left out, by name. */
     private readonly leftOut = new Map<string, Node>();
-    private readonly fallbacks = new Map<string, number>();
     /** Wanted pages that fit and do not draw yet in the last frame. */
     missing = 0;
     /** Of them, the pages of `near` and of `eye` in the last update. */
@@ -307,14 +306,9 @@ export class Pages {
         }
         // A page left out holds no slot that a page that fits needs (`slot` evicts it), and draws until the page that stands in
         // its place does: the finest of its ancestors that fits. Then its slot is free.
-        // Per level finer than a cell, by cell: the coarsest level that stands in place of a page left out.
-        this.fallbacks.clear();
         for (const [name, node] of this.leftOut) {
             const stand = this.standIn(node, fits), page = this.pages.get(name);
             if (page && (!stand || this.pages.get(key(stand))?.drawn !== undefined)) this.release(page);
-            if (node.level <= CELL_LEVEL) continue;
-            const level = stand?.level ?? COARSEST, cell = `${node.level}:${key(cellOf(node))}`;
-            this.fallbacks.set(cell, Math.min(level, this.fallbacks.get(cell) ?? level));
         }
         // The masks of drawn pages wait for the copies, which a stored page needs to draw at all.
         this.lateMasks(holders, work);
@@ -874,15 +868,6 @@ export class Pages {
     private leave(node: Node, wanted = true): void {
         this.left[node.level]++;
         if (wanted) this.leftOut.set(key(node), node);
-    }
-
-    /**
-     * The coarsest level that stands in place of a page of `level` that the last frame left out in `cell`, a node of CELL_LEVEL;
-     * `level` where it left out none. It is the level that draws there once the pages that fit are in: while the page in its
-     * place loads, the page left out draws on, unless an allocation needed its slot first, as in a load.
-     */
-    fallback(cell: Node, level: number): number {
-        return this.fallbacks.get(`${level}:${key(cell)}`) ?? level;
     }
 
     /** The LOD map window of each level: MAP × MAP nodes about the eye. */
