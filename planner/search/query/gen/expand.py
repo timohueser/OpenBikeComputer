@@ -16,6 +16,7 @@ from decode import decode
 from development import LANGS, cases
 from evaluate import load_testset
 from gen.generate import Generator, SHARE, parse
+from lexicon import WORDS
 from schema import canonical
 
 
@@ -100,7 +101,12 @@ def short_queries(generator, eligible, fallback=False):
     terms = ['{WHAT:sg}', '{WHAT:plural}']
     if fallback:
         yield from batch('none', generator.L.data['constraints']['unsupported'], 600)
-        areas = [('{SCOPE:edge}', 2600), ('{SCOPE:short}', 1200), ('{SCOPE:here}', 1200),
+        generator.L.banks['SCOPE']['section'] = [
+            ([parse(term) for term in phrases[generator.L.lang]], dict(scope='route', part=part, section=True))
+            for part, phrases in WORDS['route_section'].items()]
+        questions = [p.replace('AREA', '{SCOPE:section}') for p in generator.L.data['constraints']['places']]
+        yield from batch('places', questions, 600)
+        areas = [('{SCOPE:section}', 2000), ('{SCOPE:edge}', 2600), ('{SCOPE:short}', 1200), ('{SCOPE:here}', 1200),
                  ('{ALONG:interval}', 2200), ('{ALONG:short}', 1600), ('{DAY:numbered}', 1500),
                  ('{RADIUS:short} {SCOPE:rider}', 1900), ('{RADIUS:distance} {SCOPE:rider}', 1000)]
     else:

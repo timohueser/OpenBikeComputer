@@ -38,6 +38,9 @@ def h(v):
 
 
 CASES = [
+    ("add_point", "Fahren wir [in den ersten Kilometern|ALONG] über [eine Brücke|POINT]?", {"type": "none"}),
+    ("add_point", "[Brücke|POINT] an [Tag 2|DAY] hinzufügen",
+     {"type": "add_point", "point": {"kind": "bridge"}, "where": {"day": 2}}),
     ("add_point", "Straße über das [Stilfser|POINT] Joch", {"type": "none"}),
     ("add_point", "Straße über das [Stilfser Joch|POINT]",
      {"type": "add_point", "point": {"name": "Stilfser Joch"}}),
@@ -579,6 +582,10 @@ def test_departure_point(phrase):
 
 
 @pytest.mark.parametrize("phrase", [
+    "[restaurant|WHAT] on the [first few miles|ALONG]",
+    "[restaurant|WHAT] [erstes Teilstück|SCOPE]",
+    "[restaurant|WHAT] [début de trajet|SCOPE]",
+    "[restaurant|WHAT] nel [tratto iniziale|SCOPE]",
     "[restaurant|WHAT] [the start of the route|SCOPE]",
     "[restaurant|WHAT] in [the beginning|SCOPE]",
     "[restaurant|WHAT] [am Anfang|SCOPE]",
@@ -608,6 +615,11 @@ def test_finish(phrase):
 
 
 @pytest.mark.parametrize("phrase", [
+    "[water|WHAT] [final few kilometers|ALONG]",
+    "[water|WHAT] im [Schlussabschnitt|SCOPE]",
+    "[water|WHAT] [auf letztem Teilstück|DAY]",
+    "[water|WHAT] en [fin d'itinéraire|SCOPE]",
+    "[water|WHAT] lungo il [tratto finale|SCOPE]",
     "[water|WHAT] towards [the end|TO]",
     "[water|WHAT] gegen [Ende|AFTER]",
     "[water|WHAT] [vers la fin|SCOPE]",
@@ -626,6 +638,8 @@ def test_last_section(phrase):
 
 
 def test_endpoint_constraints():
+    test_decode("places", "[water|WHAT] on the [first leg|DAY]", {
+        "type": "places", "what": ["water"], "where": {"day": 1}})
     test_decode("places", "[day 4 start|DAY] [water|WHAT]", {
         "type": "places", "what": ["water"], "where": {"day": 4, "part": "start"}})
     test_decode("places", "[water|WHAT] at [West End|NEAR]", {
@@ -637,6 +651,8 @@ def test_endpoint_constraints():
     test_decode("places", "[water|WHAT] on the [first day|DAY]", {
         "type": "places", "what": ["water"], "where": {"day": 1}})
     test_decode("places", "[water|WHAT] in the [last 5 km|ALONG]", {
+        "type": "places", "what": ["water"], "where": {"along": {"ref": "end", "to": km(5)}}})
+    test_decode("places", "[Wasser|WHAT] [5 km vor Tourende|ALONG]", {
         "type": "places", "what": ["water"], "where": {"along": {"ref": "end", "to": km(5)}}})
     test_decode("places", "[water|WHAT] near [the start|SCOPE] [open now|OPEN]", {
         "type": "places", "what": ["water"], "where": {"scope": "route", "part": "start"},

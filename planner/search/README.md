@@ -193,6 +193,9 @@ to search around the map centre. A selected point, named place or route area
 supplies its own reference.
 Spelled-out metres and kilometres work too. “Water last kilometres” selects
 the final section, while “water last 3 kilometres” sets an explicit interval.
+“First leg” selects day one. “First few kilometres” selects the opening section.
+Water searches, refill gaps and place tiles use sources mapped as drinking water.
+Springs, taps, water points and fountains require an explicit `drinking_water=yes`.
 
 [localQuery(db, text, plan)](local-query.mjs) adds mapped evidence without inference.
 A mapped compound wins a speculative split. A bare settlement like Brunnen can return a

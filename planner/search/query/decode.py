@@ -539,6 +539,9 @@ def _place_labels(text: str, labels: list[str]) -> list[str]:
 
 def _route_edge(sp: Span) -> tuple[str | None, bool]:
     """A spatial part and whether it explicitly names a section."""
+    sections = sp.scan("route_section", strict=True)
+    if sections:
+        return (sections[0][3] if len(sections) == 1 else None), True
     edges = sp.scan("plan", strict=True)
     if edges:
         return (edges[0][3] if len(edges) == 1 else None), False
@@ -717,7 +720,10 @@ def _add_cue(text: str, labels: list[str], req: dict) -> bool:
     # A target alone is also a lookup. A word inside its name cannot authorize a visit.
     sp = Span(text)
     sp.used = [labels[i] != "O" and not labels[i].endswith("-KIND") for i in sp.wi]
-    if sp.scan("add_cue"):
+    # Crossing a feature on a specified stretch need not be an instruction to add it.
+    constrained = "kind" in req["point"] and req.get("where")
+    if any(not constrained or sp.t[i:j] not in (["uber"], ["ueber"], ["via"])
+           for i, j, _, _ in sp.scan("add_cue")):
         return True
     # Passing a category on a specified stretch is also a discovery question.
     if "name" in req["point"] or not req.get("where"):

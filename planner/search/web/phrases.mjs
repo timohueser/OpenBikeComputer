@@ -30,14 +30,20 @@ function correction(key,compound=false) {
 const near=new Set(qualifiers.near), at=new Set(qualifiers.at);
 const here=new Set(qualifiers.here.map(norm)), next=new Set(qualifiers.next);
 const endpoints=new Map(Object.entries(qualifiers.endpoint).map(([term,part])=>[norm(term),part]));
+const sections=new Map(Object.entries(qualifiers.routeSection).map(([term,part])=>[norm(term),part]));
 const linkLength=Math.max(...[...near,...at].map(link=>link.split(' ').length));
 const places=(kind,where)=>({type:'places',what:[kind],...(where && {where})});
 
 function section(text) {
-  const key=norm(text), split=key.lastIndexOf(' ');
+  const key=norm(text);
   if(qualifiers.startPoint.includes(key))return {where:{scope:'route',part:'start'}};
-  if(split<0 || !qualifiers.section.includes(key.slice(split+1)))return;
-  const edge=key.slice(0,split);
+  if(key==='first leg' || key==='the first leg')return {where:{day:1}};
+  const phrase=key.replace(/^(?:on the|in the|auf dem|auf der|aufm|im|en|sur le|sur la|nel|nella|sul|sulla|lungo) /,'');
+  const explicit=sections.get(key) ?? sections.get(phrase);
+  if(explicit)return {where:{scope:'route',part:explicit,section:true}};
+  const split=phrase.lastIndexOf(' ');
+  if(split<0 || !qualifiers.section.includes(phrase.slice(split+1)))return;
+  const edge=phrase.slice(0,split);
   const part=qualifiers.first.includes(edge)?'start':qualifiers.last.includes(edge)?'end':null;
   if(part)return {where:{scope:'route',part,section:true}};
 }

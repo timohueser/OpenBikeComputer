@@ -50,7 +50,7 @@ gap:
 stretch_filler:
   section:
     en: [stretch, stretches, section, sections, part, parts, bit, bits, segment, segments]
-    de: [Strecke, Strecken, Abschnitt, Abschnitte, Teil, Teile, Stück, Stücke, Stelle, Stellen]
+    de: [Strecke, Strecken, Abschnitt, Abschnitte, Teil, Teile, Stück, Stücke, Stelle, Stellen, Teilstück, Streckenabschnitt, Tourabschnitt]
     fr: [tronçon, tronçons, section, sections, partie, parties, passage, passages, portion, portions]
     it: [tratto, tratti, sezione, sezioni, parte, parti, pezzo, pezzi]
   _:
@@ -262,6 +262,19 @@ here:
 direction:
   towards: {en: [toward, towards], de: [gegen, in Richtung], fr: [vers], it: [verso]}
 
+# Whole phrases that denote a stretch without a numeric distance.
+route_section:
+  start:
+    en: [early on route, early on the route, early in the ride, opening stretch, first few km, first few kilometres, first few kilometers, first few miles]
+    de: [Anfangsstück, Anfangsabschnitt, Startabschnitt, Anfang der Strecke, zu Beginn der Tour, kurz nach dem Start, kurz nach Start]
+    fr: [début de parcours, début de trajet, début d'itinéraire, début de sortie, en début de route, partie initiale, tronçon initial]
+    it: [tratto iniziale, parte iniziale, sezione iniziale, segmento iniziale, inizio giro, inizio percorso, a inizio itinerario]
+  end:
+    en: [late on the route, late in the ride, home stretch, last few km, last few kilometres, last few kilometers, last few miles, final few km, final few kilometres, final few kilometers]
+    de: [Schlussstück, Schlussabschnitt, Endstück, Endabschnitt, Zielabschnitt, vor Tourende, kurz vor Ziel, kurz vor dem Ziel, gegen Tourende]
+    fr: [fin de parcours, fin de trajet, fin d'itinéraire, fin de sortie, sur la fin, partie finale, tronçon final]
+    it: [tratto finale, parte finale, sezione finale, segmento finale, fine giro, fine percorso, a fine itinerario]
+
 # Explicit proximity to the departure point, distinct from the opening section.
 start_point:
   start:
@@ -293,9 +306,9 @@ nearest:
 
 # ALONG qualifiers.
 qualifier:
-  before_end: {en: [before finish, before end, before the finish, before the end], de: [vor Ziel, vor Ende, vor dem Ziel, vor dem Ende, vorm Ziel], fr: [avant arrivée, avant fin, avant la fin, avant l'arrivée], it: [prima del traguardo, prima della fine, prima dell'arrivo, prima arrivo]}
-  first: {en: [first, the first, initial, opening], de: [erste, ersten, ersten paar], fr: [premier, premiers, première, premières, les premiers], it: [primo, primi, prima, prime, i primi]}
-  last: {en: [last, the last, final, closing], de: [letzte, letzten, letzter], fr: [dernier, derniers, dernière, dernières, les derniers], it: [ultimo, ultimi, ultima, ultime, gli ultimi]}
+  before_end: {en: [before finish, before end, before the finish, before the end], de: [vor Ziel, vor Ende, vor dem Ziel, vor dem Ende, vorm Ziel, vor Tourende], fr: [avant arrivée, avant fin, avant la fin, avant l'arrivée], it: [prima del traguardo, prima della fine, prima dell'arrivo, prima arrivo]}
+  first: {en: [first, the first, initial, opening], de: [erste, ersten, erster, erstes, erstem, ersten paar], fr: [premier, premiers, première, premières, les premiers], it: [primo, primi, prima, prime, i primi]}
+  last: {en: [last, the last, final, closing], de: [letzte, letzten, letzter, letztes, letztem, letzten paar], fr: [dernier, derniers, dernière, dernières, les derniers], it: [ultimo, ultimi, ultima, ultime, gli ultimi]}
   next: {en: [next, the next, coming, following, upcoming], de: [nächste, nächsten, kommenden, folgenden, kommende], fr: [prochain, prochains, prochaine, prochaines, suivants, suivantes], it: [prossimo, prossimi, prossima, prossime, successivi, seguenti]}
   after: {en: [after, beyond, past, later than], de: [nach, hinter, später als, ab], fr: [après, au-delà de, passé], it: [dopo, oltre]}
   at: {en: [at, at around, "@", on], de: [bei, an, am, auf], fr: [à, au, sur], it: [a, al, all', sul]}

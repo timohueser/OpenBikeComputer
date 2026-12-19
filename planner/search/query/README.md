@@ -198,6 +198,8 @@ sets before training. Bare names share a mask, so exclude them by text and entit
 PYTHONHASHSEED=0 speed/.venv/bin/python gen/expand.py work/short --base work/constraints-checkpoint --short-from work/{mixed,expanded,contrasts,focused}/train work/{conversation,constraints}/selected --seed 83 --exclude work/short/exclude.jsonl
 ```
 
+The `--fallback-from` pool includes short searches and questions about route sections
+from the shared `route_section` vocabulary, alongside numeric intervals and endpoints.
 To focus training on what reaches inference, generate compact spatial searches and
 remove category lookups recognized by the local grammar. This approximates the
 submission path without geographic data. Keep name and edit contrasts and one in
