@@ -266,8 +266,8 @@ direction:
 route_section:
   start:
     en: [early on route, early on the route, early in the ride, opening stretch, first few km, first few kilometres, first few kilometers, first few miles]
-    de: [Anfangsstück, Anfangsabschnitt, Startabschnitt, Anfang der Strecke, zu Beginn der Tour, kurz nach dem Start, kurz nach Start]
-    fr: [début de parcours, début de trajet, début d'itinéraire, début de sortie, en début de route, partie initiale, tronçon initial]
+    de: [am Anfang, Anfangsstück, Anfangsabschnitt, Startabschnitt, Anfang der Strecke, zu Beginn der Tour, kurz nach dem Start, kurz nach Start]
+    fr: [au début, début de parcours, début de trajet, début d'itinéraire, début de sortie, en début de route, partie initiale, tronçon initial]
     it: [tratto iniziale, parte iniziale, sezione iniziale, segmento iniziale, inizio giro, inizio percorso, a inizio itinerario]
   end:
     en: [late on the route, late in the ride, home stretch, last few km, last few kilometres, last few kilometers, last few miles, final few km, final few kilometres, final few kilometers]

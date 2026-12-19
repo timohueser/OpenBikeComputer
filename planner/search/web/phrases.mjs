@@ -104,6 +104,7 @@ function section(text) {
   if(days.has(key))return {where:{day:days.get(key)}};
   if(qualifiers.startPoint.includes(key))return {where:{scope:'route',part:'start'}};
   if(key==='the first leg')return {where:{day:1}};
+  if(sections.has(key))return {where:{scope:'route',part:sections.get(key),section:true}};
   const nearby=key.replace(/^(?:(?:le|la|les) plus |tout |piu |direkt )/,'').replace(/^vicina /,'vicino ');
   if(nearby!==key && here.has(nearby))return {where:{scope:'here'}};
   for(const link of proximity)if(nearby.startsWith(link+' ')) {
@@ -117,7 +118,7 @@ function section(text) {
   const day=!/[-−]\s*\d/u.test(text) && daySection(phrase);
   if(day)return day;
   const section=phrase.replace(routeTail,'');
-  const explicit=sections.get(key) ?? sections.get(phrase) ?? sections.get(key.replace(routeTail,'')) ?? sections.get(section);
+  const explicit=sections.get(phrase) ?? sections.get(key.replace(routeTail,'')) ?? sections.get(section);
   if(explicit)return {where:{scope:'route',part:explicit,section:true}};
   const split=section.lastIndexOf(' ');
   if(split<0 || !qualifiers.section.includes(section.slice(split+1)))return;
