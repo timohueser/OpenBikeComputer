@@ -54,6 +54,47 @@ test('the terrain has no crack, and drawnHeight is the drawn mesh: no pixel show
     expect(errors).toEqual([]);
 });
 
+/** Hold back one mesh without removing its records or height pages. */
+async function withoutMesh(page, x, y, view) {
+    const before = await page.evaluate(({ x, y }) => {
+        const tv = window.trailView, count = tv.stats().terrain.pieces.inView;
+        tv.terrain.pieces.remove({ level: 16, x, y });
+        return count;
+    }, { x, y });
+    await debug(page, view);
+    expect(before).toBeGreaterThan(1);
+    expect(await page.evaluate(() => window.trailView.stats().terrain.pieces.inView)).toBe(before - 1);
+}
+
+for (const finest of [17, 18]) {
+    test(`a missing mesh leaves no crack across a bend at level ${finest}`, { tag: '@gpu' }, async ({ page }) => {
+        const errors = errorsOf(page);
+        await open(page, `?lat=46.822555&lon=8.416512&alt=1096&pitch=-82&heading=48&tier=phone&date=2026-08-15&time=10:30&weather=sunny&finest=${finest}`);
+        await page.addStyleTag({ content: '#hud { display: none; }' });
+        await withoutMesh(page, 34300, 23098, 'cracks');
+        expect(await redPixels(page)).toBe(0);
+        expect(errors).toEqual([]);
+    });
+}
+
+test('a bridge deck stays solid up to a missing neighbour without a fallback structure', { tag: '@gpu' }, async ({ page }) => {
+    const errors = errorsOf(page);
+    await open(page, '?lat=46.80757957&lon=8.43470419&alt=1065&pitch=-89&heading=0&tier=phone&date=2026-08-15&time=10:30&weather=sunny');
+    await page.addStyleTag({ content: '#hud { display: none; }' });
+    await page.evaluate(() => window.trailView.showMarker(null));
+    await withoutMesh(page, 34303, 23102, 'owned');
+    // The owned view omits fallback structures. The centre of the northern deck must stay green.
+    const { width, height, rgba } = await screenPixels(page);
+    const cx = Math.floor(width / 2), cy = Math.floor(height / 2);
+    let gaps = 0;
+    for (let y = cy - 24; y < cy; y++) for (let x = cx - 8; x < cx + 8; x++) {
+        const i = 4 * (y * width + x);
+        if (rgba[i + 1] <= Math.max(rgba[i], rgba[i + 2])) gaps++;
+    }
+    expect(gaps).toBe(0);
+    expect(errors).toEqual([]);
+});
+
 test('coarser height pages keep the road meshes on the selected grid', { tag: '@gpu' }, async ({ page }) => {
     const errors = errorsOf(page);
     await open(page, VILLAGE + '&tier=phone');
