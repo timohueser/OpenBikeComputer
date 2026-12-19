@@ -263,6 +263,19 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
    height at its foot on that arm. The end stays in the alignment. On leaving the overlap the grade
    limit applies, or the ramp of rule 5 runs from the end of the extended approach.
 7. Beds: ways side by side lie on one bed (rule 8).
+
+   A path tunnel may share a road tunnel's bed through a covered approach at **both** ends.
+   From each path portal a single path gallery, short covered path link and road gallery must
+   lead to the corresponding portal of the same road tunnel. Each pair of galleries and the
+   tunnel pair run within 26° for at least 30 m end to end. Each vertex is within the two
+   half-widths plus 2 m of the other line. The link and distance between portals fit that same
+   reach. The path galleries lie on the valley side. A rail, split way, ambiguous connection or
+   explicit path layer different from the road's excludes the match. If two path corridors
+   claim the same road gallery, neither matches.
+
+   For rule 8 only, each paired path takes its road's layer, including at the openings.
+   On a gallery run led throughout by its own paired road, skip the terrain trend test. The slope
+   there measures the cliff. Crossing order still uses the mapped layers.
 8. A vertex of a way is beside the nearest way that meets each of these conditions:
    1. That way runs within 26° of the way, it is not of the way's stroke (see Alignment), and the
       foot of the vertex on it is not past an end of its stroke.
@@ -614,6 +627,7 @@ The bake adds these to the features of the road solver:
 | tag `deck` | each way of a bridge | The final slab depth in metres, the same at every zoom (see Levels) |
 | tag `bridge:structure` | each way of a bridge that hangs | `simple-suspension`, where OSM does not tag a cable bridge: a path bridge longer than 40 m that runs more than 25 m over the terrain |
 | tag `uphill` | each `gallery` | `left` or `right` of its way: the side where the terrain 10 m from it lies higher on average |
+| tag `valley_m` | shared `gallery` (Road solver, rule 7) | on the road, metres to the outer edge of the path and its link, rounded up to centimetres. Zero on the path and link, which keep their surfaces under the road roof. Their finished curves must stay within the road's end caps and lateral reach, differing from its height by less than the slab drop of 0.15 m. The path stays on the valley side. The sill and posts remain beyond the path even where the uphill wall tapers to a narrower bridge |
 | point `bridge-pier` | each pier of a bridge | Its height is the bridge's road there, on the curve of its deck (see Alignment). Its kind has the `min_zoom` of its bridge |
 | tag `stations` | each `aerialway` with an end that has no station of its own | `start`, `end` or `none`: the ends that have one |
 | point `catenary-mast` | each mast of the contact wire of a `railway` tagged `electrified` `contact_line` or `yes`, but not a funicular | Its height is its track's rail there. Tag `on` `deck` on a bridge |

@@ -27,6 +27,7 @@ pub(crate) struct Network {
     pub tunnel: Vec<bool>,
     pub ford: Vec<bool>,
     pub stones: Vec<bool>,
+    pub gallery_bed: Vec<Option<(u32, i8)>>,
     pub layer: Vec<i64>,
     pub layered: Vec<bool>,
     pub indoor: Vec<bool>,
@@ -141,6 +142,7 @@ impl Network {
         let of =
             |get: &dyn Fn(&Feature) -> bool| way_feature.iter().map(|&(f, _)| get(features[f])).collect::<Vec<_>>();
         let (free, tunnel, ford, stones) = (of(&|f| f.free), of(&|f| f.tunnel), of(&|f| f.ford), of(&|f| f.stones));
+        let gallery_bed = way_feature.iter().map(|&(f, _)| features[f].gallery_bed).collect();
         let (layered, indoor) = (of(&|f| f.layered), of(&|f| f.indoor));
         let rule: Vec<usize> = way_feature.iter().map(|&(f, _)| features[f].rule).collect();
         let layer: Vec<i64> = way_feature.iter().map(|&(f, _)| features[f].layer).collect();
@@ -205,6 +207,7 @@ impl Network {
             tunnel,
             ford,
             stones,
+            gallery_bed,
             layer,
             layered,
             indoor,

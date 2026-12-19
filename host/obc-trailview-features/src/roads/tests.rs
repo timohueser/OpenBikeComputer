@@ -918,6 +918,13 @@ fn ways_at_two_levels_side_by_side_lie_on_no_bed() {
     let (fa, fz) = along_east(&place, &solved.ways[1][0]);
     assert!((interp(150.0, &fa, &fz) - 1015.0).abs() < 0.3);
     assert_eq!(solved.metrics.bed_m, 0.0);
+    // Only the matched road can override the cliff trend.
+    let mut galleries = features;
+    galleries[0].gallery_bed = Some((0, 0));
+    galleries[1].gallery_bed = Some((2, 0));
+    assert_eq!(run(&galleries, &embankment, &[]).metrics.bed_m, 0.0);
+    galleries[1].gallery_bed = galleries[0].gallery_bed;
+    assert!(run(&galleries, &embankment, &[]).metrics.bed_m > 150.0);
     // Two primaries with overlapping carriageways, one 6 m over the other behind a wall, run on into two
     // tunnels: the test across parts them on the ground, and the tunnels have no bed to continue.
     let wall = place.terrain(|_, n| if n > 0.0 { 1006.0 } else { 1000.0 });

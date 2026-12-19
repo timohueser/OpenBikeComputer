@@ -107,10 +107,10 @@ pub const COVER_M: f64 = 1.0;
 /// BESIDE_GAP_M apart, and two other ways of one group where their carriageways overlap. BESIDE_GAP_M is
 /// the owner's choice from the census of box B: at 3 m, lakeside paths that lie lower rise to the road.
 const PARALLEL_M: f64 = 6.0;
-const PARALLEL_COS: f64 = 0.9;
-const BESIDE_GAP_M: f64 = 2.0;
+pub(crate) const PARALLEL_COS: f64 = 0.9;
+pub(crate) const BESIDE_GAP_M: f64 = 2.0;
 /// A stretch shorter than BESIDE_MIN_M is no bed: such stretches are forks for the most part.
-const BESIDE_MIN_M: f64 = 30.0;
+pub(crate) const BESIDE_MIN_M: f64 = 30.0;
 /// The most that the terrain under a follower may climb per metre against that under its leader on a bed,
 /// BESIDE_TREND_GROUP for two ways of one group: the owner's choice from the census of box B.
 const BESIDE_TREND: f64 = 0.05;
@@ -222,6 +222,10 @@ pub struct Feature {
     pub ford: bool,
     /// A path over stepping stones: no ford, it keeps its height.
     pub stones: bool,
+    /// A road under a roof that is open at one side: the terrain there is the roof, or the slope over it.
+    pub gallery: bool,
+    /// Shared road feature id and layer, used only for the bed and its openings.
+    pub gallery_bed: Option<(u32, i8)>,
     /// Its OSM `layer`, 0 without one, and whether it has one.
     pub layer: i64,
     pub layered: bool,

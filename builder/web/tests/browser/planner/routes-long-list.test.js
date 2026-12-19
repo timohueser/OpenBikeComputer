@@ -11,8 +11,8 @@ const OVERSCAN = 5;
 const mostRows = viewHeight => Math.ceil(viewHeight / 104) + 1 + 2 * OVERSCAN + 7;
 
 /** The drawn rows, and whether they fill the view of the list. */
-const drawn = page => page.evaluate(() => {
-  const list = document.querySelector('.list ul'), view = list.getBoundingClientRect();
+const drawn = page => page.locator('.list ul').evaluate(list => {
+  const view = list.getBoundingClientRect();
   const rows = [...list.querySelectorAll(':scope > [data-id]')].map(row => ({ box: row.getBoundingClientRect(), place: Number(row.ariaPosInSet), of: Number(row.ariaSetSize) }));
   const inView = rows.filter(row => row.box.bottom > view.top && row.box.top < view.bottom);
   return {

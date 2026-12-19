@@ -2,6 +2,7 @@
 //! one archive.
 
 mod bridge_walks;
+mod galleries;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -132,6 +133,7 @@ struct Solution {
     water: Value,
     roads: roads::Solved,
     kept: Vec<usize>,
+    galleries: Vec<galleries::Pair>,
     cut: usize,
     ways: usize,
     at_grade: roads::Joined,
@@ -161,6 +163,7 @@ pub fn bake(
         water,
         roads: solved,
         kept,
+        galleries,
         cut: cut_features,
         ways: solved_ways,
         at_grade,
@@ -315,6 +318,7 @@ pub fn bake(
                 }
             }
         }
+        galleries::roofs(&mut ways, &galleries, terrain);
         // The roads read the levels at the map's vertices, the tiles and the census the vertices that the levels
         // add: this road solver's active set moves places far from any changed input. The cost: at a crossing a
         // road reads the straight level between two vertices of the map, which on a long span can lie metres off
@@ -738,6 +742,7 @@ fn solve(
     // Of the ways past the region, the solve reads only its context.
     let context: Vec<roads::Feature> = context.into_iter().map(|f| std::mem::take(&mut beyond[f])).collect();
     drop(beyond);
+    let galleries = galleries::pair(&mut ways, &kept, &options.classes, terrain);
     let mut roads = roads::solve_by_area(
         &kept.iter().map(|&f| &ways[f]).collect::<Vec<_>>(),
         &context.iter().collect::<Vec<_>>(),
@@ -756,7 +761,7 @@ fn solve(
     }
     let inside = |on: On| matches!(on, On::Way(f) if f < ways.len());
     roads.crossings.extend(at_grade.apart.drain(..).filter(|c| inside(c.upper) && inside(c.lower)));
-    Ok(Solution { waters, water_ids, drawn, water, roads, kept, cut: cut.len(), ways: ways.len(), at_grade })
+    Ok(Solution { waters, water_ids, drawn, water, roads, kept, galleries, cut: cut.len(), ways: ways.len(), at_grade })
 }
 
 /// The profile shared by tile placement and the drawn clearance in the crossing report.
@@ -1028,6 +1033,8 @@ fn road(kind: &str, tags: &Tags, parts: &[Part], options: &Options) -> roads::Fe
         tunnel: kind == "tunnel",
         ford,
         stones,
+        gallery: kind == "gallery",
+        gallery_bed: None,
         layer,
         layered: tags.contains_key("layer"),
         indoor: !free && layer < 0 && tag("tunnel").is_none_or(|t| t == "no"),
@@ -1204,7 +1211,7 @@ mod tests {
     }
 
     /// The options of the committed tables, with no kinds.
-    fn options() -> Options {
+    pub(super) fn options() -> Options {
         let table = |text: &str| serde_json::from_str::<Value>(text).unwrap();
         let roads = crate::kinds::solver_rows(&table(include_str!("../../../data/trailview/roads.json")));
         let finishes = crate::kinds::finish_rows(&table(include_str!("../../../data/trailview/finishes.json")));
