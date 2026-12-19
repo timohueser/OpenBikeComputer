@@ -58,7 +58,7 @@ pub static DEVICE_MAP: Layer = Layer {
     name: "device/map",
     shape: obc_data::engine::Shape::Tiled,
     format: obcm::VERSION as u32,
-    revision: 2,
+    revision: 3,
     readers: &[&readers::DEVICE, &readers::MAP_BUILDER],
     cache: false,
 };

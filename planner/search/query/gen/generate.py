@@ -153,7 +153,9 @@ VARS = {
     "hh": (_steps(2, 8), [8, 7, 6, 5, 3, 2, 2]),
     "ks": (_steps(1, 30), [4, 6, 6, 5, 6, 3, 2, 3, 2, 5] + [1] * 20),
     "min": ([15, 20, 30, 40, 45, 90], None),
-    "x": ([v + 0.5 for v in range(0, 12)], None),
+    "x": ([v / 4 for v in range(1, 48) if v % 4], None),
+    "v": ([v / 20 for v in range(4, 201)], None),
+    "metres": (_steps(50, 1500, 25), None),
 }
 
 
@@ -749,7 +751,7 @@ def build(intent: str, spans: list[tuple[dict, str]]) -> dict:
             else:
                 where.update(v)
         elif slot == "SCOPE":
-            where["scope"] = v
+            where.update(v if isinstance(v, dict) else {"scope": v})
         elif slot == "ALONG":
             where["along"] = v
         elif slot in ("OPEN", "RADIUS", "BIKE", "GOAL", "DAYS", "PER_DAY", "EVERY", "MIN",
@@ -761,6 +763,8 @@ def build(intent: str, spans: list[tuple[dict, str]]) -> dict:
         r["day"] = min(days) if intent == "join" else days[0]
     if intent == "split" and "days" not in r and "per_day" not in r:
         r["days"] = 2  # "split day 3" can only mean in two
+    if intent == "places" and not where and "radius" in r:
+        where["scope"] = "here"
     if r.get("open") == "bare":
         r["open"] = {"day": where["day"]} if where.get("day") not in (None, "every") else {"now": True}
     if where:

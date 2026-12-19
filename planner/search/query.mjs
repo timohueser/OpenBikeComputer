@@ -2,6 +2,7 @@ import { search } from './web/engine.mjs';
 import { baseKind, resolve } from './resolver.mjs';
 import { validateRequest, RequestError } from './validation.mjs';
 import { localQuery } from './local-query.mjs';
+import { missedDayHalf, planSearch } from './web/phrases.mjs';
 
 const withContent = place => ({ ...place, content: place.content ? JSON.parse(place.content) : undefined });
 
@@ -22,12 +23,17 @@ export async function answerQuery(db, input, parser, hours) {
   if (local && request.type === 'place' && !request.near) {
     ordinary = search(db, { q: input.q, view: input.view, limit: input.limit });
     if (!ordinary.note && !ordinary.results.some(p => p.why.evidence || p.why.house)) {
+      const planned = planSearch(input.q, input);
+      if (planned?.notice)
+        return { type: 'unresolved', request: {type:'none'}, results: [], parserMs: 0, notice: planned.notice };
       let parsed;
       try {
-        parsed = await parser.parse(input.q);
+        parsed = planned ? { request: planned, elapsed: 0 } : await parser.parse(input.q);
         validateRequest(parsed.request);
         request = parsed.request;
         if (parsed.overflow) notice = 'The model could not read the entire sentence. Try a shorter one.';
+        else if (request.type === 'places' && missedDayHalf(input.q, request.where))
+          notice = 'Couldn’t narrow the search to the requested half of the day.';
         elapsed = parsed.elapsed;
       } catch (error) {
         // Model labels and the request contract can drift; that must not fail the search.

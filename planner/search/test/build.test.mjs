@@ -30,10 +30,12 @@ test('the POI builder retains contact aliases and descriptions for named and unn
   const records=[
     {object_id:1,osm_key:'tourism',osm_value:'hotel',name:{name:'Hotel'},extra:{website:' https://hotel.example ',
       'contact:website':'https://other.example',phone:' +49 123 ','contact:phone':'+49 999',description:'Tents welcome.','description:en':'Other text'}},
-    {object_id:2,osm_key:'natural',osm_value:'spring',extra:{'website':' ','contact:website':'water.example',
+    {object_id:2,osm_key:'natural',osm_value:'spring',kind:'spring',extra:{'website':' ','contact:website':'water.example',
       'contact:phone':'+33 456','description:fr':'Petite source avec robinet.'}},
     {object_id:3,osm_key:'tourism',osm_value:'camp_site',kind:'campsite',extra:{'description:en':'Small tents only.\nAsk at the farm.','description:de':'Nur kleine Zelte.'}},
     {object_id:4,osm_key:'amenity',osm_value:'drinking_water',extra:{}},
+    {object_id:5,osm_key:'natural',osm_value:'spring',name:{name:'Unknown spring'}},
+    {object_id:6,osm_key:'man_made',osm_value:'water_tap',kind:'undrinkable_water',name:{name:'Wash tap'}},
   ].map(p=>({object_type:'N',centroid:[8,48],...p}));
   let connection,db;
   try {
@@ -179,7 +181,7 @@ records=[
  {**common,'object_id':2,'osm_key':'highway','osm_value':'residential','address_type':'street','name':{'name':'Main Street'}},
  {**common,'object_id':3,'osm_key':'building','osm_value':'yes','housenumber':'12','address':{'city':'Testville','street':'Main Street'}},
  {**common,'object_id':4,'osm_key':'tourism','osm_value':'hotel','name':{'name':'Hotel View'},'housenumber':'14','address':{'city':'Testville','street':'Main Street'},'extra':{'description':'Tents welcome.'}},
- {**common,'object_id':5,'osm_key':'natural','osm_value':'spring'}]
+ {**common,'object_id':5,'osm_key':'natural','osm_value':'spring','kind':'spring'}]
 header={'type':'NominatimDumpFile','content':{'data_timestamp':'2026-01-01T00:00:00Z'}}
 outputs={c:io.BytesIO() for c in ('pois','addresses')}
 counts=split_lines([json.dumps(header),json.dumps({'type':'Place','content':records})],outputs)
@@ -261,7 +263,10 @@ test('the search step reads the landmark and peak content of every step that hol
   const article={default_language:'en',variants:[{language:'en',text_pages:['A short article.'],attribution}]};
   let db;
   try {
-    writeFileSync(join(directory,'content.json'),JSON.stringify({records:[{...article,qid:'Q1',name:'Castle',category:2,latitude:48,longitude:8}]}));
+    writeFileSync(join(directory,'content.json'),JSON.stringify({records:[
+      {...article,qid:'Q1',name:'Castle',category:2,latitude:48,longitude:8},
+      {...article,qid:'Q3',name:'Hot spring',category:16,latitude:48,longitude:8},
+    ]}));
     writeFileSync(join(directory,'peaks.json'),JSON.stringify({records:[{...article,id:'Q2',name:'Peak'}],
       associations:[{node_id:2,article_id:'Q2',latitude:48.01,longitude:8.01}]}));
     execFileSync('uv',[...python,'-c',`import json,sys,zstandard
@@ -279,6 +284,7 @@ Path(sys.argv[1]).write_bytes(zstandard.ZstdCompressor().compress(('\\n'.join(ma
     execFileSync('uv',[...python,'planner/search/build.py','--step'],{cwd:root,input:JSON.stringify(request)});
     db=new DatabaseSync(join(directory,'out/pois/test.sqlite'),{readOnly:true});
     const content=db.prepare('SELECT r.source,c.landmark_id FROM place_content c JOIN place_records r ON r.id=c.place_id ORDER BY r.source').all();
-    assert.deepEqual(content.map(row=>[row.source,row.landmark_id]),[['Q1','Q1'],['n2',null]]);
+    assert.deepEqual(content.map(row=>[row.source,row.landmark_id]),[['Q1','Q1'],['Q3','Q3'],['n2',null]]);
+    assert.equal(db.prepare("SELECT kind FROM place_records WHERE source='Q3'").get().kind,'attraction');
   } finally {db?.close();rmSync(directory,{recursive:true,force:true});}
 });

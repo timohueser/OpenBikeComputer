@@ -286,6 +286,9 @@ stretches:
 
 banks:
   WHAT:
+    break: ["<{kind:mod}> (break|stop)"]
+    plural: ["{kind:pl}"]
+    single: ["{a} {kind:sg}"]
     default: ["{kind:any}"]
     sg: ["{kind:sg}"]
     verb: ["{kind:verb}"]
@@ -299,10 +302,15 @@ banks:
 
   NAME:
     default: ["{name}", "{name}", "{name:poi}"]
+    business: ["{name:biz}"]
     one: ["{name:one}"]
     biz_town: ["{name:biz} {name:town}"]
 
   DAY:
+    short:
+      - ["(day |d){n}", {day: $n}]
+    stage_end:
+      - ["as we reach the <end of stage {n}>", {day: $n, part: end}]
     default:
       - ["(on|for|) <day {n}>", {day: $n}]
       - ["(on|for|) <stage {n}>", {day: $n}]
@@ -340,6 +348,9 @@ banks:
       - ["<each night>", {day: every, part: end}]
       - ["<every morning>", {day: every, part: start}]
     # a dated day (never "every"): a bare "open" takes its date
+    numbered:
+      - ["(during|on) <day {n}> (of the tour|of my trip|of our trip|of the journey)", {day: $n}]
+      - ["(on our|during the|on my) <{n:ordw} day> (out|on the road|of cycling|)", {day: $n}]
     dated:
       - ["(on|for|) <day {n}>", {day: $n}]
       - ["on the <{n:ordw} day>", {day: $n}]
@@ -398,6 +409,36 @@ banks:
       - ["<day {n1}> into <{n}>", {day: $n}]
 
   SCOPE:
+    short:
+      - ["(near|by) <start>", {scope: route, part: start}]
+      - ["start", {scope: route, part: start, section: true}]
+      - ["(finish|end)", {scope: route, part: end}]
+      - ["first (part|stretch)", {scope: route, part: start, section: true}]
+      - ["last (stretch|section)", {scope: route, part: end, section: true}]
+    rider:
+      - ["(from|of) <(where I am|my location|my current position|here|me)>", here]
+      - ["from <(me|here|my position)>", here]
+    boundary:
+      - ["(around|near|close to|right by) the <(start|starting point|beginning)> (of this ride|of our trip|of my route|)", {scope: route, part: start}]
+      - ["(around|at|near|just by) the <(finish|destination|end)> (of my ride|of this trip|of our route|)", {scope: route, part: end}]
+      - ["(along|during|in|on) the <first (segment|stretch|section|part)> (of our ride|of this trip|of my route|)", {scope: route, part: start, section: true}]
+      - ["(along|during|in|on) the <(last|final) (segment|stretch|section|part)> (of our ride|of this trip|of my route|)", {scope: route, part: end, section: true}]
+    edge:
+      - ["(by|near|close to) <(the start|the departure|the start of the trip)>", {scope: route, part: start}]
+      - ["(right at|near|by) <(the end|the finish|the end of the trip)>", {scope: route, part: end}]
+      - ["on the <(first|initial) (part|section|stretch) of the route>", {scope: route, part: start, section: true}]
+      - ["along the <(last|final) (stretch|section|segment) of the route>", {scope: route, part: end, section: true}]
+      - ["near the <start of my route>", {scope: route, part: start}]
+      - ["at the <destination>", {scope: route, part: end}]
+      - ["on the <first stretch>", {scope: route, part: start, section: true}]
+      - ["on the <final part>", {scope: route, part: end, section: true}]
+      - ["(close to|beside) <the beginning>", {scope: route, part: start}]
+      - ["(at|by) <the end of the route>", {scope: route, part: end}]
+      - ["(close to|by) <(the starting point|trailhead)>", {scope: route, part: start}]
+      - ["(by the|at the) <(finish line|destination)>", {scope: route, part: end}]
+      - ["on the <(initial|first) (segment|part)>", {scope: route, part: start, section: true}]
+      - ["on the <(closing|final) (segment|section)>", {scope: route, part: end, section: true}]
+      - ["toward the <finish line>", {scope: route, part: end, section: true}]
     default:
       - ["(along|on) (the|my) (route|way|track|trip)", route]
       - ["<along the way>", route]
@@ -421,6 +462,16 @@ banks:
       - ["(the|my) (route|track|line|plan)", route]
 
   ALONG:
+    short:
+      - ["next {ks}(| )km", {ref: here, to: {value: $ks, unit: km}}]
+      - ["(last|final) {ks}(| )km", {ref: end, to: {value: $ks, unit: km}}]
+      - ["{ks}(| )km (before finish|before end|before the finish)", {ref: end, to: {value: $ks, unit: km}}]
+    distance:
+      - ["(in|along|over|within) the <next {ks} (km|kilometers|kilometres)> (on my route|of this ride|of the trip|ahead of us)", {ref: here, to: {value: $ks, unit: km}}]
+      - ["(along|over|during|in) the <(last|final) {ks} (km|kilometers|kilometres)> (of this route|of our ride|before the finish|of my trip)", {ref: end, to: {value: $ks, unit: km}}]
+    interval:
+      - ["in the <(next|coming) {ks} (km|kilometres)>", {ref: here, to: {value: $ks, unit: km}}]
+      - ["on the <(last|final) {ks} (km|kilometers)>", {ref: end, to: {value: $ks, unit: km}}]
     default:
       - ["(from|) <km {k1} to {k2}>", {ref: km, from: {value: $k1, unit: km}, to: {value: $k2, unit: km}}]
       - ["<between km {k1} and {k2}>", {ref: km, from: {value: $k1, unit: km}, to: {value: $k2, unit: km}}]
@@ -475,6 +526,14 @@ banks:
       - ["<in {hh} hours>", {ref: here, at: {value: $hh, unit: h}}]
 
   RADIUS:
+    short:
+      - ["{v}(| )km", {value: $v, unit: km}]
+      - ["{metres}(| )m", {value: $metres/1000, unit: km}]
+    distance:
+      - ["<(within|under|up to|no further than|at most|not more than) {v} (km|kilometers|kilometres)>", {value: $v, unit: km}]
+      - ["<(within|under|up to|no further than|at most|not more than) {metres} (m|metres|meters)>", {value: $metres/1000, unit: km}]
+      - ["<(within|at most|less than) {x} km>", {value: $x, unit: km}]
+      - ["<(within|at most|less than) {m} m>", {value: $m/1000, unit: km}]
     pre:
       - ["<within {r} km>", {value: $r, unit: km}]
       - ["<within {m} m>", {value: $m/1000, unit: km}]
@@ -667,7 +726,7 @@ points:
   up:
     name: ["the <{name:peak}>", "{name:peak}", "{name}"]
   intown:
-    name: ["in <{name:town}>", "in <{name:kt}>", "in <{name:kt}>"]
+    name: ["in <{name:town}>", "in <{name:kt}>", "in <{name:kt}>", "in <{name:common}>"]
     kind: ["the (nearest|next) {kind:sg}"]
   mod:
     kind: ["{kind:mod}"]
@@ -676,6 +735,33 @@ points:
 
 templates:
   places:
+    - "{WHAT:break} {DAY:dated}"
+    - "{WHAT:break} {ALONG:mark}"
+    - "{WHAT:break} {ALONG:interval}"
+    - "{WHAT:break} {SCOPE:edge}"
+    - "{WHAT} {RADIUS:distance} {SCOPE:rider}"
+    - "{RADIUS:distance} {SCOPE:rider}, {WHAT:single}"
+    - "(find|show us|could you find|look for) {WHAT:single} (|please|thanks)"
+    - "{WHAT:single} {SCOPE:edge}"
+    - "{WHAT:single} {DAY:dated}"
+    - "{WHAT:single} {ALONG:mark}"
+    - "(do you know of any|could we stop at any|can you show us some) {WHAT} {SCOPE:edge}?"
+    - "(where could we|can we) {WHAT:verb} {SCOPE:edge}?"
+    - "(do you know of any|could we stop at any|can you show us some) {WHAT} {NEAR:intown}?"
+    - "{NEAR:intown} {WHAT} {OPEN:now}"
+    - "{WHAT} {OPEN:now} {RADIUS:pre} from {DAY:rad}"
+    - "(do you know of any|could we stop at any|can you show us some) {WHAT} {ALONG:here} {OPEN:now}?"
+    - "{WHAT} {SCOPE:edge}"
+    - "{WHAT:sg} {SCOPE:edge}"
+    - "{SCOPE:edge} {WHAT}"
+    - "(could you find|we're after|any) {WHAT} {SCOPE:edge}(?|)"
+    - "{WHAT} {OPEN:now} {SCOPE:edge}"
+    - "(could you find|we're after|any) {WHAT} {DAY:stage_end}(?|)"
+    - "{WHAT:sg} {DAY:stage_end}"
+    - "{WHAT} {OPEN:now} {NEAR:intown}"
+    - "(could you find|we're after|any) {WHAT} {ALONG:here}(?|)"
+    - "(could you find|we're after|any) {WHAT} {SCOPE:here}(?|)"
+    - "(could you find|we're after|any) {WHAT} {NEAR:intown}(?|)"
     - "{WHAT} {DAY}"
     - "{DAY} {WHAT}"
     - "{WHAT:sg} {DAY}"
@@ -843,6 +929,12 @@ templates:
     - "(get|take) me to {TO} {GOAL:post}"
 
   place:
+    - "{NAME:business}"
+    - "(find|show us|could you find|look for) {NAME:business} (|please|thanks)"
+    - "(please point me to|I'm trying to find|can you locate) {NAME}(?|)"
+    - "(show me where|could you show where) {NAME} is"
+    - "(please point me to|I'm trying to find|can you locate) {NAME:biz_town}(?|)"
+    - "(I'd like to find|I'm after) {NAME:biz_town}(?|)"
     - "{NAME}"
     - "{NAME:one}"
     - "{NAME:one}"
@@ -870,6 +962,7 @@ templates:
     - "(is there a place called|looking for a place called) {NAME}(?|)"
 
   end_day:
+    - "can we finish {DAY:plain} {POINT:at} please"
     - "end {DAY:plain} {POINT:at}"
     - "(finish|stop|end) {DAY:plain} {POINT:at}"
     - "{DAY:plain} (ends|should end|finishes|stops) {POINT:at}"
@@ -895,6 +988,8 @@ templates:
     - "(push|ride) {DAY:plain} (on |)(to|until) {POINT:.name}"
 
   add_point:
+    - "(add|schedule) {a} {POINT:mod} [stop|break|KIND=stop] {ALONG:interval}"
+    - "(insert|add|include) {POINT:.kind} {ALONG:mark}"
     - "via {POINT}"
     - "via {POINT:biz_town}"
     - "(add|include|insert) {POINT} (as a waypoint|to the route|to my route|)"
@@ -906,9 +1001,7 @@ templates:
     - "(add|include) {POINT:.name} [as a stop|as a break|KIND=stop]"
     - "(add|plan|schedule|I want) {a} {POINT:mod} [stop|break|KIND=stop] {EVERY}"
     - "{a} {POINT:mod} [stop|break|KIND=stop] {EVERY}"
-    - "{a} {POINT:mod} [stop|break|KIND=stop] {ALONG:mark}"
-    - "(add|plan|I want) {a} {POINT:mod} [break|stop|KIND=stop] {ALONG:mark}"
-    - "{POINT:mod} [break|stop|KIND=stop] {ALONG:mark}"
+    - "(add|plan) {a} {POINT:mod} [break|stop|KIND=stop] {ALONG:mark}"
     - "{POINT:mod} {EVERY}"
     - "(add|include) {POINT} {DAY:dated}"
     - "(add|put) {a} [stop|KIND=stop] (at|in) {POINT} {DAY:dated}"
@@ -922,7 +1015,7 @@ templates:
     - "{POINT:.name} (as|) (waypoint|via point)"
     - "(please |)(add|insert) {POINT} (to the plan|to my route|to the route)"
     - "{a} {POINT:mod} [stop|break|KIND=stop] {EVERY} {DAY}"
-    - "(add|I need) {a} {POINT:mod} [break|stop|KIND=stop] {DAY:dated}"
+    - "(add|schedule) {a} {POINT:mod} [break|stop|KIND=stop] {DAY:dated}"
     - "(add|include) a detour to {POINT}"
     - "(can you|could you) add {POINT} (to the route|)(?|)"
     - "(route|go) via {POINT} {DAY:dated}"
@@ -1068,6 +1161,12 @@ templates:
     - "(where are the|show the) {WHAT:stretch}(?|)"
 
   none:
+    - "(don't|do not|never) add a {kind:mod} stop {DAY:dated}"
+    - "(please don't|don't ever|do not) (flip|reverse) (our ride|this track|my itinerary)"
+    - "don't end day {n} in {name:town}"
+    - "should we (reverse it|leave it as it is) or (start again|swap the stops)?"
+    - "move the stop to the other one"
+    - "(how far's|how far is) the next {name:biz} from here?"
     - "(hi|hello|hey|yo|hiya)(!|?|)"
     - "(thanks|thank you|thx|ok|okay|cool|nice|bye|sorry|please)(!|)"
     - "(test|testing|help|lol|hmm|yes|no|what)(?|!|)"
@@ -1121,3 +1220,35 @@ templates:
     - "(how far|how long) have I (ridden|gone) (today|so far)(?|)"
     - "(where|how) do I (upload|export|share) (the|my) (route|gpx|track)(?|)"
     - "(zzz|???|...|?!|hmm hmm|test test|abc|12345|km km)"
+
+constraints:
+  stop:
+    - "(include|schedule|add) a [stop|break|KIND=stop] (by|at) {POINT:.kind}"
+    - "(plan|insert|add) {a} {POINT:mod} [stop|break|KIND=stop]"
+  places:
+    - "(would I come across|might we see|will I find|does anyone know of|could we find) {WHAT:single} AREA?"
+    - "AREA, (are there any|can we expect any|do you see any|could you list the) {WHAT:plural}?"
+    - "(what|which) {WHAT:plural} (are there|can we find|are available|might we see) AREA?"
+    - "(looking for|please check for|we're hoping to find|trying to locate) {WHAT:single} AREA"
+    - "(could you point out|show us|let me see|any) {WHAT:plural} AREA(, please| on the map|)?"
+  place:
+    - "(could you look up|where would I find|can we locate|please show us) BUSINESS( on the map| for me| please|)?"
+    - "(what is the location of|do you see|have you heard of) BUSINESS?"
+  unsupported:
+    - "(can you|please|would you) (reserve a room|call a taxi|order a meal|book tickets) in {name:town}?"
+    - "(please|really|) (never|do not|don't) (reverse my trip|change the plan|add a stop) near {name:town}"
+    - "(how windy is it|is it raining|will it snow|is there traffic) in {name:town}?"
+
+conversation:
+  places:
+    - "(can you help me find|we’re after|I could use|could we stop at|is there|any chance of finding|please show me|do you know of|I’m trying to find) {WHAT:single} AREA( please| thanks|)?"
+    - "AREA, (is there|could I find|do you see|can we get to|can you point out) {WHAT:single}?"
+    - "(where are the|are there any|could you show the|do we pass any|will there be any|can I see the) {WHAT:plural} AREA?"
+    - "{WHAT:sg} AREA( please| if possible|, any ideas|, anything|)"
+    - "(anywhere to|where can we|I need to|can I|where could I) {WHAT:verb} AREA?"
+    - "(I'm looking for|we need|how about) {WHAT:single}, (ideally|somewhere|) AREA"
+  place:
+    - "(help me find|do you know where to find|I'm looking for|show the location of|bring up|pinpoint|can I see|can you pull up|please locate) BUSINESS( for me| on my map| please|)"
+    - "(where's|where exactly is|where can I find) BUSINESS (located|on this map|exactly)?"
+    - "(can you tell me where|could you check where|any idea where) BUSINESS is?"
+    - "BUSINESS(, where is that|, do you have the location|, can you show me| on my map please)?"

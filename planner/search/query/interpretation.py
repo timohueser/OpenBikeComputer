@@ -1,9 +1,11 @@
 """Diagnostic parser and submitted planner scores on the same development tasks."""
+import argparse
 import json
 import math
 import subprocess
 from collections import Counter, defaultdict
 from hashlib import sha256
+from pathlib import Path
 
 from development import cases
 from evaluate import HERE
@@ -12,18 +14,20 @@ from schema import canonical, validate
 MODEL = {
     "labels.json": "f0f50354f70c53a1868d8143abc271145d7d4bb968b7e690fb1a0fb9d428215a",
     "tokenizer.json": "d4d69ce59d919e367d1718870255d514cd682b73e4cd17bc17bc874b36abb939",
-    "model.int8.onnx": "c15f8c01a0d2e1f2a286b87091b91bc6e8c45c549020b172e2e3e9da6fbd3d43",
+    "model.int8.onnx": "95472915f4d0d488a5c2cc33c4b7e4ef1c4d37a195e15f0ecacd41d5a68ddac3",
 }
 
 
-def missing(gold, actual, prefix=""):
+def differences(gold, actual, prefix=""):
     for key, value in gold.items():
         if key == "type" or key == "ignored" and not value:
             continue
         if key not in actual or key == "ignored" and not actual[key]:
-            yield prefix + key
+            yield prefix + key, "dropped"
         elif isinstance(value, dict):
-            yield from missing(value, actual[key], prefix + key + ".")
+            yield from differences(value, actual[key], prefix + key + ".")
+        elif value != actual[key]:
+            yield prefix + key, "changed"
 
 
 def score(row, result):
@@ -45,9 +49,16 @@ def score(row, result):
     crash = bool(result.get("crash") or invoked and row.get("parserError"))
     correct = not crash and (refused if unsupported else exact and flagged)
     accepted = bool(actual) and not fallback and not ignored and actual["type"] != "none"
-    split = gold["type"] == "split"
-    edit_ok = (split and len(changes) == 1 and changes[0]["op"] == "split"
-               and changes[0]["count"] == gold["days"] and changes == result["resolved"].get("changes"))
+    edit = gold["type"] in ("split", "add_point")
+    edit_ok = False
+    if edit and len(changes) == 1 and changes == result.get("resolved", {}).get("changes"):
+        change = changes[0]
+        if gold["type"] == "split":
+            edit_ok = change["op"] == "split" and change["count"] == gold["days"]
+        elif change["op"] == "add_point" and change["kind"] == gold.get("kind") == "stop":
+            point = change["point"]
+            edit_ok = any(point.get("source") == p["source"] and point.get("kind") == p["kind"]
+                          for p in result["allow"])
     wrong_edit = bool(changes) and not (correct and edit_ok)
     if crash:
         stage = "crash"
@@ -60,14 +71,17 @@ def score(row, result):
             stage = "afterParser"
         else:
             stage = "parser"
-    elif wrong_edit or split and not changes:
+    elif wrong_edit or edit and not changes:
         stage = "edit"
     elif result.get("top1") is False or unsupported and answer["count"]:
         stage = "destination"
     else:
         stage = "ok"
-    return dict(standalone=standalone, invoked=invoked, fallback=fallback, exact=exact,
-                dropped=list(missing(gold, final)), ignoredMismatch=not flagged,
+    diff = dict(differences(gold, final))
+    return dict(standalone=standalone, invoked=invoked, inferred=invoked and not row.get("overflow", False),
+                fallback=fallback, exact=exact, top1=result.get("top1"),
+                dropped=[k for k in diff if diff[k] == "dropped"], changed=[k for k in diff if diff[k] == "changed"],
+                ignoredMismatch=not flagged,
                 unsupported=unsupported, acceptedUnsupported=unsupported and accepted,
                 silent=not correct and accepted, wrongEdit=wrong_edit, silentEdit=wrong_edit and accepted, crash=crash,
                 interpreted=correct, passed=stage == "ok", stage=stage)
@@ -88,9 +102,10 @@ def summarize(rows):
             groups[key].append(row)
     for key, items in groups.items():
         counts = {field: sum(bool(r[field]) for r in items) for field in (
-            "standalone", "invoked", "fallback", "exact", "dropped", "ignoredMismatch",
+            "standalone", "invoked", "inferred", "fallback", "exact", "dropped", "changed", "ignoredMismatch", "top1",
             "unsupported", "acceptedUnsupported", "silent", "wrongEdit", "silentEdit", "crash", "interpreted", "passed")}
         counts["parserN"] = sum(r["standalone"] is not None or "parserError" in r for r in items)
+        counts["topN"] = sum(r["top1"] is not None for r in items)
         counts["parserCrashes"] = sum("parserError" in r for r in items)
         counts["stages"] = Counter(r["stage"] for r in items)
         if "/" not in key:
@@ -103,22 +118,36 @@ def summarize(rows):
 def main():
     from runtime import Parser
 
-    model = Parser(HERE.parent / "data/model")
-    if model.identity != MODEL:
-        raise ValueError("Expected the pinned query-parser-v2 int8 export")
-    rows = list(cases())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--candidate", type=Path, help="Local int8 export to replay in place of the pin")
+    parser.add_argument("--blind", type=Path, help="Frozen external tasks for the Swiss index")
+    args = parser.parse_args()
+    candidate = args.candidate
+    model = Parser(candidate or HERE.parent / "data/model")
+    if candidate is None and model.identity != MODEL:
+        raise ValueError("Expected the pinned query model. Run planner/search/setup.py.")
+    runner = ["node", HERE.parent / "test/interpretation.mjs"]
+    if args.blind:
+        from blind import prompts
+        rows = list(prompts(args.blind))
+        runner.append("--swiss")
+        sample = "external Swiss tasks"
+    else:
+        rows = list(cases())
+        sample = "synthetic unreviewed development"
+    sample_hash = sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
     for row in rows:
         validate(row["request"])
         text = row["text"]
         row["overflow"] = bool(model.tokenizer.encode(text).overflowing)
         if len(text) <= 80:
             try:
-                row["parsed"] = model.parse(text)["request"]
+                row["prediction"] = {}
+                row["parsed"] = model.parse(text, trace=row["prediction"])["request"]
             except Exception as error:
                 row["parserError"] = repr(error)
-    runner = HERE.parent / "test/interpretation.mjs"
-    lines = subprocess.check_output(["node", runner], input=json.dumps(rows), text=True).splitlines()
-    print(json.dumps({**json.loads(lines[0]), "model": model.identity, "sample": "synthetic unreviewed development",
+    lines = subprocess.check_output(runner, input=json.dumps(rows), text=True).splitlines()
+    print(json.dumps({**json.loads(lines[0]), "model": model.identity, "sample": sample, "sampleHash": sample_hash,
                       "schema": sha256((HERE / "contract.json").read_bytes()).hexdigest()}))
     for row, line in zip(rows, lines[1:], strict=True):
         result = json.loads(line)

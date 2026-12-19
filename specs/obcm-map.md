@@ -589,6 +589,9 @@ subtype ids, categories and fallback labels. `obc-places`' `metadata.rs` adds on
 **Ids are append-only**: an existing row's category or subtype id must never be renumbered.
 Subtype `0` is reserved; `0xFF` is the end-of-chunk sentinel and can never be a subtype id.
 
+Water requires `drinking_water=yes` unless the object is an `amenity=drinking_water` with
+no `drinking_water` tag. A `drinking_water:legal=no` tag excludes either case.
+
 | Category ID | Category | Subtype ID | OSM tag (`key=value`) | Fallback label |
 | :-- | :-- | :-- | :-- | :-- |
 | 1 | Water | 1 | `amenity=drinking_water` | Drinking water |

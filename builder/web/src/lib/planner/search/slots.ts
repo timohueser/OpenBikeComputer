@@ -1,6 +1,6 @@
 /** The three slots of the planner search, "Find", "Where" and "When": the fields of a request that each slot holds, the
  * request that the slots give, their words, and how the request of an answer of the query model fills them. */
-import { partOf } from '../../../../../../planner/search/web/sections.mjs';
+import { dayHalfLabel, partOf } from '../../../../../../planner/search/web/sections.mjs';
 import { formatDistance } from '../../settings/format';
 import { capital } from '../../format';
 import { contract, kindLabel, pointLabel } from './presentation';
@@ -193,6 +193,8 @@ export const weekdayWord = (day: string) => WEEKDAYS[day] ?? day;
 /** The words of a search area, such as "Middle of Day 1" or "Near Freiburg". */
 export function whereWords(where: Where | undefined): string[] {
     if (!where) return [];
+    const half = dayHalfLabel(where);
+    if (half) return [half];
     const edge = edgeOf(where);
     if (edge && !edge.along && !edge.before && !edge.after) {
         const first = edge.part === 'start';

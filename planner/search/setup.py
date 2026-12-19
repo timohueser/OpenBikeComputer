@@ -1,19 +1,18 @@
 """Prepare local dependencies and the pinned query model."""
 import argparse
 import hashlib
-import json
 import os
-import sys
 import shutil
 import signal
 import subprocess
+import sys
 import tarfile
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-MODEL_URL = 'https://maps.openbikecomputer.com/assets/query-model/v2/query-parser-v2-int8.tar.gz'
-MODEL_SHA = 'a8e1a42794fc101aace3982b991ce9f1f8852fcc5da1c056ddd1fe2699e8e48a'
+sys.path.insert(0, str(ROOT.parents[1]))
+MODEL_SHA = 'c57df7d21e76e3c680f3b0c97017ffc48ae27f7d302c7af3671a2c6030645770'
 
 
 def run(*args, env=None):
@@ -38,27 +37,23 @@ def verify(path, expected):
 
 
 def install_model(archive, data):
-    """The model files of the query model archive in `data/model`, with the labels of the query schema."""
+    """Install the exported runtime and check its label order against the decoder."""
     model = data / 'model'
     model.mkdir(exist_ok=True)
     with tarfile.open(archive) as tf:
-        for name in ('model.int8.onnx', 'tokenizer.json', 'tokenizer_config.json'):
-            member = tf.getmember(f'speed/work/onnx/ckpt-v2/{name}')
+        for name in ('labels.json', 'model.int8.onnx', 'tokenizer.json', 'tokenizer_config.json', 'LICENSE.txt'):
+            member = tf.getmember(f'model/{name}')
             if not member.isfile():
                 raise SystemExit(f'Invalid model member: {name}')
             with tf.extractfile(member) as src, (model / name).open('wb') as dest:
                 shutil.copyfileobj(src, dest)
     sys.path.insert(0, str(ROOT / 'query'))
-    from artifacts import label_contract
-    labels = json.dumps(label_contract())
-    if hashlib.sha256(labels.encode()).hexdigest() != 'f0f50354f70c53a1868d8143abc271145d7d4bb968b7e690fb1a0fb9d428215a':
-        raise SystemExit('The pinned model does not match the query schema. Train a new model.')
-    (model / 'labels.json').write_text(labels)
+    from artifacts import check_labels
+    check_labels(model)
 
 
 def step():
     """The `obc data` step `planner/model`: the model of the `query-model` snapshot."""
-    sys.path.insert(0, str(ROOT.parents[1]))
     from tools import step_request
 
     request = step_request.read()
@@ -68,6 +63,8 @@ def step():
 
 
 def main():
+    from tools.data_registry import SOURCES
+
     ap = argparse.ArgumentParser()
     ap.add_argument('--data-dir', type=Path, default=ROOT / 'data')
     args = ap.parse_args()
@@ -78,14 +75,18 @@ def main():
         '--group', 'search-runtime', '--group', 'search-test',
         env={**os.environ, 'UV_PROJECT_ENVIRONMENT': str(ROOT / '.venv')})
     npm_ci(ROOT.parents[1] / 'builder/web')
-    archive = data / 'query-parser-v2-int8.tar.gz'
+    model = SOURCES['query-model']
+    url = model['fetch']['url'].format(version=model['start'])
+    archive = data / url.rsplit('/', 1)[1]
     if not archive.exists():
         part = archive.with_suffix('.part')
-        request = urllib.request.Request(MODEL_URL, headers={'User-Agent': 'OpenBikeComputer search setup'})
+        request = urllib.request.Request(url, headers={'User-Agent': 'OpenBikeComputer search setup'})
         with urllib.request.urlopen(request, timeout=120) as source, part.open('wb') as destination:
             shutil.copyfileobj(source, destination)
+        verify(part, MODEL_SHA)
         part.rename(archive)
-    verify(archive, MODEL_SHA)
+    else:
+        verify(archive, MODEL_SHA)
     install_model(archive, data)
     print(f'Search dependencies and model ready: {data}')
 

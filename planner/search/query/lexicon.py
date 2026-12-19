@@ -198,19 +198,19 @@ def pairs(category: str) -> list[tuple[str, Any]]:
     return [(t, v) for v, per in WORDS[category].items() for ts in per.values() for t in ts]
 
 
-def compound(tok: str, head: str, tail: str) -> tuple[Any, Any] | None:
+def compound(tok: str, head: str, tail: str, *, exact=False) -> tuple[Any, Any] | None:
     """(head value, tail value) of a German compound such as "Wasserlücke" or "Rennradtour":
     a phrase of table `head`, an optional linking "s", "n" or "en", then a word of `tail`."""
     for cut in range(len(tok) - 3, 2, -1):
         t = TABLES[tail].whole([tok[cut:]])
-        if not t:
+        if not t or exact and t[1]:
             continue
         for link in ("", "s", "n", "en", "es"):
             stem = tok[:cut - len(link)] if link and tok[:cut].endswith(link) else tok[:cut]
             if (link and stem == tok[:cut]) or len(stem) < 3:
                 continue
             h = TABLES[head].whole([stem])
-            if h and h[1] <= 1:
+            if h and h[1] <= (0 if exact else 1):
                 return h[0], t[0]
     return None
 
@@ -224,7 +224,7 @@ def kind_pairs() -> list[tuple[str, str]]:
 _CLOSED = {"number", "number_and", "ordinal_suffix", "stop", "nearest", "every", "qualifier",
            "here", "stretch_filler", "length_word", "day_value", "prep", "limit", "threshold",
            "weekday", "weekday_short", "avoid", "route_noun", "trip_noun", "compound_tail",
-           "top_of"}
+           "top_of", "start_point", "route_section"}
 _TYPOS = {"day_value", "qualifier", "threshold", "limit", "weekday", "compound_tail"}
 TABLES: dict[str, Table] = {
     c: Table(pairs(c), typos=(5 if c in _TYPOS else None) if c in _CLOSED else 4,
@@ -237,6 +237,42 @@ for lang, kinds in KIND_TERMS.items():
     TABLES[f"kind_{lang}"] = Table((term, kind) for kind, terms in kinds.items() for term in terms)
 TABLES["split_verb"] = Table(((t, "split") for ts in WORDS["intent"]["split"].values()
                               for t in ts), typos=5)
+_JOIN = [t for t, k in pairs("intent") if k == "join"]
+_JOIN += ["together", "as one", "in one", "into one", "zusammenführen", "an einem Tag",
+          "zu einem Tag", "in einem Rutsch", "am Stück", "ensemble", "en un seul jour",
+          "enchaîner", "enchaîne", "raggruppa", "insieme", "in un solo giorno", "concatena"]
+TABLES["join_cue"] = Table(((t, "join") for t in _JOIN), typos=6, stem=False)
+# "Plan" can name the existing route. An edit cue must match without stemming or typo correction.
+_ADD_CUES = [t for t, v in pairs("intent") if v == "add" and t != "plan"]
+_ADD_CUES += ["via", "waypoint", "to see", "let's see", "über", "ueber", "mitnehmen", "aufnehmen", "sehen",
+              "als Wegpunkt", "als Zwischenziel", "hinzufuegen", "einfuegen", "fuege", "fueg",
+              "Abstecher", "mets", "comme étape", "comme point de passage", "détour par", "metti",
+              "come tappa intermedia", "come punto di passaggio", "deviazione", "passa per"]
+TABLES["add_cue"] = Table(((t, "add") for t in _ADD_CUES), typos=None, stem=False)
+TABLES["visit_cue"] = Table(((t, v) for t, v in pairs("point_kind") if v in ("visit", "pass")
+                             and t != "see"), typos=None, stem=False)
+_REVERSE = [t for t, k in pairs("intent") if k == "reverse"]
+_REVERSE += ["invert", "other way", "swap start and finish", "andersrum", "andersherum",
+             "Start und Ziel tauschen", "autre sens", "fais demi-tour", "senso contrario", "al rovescio"]
+TABLES["reverse_cue"] = Table(((t, "reverse") for t in _REVERSE), typos=5, stem=False)
+TABLES["trip_context"] = Table([(t, v) for t, v in pairs("scope") if v == "route"] +
+                               [(t, v) for t, v in pairs("trip_noun") if t != "loop"],
+                               typos=None, stem=False)
+_EDIT_PHRASES = {
+    "route": ["to", "nach", "zum", "zur", "vers", "jusqu’à", "fino a"],
+    "end": ["ends", "finishes", "move", "set", "sleep", "stay", "overnight", "verlege",
+            "verschiebe", "übernachten", "schlafen", "déplace", "dormir", "dormire", "sposta"],
+}
+TABLES["edit_cue"] = Table([(t, k) for t, k in pairs("intent") if k in _EDIT_PHRASES] +
+                           [(t, k) for k, ts in _EDIT_PHRASES.items() for t in ts], typos=None, stem=False)
+_REMOVE = [t for t, k in pairs("intent") if k == "remove"]
+_REMOVE += ["leave out", "without", "out of the plan", "ohne", "lass weg", "verzichten", "auslassen",
+            "sans", "oublie", "senza", "leva", "lascia perdere", "dimentica"]
+TABLES["remove_verb"] = Table(((t, "remove") for t in _REMOVE), typos=5, stem=False)
+TABLES["rider_anchor"] = Table(
+    ((prep + term, "here") for lang, prefixes in {
+        "en": ("from ", "of "), "de": ("von ", "ab "), "fr": ("de ", "d’"), "it": ("da ", "dalla ")
+    }.items() for prep in prefixes for term in WORDS["here"]["here"][lang]), typos=None, stem=False)
 
 
 @functools.cache
@@ -339,6 +375,7 @@ def build() -> None:
 
 
 LOCAL = HERE.parents[1] / "web" / "qualifiers.json"
+SECTION_UNITS = {"km", "kilometers", "kilometres", "kilometer", "kilometern", "chilometri", "miles", "meilen", "miglia"}
 
 
 def local_json() -> str:
@@ -350,7 +387,19 @@ def local_json() -> str:
         "near": terms("prep", "near"),
         "at": sorted(set(terms("prep", "at")) | {"de", "di", "of", "von"}),
         "here": terms("scope", "here"),
-        "endpoint": {fold(t): part for t, part in pairs("plan") if len(t.split()) == 1},
+        "endpoint": {fold(t): part for t, part in pairs("plan")},
+        "rider": terms("here", "here"),
+        "within": terms("qualifier", "within"),
+        "startPoint": terms("start_point", "start"),
+        "routeSection": {fold(t): part for t, part in pairs("route_section")},
+        "beforeEnd": terms("qualifier", "before_end"),
+        "metres": terms("unit", "m"),
+        "kilometres": terms("unit", "km"),
+        "radius": [t for t in terms("limit", "_") if t not in {"of", "around", "bis", "dans les", "weiter als"}],
+        "section": sorted(set(terms("stretch_filler", "section")) | SECTION_UNITS),
+        "first": terms("qualifier", "first"),
+        "last": terms("qualifier", "last"),
+        "day": terms("day_noun", "day"),
         "next": sorted(set(terms("qualifier", "next")) | set(NEAREST_MARKS) | {"nachster", "nachstes"}),
     }, ensure_ascii=False, indent=1) + "\n"
 

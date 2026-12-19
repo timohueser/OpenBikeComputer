@@ -3,10 +3,10 @@ import json
 from pathlib import Path
 from records import wikipedia_identity
 
-# Device category numbers, mapped to the existing search vocabulary.
+# Standalone hot or mineral spring articles carry no evidence of drinking water.
 KINDS = ('attraction', 'castle', 'archaeological_site', 'monastery', 'church', 'pass', 'hut',
          'viewpoint', 'attraction', 'attraction', 'attraction', 'church', 'attraction',
-         'attraction', 'attraction', 'spring')
+         'attraction', 'attraction', 'attraction')
 
 
 def article(record):

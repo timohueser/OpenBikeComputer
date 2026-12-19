@@ -23,7 +23,7 @@ import {
   kmQuantity,
 } from './web/geography.mjs';
 import { routeResults } from './web/route-results.mjs';
-import { partOf } from './web/sections.mjs';
+import { dayHalfLabel, partOf } from './web/sections.mjs';
 import contract from './query/contract.json' with { type: 'json' };
 import places from './place-kinds.json' with { type: 'json' };
 
@@ -138,8 +138,8 @@ export function resolvePoint(db, point, context, focus = centre(context.view), l
 }
 
 function scope(db, request, context) {
-  const w = request.where || context.pointing || { scope: 'view' },
-    radius = request.radius?.value,
+  const radius = request.radius?.value,
+    w = request.where || context.pointing || { scope: radius !== undefined && request.type === 'places' ? 'here' : 'view' },
     ds = planKm(context);
   let dayStart = null,
     range = null,
@@ -203,7 +203,7 @@ function scope(db, request, context) {
           key === 'after'
             ? Math.max(range[0], position.along)
             : Math.min(range[1], position.along);
-        area += ` ${key} ${p.label}`;
+        area = dayHalfLabel(w) ?? `${area} ${key} ${p.label}`;
       }
     if (range[0] > range[1])
       throw new Error('The requested points are in the opposite route order.');
@@ -311,8 +311,11 @@ export function findPlaces(db, request, context, { all = false } = {}) {
       ...(all ? { all: results } : {}),
     };
   }
-  const sc = scope(db, request, context),
-    { kinds, cuisine } = placeKinds(request.what, request.cuisine);
+  return scopedPlaces(db, request, context, scope(db, request, context), all);
+}
+
+function scopedPlaces(db, request, context, sc, all) {
+  const { kinds, cuisine } = placeKinds(request.what, request.cuisine);
   // Only the candidate boxes share the widest radius. Unmapped kinds use 1 km.
   const width = kind => {
     const km = routeKm.get(kind) ?? 1;
@@ -322,9 +325,7 @@ export function findPlaces(db, request, context, { all = false } = {}) {
   const corridor = () => boxes(sc.line, Math.max(...widths));
   if (request.open?.day)
     context = { ...context, openDate: dayDate(request.open.day, context) };
-  const implicit =
-    (!request.where && !context.pointing) ||
-    (Object.keys(sc.w).length === 1 && sc.w.scope === 'view');
+  const implicit = Object.keys(sc.w).length === 1 && sc.w.scope === 'view';
   const alongRoute = sc.line || (
     implicit &&
     context.plan?.coordinates?.length > 1 &&
@@ -334,7 +335,7 @@ export function findPlaces(db, request, context, { all = false } = {}) {
   const ds = planKm(context);
   const position = (range) => routePositions(context.plan.coordinates, ds, range);
   const ahead = sc.w.along?.ref === 'here' && !sc.w.along.at && !sc.w.part;
-  const onRoute = (sc.range || alongRoute || all) && context.plan?.coordinates?.length > 1;
+  const onRoute = (sc.range || sc.endpoint || alongRoute || all) && context.plan?.coordinates?.length > 1;
   const found = new Map();
   let truncated = false,
     unknown = 0;
@@ -362,6 +363,11 @@ export function findPlaces(db, request, context, { all = false } = {}) {
         if (visits[0]?.along === sc.dayStart || (ahead && visits[0]?.along === sc.range[0])) visits.shift();
         if (!visits.length) return [];
         pos = ahead ? visits[0] : visits.reduce((a,b) => a.distance <= b.distance ? a : b);
+      } else if (sc.endpoint) {
+        // A loop's start and finish share a coordinate but belong to different legs.
+        const km = sc.anchor?.along ?? sc.range[sc.w.part === 'start' ? 0 : 1];
+        const passes = project(point, sc.radial);
+        pos = passes.length ? passes.reduce((a,b) => Math.abs(a.along-km) <= Math.abs(b.along-km) ? a : b) : project(point);
       } else pos = project?.(point) ?? null;
       if (ahead && pos.along <= sc.range[0]) return [];
       if (cuisine && !servesCuisine(p, cuisine)) return [];
@@ -528,9 +534,9 @@ export function resolve(db, request, context) {
     }
     description = `Move ${changes.length === 1 ? `Day ${changes[0].day} end to ${changes[0].point.label}` : 'the day ends'}`;
   } else if (request.type === 'add_point') {
-    const sc = scope(db, request, context),
-      range = sc.range || planRange(context);
+    const sc = scope(db, request, context);
     if (request.every) {
+      const range = sc.range || planRange(context);
       if (request.every.value <= 0)
         throw new Error('Choose a repeat distance greater than zero.');
       const span = request.every.unit === 'h'
@@ -572,12 +578,24 @@ export function resolve(db, request, context) {
             'This adds more than 50 stops. Use a larger interval.',
           );
       }
-    } else
+    } else {
+      let point;
+      if (request.point.kind && (sc.range || sc.endpoint)) {
+        // The closest place to the start of an interval can be on a different day.
+        const lookup = { type: 'places', what: [request.point.kind], where: sc.w };
+        const { all } = scopedPlaces(db, lookup, context, sc, true);
+        const p = all.reduce((best, row) => !best || row.distance < best.distance ? row : best, null);
+        if (!p) throw new Error(`No mapped ${label(request.point.kind)} in this part of the route.`);
+        point = pointResult([p.lon, p.lat], p.name, { source: p.source, kind: p.kind, along: p.position.along });
+      } else {
+        point = resolvePoint(db, request.point, context, sc.focus);
+      }
       changes.push({
         op: 'add_point',
         kind: request.kind || 'visit',
-        point: resolvePoint(db, request.point, context, sc.focus),
+        point,
       });
+    }
     if (!changes.length) throw new Error('No stop fits inside that interval.');
     description =
       changes.length === 1

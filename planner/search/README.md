@@ -56,7 +56,7 @@ cache, pass `OBC_SEARCH_DATA` and `OBC_SEARCH_REGIONS=baden-wuerttemberg` to the
 Run from the checkout root with Node 24. The fixture uses an unavailable parser stand-in.
 It needs no release, Python or weights. The Swiss run needs the installed Central Switzerland
 release `fb3b44e197b9` and the Python environment from Setup. Point at its absolute `search`
-directory containing `pois/`, `addresses/` and `model/` (query-parser-v2 int8). The
+directory containing `pois/`, `addresses/` and `model/` (the pinned int8 export). The
 [cases](test/relevance-cases.mjs) pin both database hashes. A missing or different database
 or unavailable model stops the regional run. Nothing is downloaded by the benchmark.
 
@@ -184,6 +184,23 @@ and corridor queries have their own spatial search in [the resolver](resolver.mj
 UTF-16 offsets into the original text. The categories come from the decoder's vocabulary.
 Regenerate the [qualifiers](web/qualifiers.json) with `python3 planner/search/query/lexicon.py marks`.
 A single word of at least five letters may take one edit if it identifies one category.
+With a complete numeric filter, a two-word category can also take one edit.
+For example, “fast fod 9km before finish” searches the final 9 km of the route.
+“Water 2km” sets a rider radius, “water next 2km” searches ahead along the route,
+“water km 20” uses a route marker and “water day 2” selects a day.
+An unanchored place radius requires the rider's location. Use `where.scope: "view"`
+to search around the map centre. A selected point, named place or route area
+supplies its own reference.
+Spelled-out metres and kilometres work too. “Water last kilometres” selects
+the final section, while “water last 3 kilometres” sets an explicit interval.
+“First leg” selects day one. “First few kilometres” selects the opening section.
+“Bakery last 10km day 2” measures from that day's end. A numbered kilometre
+range such as “water km 40–60” uses distances from the route start. “Before the
+first climb” uses the start kilometre of the first climb in the supplied profile.
+“Near the first overnight stop” needs a multi-day route. “Tonight” can refer to
+the end of today's ride on a dated trip, but does not identify a campsite.
+Water searches, refill gaps and place tiles use sources mapped as drinking water.
+Springs, taps, water points and fountains require an explicit `drinking_water=yes`.
 
 [localQuery(db, text, plan)](local-query.mjs) adds mapped evidence without inference.
 A mapped compound wins a speculative split. A bare settlement like Brunnen can return a
@@ -195,8 +212,10 @@ A single named search anchor prefers exact settlements. Looking for one can insp
 homonyms, but scoring uses the posting budget and falls back to named retrieval on overflow.
 `anchor.alternatives` holds other matches. Send `{name, source}` to pin one.
 Both “in” and “near” use a radius because the index has no municipal boundaries.
-With a route, an exact category followed by a single endpoint word uses the first
-section or the finish circle. A complete mapped name still wins.
+An exact category followed by a single endpoint word uses the first section or the
+finish circle. “Water at start” uses the start circle and “water first stretch”
+searches the opening section. A complete mapped name still wins. Without a route, preserve mapped
+names and localities or ask for a route.
 With a route, “next” uses the planner's 20 km ahead of the rider and keeps travel order.
 Without one it searches around the rider. See the [runtime examples](test/query.test.mjs).
 

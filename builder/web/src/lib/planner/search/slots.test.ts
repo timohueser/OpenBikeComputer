@@ -79,6 +79,14 @@ describe('the slots of the planner search', () => {
         expect(slotWords({ where: NEAREST }).where).toEqual(['Ahead of me']);
     });
 
+    it('shows the same half of the selected day in the label and profile', () => {
+        const plan = { km: [0, 60], days: [{ number: 2, from: 30, to: 60 }] };
+        const first = { day: 2, before: { day: 2, part: 'middle' } }, second = { day: 2, after: first.before };
+        expect([stretchOf(first, plan), stretchOf(second, plan)]).toEqual([[30, 45], [45, 60]]);
+        expect(slotWords({ where: first }).where).toEqual(['First half of Day 2']);
+        expect(slotWords({ where: second }).where).toEqual(['Second half of Day 2']);
+    });
+
     it('keeps a stretch within the route, and sends its ends out to a tenth of a km', () => {
         const plan = { km: [0, 25], days: [] }, along = (from: number, to: number) => ({ along: { ref: 'km', from: { value: from, unit: 'km' }, to: { value: to, unit: 'km' } } });
         // The finish moved: a stretch past the end of the route is cut at it, and one that the route does not reach is none.

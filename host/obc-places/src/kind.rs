@@ -57,6 +57,16 @@ const REST_SHELTERS: [&str; 6] = ["picnic_shelter", "gazebo", "pavilion", "pergo
 const OTHER_SHELTERS: [&str; 6] =
     ["public_transport", "field_shelter", "smoking", "changing_rooms", "parking", "wildlife_hide"];
 
+/// Only a dedicated drinking-water amenity implies potability without a separate tag.
+pub(crate) fn water_allowed(kind: &str, drinking: &str, legal: &str) -> bool {
+    match kind {
+        "drinking_water" | "water_tap" | "water_point" | "spring" | "fountain" => {
+            legal != "no" && (drinking == "yes" || (kind == "drinking_water" && drinking.is_empty()))
+        }
+        _ => true,
+    }
+}
+
 /// The place kind of the object whose tag values `tag` gives (empty when it lacks the tag), or `None` for no place.
 /// `on_lift` says that an `aerialway=station` lies on a line of [`rider_lift`].
 ///
@@ -65,10 +75,9 @@ const OTHER_SHELTERS: [&str; 6] =
 /// `lift_station` and `other_shelter`.
 pub fn kind<'a>(tag: impl Fn(&str) -> &'a str, on_lift: bool) -> Option<&'static str> {
     let &(_, _, kind) = KINDS.iter().find(|&&(key, value, _)| tag(key) == value)?;
-    let undrinkable = tag("drinking_water") == "no" || tag("drinking_water:legal") == "no";
     Some(match kind {
-        "drinking_water" | "water_tap" | "water_point" | "spring" | "fountain" if undrinkable => "undrinkable_water",
-        "fountain" if tag("drinking_water") != "yes" => "decorative_fountain",
+        "fountain" if tag("drinking_water").is_empty() && tag("drinking_water:legal") != "no" => "decorative_fountain",
+        _ if !water_allowed(kind, tag("drinking_water"), tag("drinking_water:legal")) => "undrinkable_water",
         "campsite" if tag("tents") == "no" => "caravan_site",
         "fuel" if tag("shop") == "no" || tag("automated") == "yes" => "fuel_no_shop",
         "cable_car_station" if !on_lift => "lift_station",
@@ -110,9 +119,28 @@ mod tests {
     fn water_is_a_place_only_when_it_can_be_drunk() {
         assert_eq!(of(&[("amenity", "fountain"), ("drinking_water", "yes")], false), Some("fountain"));
         assert_eq!(of(&[("amenity", "fountain")], false), Some("decorative_fountain"));
-        assert_eq!(of(&[("natural", "spring")], false), Some("spring"));
-        assert_eq!(of(&[("natural", "spring"), ("drinking_water", "no")], false), Some("undrinkable_water"));
-        assert_eq!(of(&[("man_made", "water_tap"), ("drinking_water:legal", "no")], false), Some("undrinkable_water"));
+        for (key, value) in [
+            ("amenity", "drinking_water"),
+            ("natural", "spring"),
+            ("man_made", "water_tap"),
+            ("amenity", "water_point"),
+        ] {
+            let source = (key, value);
+            let dedicated = value == "drinking_water";
+            assert_eq!(of(&[source], false), Some(if dedicated { value } else { "undrinkable_water" }));
+            assert_eq!(crate::classify([source]).is_some(), dedicated);
+            let yes = ("drinking_water", "yes");
+            assert_eq!(of(&[source, yes], false), Some(value));
+            assert_eq!(crate::classify([yes, source]).unwrap().value, value);
+            for tags in [
+                vec![source, ("drinking_water", "no")],
+                vec![source, ("drinking_water", "conditional")],
+                vec![source, yes, ("drinking_water:legal", "no")],
+            ] {
+                assert_eq!(of(&tags, false), Some("undrinkable_water"));
+                assert!(crate::classify(tags).is_none());
+            }
+        }
     }
 
     #[test]

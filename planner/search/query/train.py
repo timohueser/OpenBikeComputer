@@ -18,7 +18,7 @@ from pathlib import Path
 import torch
 from torch import nn
 
-from artifacts import fingerprints, label_contract
+from artifacts import check_labels, fingerprints, label_contract
 from tagger import INTENTS, LABELS, collate, encode, joint_tagger, predict
 
 
@@ -29,14 +29,27 @@ def read(paths: list[str]) -> list[dict]:
     return rows
 
 
+def batches(rows, size, group_lengths):
+    random.shuffle(rows)
+    if group_lengths:
+        # Stable sort keeps equal-length queries shuffled. Shuffle the batches too
+        # so the learning rate schedule doesn't favor short or long sentences.
+        rows.sort(key=lambda row: len(row["input_ids"]))
+    chunks = [rows[i:i + size] for i in range(0, len(rows), size)]
+    if group_lengths:
+        random.shuffle(chunks)
+    return chunks
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base", required=True, help="encoder checkpoint (a cut mmBERT-small)")
+    ap.add_argument("--base", required=True, help="cut mmBERT-small encoder or trained tagger checkpoint")
     ap.add_argument("--train", nargs="+", required=True)
     ap.add_argument("--dev", nargs="*", default=[])
     ap.add_argument("--out", required=True)
     ap.add_argument("--epochs", type=int, default=3)
     ap.add_argument("--batch", type=int, default=32)
+    ap.add_argument("--group-lengths", action="store_true", help="Batch similar token lengths to reduce padding")
     ap.add_argument("--lr", type=float, default=5e-5)
     ap.add_argument("--head-lr", type=float, default=5e-4)
     ap.add_argument("--seed", type=int, default=7)
@@ -47,6 +60,8 @@ def main() -> None:
         ap.error('epochs and batch must be positive')
     if not Path(args.base).is_dir():
         ap.error('base must be a local encoder directory')
+    if (Path(args.base) / 'heads.safetensors').exists():
+        check_labels(Path(args.base))
     manifest = {
         'arguments': vars(args),
         'data': fingerprints(args.train + args.dev),
@@ -86,10 +101,9 @@ def main() -> None:
 
     step = 0
     for epoch in range(args.epochs):
-        random.shuffle(train)
         t0, total = time.time(), 0.0
-        for b in range(0, len(train), args.batch):
-            x = collate(train[b:b + args.batch], tok.pad_token_id)
+        for batch in batches(train, args.batch, args.group_lengths):
+            x = collate(batch, tok.pad_token_id)
             il, tl = model(x["input_ids"].to(args.device), x["attention_mask"].to(args.device))
             loss = ce(il, x["intent"].to(args.device)) + ce(
                 tl.reshape(-1, tl.shape[-1]), x["tags"].to(args.device).reshape(-1))

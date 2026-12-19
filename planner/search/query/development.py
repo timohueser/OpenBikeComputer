@@ -42,6 +42,9 @@ def cases():
                  "un resto à l’arrivée", "ristorante all’arrivo"]),
     ]:
         yield from task(part, "endpoint", endpoint(part), part, texts, group="ends")
+    yield from task("section", "section", places("restaurant", where={"scope": "route", "part": "end", "section": True}),
+                    "end", ["restaurants on the last stretch", "Restaurants im letzten Abschnitt",
+                            "des restaurants sur le dernier tronçon", "ristoranti nell’ultimo tratto"])
     yield from task("day", "day", places("restaurant", where={"day": 2, "part": "end"}), "end",
                     ["Where can I find a restaurant as day two ends?", "Restaurants zum Abschluss von Tag 2",
                      "Un resto à la fin de la deuxième étape", "Dove trovo un ristorante a fine tappa 2?"])

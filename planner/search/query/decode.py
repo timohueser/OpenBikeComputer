@@ -14,7 +14,8 @@ import schema
 import words
 from rapidfuzz.distance import OSA
 
-from lexicon import SENSE, STOP, TABLES as T, compound, fold, lang_of, rank, tokens_of, toks
+from lexicon import (SECTION_UNITS, SENSE, STOP, TABLES as T, compound, fold,
+                     lang_of, rank, tokens_of, toks)
 
 _DIGITS = re.compile(r"\d+(?:[.,]\d+)?")
 # "a", "ein", "un" are 1 only in front of a unit: "an hour", but not "80 km a day".
@@ -57,6 +58,11 @@ class Span:
                         local = T[f"kind_{self.lang}"].match_at(self.t, i)
                         if local and (m is None or rank(local) > rank(m)):
                             m = local
+                    # A correction starting on an article must not eat the beginning
+                    # of an exact category phrase.
+                    if name == "kind" and m and m[2] > 1 and self.t[i] in STOP and any(
+                            T["kind_exact"].match_at(self.t, k) for k in range(i + 1, i + m[0])):
+                        continue
                     if m and not any(self.used[i:i + m[0]]) and not (strict and m[2] > 1) and (
                             best is None or rank(m) > rank(best)):
                         best, name_ = m, name
@@ -229,9 +235,15 @@ _DAY_VALUES = {"today": ("today", None), "tomorrow": ("tomorrow", None),
                "everymorning": ("every", "start")}
 
 
+_SHORT_DAY = re.compile(r"[dtjg][1-9]\d?", re.IGNORECASE)
+
+
 def parse_day(sp: Span) -> tuple[Any, str | None, list[int]]:
     """(day, part, further day numbers) of a day phrase: "end of day 4", "tomorrow",
     "every night", "4. Tag", "troisième jour"."""
+    if _SHORT_DAY.fullmatch(sp.text):
+        sp.mark(0, len(sp.t))
+        return int(sp.text[1:]), None, []
     day, part, ints = None, None, []
     every = noun = night = morgen = False
     # Numbers first, so that a typo match cannot take them: "five" is not "fine".
@@ -246,7 +258,12 @@ def parse_day(sp: Span) -> tuple[Any, str | None, list[int]]:
             day = day or d
             part = part or p
         elif name == "part":
-            part = part or v
+            # "Before noon" cannot be represented as the middle of the day.
+            if any(T["prep"].whole(sp.t[k:i]) in (("before", 0), ("after", 0))
+                   for k in range(max(0, i - 2), i)):
+                sp.used[i:j] = [False] * (j - i)
+            else:
+                part = part or v
         elif name == "ordinal":
             ints.append(int(v))
         elif name == "every":
@@ -304,8 +321,9 @@ def parse_point(text: str, lang: str | None = None) -> tuple[dict | None, list[s
             hi = cut
             break
     if lo < hi:
-        # A bare word stays a name when it only resembles a kind ("Bern" is not "Berg").
-        table = "kind" if (lo > 0 or hi < len(sp.t)) else "kind_exact"
+        # A stripped preposition alone isn't evidence for correcting a name to a kind.
+        determiner = hi < len(sp.t) or any(T["nearest"].match_at(sp.t, i) for i in range(lo))
+        table = "kind" if determiner else "kind_exact"
         if kd := T[table].whole(sp.t[lo:hi]):
             return {"kind": SENSE.get(lang, {}).get(" ".join(sp.t[lo:hi]), kd[0])}, []
     name = name_of(text)
@@ -324,7 +342,7 @@ def _day_point(text: str) -> dict | None:
 
 def _along_point(text: str) -> dict | None:
     sp = Span(text)
-    a = parse_along(sp)
+    a = parse_along(sp, point=True)
     return {"along": a} if a and "at" in a and not sp.leftover() else None
 
 
@@ -344,7 +362,7 @@ def name_of(text: str) -> str | None:
     return name or None
 
 
-def parse_along(sp: Span) -> dict | None:
+def parse_along(sp: Span, point: bool = False) -> dict | None:
     """An Along from qualifiers, numbers and units: "first 20 km", "km 40 to 60", "next 2 h"."""
     quals = set(sp.find("qualifier"))
     qs = [q for q in quantities(sp) if q["unit"] in (None, "km", "mi", "m", "h", "min")]
@@ -363,7 +381,7 @@ def parse_along(sp: Span) -> dict | None:
         quals = quals - {"between"} | {"in"}     # Italian "tra 4 ore" is a mark
     if quals & {"next", "from_here"}:
         ref = "here"
-    elif quals & {"last", "from_end"}:
+    elif quals & {"last", "from_end", "before_end"}:
         ref = "end"
     elif quals & {"first", "from_start"} or ("after" in quals and not qs[0]["pre"]):
         ref = "start"
@@ -375,7 +393,8 @@ def parse_along(sp: Span) -> dict | None:
         return {"ref": ref, "from": vals[0], "to": vals[1]}
     if "from" in quals and "to" not in quals:
         return {"ref": ref, "from": vals[0]}
-    if quals & {"first", "last", "next", "within", "to"}:
+    if quals & {"first", "last", "next", "within", "to"} or (
+            "before_end" in quals and "at" not in quals and not point):
         return {"ref": ref, "to": vals[0]}
     return {"ref": ref, "at": vals[0]}
 
@@ -417,7 +436,15 @@ def first(table: str):
     return lambda sp: next(iter(sp.find(table)), None)
 
 
+def _from_rider(ts: list[str]) -> bool:
+    # "ahead" and "from now" also use from_here, but neither anchors a circle.
+    return bool(T["rider_anchor"].whole(ts))
+
+
 def parse_scope(sp: Span) -> dict | None:
+    if T["here"].whole(sp.t) or _from_rider(sp.t):
+        sp.mark(0, len(sp.t))
+        return {"scope": "here"}
     scope = first("scope")(sp)
     if scope is None:
         return None
@@ -473,6 +500,69 @@ def parse_bike(sp: Span) -> str | None:
 
 # --- assembly ----------------------------------------------------------------------------------
 
+def _place_labels(text: str, labels: list[str]) -> list[str]:
+    """Keep adjacent spatial qualifiers that the tagger split from a day or radius."""
+    labels = labels.copy()
+    ws = words.split(text)
+    for i, (word, start, _) in enumerate(ws[1:], 1):
+        prev = labels[i - 1]
+        if _DIGITS.fullmatch(ws[i - 1][0]) and T["unit"].whole([fold(word)]) in (
+                ("km", 0), ("mi", 0), ("m", 0)):
+            if labels[i].endswith("-RADIUS") and prev in ("O", "B-ALONG"):
+                labels[i - 1:i + 1] = ["B-RADIUS", "I-RADIUS"]
+            elif prev.endswith("-RADIUS") and (labels[i] == "O" or labels[i].endswith("-ALONG")):
+                labels[i] = "I-RADIUS"
+            continue
+        if prev == "O" and labels[i].endswith("-SCOPE") and T["stretch_filler"].whole([fold(word)]) == ("section", 0):
+            # An elided article and ordinal can be one word ("nell'ultimo").
+            qualifier = T["qualifier"].whole(Span(ws[i - 1][0]).t[-1:])
+            if qualifier in (("first", 0), ("last", 0)):
+                labels[i - 1:i + 1] = ["B-SCOPE", "I-SCOPE"]
+        elif labels[i] == "O" and prev.endswith("-DAY"):
+            edge = T["plan"].whole([fold(word)])
+            if edge and edge[1] <= 1:
+                labels[i] = "I-DAY"
+        elif prev.endswith("-RADIUS") and (labels[i] == "O" or labels[i].endswith("-ALONG")):
+            sp = Span(text[start:])
+            match = T["rider_anchor"].match_at(sp.t, 0)
+            if match:
+                end = i + sp.wi[match[0] - 1] + 1
+                if all(tag == "O" or tag.endswith("-ALONG") for tag in labels[i:end]):
+                    labels[i:end] = ["B-SCOPE"] + ["I-SCOPE"] * (end - i - 1)
+    if any(t.endswith("-RADIUS") for t in labels) and not any(t.endswith("-SCOPE") for t in labels):
+        # A map or route anchor can sit entirely outside the tagged radius.
+        sp = Span(text)
+        sp.used = [labels[i] != "O" for i in sp.wi]
+        for i, j, _, scope in sp.scan("scope", strict=True):
+            if scope in {"view", "route"}:
+                start, end = sp.wi[i], sp.wi[j - 1] + 1
+                labels[start:end] = ["B-SCOPE"] + ["I-SCOPE"] * (end - start - 1)
+    return labels
+
+
+def _route_edge(sp: Span) -> tuple[str | None, bool]:
+    """A spatial part and whether it explicitly names a section."""
+    sections = sp.scan("route_section", strict=True)
+    if sections:
+        return (sections[0][3] if len(sections) == 1 else None), True
+    edges = sp.scan("plan", strict=True)
+    if edges:
+        return (edges[0][3] if len(edges) == 1 else None), False
+    for i, token in enumerate(sp.t):
+        if (pair := compound(token, "scope", "plan", exact=True)) and pair[0] == "route":
+            sp.mark(i, i + 1)
+            return pair[1], False
+        # A first/last qualifier alone can refer to a day or a distance.
+        m = T["qualifier"].match_at(sp.t, i)
+        if m and m[2] == 0 and m[1] in ("first", "last"):
+            j = i + m[0]
+            if j < len(sp.t) and (sp.t[j] in SECTION_UNITS or
+                                  T["stretch_filler"].whole([sp.t[j]]) == ("section", 0)):
+                sp.mark(i, j + 1)
+                return ("start" if m[1] == "first" else "end"), True
+    return None, False
+
+
 class _Req:
     """The spans of one sentence, and what the request took from them."""
 
@@ -501,6 +591,8 @@ class _Req:
                 continue
             sp = Span(text, self.lang)
             val = parse(sp, *args)
+            if slot == "ALONG" and val is not None:
+                sp.scan("trip_context")
             self.ignore(i, sp.leftover() if val is not None else [text])
         return val
 
@@ -524,23 +616,31 @@ class _Req:
         return [p for f in found if f in keep for p in [f[2]]]
 
     def places_where(self) -> dict:
+        radius = any(slot == "RADIUS" for slot, _ in self.spans)
         # A preposition can sit outside the predicted span ("near [the start]").
         # Only a spatial endpoint in a location slot can imply the route. In
         # particular "morning" is a day part, and a name can contain "End".
         for i, (slot, text) in enumerate(self.spans):
-            if slot not in ("SCOPE", "DAY", "TO", "BEFORE", "AFTER", "NEAR"):
+            if slot not in ("SCOPE", "DAY", "TO", "BEFORE", "AFTER", "NEAR", "ALONG"):
                 continue
             sp = Span(text)
-            edges = sp.scan("plan", strict=True)
-            if len(edges) != 1:
+            part, section = _route_edge(sp)
+            if not part:
                 continue
-            cues = {v for _, _, _, v in Span(self.text).scan("direction", "prep", strict=True)}
-            if slot not in ("SCOPE", "DAY") and "towards" not in cues:
+            cues = {v for _, _, _, v in Span(self.text).scan("start_point", "direction", "prep", strict=True)}
+            at = part == "start" and "start" in cues
+            if slot in ("TO", "NEAR"):
+                at = at or T["qualifier"].whole(Span(self.text.partition(text)[0]).t[-1:]) == ("at", 0)
+            if slot == "ALONG":
+                if not section or any(_DIGITS.fullmatch(t) for t in sp.t):
+                    continue
+            elif slot not in ("SCOPE", "DAY") and not at and "towards" not in cues:
                 continue
-            part = edges[0][3]
-            if _day_point(text):
-                self.spans[i] = ("DAY", text)
+            day_text = " ".join(t for t, used in zip(sp.t, sp.used) if not used) if section else text
+            if _day_point(day_text):
+                self.spans[i] = ("DAY", day_text)
             else:
+                sp.scan("trip_context")
                 rest = sp.scan("direction", "prep", "scope", strict=True)
                 if sp.leftover() or any(v not in ("route", "at", "near", "to", "towards") for _, _, _, v in rest):
                     continue
@@ -551,8 +651,8 @@ class _Req:
                 self.ignore(i, [text])
                 return w
             w["part"] = part
-            if "towards" in cues or (part == "start" and "near" not in cues
-                                     and not any(s == "RADIUS" for s, _ in self.spans)):
+            if section or "towards" in cues or (
+                    part == "start" and "day" not in w and "near" not in cues and not at and not radius):
                 w["section"] = True
             return w
         return self.where()
@@ -563,6 +663,8 @@ class _Req:
         for i, text in days:
             sp = Span(text)
             day, part, extra = parse_day(sp)
+            if day is not None:
+                sp.scan("trip_context")
             rest = sp.leftover()
             if day is not None and "day" in w and w["day"] != day:
                 rest = [text]
@@ -599,16 +701,204 @@ def _empty(text: str) -> bool:
     """A span of stop words only, not a here-word ("hier", "me")."""
     t = Span(text).t
     return all(x in _EMPTY for x in t) and not (
-        t and (T["here"].whole(t) or (T["scope"].whole(t) or [None])[0] == "here"))
+        t and (T["here"].whole(t) or _from_rider(t) or (T["scope"].whole(t) or [None])[0] == "here"))
+
+
+_NEGATIVES = {
+    "no", "not", "never", "forbidden", "prohibited",
+    "nicht", "nie", "kein", "keine", "keinen", "verboten",
+    "pas", "jamais", "aucun", "aucune", "interdit", "interdite", "defense",
+    "non", "mai", "vietato", "vietata",
+}
+
+
+def _negated(text: str, labels: list[str]) -> bool:
+    # A name or an understood goal can contain a negative, e.g. "Pas de Calais", "not hilly".
+    for (word, _, _), label in zip(words.split(text), labels):
+        if label == "O" or label.endswith(("-IGNORED", "-KIND", "-EVERY")):
+            token = fold(word)
+            if token in _NEGATIVES or token.endswith("n't"):
+                return True
+    return False
+
+
+def _add_cue(text: str, labels: list[str], req: dict) -> bool:
+    # A missed day or distance can move a proposed stop to a different part of the trip.
+    if any(label == "O" and _DIGITS.fullmatch(word) for (word, _, _), label in zip(words.split(text), labels)):
+        return False
+    # A trailing courtesy word can turn a category into a spurious business name.
+    name = Span(req["point"].get("name", "")).t
+    if name and name[-1] in {"please", "pls", "thanks", "bitte", "danke", "svp", "merci", "grazie"}:
+        if T["kind_exact"].whole(name[:-1]):
+            return False
+    # A target alone is also a lookup. A word inside its name cannot authorize a visit.
+    sp = Span(text)
+    sp.used = [labels[i] != "O" and not labels[i].endswith("-KIND") for i in sp.wi]
+    # Crossing a feature on a specified stretch need not be an instruction to add it.
+    constrained = "kind" in req["point"] and req.get("where")
+    if any(not constrained or sp.t[i:j] not in (["uber"], ["ueber"], ["via"])
+           for i, j, _, _ in sp.scan("add_cue")):
+        return True
+    # Passing a category on a specified stretch is also a discovery question.
+    if "name" in req["point"] or not req.get("where"):
+        if sp.scan("visit_cue"):
+            return True
+    if sp.t and not sp.used[0] and sp.t[0] in ("see", "par") and "name" in req["point"]:
+        return True
+    if "every" in req and any(slot == "EVERY" and Span(s).scan("every", strict=True)
+                              for slot, s in words.spans(text, labels)):
+        return True
+    # "Stop at a café" is an instruction. "Coffee stop" alone is a search.
+    if req.get("kind") == "stop":
+        outside = [t if not used else None for t, used in zip(sp.t, sp.used)]
+        start = 1 if outside and outside[0] in ("please", "pls") else 0
+        if outside[start:start + 2] in (["stop", "at"], ["stop", "in"]):
+            return True
+        if any(t in {"einlegen", "anhalten", "programma", "pianifica"} for t in outside):
+            return True
+        # A leading time or distance can precede the imperative. "On the plan" cannot.
+        return any(t in {"plan", "make", "fais", "fai"} and
+                   (i == start or i > 0 and labels[sp.wi[i - 1]].endswith(("-DAY", "-ALONG")))
+                   for i, t in enumerate(outside))
+    return False
+
+
+def _stop_lookup(text: str, labels: list[str]) -> tuple[_Req, str] | None:
+    """A break noun and a category can be tagged as one WHAT or split across edit slots."""
+    tags = labels.copy()
+    target = []
+    for i, (word, _, _) in enumerate(words.split(text)):
+        if tags[i] != "O" and not tags[i].endswith(("-POINT", "-KIND", "-WHAT")):
+            continue
+        token = fold(word)
+        if tags[i] == "O" and T["plan"].whole([token]) in (("start", 0), ("end", 0)):
+            tags[i] = "B-SCOPE"
+            continue
+        if tags[i] != "O" or token not in _LEAD:
+            target.append(word)
+        tags[i] = "O"
+    pair = _split_point(" ".join(target), lang_of(text), exact=True)
+    if not pair or pair[1] != "stop" or any(t.endswith("-EVERY") for t in labels) or _negated(text, labels):
+        return None
+    return _Req(text, _place_labels(text, tags)), pair[0]["kind"]
+
+
+_EDITS = {"route", "end_day", "add_point", "remove_point", "split", "join", "reverse"}
+
+
+def _partial_point(text: str, labels: list[str], req: dict) -> bool:
+    # An untagged word beside a target may be part of its name. Never guess where
+    # to send the rider when the tagger and the visible text disagree.
+    points = [req.get(k, {}) for k in ("point", "at", "from", "to")] + req.get("via", [])
+    named = any("name" in p for p in points)
+    sp = Span(text)
+    sp.used = [labels[i] != "O" for i in sp.wi]
+    cues = sp.scan("prep", "trip_noun", "add_cue", "edit_cue", strict=True)
+    # "Near the start" cannot supply a route origin, even when tagged as FROM.
+    if req["type"] == "route" and any(table == "prep" and value == "near" for _, _, table, value in cues):
+        return True
+    if req.get("kind") == "pass":
+        sp.scan("visit_cue", strict=True)
+    if req["type"] == "remove_point":
+        sp.scan("remove_verb")
+    for i, t in enumerate(sp.t):
+        if sp.used[i] or t in STOP or t in {"out", "thanks", "danke", "merci", "grazie"} or not t.isalnum():
+            continue
+        word = sp.wi[i]
+        if not named and not sp.words[word][0][0].isupper():
+            continue
+        if any(0 <= j < len(labels) and labels[j][2:] in {"POINT", "TO", "FROM", "VIA"}
+               for j in (word - 1, word + 1)):
+            return True
+    return False
+
+
+def _edit_cue(text: str, labels: list[str], req: dict) -> bool:
+    intent = req["type"]
+    if _negated(text, labels):
+        return False
+    if intent in {"route", "add_point", "remove_point", "end_day"} and _partial_point(text, labels, req):
+        return False
+    if intent == "add_point":
+        return _add_cue(text, labels, req)
+    if intent == "route" and req.keys() & {"from", "via", "bike", "goal", "days", "per_day"}:
+        return True
+    if intent == "split" and any(tag.endswith(("-DAYS", "-PER_DAY")) for tag in labels):
+        return True
+    # A name, a day number or an endpoint on its own cannot authorize a change.
+    sp = Span(text)
+    sp.used = [labels[i] != "O" for i in sp.wi]
+    if intent == "join":
+        return bool(sp.scan("join_cue"))
+    if intent == "split":
+        return bool(sp.scan("split_verb"))
+    if intent == "reverse":
+        return bool(sp.scan("reverse_cue"))
+    if intent == "remove_point":
+        # A separable verb can straddle the target ("take Bern out").
+        outside = [t for t, used in zip(sp.t, sp.used) if not used]
+        return any(T["remove_verb"].match_at(outside, i) for i in range(len(outside)))
+    target = "end" if intent == "end_day" else "route"
+    for i, j, _, action in sp.scan("edit_cue"):
+        if action != target:
+            continue
+        # Stopping for a visit does not imply ending a day.
+        if target == "end" and sp.t[i] in {"arreter", "arrete", "fermarsi", "fermati"}:
+            if not any(t in tokens_of("day_noun") for t in sp.t[j:j + 2]):
+                continue
+        # A leading route noun can be the object of an unrelated command.
+        if i == 0 and j == 1 and sp.t[i] in {"route", "weg", "percorso", "strada", "itineraire"}:
+            if j == len(sp.t) or not (labels[sp.wi[j]].endswith(("-TO", "-FROM")) or
+                                      sp.t[j] in {"to", "nach", "zum", "zur", "vers", "pour", "a", "per"}):
+                continue
+        # A route noun or preposition inside a lookup can describe its location.
+        if i and target == "route" and j == i + 1 and sp.t[i] in {
+                "route", "weg", "percorso", "strada", "to", "nach", "zum", "zur", "vers"}:
+            continue
+        if i and target == "end" and sp.t[i] in {"end", "fin", "schluss"}:
+            if sp.t[i - 1] in {"the", "at", "la", "am", "zum"}:
+                continue
+        return True
+    return False
 
 
 def decode(text: str, intent: str, labels: list[str]) -> dict:
-    r = _Req(text, labels)
+    ws = words.split(text)
+    # A negated stop command can be tagged as a lookup with the verb outside all slots.
+    if intent in {"places", "stretches"} and _negated(text, labels) and any(
+        T["point_kind"].whole([fold(word)]) == ("stop", 0) and
+        (tag == "O" or tag.endswith(("-KIND", "-WHAT", "-IGNORED")))
+        for (word, _, _), tag in zip(ws, labels)
+    ):
+        return {"type": "none", "ignored": []}
+    if intent in {"add_point", "places", "end_day"}:
+        # Compact day shorthand is two words to the tagger. Never strip it from a name.
+        for i, (_, start, _) in enumerate(ws[:-1]):
+            if labels[i] == labels[i + 1] == "O" and _SHORT_DAY.fullmatch(text[start:ws[i + 1][2]]):
+                labels = labels[:i] + ["B-DAY", "I-DAY"] + labels[i + 2:]
+    r = _Req(text, _place_labels(text, labels) if intent == "places" else labels)
     build = _BUILD.get(intent)
     req = build(r) if build else None
+    if req and intent in _EDITS and not _edit_cue(text, labels, req):
+        req = None
+    # An untagged break noun can refine an authorized category visit, never authorize one.
+    if req and intent == "add_point" and "kind" in req["point"] and "kind" not in req:
+        if any(tag == "O" and T["point_kind"].whole([fold(word)]) == ("stop", 0)
+               for (word, _, _), tag in zip(ws, labels)):
+            req["kind"] = "stop"
+    if intent == "places" or (not req and intent in {"add_point", "end_day"}):
+        if lookup := _stop_lookup(text, labels):
+            r, kind = lookup
+            req = _place_filters(r, [kind])
     if req is None:
         return {"type": "none", "ignored": []}
     req = r.done(req)
+    # An untagged distance must not silently become an unrestricted request.
+    for i, (word, start, _) in enumerate(ws[:-1]):
+        if labels[i] == labels[i + 1] == "O" and _DIGITS.fullmatch(word):
+            unit, _, end = ws[i + 1]
+            if T["unit"].whole([fold(unit)]) in (("km", 0), ("mi", 0), ("m", 0)):
+                req["ignored"].append(text[start:end])
     try:
         schema.validate(req)
     except schema.Invalid:
@@ -627,6 +917,10 @@ def _places(r: _Req):
         r.ignore(i, sp.leftover() if new and len(new) <= room else [text])
     if not what:
         return None
+    return _place_filters(r, what)
+
+
+def _place_filters(r: _Req, what: list[str]):
     req: dict[str, Any] = {"type": "places", "what": what}
     w = r.places_where()
     if w:
@@ -638,6 +932,7 @@ def _places(r: _Req):
         req["open"] = op
     if (rad := r.one("RADIUS", quantity, ("km",), "limit")) is not None:
         req["radius"] = rad
+        req.setdefault("where", {"scope": "here"})
     return req
 
 
@@ -735,7 +1030,8 @@ def _add_point(r: _Req):
     for i, text in pts:
         if point is not None:
             r.ignore(i, [text])
-        elif split := _split_point(text):
+        # A whole title-cased target like "Bar Sosta" can be a business name.
+        elif not (' ' in text and text.istitle()) and (split := _split_point(text, r.lang)):
             point, kind = split[0], kind or split[1]
         else:
             point, rest = parse_point(text, r.lang)
@@ -755,17 +1051,23 @@ def _add_point(r: _Req):
     return req
 
 
-def _split_point(text: str) -> tuple[dict, str] | None:
+def _split_point(text: str, lang: str | None, *, exact: bool = False) -> tuple[dict, str] | None:
     """A kind and a point kind in one span, either order: "coffee stops", "Bäcker-Halt",
     "arrêts boulangerie", "soste pranzo", "Mittagspause"."""
     t = Span(text).t
     lo = len(t) - len(_strip_lead(t))
+    # Exact categories like "bus stop" keep their ordinary lookup reading.
+    if exact and T["kind_exact"].whole(t[lo:]):
+        return None
+    table = T["kind_exact" if exact else "kind"]
     for cut in range(lo + 1, len(t)):
         for a, b in ((t[lo:cut], t[cut:]), (t[cut:], t[lo:cut])):
-            kd, pk = T["kind"].whole(a), T["point_kind"].whole(_strip_lead(b))
-            if pk and kd and pk[1] <= 1:
-                return {"kind": kd[0]}, pk[0]
-    c = compound(t[lo], "kind", "compound_tail") if len(t) - lo == 1 else None
+            if exact:
+                a = _strip_lead(a)
+            kd, pk = table.whole(a), T["point_kind"].whole(_strip_lead(b))
+            if pk and kd and pk[1] <= (0 if exact else 1):
+                return {"kind": SENSE.get(lang, {}).get(" ".join(a), kd[0])}, pk[0]
+    c = compound(t[lo], "kind", "compound_tail", exact=exact) if len(t) - lo == 1 else None
     return ({"kind": c[0]}, "stop") if c and c[1] == "stop" else None
 
 
@@ -779,7 +1081,7 @@ def _strip_lead(t: list[str]) -> list[str]:
 
 def _remove_point(r: _Req):
     for i, (slot, text) in enumerate(r.spans):
-        if slot == "POINT" and (split := _split_point(text)):     # "remove the coffee stop"
+        if slot == "POINT" and (split := _split_point(text, r.lang)):     # "remove the coffee stop"
             r.taken[i] = True
             return {"type": "remove_point", "point": split[0]}
     p = r.point("POINT") or _fallback_point(r)

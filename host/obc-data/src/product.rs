@@ -368,10 +368,10 @@ mod tests {
         inputs.serving.insert(("hansen-gfc".into(), area("a")), "v1.12".into());
         assert_eq!(version(&inputs, "hansen-gfc", &area("b")), Ok("v1.12".into()), "a new request of a `start`");
         assert_eq!(version(&inputs, "copernicus-glo-30", &area("a")), Ok("2022-05-09".into()), "the `start`");
-        fixture.fetched_version("query-model", "v3", "model.zip", b"model\n");
-        assert_eq!(version(&inputs, "query-model", &[]), Ok("v3".into()), "stored newer than the `start` `v2`");
-        inputs.serving.insert(("query-model".into(), Vec::new()), "v1".into());
-        assert_eq!(version(&inputs, "query-model", &[]), Ok("v2".into()), "a serving version older than the `start`");
+        fixture.fetched_version("query-model", "v4", "model.zip", b"model\n");
+        assert_eq!(version(&inputs, "query-model", &[]), Ok("v4".into()), "stored newer than the `start`");
+        inputs.serving.insert(("query-model".into(), Vec::new()), "v2".into());
+        assert_eq!(version(&inputs, "query-model", &[]), Ok("v3".into()), "a serving version older than the `start`");
         fixture.fetched_version("nominatim-country-data", "5.10.0", "data.whl", b"data\n");
         assert_eq!(version(&inputs, "nominatim-country-data", &[]), Ok("5.10.0".into()), "by number, not text");
         // A commit has no order: its `start`, else the serving version, else the one in the store.

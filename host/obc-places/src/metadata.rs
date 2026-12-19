@@ -397,7 +397,7 @@ mod tests {
         assert_eq!(classify([("amenity", "parking"), ("name", "P1")]), None);
         assert_eq!(classify([("shop", "butcher")]), None);
         let Classification { subtype: sub, name, raw_hours: hours, .. } =
-            classify([("name", "Alte Quelle"), ("natural", "spring")]).unwrap();
+            classify([("name", "Alte Quelle"), ("natural", "spring"), ("drinking_water", "yes")]).unwrap();
         assert_eq!((sub, name.as_deref(), hours), (2, Some("Alte Quelle"), None));
         // opening_hours captured raw alongside the match (parsed by the caller).
         let Classification { subtype: sub, raw_hours: hours, .. } =

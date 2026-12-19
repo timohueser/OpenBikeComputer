@@ -136,6 +136,30 @@ test.describe('suggestions on a narrow touch screen', () => {
   });
 });
 
+test('a partial search can be corrected in place without exposing normalized tokens', async ({ page }) => {
+  const sent = [];
+  await submittedSearch(page, ({ q }) => {
+    sent.push(q);
+    const request = { type: 'places', what: ['cafe'], ...q.endsWith('x') ? { ignored: ['1'] } : { where: { day: 1, before: { day: 1, part: 'middle' } } } };
+    return { type: 'places', request, results: [] };
+  });
+  await openPlan(page);
+  const field = page.getByRole('combobox', { name: 'Find a place or ask about the route' });
+  const q = 'coffee first half day one';
+  await field.fill(q + 'x');
+  await field.press('Enter');
+  await expect(page.locator('.results')).toContainText('Only part of your search was understood.');
+  await expect(field).toHaveValue(q + 'x');
+  await field.press('Backspace');
+  await field.press('Enter');
+  await expect(page.locator('[data-slot="where"] b')).toHaveText('First half of Day 1');
+  await expect(page.locator('.results')).not.toContainText('Only part of your search was understood.');
+  await expect(field).toHaveValue(q);
+  await field.press('Tab');
+  await expect(field).not.toBeFocused();
+  expect(sent).toEqual([q + 'x', q]);
+});
+
 test('the planner search: a sentence marks its words, and Enter puts what the model read in Find, Where and When', async ({ page }) => {
   const errors = [], sent = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -156,7 +180,8 @@ test('the planner search: a sentence marks its words, and Enter puts what the mo
   await expect(slot('find')).toHaveText('Drinking water');
   await expect(slot('where')).toHaveText('Middle of Day 1');
   await expect(slot('when')).toHaveText('Any time');
-  await expect(field).toHaveValue('');
+  await expect(field).toHaveValue('drinking water in the middle of day 1');
+  await expect(field).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('.results')).toContainText('Brunnen am Markt');
 
   // A sentence of only an area or a time changes its slot with no model, and so does a panel.

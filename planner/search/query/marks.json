@@ -210,6 +210,8 @@
   "bike_shop": [
    "bike shop",
    "bike shops",
+   "bikeshop",
+   "bikeshops",
    "bicycle shop",
    "bicycle shops",
    "bike store",
@@ -2668,6 +2670,9 @@
    "parcours",
    "mon parcours",
    "le parcours",
+   "du parcours",
+   "du trajet",
+   "de l'itineraire",
    "trajet",
    "le trajet",
    "trace",
@@ -2787,6 +2792,8 @@
    "umgebung",
    "hier herum",
    "hierzu",
+   "hier im umkreis",
+   "bei mir in der nahe",
    "ici",
    "juste ici",
    "ici meme",
@@ -2795,6 +2802,7 @@
    "autour de moi",
    "pres de moi",
    "a proximite",
+   "a proximite d'ici",
    "dans le coin",
    "aux alentours",
    "dans les environs",
@@ -2810,7 +2818,11 @@
    "qui intorno",
    "intorno a me",
    "in zona",
-   "nei paraggi"
+   "nei paraggi",
+   "qui attorno",
+   "qui attorno a me",
+   "nei miei paraggi",
+   "nelle mie vicinanze"
   ]
  },
  "now": {
@@ -3745,6 +3757,7 @@
   "upcoming"
  ],
  "locality": [
+  "nei pressi della",
   "aux environs de",
   "in der nahe vom",
   "in der nahe von",
@@ -3752,6 +3765,7 @@
   "nei pressi di",
   "vicino alla",
   "a cote de",
+  "a cote du",
   "accanto a",
   "autour de",
   "intorno a",

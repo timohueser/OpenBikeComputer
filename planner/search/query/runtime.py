@@ -28,7 +28,7 @@ class Parser:
         if model_identity(directory) != self.identity:
             raise ValueError('The model changed while it opened.')
 
-    def parse(self, text: str) -> dict:
+    def parse(self, text: str, *, trace=None) -> dict:
         validate_text(text)
         started = time.perf_counter()
         encoding = self.tokenizer.encode(text)
@@ -39,7 +39,7 @@ class Parser:
         intent_logits, tag_logits = self.session.run(['intent_logits', 'tag_logits'],
             {'input_ids': ids, 'attention_mask': np.ones_like(ids)})
         request = request_from_prediction(text, encoding.offsets, intent_logits[0].argmax(),
-                                          tag_logits[0].argmax(axis=1))
+                                          tag_logits[0].argmax(axis=1), trace)
         return {'request': request, 'elapsed': (time.perf_counter() - started) * 1000}
 
 

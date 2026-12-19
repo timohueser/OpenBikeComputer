@@ -59,7 +59,8 @@ export async function applyQueryChanges(
       throw new Error('Choose a start and finish before editing the route.');
     const { total } = planView(trip, line);
     if (change.op === 'add_point') {
-      trip = addPointNear(trip, line, makePoint(change.point!, change.kind === 'pass' ? 'pass' : 'waypoint'));
+      const point = change.point!;
+      trip = addPointNear(trip, line, makePoint(point, change.kind === 'pass' ? 'pass' : 'waypoint'), point.along);
     } else if (change.op === 'remove_point') {
       if (
         !trip.points.some(
@@ -178,7 +179,7 @@ export function placeChange(
   if (!day) throw new Error('Choose a start and finish before editing the route.');
   if (act === 'end_day') return { changes: [{ op: 'end_day', day: day.number, point }], description: `Day ${day.number} now ends at ${place.name}` };
   return {
-    changes: [{ op: 'add_point', kind: 'stop', point }],
+    changes: [{ op: 'add_point', kind: 'stop', point: { ...point, along: place.position?.along } }],
     description: plan.days.length > 1 ? `${place.name} is now a stop on Day ${day.number}` : `${place.name} is now a stop`,
   };
 }

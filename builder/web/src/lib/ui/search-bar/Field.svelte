@@ -1,6 +1,6 @@
 <!-- The text field of the search bar and its list under the bar. While the rider types, the field tints each phrase that
      the table of the page knows and underlines the unknown words. Enter sends each marked phrase to its slot, and the
-     unknown words stay; a page that reads the text itself at Enter gives the words that stay. The list suggests values
+     unknown words stay. A page that reads the full text keeps it editable. The list suggests values
      for the words in progress and places of the server for a typed name, and its first row says which marked value
      goes to which slot; with an empty field, it offers the values often added next, the last searches or examples. -->
 <script lang="ts" module>
@@ -29,10 +29,8 @@
         changes: (value: V) => boolean;
         /** Sends values to the search, in the order of the text. */
         onvalues: (values: V[]) => void;
-        /** Reads the whole text at Enter in place of the marks, such as on a server, and applies what it understood. It
-         * answers the words that it did not understand, which stay in the field, and the values that went to their
-         * slots; undefined when a newer search replaced it. Until Enter, no word is unknown, as the page can read any. */
-        read?: (text: string) => Promise<{ kept: string; values: Value[] } | undefined>;
+        /** Reads the whole text at Enter and returns the values applied to slots, or undefined if superseded. */
+        read?: (text: string) => Promise<Value[] | undefined>;
         /** The places of the server for a typed name. */
         places?: (name: string, signal: AbortSignal) => Promise<P[]>;
         placeIcon?: Snippet<[P]>;
@@ -80,8 +78,6 @@
     let sealed = $state(false);
     /** A value went to its slot since the list opened: an empty field then offers the values often added next. */
     let session = $state(false);
-    /** The words that `read` did not understand at the last Enter. */
-    let kept = $state('');
 
     const start = $derived(sealed ? text.length : typing(text, table));
     const fragment = $derived(text.slice(start).trim());
@@ -132,7 +128,7 @@
     /** A word of the name, which no phrase knows. */
     const plain = (part: Part<V>) => part.kind === 'unknown' && !part.note && part.from >= name.from;
     /** An unknown word that is not marked: a name that the server looks for, or a word that `read` can still read. */
-    const quiet = (part: Part<V>) => (plain(part) && placed) || (!!read && part.kind === 'unknown' && !part.note && text !== kept);
+    const quiet = (part: Part<V>) => (plain(part) && placed) || (!!read && part.kind === 'unknown' && !part.note);
 
     /** The marked values of each slot, in the order of the bar: what the first row of the list sends, and where. */
     const reading = $derived(slots.map(slot => ({ slot, labels: parts.flatMap(part => part.kind === 'value' && part.value.slot === slot.id ? [part.value.label] : []) }))
@@ -231,22 +227,17 @@
         send(values);
         onsearch();
     }
-    /** The page reads `sentence`. The words of each marked slot fly from where they were, and the words that the page
-     * did not understand stay, unless the rider changed the text meanwhile. */
+    /** Keep the submitted text editable and leave any newer suggestions alone. */
     async function ask(sentence: string) {
         if (!sentence.trim()) return onsearch();
         [text, sealed] = [sentence, true];
         flushSync();
         const from = new Map(parts.flatMap((part, i) => part.kind === 'value' ? [[part.value.slot, mirror?.querySelector(`[data-part="${i}"]`)?.getBoundingClientRect()] as const] : []).reverse());
         sealed = false;
-        const answer = await read!(sentence);
-        if (!answer) return;
-        if (text === sentence) {
-            text = kept = answer.kept;
-            // Leave the results clear. A click or ArrowDown offers the next refinements.
-            if (!text) listing = false;
-        }
-        answer.values.forEach((value, i) => land(value, from.get(value.slot), i * 70));
+        const values = await read!(sentence);
+        if (!values) return;
+        if (text === sentence) listing = false;
+        values.forEach((value, i) => land(value, from.get(value.slot), i * 70));
         session = true;
         onsearch();
     }
@@ -303,7 +294,7 @@
         } else if (event.key === 'Enter') {
             event.preventDefault();
             enter();
-        } else if (event.key === 'Tab' && !event.shiftKey && list.rows[tab]) {
+        } else if (event.key === 'Tab' && shown && !event.shiftKey && list.rows[tab]) {
             event.preventDefault();
             list.rows[tab].pick(optionRect(tab));
         } else if (event.key === 'Escape' && listing) {

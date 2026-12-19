@@ -1,3 +1,7 @@
+import {createHash} from 'node:crypto';
+import {createReadStream} from 'node:fs';
+import {openRegion} from '../installation.mjs';
+import {join} from 'node:path';
 import {readFileSync} from 'node:fs';
 import {around, DEFAULT_VIEW, distance, norm} from '../web/engine.mjs';
 import {lengths} from '../web/geography.mjs';
@@ -73,6 +77,19 @@ function returnWater() {
     along:[total/2,total]};
 }
 
+export async function regional() {
+  const data = process.env.OBC_SEARCH_DATA;
+  if (!data) throw new Error('Set OBC_SEARCH_DATA to the installed Swiss release search directory.');
+  for (const component of ['pois','addresses']) {
+    const file = join(data,component,snapshot.region+'.sqlite');
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(file)) hash.update(chunk);
+    if (hash.digest('hex') !== snapshot[component]) throw new Error(`${file} differs from ${snapshot.release}`);
+  }
+  const {db} = openRegion(data,snapshot.region);
+  return {db, cases:swissCases(db)};
+}
+
 export function swissCases(db) {
   const plan = {coordinates:[meiringen,engelberg],days:[]};
   // Enumerate the acceptable sources independently of the search indexes and the resolved anchor.
@@ -111,7 +128,8 @@ export function swissCases(db) {
     named('postcode-conflict','address','de','Dorfstrasse 5, 3860 Engelberg',far),
     ...ends.flatMap(([lang,start,end]) => [start,end].map((q,i) => {
       const part = i ? 'end' : 'start';
-      return restaurant(lang+'-'+part,q,restaurants({scope:'route',part}),plan.coordinates[i],{lang,family:'endpoint'});
+      const where = {scope:'route',part,...(!i && lang!=='en' && {section:true})};
+      return restaurant(lang+'-'+part,q,restaurants(where),plan.coordinates[i],{lang,family:'endpoint'});
     })),
     returnWater(),
     named('outside','absent','en','Reykjavík',far),

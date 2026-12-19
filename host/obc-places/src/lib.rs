@@ -75,7 +75,13 @@ pub const POI_TABLE: [PoiKind; 24] = [
 /// The first matching row of [`POI_TABLE`] wins, whatever the order of the tags.
 pub fn classify<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<&'static PoiKind> {
     let mut best = None;
+    let (mut drinking, mut legal) = ("", "");
     for (key, value) in tags {
+        match key {
+            "drinking_water" => drinking = value,
+            "drinking_water:legal" => legal = value,
+            _ => {}
+        }
         for (i, kind) in POI_TABLE.iter().enumerate().take(best.unwrap_or(POI_TABLE.len())) {
             if kind.key == key && kind.value == value {
                 best = Some(i);
@@ -83,7 +89,7 @@ pub fn classify<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)>) -> Optio
             }
         }
     }
-    best.map(|i| &POI_TABLE[i])
+    best.map(|i| &POI_TABLE[i]).filter(|row| kind::water_allowed(row.value, drinking, legal))
 }
 
 /// Convert exact-osmium degrees to the µdeg grid.

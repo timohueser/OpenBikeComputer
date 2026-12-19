@@ -122,8 +122,7 @@ mod tests {
             Config::load(concat!(env!("CARGO_MANIFEST_DIR"), "/../../builder/presets/schema.json")).expect("config");
         let ing = ingest_osm(&sources(&[POI_PBF]), &cfg, None, &quiet()).expect("ingest");
 
-        // 16 candidates (13 nodes + 3 way-centroids), 2 dedup-dropped ⇒ 14 kept.
-        assert_eq!(ing.source.pois.len(), 16, "distinct OSM identities survive");
+        assert_eq!(ing.source.pois.len(), 15, "distinct usable OSM identities survive");
 
         let find = |name: Option<&str>, subtype: u8| {
             ing.source
@@ -144,12 +143,12 @@ mod tests {
         assert_eq!((n3.lat_udeg, n3.lon_udeg), (47_980_000, 7_840_000));
         // Nearby service identities stay distinct.
         find(Some("Brunnen A"), 1);
-        assert!(ing.source.pois.iter().any(|p| p.subtype == 2), "the separate spring remains available");
+        assert!(!ing.source.pois.iter().any(|p| p.subtype == 2), "no drinking-water tag on the spring");
         // W2: unnamed campsite way ⇒ POI at the ring centroid.
         let w2 = find(None, 5);
         assert_eq!((w2.lat_udeg, w2.lon_udeg, w2.from_node), (48_000_200, 7_870_200, false));
         // N4 (amenity=parking) never classified.
-        assert_eq!(obc_places::metadata::format_counts(&ing.source.pois, 0).matches("water 4").count(), 1);
+        assert_eq!(obc_places::metadata::format_counts(&ing.source.pois, 0).matches("water 3").count(), 1);
 
         // The settlement rows: one of each class, the fall-backs, and the area centroid.
         let city = find(Some("Testville"), 21);
