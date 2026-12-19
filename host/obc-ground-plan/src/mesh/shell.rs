@@ -474,6 +474,43 @@ const STUB_PROBE_M: f64 = 0.3;
 /// A stub's line and its deck's meet at the end line; past this apart a face's line belongs to another way (metres).
 const STUB_STEP_M: f64 = 0.25;
 
+/// At staggered ends a free side of the sheet can lie inside the next deck's approach.
+/// Keep both halves of a barrier on a cell cut, where neither cell sees the full side.
+fn on_approach(lines: &Lines, storeys: &Storeys, level: i8, l: u32, a: P, b: P) -> bool {
+    if storeys.approaches.is_empty() || on_square(a) || on_square(b) {
+        return false;
+    }
+    let words = lines.words;
+    let Some(own) = lines.way(l) else { return false };
+    let delta = [0, 1].map(|i| f64::from(b[i] - a[i]));
+    let radius = libm::hypot(delta[0], delta[1]) / 8.0;
+    let mut approach = None;
+    for k in [1, 3, 5, 7] {
+        let q = [0, 1].map(|i| f64::from(a[i]) + f64::from(k) * delta[i] / 8.0);
+        let Some(g) = find(words, q) else { return false };
+        let Some(stub) = lines.way(g) else { return false };
+        let Some(&Some((deck, other))) = storeys.approaches.get(&stub) else { return false };
+        if other != level
+            || deck == own
+            || approach.is_some_and(|w| w != deck)
+            || records::label(words, g)[0] & 0xff != Surface::Carriageway as u32
+        {
+            return false;
+        }
+        approach = Some(deck);
+        // The inscribed disc at each midpoint must cover its whole quarter of the edge.
+        if records::paved_outline_units(words, q) + radius > crate::faces::DECK_END_UNITS {
+            return false;
+        }
+        let height = |label| crate::faces::heights::height_at(words, q, Some(label), f64::NAN).h;
+        let step = (height(l) - height(g)).abs();
+        if !step.is_finite() || step > STUB_STEP_M {
+            return false;
+        }
+    }
+    true
+}
+
 /// A corner within this many frame units of a face's edge stands on it: the rings' corners are rounded.
 const ON_EDGE_UNITS: f64 = 4.0;
 
@@ -938,14 +975,8 @@ pub fn mesh_storeys(
                 // A side road can meet the band between two samples. Leave a gap only at its
                 // own grade: a road running underneath needs the barrier above it.
                 let arms = lines.way(ls[0]).and_then(|w| storeys.mouths.get(&w));
-                let stands = |i: usize| {
-                    if !ok[i] || !ok[i + 1] {
-                        return false;
-                    }
-                    let Some(arms) = arms else {
-                        return true;
-                    };
-                    !(1..4).any(|k| {
+                let blocks_turn = |i: usize, arms: &[u32]| {
+                    (1..4).any(|k| {
                         let q = part_of(pts[i], pts[i + 1], k, 4).map(f64::from);
                         let Some(l) = find(words, q) else { return false };
                         if !lines.way(l).is_some_and(|w| arms.contains(&w)) {
@@ -960,6 +991,12 @@ pub fn mesh_storeys(
                             .zip(lines.foot(ls[i], q))
                             .is_some_and(|(a, b)| (a.2 - b.2).abs() <= STUB_STEP_M)
                     })
+                };
+                let stands = |i: usize| {
+                    ok[i]
+                        && ok[i + 1]
+                        && !arms.is_some_and(|a| blocks_turn(i, a))
+                        && !on_approach(&lines, storeys, plan.level, ls[i], pts[i], pts[i + 1])
                 };
                 let mut k = 0;
                 while k + 1 < pts.len() {
