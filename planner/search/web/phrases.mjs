@@ -1,4 +1,5 @@
 import vocabulary from '../query/lexicon/kinds.json' with {type:'json'};
+import marks from '../query/marks.json' with {type:'json'};
 import qualifiers from './qualifiers.json' with {type:'json'};
 import cuisines from './cuisines.json' with {type:'json'};
 import {editDistance,norm} from './text.mjs';
@@ -34,11 +35,42 @@ const sections=new Map(Object.entries(qualifiers.routeSection).map(([term,part])
 const linkLength=Math.max(...[...near,...at].map(link=>link.split(' ').length));
 const places=(kind,where)=>({type:'places',what:[kind],...(where && {where})});
 
+const days=new Map();
+for(const {nouns,number,ordinal} of marks.days)for(const noun of nouns) {
+  for(const [n,terms] of Object.entries(number))for(const word of terms)days.set(norm(noun+' '+word),Number(n));
+  for(const [n,terms] of Object.entries(ordinal))for(const word of terms)days.set(norm(word+' '+noun),Number(n));
+}
+const halves={
+  before:['first half','erste halfte','premiere moitie','prima meta'],
+  after:['second half','last half','zweite halfte','deuxieme moitie','seconde moitie','seconda meta'],
+};
+
+// A model fallback can keep the day but silently lose the half.
+export function missedDayHalf(text,where) {
+  if(!where?.day || where.along)return false;
+  const phrase=' '+norm(text)+' ';
+  return Object.entries(halves).some(([side,terms])=>
+    where[side]?.part!=='middle' && terms.some(term=>phrase.includes(' '+term+' ')));
+}
+
+function dayHalf(phrase) {
+  for(const [side,terms] of Object.entries(halves))for(const term of terms) {
+    let rest;
+    if(phrase.startsWith(term+' '))rest=phrase.slice(term.length+1).replace(/^(?:of the|of|du|del|des|von) /,'');
+    else if(phrase.endsWith(' '+term))rest=phrase.slice(0,-term.length-1);
+    else continue;
+    const day=days.get(rest) ?? numericDay(rest);
+    if(day)return {where:{day,[side]:{day,part:'middle'}}};
+  }
+}
+
 function section(text) {
   const key=norm(text);
   if(qualifiers.startPoint.includes(key))return {where:{scope:'route',part:'start'}};
   if(key==='first leg' || key==='the first leg')return {where:{day:1}};
   const phrase=key.replace(/^(?:on the|in the|auf dem|auf der|aufm|im|en|sur le|sur la|nel|nella|sul|sulla|lungo) /,'');
+  const half=!/[-−]\s*\d/u.test(text) && dayHalf(phrase);
+  if(half)return half;
   const explicit=sections.get(key) ?? sections.get(phrase);
   if(explicit)return {where:{scope:'route',part:explicit,section:true}};
   const split=phrase.lastIndexOf(' ');
@@ -48,13 +80,18 @@ function section(text) {
   if(part)return {where:{scope:'route',part,section:true}};
 }
 
+function numericDay(text) {
+  const day=/^([\p{L}]+)\s*([1-9]\d?)$/iu.exec(text);
+  if(day && (/^[dtjg]$/i.test(day[1]) || qualifiers.day.includes(norm(day[1]))))
+    return Number(day[2]);
+}
+
 // Only consume a complete modifier. In particular, keep house numbers and
 // unrecognized constraints on the ordinary name/model path.
 function numeric(text) {
   if(!/\d/.test(text))return;
-  const day=/^([\p{L}]+)\s*([1-9]\d?)$/iu.exec(text);
-  if(day && (/^[dtjg]$/i.test(day[1]) || qualifiers.day.includes(norm(day[1]))))
-    return {where:{day:Number(day[2])}};
+  const day=numericDay(text);
+  if(day)return {where:{day}};
   const mark=/^km\s*(\d+(?:[.,]\d+)?)$/i.exec(text);
   const distance=/^([^\d]+?\s+)?(\d+(?:[.,]\d+)?)\s*([\p{L}\p{M}]+)(?:\s+([^\d]+))?$/u.exec(text);
   if(!mark && !distance)return;

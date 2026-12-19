@@ -296,6 +296,11 @@ test('short day and distance searches preserve the complete filter without infer
     ['first 4km water','water',{along:{ref:'start',to:km(4)}}],
     ['first kilometers water','water',{scope:'route',part:'start',section:true}],
     ['water first leg','water',{day:1}],
+    ['coffee first half day one','cafe',{day:1,before:{day:1,part:'middle'}}],
+    ['day two second half coffee','cafe',{day:2,after:{day:2,part:'middle'}}],
+    ['Kaffee erste Hälfte Tag 2','cafe',{day:2,before:{day:2,part:'middle'}}],
+    ['café première moitié du jour 2','cafe',{day:2,before:{day:2,part:'middle'}}],
+    ['acqua seconda metà giorno 2','water',{day:2,after:{day:2,part:'middle'}}],
     ['pharmacy last few miles','pharmacy',{scope:'route',part:'end',section:true}],
     ['auf dem ersten Teilstück Wasser','water',{scope:'route',part:'start',section:true}],
     ['Wasser im Schlussabschnitt','water',{scope:'route',part:'end',section:true}],
@@ -319,9 +324,27 @@ test('short day and distance searches preserve the complete filter without infer
   }
   for(const q of ['Hotel D2','Cafe 450m','Bar km 5','Cafe Last Mile','Hotel First Section','Hotel am Start'])
     assert.deepEqual(interpret(q,{whole:true}).request,{type:'place',name:q});
-  for(const q of ['water 20','hotel 48 Main St','water -4km','cafe d2 open','water 1km 2km',
-    'water 1km uphill','water 100001km','bike shop 450m open today','water 24 hours','water last 8km closed'])
+  for(const q of ['water 20','hotel 48 Main St','water -4km','cafe d2 open','water 1km 2km','coffee first half day one open now',
+    'coffee first half day -1','water 1km uphill','water 100001km','bike shop 450m open today','water 24 hours','water last 8km closed'])
     assert.equal(interpret(q).request.type,'place',q);
+});
+
+test('a half is measured from the selected day’s own start and end',async()=>{
+  const plan={coordinates:[[7.82,47.99],[7.9,47.99]],km:[0,6],days:[{number:1,from:0,to:2},{number:2,from:2,to:6}]};
+  for(const [q,range,area] of [
+    ['coffee first half day one',[0,1],'First half of Day 1'],
+    ['coffee in the first half of day 2',[2,4],'First half of Day 2'],
+    ['coffee d2 second half',[4,6],'Second half of Day 2'],
+  ]) {
+    const answer=await answerQuery(db,{...input,q,plan},never,hours);
+    assert.deepEqual(answer.range,range,answer.note || q);
+    assert.equal(answer.area,area);
+    assert.equal(answer.notice,'');
+  }
+  const parser={parse:()=>({request:{type:'places',what:['cafe'],where:{day:1},ignored:[]}})};
+  const partial=await answerQuery(db,{...input,q:'coffee first half day onex',plan},parser,hours);
+  assert.deepEqual(partial.range,[0,2]);
+  assert.match(partial.notice,/half of the day/);
 });
 
 test('a radius follows the rider unless an explicit search area is selected',async t=>{

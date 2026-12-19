@@ -9,3 +9,10 @@ export function partOf([from, to], part) {
   if (part === 'end') return [to - edge, to];
   return part === 'middle' ? [from + length * .3, from + length * .7] : [from, to];
 }
+
+export function dayHalfLabel(where) {
+  if (typeof where.day !== 'number' || Object.keys(where).length !== 2) return;
+  const point = where.before ?? where.after;
+  if (point?.day === where.day && point.part === 'middle')
+    return `${where.before ? 'First' : 'Second'} half of Day ${where.day}`;
+}

@@ -516,6 +516,7 @@ class ShippedPlanTests(unittest.TestCase):
               for path in ("companion-ios/store-client/src/lib.rs", "firmware/obc-link/src/flat/client.rs")],
             ("planner/search/runtime.mjs", {"ci.ios-app-build"}),
             ("planner/search/query/lexicon/kinds.json", {"ci.ios-app-build"}),
+            ("planner/search/query/marks.json", {"ci.ios-app-build"}),
             *[(path, {"ci.ios-app-build", "ci.ios-device-build", "swift.obckit-host"})
               for path in ("Cargo.toml", "Cargo.lock", ".cargo/config.toml", ".cargo/config", "rust-toolchain.toml")],
         ]:

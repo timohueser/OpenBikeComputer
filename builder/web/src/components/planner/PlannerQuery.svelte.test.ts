@@ -98,7 +98,8 @@ describe('the planner search',()=>{
         const { input, enter, words } = await setup();
         await enter('drinking water in the middle of day 1');
         expect([words('find'), words('where'), words('when')]).toEqual(['Drinking water', 'Middle of Day 1', 'Any time']);
-        expect(input.value).toBe('');
+        expect(input.value).toBe('drinking water in the middle of day 1');
+        expect(input.getAttribute('aria-expanded')).toBe('false');
         await enter('supermarket');
         expect([words('find'), words('where')]).toEqual(['Supermarket', 'Middle of Day 1']);
         // Only the second sentence inherits a filter.
@@ -142,12 +143,15 @@ describe('the planner search',()=>{
         expect(slot('find')).toBeNull();
     });
 
-    it('keeps the words that the model ignored and displays every requested kind', async () => {
+    it('keeps the whole query editable and reports ignored words alongside the results', async () => {
         const fetch = server();
         vi.stubGlobal('fetch', fetch);
-        const { input, enter, words } = await setup();
+        let state: SearchState = { loading: false, error: '', answer: null };
+        const { input, enter, words } = await setup({ get searchState() { return state; }, set searchState(next: SearchState) { state = next; } });
         await enter('sunny cafe or supermarket');
-        expect(input.value).toBe('sunny');
+        expect(input.value).toBe('sunny cafe or supermarket');
+        expect(state.answer?.notice).toContain('“sunny”');
+        expect(input.getAttribute('aria-expanded')).toBe('false');
         expect(words('find')).toBe('Cafe or Supermarket');
         expect(sent(fetch)).toHaveLength(1);
         await enter('open now');

@@ -815,6 +815,7 @@ triggers = [
   "planner/search/web/**",
   "planner/search/query/contract.json",
   "planner/search/query/lexicon/kinds.json",
+  "planner/search/query/marks.json",
   # The project step runs planner/search/native-build.mjs, which loads the notice module. Its one
   # credit from data/sources.toml, `osm-planet`, is checked on Linux by web.builder-vitest.
   "builder/web/vite/third-party-licenses.ts",
@@ -856,6 +857,7 @@ triggers = [
   "planner/search/web/**",
   "planner/search/query/contract.json",
   "planner/search/query/lexicon/kinds.json",
+  "planner/search/query/marks.json",
   # The project step runs planner/search/native-build.mjs, which loads the notice module. Its one
   # credit from data/sources.toml, `osm-planet`, is checked on Linux by web.builder-vitest.
   "builder/web/vite/third-party-licenses.ts",

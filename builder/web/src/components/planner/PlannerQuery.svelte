@@ -83,7 +83,15 @@
         try {
             const answer = await searchPlaces(q, searchContext, limit, signal, sent ? $state.snapshot(sent) : undefined);
             if (id !== serial) return;
-            if (!sent) took(q, answer);
+            if (!sent) {
+                const ignored = answer.request.ignored;
+                if (ignored?.length && !answer.notice) {
+                    // The parser can return normalized tokens such as "1" for "one".
+                    answer.notice = ignored.every(word => q.includes(word))
+                        ? `Couldn’t use “${ignored.join('”, “')}” in this search.` : 'Only part of your search was understood.';
+                }
+                took(q, answer);
+            }
             // The slots search again for what they show.
             if (id !== serial) return answer;
             if (answer.code === 'location') {
@@ -149,19 +157,19 @@
     }
     /** Enter. A sentence of only search areas and opening times sets them from the word list; any other sentence goes to
      * the query model. */
-    async function read(text: string): Promise<{ kept: string; values: Value[] } | undefined> {
+    async function read(text: string): Promise<Value[] | undefined> {
         if (completed?.text === text && completed.place.release === release()) {
             const before = slots;
             set(fill(slots, completed.filters));
-            return { kept: '', values: landed(before) };
+            return landed(before);
         }
         const before = slots, marks = areasAndTimes(text);
         if (marks) {
             set(marks.reduce((next, mark) => mark.set(next), slots));
-            return { kept: '', values: landed(before) };
+            return landed(before);
         }
         const answer = await search(text, undefined, 20);
-        return answer && { kept: answer.request.ignored?.join(' ') ?? '', values: landed(before) };
+        return answer && landed(before);
     }
     /** The words of each slot that changed since `before`. */
     function landed(before: Slots): Value[] {

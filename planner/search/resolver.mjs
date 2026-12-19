@@ -23,7 +23,7 @@ import {
   kmQuantity,
 } from './web/geography.mjs';
 import { routeResults } from './web/route-results.mjs';
-import { partOf } from './web/sections.mjs';
+import { dayHalfLabel, partOf } from './web/sections.mjs';
 import contract from './query/contract.json' with { type: 'json' };
 import places from './place-kinds.json' with { type: 'json' };
 
@@ -203,7 +203,7 @@ function scope(db, request, context) {
           key === 'after'
             ? Math.max(range[0], position.along)
             : Math.min(range[1], position.along);
-        area += ` ${key} ${p.label}`;
+        area = dayHalfLabel(w) ?? `${area} ${key} ${p.label}`;
       }
     if (range[0] > range[1])
       throw new Error('The requested points are in the opposite route order.');
