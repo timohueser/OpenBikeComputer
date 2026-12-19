@@ -164,15 +164,15 @@ export class Structures {
 
     /**
      * The highest floor of a deck or a tunnel at world point x, y between heights `low` and `high`, where
-     * its node's floors are known.
+     * its node's floors are known. With no upper bound, a new walk ignores approach extensions.
      */
-    floor(x: number, y: number, low: number, high: number, ground?: number): number | undefined {
+    floor(x: number, y: number, low: number, high?: number, ground?: number): number | undefined {
         const side = 2 ** (30 - OWNER), floors = this.stamps.known({ level: OWNER, x: Math.floor(x / side), y: Math.floor(y / side) })?.floors;
         if (!floors) return undefined;
         // A chord under the eye takes priority over an extension of a neighbouring chord.
         // At a crossing, compare heights only within the requested level.
         const unit = metresPerUnit(y);
-        let best: number | undefined, nearest = REACH_M;
+        let best: number | undefined, nearest = high === undefined ? 0 : REACH_M;
         for (let i = 0; i < floors.length; i += FLOOR) {
             const [ax, ay, bx, by, za, zb, half] = floors.subarray(i, i + FLOOR), dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
             if (!l2) continue;
@@ -184,8 +184,8 @@ export class Structures {
             // The approach can turn and reverse grade right at the sill. Blend the end height into
             // the probe over the reach, tapering to zero reach at the sides of the opening.
             let z = za + (zb - za) * Math.max(0, Math.min(1, t));
-            if (z < low || z > high) continue;
-            if (past > 0 && ground !== undefined && ground >= low && ground <= high && high > low) {
+            if (z < low || (high !== undefined && z > high)) continue;
+            if (past > 0 && high !== undefined && ground !== undefined && ground >= low && ground <= high && high > low) {
                 // A steep approach can enter the height window partway along the reach.
                 // Fade the extension out over a vertical step as well as over its length.
                 const step = (high - low) / 2;

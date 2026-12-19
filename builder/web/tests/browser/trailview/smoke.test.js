@@ -38,6 +38,37 @@ test('the page draws the fixture with no WebGPU error, and the probe gives the h
     expect(errors).toEqual([]);
 });
 
+test('a late bridge floor lifts a new walking view but leaves a walker underneath', { tag: '@gpu' }, async ({ page }) => {
+    const errors = errorsOf(page);
+    await open(page, '?lat=46.80757957&lon=8.43470419&alt=1065&pitch=-6&heading=0&tier=phone&date=2026-08-15&time=10:30&weather=sunny');
+    const { deck, late, below } = await page.evaluate(async () => {
+        const tv = window.trailView, flight = tv.view, walk = { ...flight, mode: 'walk', height: 1.8 };
+        const floorAt = tv.terrain.floorAt;
+        const at = async view => {
+            tv.view = view;
+            await tv.waitForIdle();
+            return tv.lastFrame.eye[2];
+        };
+        const deck = await at(walk);
+        await at(flight);
+        tv.terrain.floorAt = () => undefined;
+        const below = await at(walk);
+        tv.terrain.floorAt = floorAt;
+        const late = await at(walk);
+        await at(flight);
+        tv.terrain.floorAt = () => undefined;
+        await at({ ...walk, lat: walk.lat + 0.000002 });
+        tv.terrain.floorAt = floorAt;
+        const arrived = await at(walk);
+        const turned = await at({ ...walk, heading: 180 });
+        return { deck, late, below: [below, arrived, turned] };
+    });
+    expect(deck - below[0]).toBeGreaterThan(1);
+    expect(late).toBeCloseTo(deck, 3);
+    for (const height of below.slice(1)) expect(height).toBeCloseTo(below[0], 3);
+    expect(errors).toEqual([]);
+});
+
 test('the terrain has no crack, and drawnHeight is the drawn mesh: no pixel shows red', { tag: '@gpu' }, async ({ page }) => {
     const errors = errorsOf(page);
     await open(page, DOWN);

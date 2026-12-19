@@ -12,12 +12,20 @@ export const MIN_CLEARANCE = 2;
 export const VFOV = 60;
 export const NEAR = 0.1;
 const WALK_M_S = 6, RUN = 12;
+export const MAX_FRAME_S = 0.1;
+/** Roundoff allowance for projecting a view back from longitude and latitude. */
+const EPSILON_M = 1e-6;
 const RAD = Math.PI / 180;
 /** The time constant in seconds with which a step between two probes fades out; a larger step than JUMP is a new place. */
 const FOLLOW_S = 0.12, JUMP = 30;
 
 /** The keys held: each axis is -1, 0 or 1. */
 export interface Steer { ahead: number; right: number; up: number; run: boolean }
+
+/** A turn preserves the approach. A jump farther than a diagonal running step starts a new walk. */
+export function continuesWalk(distance: number, walked: boolean): boolean {
+    return distance < EPSILON_M ? walked : distance <= Math.SQRT2 * WALK_M_S * RUN * MAX_FRAME_S + EPSILON_M;
+}
 
 /** The eye's height above sea level. A walking eye over an unknown ground has none: an unknown height is never 0 m. */
 export function eyeAltitude(pose: Pose, ground: number | undefined): number | undefined {

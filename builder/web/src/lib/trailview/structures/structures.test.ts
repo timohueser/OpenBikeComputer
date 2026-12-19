@@ -9,6 +9,17 @@ import { FLOOR, floorsOf, type NodeMeshes } from './node';
 import { Structures } from './structures';
 
 describe('the structures', () => {
+    it('starts on the highest span directly at the point and follows either level in motion', () => {
+        const y = 2 ** 29, unit = metresPerUnit(y);
+        const floors = new Float64Array([0, y, 10 / unit, y, 105, 105, 2, 0, y, 10 / unit, y, 100, 100, 2]);
+        const structures = new Structures({ known: () => ({ floors }) } as unknown as Stamps);
+        expect(structures.floor(5 / unit, y, 99)).toBe(105);
+        expect(structures.floor(5 / unit, y, 106)).toBeUndefined();
+        expect(structures.floor(-1 / unit, y, 99)).toBeUndefined();
+        expect(structures.floor(5 / unit, y + 3 / unit, 99)).toBeUndefined();
+        for (const z of [100, 105]) expect(structures.floor(5 / unit, y, z - 1, z + 1, 100)).toBe(z);
+    });
+
     it('walks a steep approach both ways without picking up the deck above it', () => {
         const y = 2 ** 29, unit = metresPerUnit(y);
         const floors = new Float64Array([0, y, 10 / unit, y, 100, 100, 2, 0, y, 10 / unit, y, 105, 105, 2]);
