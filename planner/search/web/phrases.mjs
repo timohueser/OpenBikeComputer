@@ -31,6 +31,8 @@ function correction(key,compound=false) {
 const near=new Set(qualifiers.near), at=new Set(qualifiers.at);
 const here=new Set(qualifiers.here.map(norm)), next=new Set(qualifiers.next);
 const endpoints=new Map(Object.entries(qualifiers.endpoint).map(([term,part])=>[norm(term),part]));
+const rider=new Set(qualifiers.rider.map(norm));
+const proximity=[...near,'proche','proche du','in zona','zona','in der nahe des','nahe dem','am','au','al','alla'];
 const sections=new Map(Object.entries(qualifiers.routeSection).map(([term,part])=>[norm(term),part]));
 const linkLength=Math.max(...[...near,...at].map(link=>link.split(' ').length));
 const places=(kind,where)=>({type:'places',what:[kind],...(where && {where})});
@@ -45,6 +47,29 @@ const halves={
   after:['second half','last half','zweite halfte','deuxieme moitie','seconde moitie','seconda meta'],
 };
 
+// Resolve explicit route references only after checking mapped names and addresses.
+export function planSearch(text,{startDate,plan}) {
+  const key=norm(text), phrase=' '+key+' ';
+  const overnight=kindOf(key.match(/^(.+?) (?:near|by|at) (?:the )?first overnight stop$/)?.[1] ?? '');
+  if(overnight) {
+    if(plan?.days?.length>1 && plan.days[0].number===1)return places(overnight,{day:1,part:'end'});
+    return {notice:'Set a first overnight stop on the route to search near it.'};
+  }
+  const climb=kindOf(key.match(/^(.+?) (?:before (?:the )?first climb|vor dem ersten anstieg|avant la premiere montee|prima della prima salita)$/)?.[1] ?? '');
+  if(climb) {
+    const first=plan?.segments?.find(s=>s.kind==='climb');
+    if(!first)return {notice:'No climb was found in the route profile.'};
+    if(first.from<=0)return {notice:'The first climb starts at the beginning of the route.'};
+    return places(climb,{along:{ref:'km',to:{value:first.from,unit:'km'}}});
+  }
+  // A date can locate the end of today's ride, but cannot identify a campsite.
+  const term=marks.day['today end'].find(t=>phrase.includes(' '+t+' '));
+  if(!term)return;
+  const kind=kindOf(phrase.replace(' '+term+' ',' '));
+  if(kind && startDate)return places(kind,{day:'today',part:'end'});
+  return {notice:'Which day or stop do you mean? Try “near the end of day 2” or name a place.'};
+}
+
 // A model fallback can keep the day but silently lose the half.
 export function missedDayHalf(text,where) {
   if(!where?.day || where.along)return false;
@@ -53,7 +78,7 @@ export function missedDayHalf(text,where) {
     where[side]?.part!=='middle' && terms.some(term=>phrase.includes(' '+term+' ')));
 }
 
-function dayHalf(phrase) {
+function daySection(phrase) {
   for(const [side,terms] of Object.entries(halves))for(const term of terms) {
     let rest;
     if(phrase.startsWith(term+' '))rest=phrase.slice(term.length+1).replace(/^(?:of the|of|du|del|des|von) /,'');
@@ -62,20 +87,34 @@ function dayHalf(phrase) {
     const day=days.get(rest) ?? numericDay(rest);
     if(day)return {where:{day,[side]:{day,part:'middle'}}};
   }
+  const edge=/^(?:(?:near|by|at|around|am|au|al) )?(?:the )?(.+?) (?:of|von|du|del) (.+)$/.exec(phrase);
+  if(edge) {
+    const part=endpoints.get(edge[1]), day=days.get(edge[2]) ?? numericDay(edge[2]);
+    if(part && day)return {where:{day,part}};
+  }
 }
 
 function section(text) {
   const key=norm(text);
+  if(days.has(key))return {where:{day:days.get(key)}};
   if(qualifiers.startPoint.includes(key))return {where:{scope:'route',part:'start'}};
-  if(key==='first leg' || key==='the first leg')return {where:{day:1}};
-  const phrase=key.replace(/^(?:on the|in the|auf dem|auf der|aufm|im|en|sur le|sur la|nel|nella|sul|sulla|lungo) /,'');
-  const half=!/[-−]\s*\d/u.test(text) && dayHalf(phrase);
-  if(half)return half;
+  if(key==='the first leg')return {where:{day:1}};
+  for(const link of proximity)if(key.startsWith(link+' ')) {
+    const target=key.slice(link.length+1);
+    if(rider.has(target))return {where:{scope:'here'}};
+    const part=endpoints.get(target);
+    if(part)return {where:{scope:'route',part}};
+  }
+  if(/\s/u.test(text) && endpoints.has(key))return {where:{scope:'route',part:endpoints.get(key)}};
+  const phrase=key.replace(/^(?:on the|in the|auf dem|auf der|auf den|aufm|im|en|sur le|sur la|sur les|nel|nei|negli|nella|sul|sulla|lungo il|lungo) /,'');
+  const day=!/[-−]\s*\d/u.test(text) && daySection(phrase);
+  if(day)return day;
   const explicit=sections.get(key) ?? sections.get(phrase);
   if(explicit)return {where:{scope:'route',part:explicit,section:true}};
-  const split=phrase.lastIndexOf(' ');
-  if(split<0 || !qualifiers.section.includes(phrase.slice(split+1)))return;
-  const edge=phrase.slice(0,split);
+  const section=phrase.replace(/ (?:of the route|der route|der strecke|der tour|du parcours|du trajet|del giro|del percorso)$/,'');
+  const split=section.lastIndexOf(' ');
+  if(split<0 || !qualifiers.section.includes(section.slice(split+1)))return;
+  const edge=section.slice(0,split);
   const part=qualifiers.first.includes(edge)?'start':qualifiers.last.includes(edge)?'end':null;
   if(part)return {where:{scope:'route',part,section:true}};
 }
@@ -86,16 +125,36 @@ function numericDay(text) {
     return Number(day[2]);
 }
 
+// Only start/end distances are relative to a day. A bare distance is a rider radius.
+function dayDistance(text) {
+  if(!/\d/.test(text))return;
+  for(const gap of text.matchAll(/\s+/gu)) {
+    const left=text.slice(0,gap.index), right=text.slice(gap.index+gap[0].length);
+    for(const [date,interval] of [[left,right],[right.replace(/^(?:of|du|del|von) /i,''),left]]) {
+      const day=numericDay(date) ?? days.get(norm(date));
+      if(!day)continue;
+      const along=numeric(interval)?.where.along;
+      if(along && (along.ref==='start' || along.ref==='end'))return {where:{day,along}};
+    }
+  }
+}
+
 // Only consume a complete modifier. In particular, keep house numbers and
 // unrecognized constraints on the ordinary name/model path.
 function numeric(text) {
   if(!/\d/.test(text))return;
   const day=numericDay(text);
   if(day)return {where:{day}};
-  const mark=/^km\s*(\d+(?:[.,]\d+)?)$/i.exec(text);
+  const interval=/^(?:(?:between|zwischen|entre|tra|fra)\s+)?km\s*(\d+(?:[.,]\d+)?)\s*(?:[-–]|and|und|et|e|to|bis)\s*(?:km\s*)?(\d+(?:[.,]\d+)?)$/i.exec(text);
+  if(interval) {
+    const [from,to]=interval.slice(1).map(n=>Number(n.replace(',','.')));
+    if(from<to && to<=100000)return {where:{along:{ref:'km',from:{value:from,unit:'km'},to:{value:to,unit:'km'}}}};
+    return;
+  }
+  const mark=/^(?:(after|nach|apres|après|dopo|before|vor|avant|prima di)\s+)?km\s*(\d+(?:[.,]\d+)?)$/i.exec(text);
   const distance=/^([^\d]+?\s+)?(\d+(?:[.,]\d+)?)\s*([\p{L}\p{M}]+)(?:\s+([^\d]+))?$/u.exec(text);
   if(!mark && !distance)return;
-  let [,prefix,number,unit,suffix]=distance || [null,null,mark[1],'km'];
+  let [,prefix,number,unit,suffix]=distance || [null,null,mark[2],'km'];
   // French puts the qualifier between the number and unit ("3 prochains km").
   if(suffix && qualifiers.kilometres.includes(norm(suffix))) [unit,suffix]=[suffix,unit];
   const metres=qualifiers.metres.includes(norm(unit));
@@ -103,11 +162,21 @@ function numeric(text) {
   const value=Number(number.replace(',','.'))/(metres?1000:1);
   if(!(value>0 && value<=100000))return;
   const amount={value,unit:'km'};
-  if(mark)return {where:{along:{ref:'km',at:amount}}};
+  if(mark) {
+    const side=!mark[1]?'at':/^(after|nach|apres|après|dopo)$/i.test(mark[1])?'from':'to';
+    return {where:{along:{ref:'km',[side]:amount}}};
+  }
+  if(prefix && /^[\p{L}\p{M}'’\s]+$/u.test(prefix)) {
+    const key=norm(prefix);
+    const link=qualifiers.within.find(term=>key===term || key.startsWith(term+' '));
+    if(link && (suffix || key!==link))prefix=key.slice(link.length).trim();
+  }
   const words=[prefix,suffix].filter(Boolean);
   if(!words.length)return {where:{scope:'here'},radius:amount};
   if(words.length!==1 || !/^[\p{L}\p{M}'’\s]+$/u.test(words[0]))return;
   const key=norm(words[0]);
+  if(suffix && /^(?:off (?:the )?route|from the route|von der route|du parcours|dal percorso)$/.test(key))
+    return {where:{scope:'route'},radius:amount};
   if(here.has(key) || qualifiers.radius.includes(key))return {where:{scope:'here'},radius:amount};
   if(qualifiers.first.includes(key))return {where:{along:{ref:'start',to:amount}}};
   if(qualifiers.last.includes(key) || qualifiers.beforeEnd.some(t=>norm(t)===key))
@@ -127,7 +196,7 @@ export function* readings(text) {
     const left=slice(0,i), right=slice(i,n);
     const head=kindOf(left), tail=kindOf(right);
     for(const [modifier,term,exact,category] of [[right,left,head,span(0,i)],[left,right,tail,span(i,n)]]) {
-      const filters=numeric(modifier) || (exact && section(modifier));
+      const filters=numeric(modifier) || (exact && (dayDistance(modifier) || section(modifier)));
       if(!filters)continue;
       const kind=exact || correction(norm(term),true);
       if(kind)yield {kind,category,filters,corrected:!exact};

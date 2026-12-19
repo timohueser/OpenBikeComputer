@@ -1222,6 +1222,9 @@ templates:
     - "(zzz|???|...|?!|hmm hmm|test test|abc|12345|km km)"
 
 constraints:
+  stop:
+    - "(include|schedule|add) a [stop|break|KIND=stop] (by|at) {POINT:.kind}"
+    - "(plan|insert|add) {a} {POINT:mod} [stop|break|KIND=stop]"
   places:
     - "(would I come across|might we see|will I find|does anyone know of|could we find) {WHAT:single} AREA?"
     - "AREA, (are there any|can we expect any|do you see any|could you list the) {WHAT:plural}?"

@@ -1299,6 +1299,9 @@ templates:
     - "(zzz|???|...|?!|hmm hmm|test test|abc|12345|km km)"
 
 constraints:
+  stop:
+    - "einen [Halt|Stopp|KIND=stop] {POINT:bei.kind} (einfügen|hinzufügen|einplanen)"
+    - "(plane|füge) {POINT:stop} ein"
   places:
     - "(sehe ich|finde ich|gibt’s denn|haben wir denn|erreiche ich) AREA {WHAT:single}?"
     - "AREA, (wo gibt es da|wo finde ich|haben wir da|findest du da) {WHAT:plural}?"

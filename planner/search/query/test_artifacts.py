@@ -120,7 +120,12 @@ def test_short_queries_preserve_bare_names_and_numeric_modifiers(lang, monkeypat
     assert nearby['where']['scope'] == 'here'
     assert along['where']['along']['to']['unit'] == 'km'
     assert distance['radius']['unit'] == 'km' and distance['where'] == {'scope': 'here'}
-    rows = list(expand.short_queries(gen, lambda rows: rows, fallback=True))
+    lookup, command, combined, *rows = expand.short_queries(gen, lambda rows: rows, fallback=True)
+    assert lookup['intent'] == 'places' and lookup['request']['where']
+    assert command['intent'] == 'add_point' and command['request']['kind'] == 'stop'
+    assert command['request']['point']['kind'] and command['request']['where']
+    assert combined['request']['where']['day'] > 0
+    assert combined['request']['where']['along']['ref'] in ('start', 'end')
     assert rows[0]['intent'] == 'none'
     assert all(r['request']['where']['section'] for r in rows[1:3])
     assert all(r['intent'] == 'places' and r['request']['where'] for r in rows[1:])

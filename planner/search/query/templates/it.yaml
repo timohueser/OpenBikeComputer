@@ -1182,6 +1182,9 @@ templates:
     - "(ci sei|chi sei tu|cos'è questa app)(?|)"
 
 constraints:
+  stop:
+    - "(inserisci|includi|aggiungi) una [pausa|sosta|KIND=stop] {POINT:at.kind}"
+    - "(aggiungere|prevedi|inserire) una [fermata|sosta|KIND=stop] {POINT:mod}"
   places:
     - "(troverò|si incontra|puoi indicarmi|potrei trovare|mi sai indicare) {WHAT:single} AREA?"
     - "AREA, (si vedono|ci saranno|si incontrano|riesci a vedere) {WHAT:plural}?"

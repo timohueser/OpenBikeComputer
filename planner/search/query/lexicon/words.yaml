@@ -253,7 +253,7 @@ scope:
 # Words for the rider's position, as a point ("from here", "near me").
 here:
   here:
-    en: [here, me, my location, my position, my current location, current location, current position, where I am, my place, myself, us, where we are]
+    en: [here, me, my location, my position, my current location, my current position, current location, current position, where I am, my place, myself, us, where we are]
     de: [hier, mir, mich, mein Standort, meinem Standort, meinen Standort, meine Position, meiner Position, aktueller Standort, aktuellen Standort, Standort, wo ich bin, uns]
     fr: [ici, moi, ma position, ma localisation, position actuelle, où je suis, là où je suis, nous]
     it: [qui, qua, me, la mia posizione, mia posizione, posizione attuale, dove sono, dove mi trovo, noi]
@@ -278,7 +278,7 @@ route_section:
 # Explicit proximity to the departure point, distinct from the opening section.
 start_point:
   start:
-    en: [at start, at the start, at departure, at the starting point, at the trailhead]
+    en: [at start, at the start, at departure, at the starting point, at the trailhead, at route start, at the route start, at the start point]
     de: [am Start, am Startpunkt, am Tourstart, am Streckenstart, am Ausgangspunkt]
     fr: [au départ, au point de départ]
     it: [alla partenza, al punto di partenza]
@@ -286,13 +286,13 @@ start_point:
 # Start or end of the whole plan, as a point.
 plan:
   start:
-    en: [start, the start, beginning, the beginning, the starting point, start of the route, start of the trip, the start of the route, starting point, departure, trailhead, start of my route]
-    de: [Start, den Start, der Start, Anfang, Startpunkt, Beginn, Start der Route, Anfang der Route, Beginn der Tour, Start der Tour, Ausgangspunkt]
+    en: [start, the start, beginning, the beginning, the starting point, start of the route, start of the trip, the start of the route, starting point, departure, trailhead, start of my route, start point, route start, departure point]
+    de: [Start, den Start, der Start, Anfang, Startpunkt, Beginn, Start der Route, Anfang der Route, Beginn der Tour, Start der Tour, Ausgangspunkt, Startort, Routenstart, Tourstart, Streckenstart]
     fr: [départ, le départ, début, le début, début du parcours, départ de l'itinéraire, point de départ, début de l'itinéraire]
     it: [partenza, la partenza, inizio, l'inizio, inizio del percorso, punto di partenza, partenza del giro]
   end:
-    en: [end, the end, finish, the finish, end of the route, end of the trip, the end of the route, destination, finish line, end of my route]
-    de: [Ende, das Ende, Ziel, das Ziel, Ende der Route, Ende der Tour, Endpunkt, Zielort]
+    en: [end, the end, finish, the finish, end of the route, end of the trip, the end of the route, destination, finish line, end of my route, finish point, route finish, route end]
+    de: [Ende, das Ende, Ziel, das Ziel, Ende der Route, Ende der Tour, Endpunkt, Zielort, Zielpunkt, Routenziel, Tourziel, Streckenziel]
     fr: [fin, la fin, arrivée, l'arrivée, fin du parcours, fin de l'itinéraire, point d'arrivée, destination]
     it: [fine, la fine, arrivo, l'arrivo, fine del percorso, punto di arrivo, destinazione, traguardo]
 

@@ -296,6 +296,22 @@ test('short day and distance searches preserve the complete filter without infer
     ['first 4km water','water',{along:{ref:'start',to:km(4)}}],
     ['first kilometers water','water',{scope:'route',part:'start',section:true}],
     ['water first leg','water',{day:1}],
+    ['bakery last 10km day 2','bakery',{day:2,along:{ref:'end',to:km(10)}}],
+    ['bakery last 10km of day two','bakery',{day:2,along:{ref:'end',to:km(10)}}],
+    ['food 500m off route','food',{scope:'route'},km(.5)],
+    ['water after km 30','water',{along:{ref:'km',from:km(30)}}],
+    ['toilettes avant km 12','toilets',{along:{ref:'km',to:km(12)}}],
+    ['Tag 3 erste 4 km Apotheke','pharmacy',{day:3,along:{ref:'start',to:km(4)}}],
+    ['eau jour 2 dans les 8 derniers km','water',{day:2,along:{ref:'end',to:km(8)}}],
+    ['acqua negli ultimi 6 km giorno 4','water',{day:4,along:{ref:'end',to:km(6)}}],
+    ['water between km 40 and 60','water',{along:{ref:'km',from:km(40),to:km(60)}}],
+    ['km 3,5–7 Bäckerei','bakery',{along:{ref:'km',from:km(3.5),to:km(7)}}],
+    ['supermarket near end of day two','supermarket',{day:2,part:'end'}],
+    ['café près du point de départ','cafe',{scope:'route',part:'start'}],
+    ['Apotheke beim Zielpunkt','pharmacy',{scope:'route',part:'end'}],
+    ['coffee near my current position','cafe',{scope:'here'}],
+    ['acqua nei primi km del percorso','water',{scope:'route',part:'start',section:true}],
+    ['eau dans les 9km avant la fin','water',end],
     ['coffee first half day one','cafe',{day:1,before:{day:1,part:'middle'}}],
     ['day two second half coffee','cafe',{day:2,after:{day:2,part:'middle'}}],
     ['Kaffee erste Hälfte Tag 2','cafe',{day:2,before:{day:2,part:'middle'}}],
@@ -325,8 +341,48 @@ test('short day and distance searches preserve the complete filter without infer
   for(const q of ['Hotel D2','Cafe 450m','Bar km 5','Cafe Last Mile','Hotel First Section','Hotel am Start'])
     assert.deepEqual(interpret(q,{whole:true}).request,{type:'place',name:q});
   for(const q of ['water 20','hotel 48 Main St','water -4km','cafe d2 open','water 1km 2km','coffee first half day one open now',
-    'coffee first half day -1','water 1km uphill','water 100001km','bike shop 450m open today','water 24 hours','water last 8km closed'])
+    'coffee first half day -1','water 1km uphill','water 100001km','bike shop 450m open today','water 24 hours','water last 8km closed',
+    'water km 9–4','water day 2 5km','water day 3 next 8km','water last 8km day 2 after lunch'])
     assert.equal(interpret(q).request.type,'place',q);
+});
+
+test('a calendar day needs a trip date and never supplies a presumed overnight destination',async()=>{
+  const plan={coordinates:[[7.82,47.99],[7.9,47.99]],km:[0,6],days:[{number:1,from:0,to:2},{number:2,from:2,to:6}]};
+  const dated={...input,plan,startDate:'2026-03-01',now:'2026-03-02T12:00:00Z',timeZone:'UTC'};
+  for(const q of ['coffee tonight','Kaffee heute Abend','café ce soir','caffè stasera']) {
+    const unknown=await answerQuery(db,{...input,plan,q},never,hours);
+    assert.equal(unknown.type,'unresolved',q);
+    assert.match(unknown.notice,/Which day/);
+    const known=await answerQuery(db,{...dated,q},never,hours);
+    assert.deepEqual(known.request.where,{day:'today',part:'end'});
+    assert.equal(known.type,'places',q);
+  }
+  const vague=await answerQuery(db,{...dated,q:"supermarket near tonight's campsite"},never,hours);
+  assert.equal(vague.type,'unresolved');
+  assert.equal(vague.request.type,'none');
+  assert.deepEqual(vague.results,[]);
+  const q='supermarket near first overnight stop';
+  const night=await answerQuery(db,{...input,plan,q},never,hours);
+  assert.deepEqual(night.request.where,{day:1,part:'end'});
+  assert.equal((await answerQuery(db,{...input,q},never,hours)).type,'unresolved');
+  for(const [q,range] of [['coffee last 1 km day 2',[5,6]],['coffee day two first 1km',[2,3]],['coffee km 2-4',[2,4]]]) {
+    const answer=await answerQuery(db,{...input,plan,q},never,hours);
+    assert.deepEqual(answer.range,range,q);
+  }
+});
+
+test('before the first climb uses the start of the climb in the supplied profile',async()=>{
+  const q='food before first climb';
+  const plan={coordinates:[[7.82,47.99],[7.9,47.99]],km:[0,6],days:[],
+    segments:[{kind:'descent',from:0,to:1},{kind:'climb',from:2,to:3},{kind:'climb',from:4,to:5}]};
+  const found=await answerQuery(db,{...input,plan,q},never,hours);
+  assert.deepEqual(found.range,[0,2]);
+  validateRequest(found.request);
+  for(const segments of [undefined,[],[{kind:'climb',from:0,to:3}]]) {
+    const missing=await answerQuery(db,{...input,plan:{...plan,segments},q},never,hours);
+    assert.equal(missing.type,'unresolved');
+    assert.deepEqual(missing.results,[]);
+  }
 });
 
 test('a half is measured from the selected day’s own start and end',async()=>{

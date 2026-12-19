@@ -1190,6 +1190,9 @@ templates:
     - "(tu es là|t'es qui|c'est quoi cette appli)( ?|?|)"
 
 constraints:
+  stop:
+    - "(insère|prévois|ajoute) une [halte|pause|KIND=stop] {POINT:a.kind}"
+    - "(ajouter|prévoir|ajoute) un [arrêt|KIND=stop] {POINT:mod}"
   places:
     - "(est-ce que je trouverai|on va croiser|on tombe sur|tu saurais trouver|on a bien) {WHAT:single} AREA ?"
     - "AREA, (il y aurait des|vous voyez des|on croise des|il y aura des) {WHAT:plural} ?"

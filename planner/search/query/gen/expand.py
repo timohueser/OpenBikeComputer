@@ -100,6 +100,16 @@ def short_queries(generator, eligible, fallback=False):
 
     terms = ['{WHAT:sg}', '{WHAT:plural}']
     if fallback:
+        # A break noun is a search. Only an explicit instruction proposes a stop.
+        commands = generator.L.data['constraints']['stop']
+        for intent, phrases in [('places', ['{WHAT:break}']), ('add_point', commands)]:
+            sources = [s for p in phrases for area in ('{DAY:short}', '{DAY:dated}', '{ALONG:short}', '{ALONG:interval}')
+                       for s in (f'{area} {p}', f'{p} {area}')]
+            yield from batch(intent, sources, 1200)
+        along = generator.L.banks['ALONG']
+        along['edge'] = [entry for entry in along['short'] if entry[1]['ref'] in ('start', 'end')]
+        areas = ['{DAY:short} {ALONG:edge}', '{ALONG:edge} {DAY:short}']
+        yield from batch('places', [f'{term} {area}' for term in terms for area in areas], 800)
         yield from batch('none', generator.L.data['constraints']['unsupported'], 600)
         generator.L.banks['SCOPE']['section'] = [
             ([parse(term) for term in phrases[generator.L.lang]], dict(scope='route', part=part, section=True))

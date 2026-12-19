@@ -194,6 +194,11 @@ supplies its own reference.
 Spelled-out metres and kilometres work too. “Water last kilometres” selects
 the final section, while “water last 3 kilometres” sets an explicit interval.
 “First leg” selects day one. “First few kilometres” selects the opening section.
+“Bakery last 10km day 2” measures from that day's end. A numbered kilometre
+range such as “water km 40–60” uses distances from the route start. “Before the
+first climb” uses the start kilometre of the first climb in the supplied profile.
+“Near the first overnight stop” needs a multi-day route. “Tonight” can refer to
+the end of today's ride on a dated trip, but does not identify a campsite.
 Water searches, refill gaps and place tiles use sources mapped as drinking water.
 Springs, taps, water points and fountains require an explicit `drinking_water=yes`.
 

@@ -201,6 +201,8 @@ PYTHONHASHSEED=0 speed/.venv/bin/python gen/expand.py work/short --base work/con
 
 The `--fallback-from` pool includes short searches and questions about route sections
 from the shared `route_section` vocabulary, alongside numeric intervals and endpoints.
+It combines numbered days with distances from a route edge and contrasts break
+searches with explicit stop commands in both word orders.
 To focus training on what reaches inference, generate compact spatial searches and
 remove category lookups recognized by the local grammar. This approximates the
 submission path without geographic data. Keep name and edit contrasts and one in

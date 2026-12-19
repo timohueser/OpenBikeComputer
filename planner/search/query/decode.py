@@ -867,6 +867,11 @@ def decode(text: str, intent: str, labels: list[str]) -> dict:
     req = build(r) if build else None
     if req and intent in _EDITS and not _edit_cue(text, labels, req):
         req = None
+    # An untagged break noun can refine an authorized category visit, never authorize one.
+    if req and intent == "add_point" and "kind" in req["point"] and "kind" not in req:
+        if any(tag == "O" and T["point_kind"].whole([fold(word)]) == ("stop", 0)
+               for (word, _, _), tag in zip(ws, labels)):
+            req["kind"] = "stop"
     if intent == "places" or (not req and intent in {"add_point", "end_day"}):
         if lookup := _stop_lookup(text, labels):
             r, kind = lookup
@@ -1011,7 +1016,8 @@ def _add_point(r: _Req):
     for i, text in pts:
         if point is not None:
             r.ignore(i, [text])
-        elif split := _split_point(text, r.lang):
+        # A whole title-cased target like "Bar Sosta" can be a business name.
+        elif not (' ' in text and text.istitle()) and (split := _split_point(text, r.lang)):
             point, kind = split[0], kind or split[1]
         else:
             point, rest = parse_point(text, r.lang)
