@@ -56,7 +56,7 @@ the palette of the `world` region.
 | --- | --- |
 | `lat`, `lon` | The eye, in degrees |
 | `heading`, `pitch` | Degrees: heading clockwise from true north, pitch up |
-| `eye` | Walk: metres above the ground, 1.6 by default |
+| `eye` | Walk: metres above the surface, 1.6 by default. A fresh view on a bridge starts on the deck. Walking in from below keeps the lower level. |
 | `alt` | Fly: metres above sea level, at most 100 000 |
 | `date`, `time` | `YYYY-MM-DD` and `HH:MM` or `HH:MM:SS`, the wall clock in Europe/Zurich |
 | `weather` | `sunny`, `cloudy` or `rainy` |

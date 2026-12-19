@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { follow, groundOf, type Footing, type Probe } from './camera';
+import { continuesWalk, follow, groundOf, MAX_FRAME_S, move, type Footing, type Pose, type Probe } from './camera';
 
 describe('the camera', () => {
+    it('keeps the approach through a stop, turn and running step, and forgets it on a jump', () => {
+        expect(continuesWalk(0, false)).toBe(false);
+        expect(continuesWalk(1e-9, false)).toBe(false);
+        expect(continuesWalk(0, true)).toBe(true);
+        expect(continuesWalk(0.1, false)).toBe(true);
+        const pose: Pose = { east: 10000, north: 50000, mode: 'walk', height: 1.8, heading: 120, pitch: 0 };
+        const next = move(pose, { ahead: 1, right: 1, up: 0, run: true }, MAX_FRAME_S, 400);
+        expect(continuesWalk(Math.hypot(next.east - pose.east, next.north - pose.north), true)).toBe(true);
+        expect(continuesWalk(40, true)).toBe(false);
+    });
+
     it('keeps the eye on a slope with a probe two frames late, fades a step down, rises at once and takes a new place at once', () => {
         for (const [speed, degrees] of [[6, 30], [12, 40]]) {
             const rise = Math.tan(degrees * Math.PI / 180), ground = (east: number) => 1200 + rise * east;

@@ -387,8 +387,8 @@ export class Terrain {
         return this.structures.points;
     }
 
-    /** A deck or tunnel floor within reach. A walker supplies the probed ground for the approach. */
-    floorAt(lonLat: [number, number], low: number, high: number, ground?: number): number | undefined {
+    /** A new walk takes the highest floor directly at the point. In motion, stay in the given height range. */
+    floorAt(lonLat: [number, number], low: number, high?: number, ground?: number): number | undefined {
         return this.structures.floor(...worldPixel(lonLat, UNITS), low, high, ground);
     }
 

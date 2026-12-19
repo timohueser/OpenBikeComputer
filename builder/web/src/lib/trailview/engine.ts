@@ -2,7 +2,7 @@ import type { PlannerConfig } from '../planner/config';
 import type { Coordinate } from '../planner/geo';
 import { worldPixel } from '../planner/layers/mercator';
 import { instantAt } from '../planner/solar';
-import { eyeAltitude, follow, groundOf, MIN_CLEARANCE, move, VFOV, viewProjection, type Footing, type Pose } from './frame/camera';
+import { continuesWalk, eyeAltitude, follow, groundOf, MAX_FRAME_S, MIN_CLEARANCE, move, VFOV, viewProjection, type Footing, type Pose } from './frame/camera';
 import { Controls, type Pointer } from './frame/controls';
 import { CURVATURE, frameAt, RAD, type Frame } from './frame/frame';
 import { anchorAt, UNITS } from './frame/space';
@@ -162,6 +162,8 @@ export class TrailView {
     private footing?: Footing;
     /** Where the eye stood in the last frame: the height, and whether it was in a tunnel. */
     private feet?: Feet;
+    /** Until the first step, provisional terrain heights give no evidence of which level we arrived on. */
+    private walked = false;
     private ready = false;
     /** No frame draws before `start` lets it: a frame asks for every tile, and the tiles under the eye come first. */
     private starting = true;
@@ -222,7 +224,7 @@ export class TrailView {
         if (output) return;
         this.controls = new Controls(canvas, {
             pose: () => this.pose,
-            moved: pose => { this.pose = pose; this.moved = true; this.request(); },
+            moved: pose => { this.setPose(pose); this.moved = true; this.request(); },
             ground: () => this.ground(),
         }, signal, pointer);
         const resize = new ResizeObserver(() => this.request());
@@ -298,10 +300,16 @@ export class TrailView {
             this.temporal.reset();
             this.lastFrame = undefined;
         }
-        this.pose = pose;
+        this.setPose(pose);
         this.extras = { date: view.date, time: view.time, weather: view.weather, debug: view.debug, plan: view.plan };
         this.moved = true;
         this.request();
+    }
+
+    private setPose(pose: Pose): void {
+        this.walked = !!this.feet && pose.mode === 'walk' && this.pose.mode === 'walk'
+            && continuesWalk(Math.hypot(pose.east - this.pose.east, pose.north - this.pose.north), this.walked);
+        this.pose = pose;
     }
 
     stats(): Stats {
@@ -621,17 +629,23 @@ export class TrailView {
 
     /**
      * Where the eye stands: on the ground under it from the GPU probe, or where no level knows it, the
-     * last known ground. A walking eye stands on the floor of a deck or a tunnel within a step of its
-     * feet instead. Off a tunnel's floor, past its edge or between its segments, it keeps its feet: the
+     * last known ground. A new walk starts on the highest floor at the point. In motion, only floors
+     * within a step of the previous feet qualify. Off a tunnel's floor it keeps its feet: the
      * hill over it is no place to land. A flying eye under the terrain stands on a tunnel's floor below it.
      */
     private stand(): Feet | undefined {
         const terrain = this.footing && groundOf(this.footing, this.pose.east, this.pose.north);
         if (terrain === undefined) return terrain;
-        const at = this.frame.lonLat(this.pose.east, this.pose.north), feet = this.feet?.z ?? terrain;
-        const floor = this.pose.mode === 'fly'
-            ? this.pose.height < terrain ? this.terrain.floorAt(at, this.pose.height - BORE_M, this.pose.height) : undefined
-            : this.terrain.floorAt(at, feet - STEP_M, feet + STEP_M, terrain) ?? (this.feet?.tunnel ? feet : undefined);
+        const at = this.frame.lonLat(this.pose.east, this.pose.north);
+        let floor: number | undefined;
+        if (this.pose.mode === 'fly') {
+            if (this.pose.height < terrain) floor = this.terrain.floorAt(at, this.pose.height - BORE_M, this.pose.height);
+        } else if (this.walked && this.feet) {
+            const { z, tunnel } = this.feet;
+            floor = this.terrain.floorAt(at, z - STEP_M, z + STEP_M, terrain) ?? (tunnel ? z : undefined);
+        } else {
+            floor = this.terrain.floorAt(at, terrain - STEP_M);
+        }
         const z = floor ?? terrain;
         return { z, tunnel: z < terrain - HEADROOM_M, floor: floor !== undefined };
     }
@@ -705,8 +719,8 @@ export class TrailView {
         if (this.starting) return;
         if (!this.pacer.due(now)) return this.request();
         const start = performance.now();
-        const steer = this.controls?.steer(), dt = this.last ? Math.min(0.1, (now - this.last) / 1000) : 0;
-        if (steer) this.pose = move(this.pose, steer, dt, this.ground());
+        const steer = this.controls?.steer(), dt = this.last ? Math.min(MAX_FRAME_S, (now - this.last) / 1000) : 0;
+        if (steer) this.setPose(move(this.pose, steer, dt, this.ground()));
         const probe = this.terrain.ground;
         if (probe && !Number.isNaN(probe.height)) {
             const [east, north] = this.frame.local(...probe.lonLat);
