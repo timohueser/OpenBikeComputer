@@ -141,7 +141,7 @@ describe('Pieces', () => {
             const eye = { anchor: anchorAt(8.4048, 46.8219), above: 1.7 };
             for (const x of [34_307, 34_308]) {
                 const words = new Uint32Array(12 + Math.ceil((130 * 130) / 32));
-                words[0] = 0x4f424d05;
+                words[0] = 0x4f424d06;
                 pieces.add({ level: 16, x, y: 23_107 }, words.buffer, 0, new Set());
             }
             return (away = false) => {
@@ -161,7 +161,7 @@ describe('Pieces', () => {
         const pieces = new Pieces(() => ({ data: null, portals: null })), eye = { anchor: anchorAt(8.4048, 46.8219), above: 1.7 };
         // A cell's mesh with no corners: the head (MAGIC, HEAD 12 words) and the region words.
         const words = new Uint32Array(12 + Math.ceil((130 * 130) / 32));
-        words[0] = 0x4f424d05;
+        words[0] = 0x4f424d06;
         pieces.add({ level: 16, x: 34_307, y: 23_107 }, words.buffer, 0, new Set());
         let reads = 0;
         const frame = (finest: number) => pieces.update(cdlod(eye, least, morph, finest), eye, () => 0, () => `${reads++}`, [], () => true, () => true);

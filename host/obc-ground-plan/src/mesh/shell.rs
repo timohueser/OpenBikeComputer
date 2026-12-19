@@ -19,7 +19,7 @@
 //! | Words | Holds |
 //! | --- | --- |
 //! | head | `HEAD` words: `MAGIC`, the cell's x and y (zoom 16), the counts of corners, triangles, triangle runs, slots, slot runs and of the tops' slots, then the triangles of each part in the order of `PARTS` |
-//! | corners | 3 words each, sorted by point (y, then x): x in bits 0–18 and the label's bits 0–12 in bits 19–31; y in bits 0–18 and the label's bits 13–24 in bits 19–30; the offset (f32, metres) |
+//! | corners | 3 words each, sorted by point (y, then x): x in bits 0–18 and the label's bits 0–12 in bits 19–31; y in bits 0–18 and the label's bits 13–24 in bits 19–30, bit 31 opens the top into an adjoining carriageway; the offset (f32, metres) |
 //! | triangle runs, triangles | as the cell mesh's: 2 words a run (count, base corner), 3 u16 a triangle less its run's base; each part in runs of its own |
 //! | slot runs, slots | 2 words a run, 4 u16 a slot (`a_p, a_q, b_q, b_p`): the tops' slots between two labels, then the undersides' risers |
 //! | rings | storey 0's details (`mesh::details`; their counts last in the head): 3 words each, a corner, its line's unit tangent (`pack2x16snorm`, x east, y south) and its stroke metres (f32) |
@@ -37,7 +37,7 @@ use crate::frame::{metres_per_unit_at, CellKey, CELL_UNITS};
 use crate::graph::Structures;
 
 /// "OBS" and the layout's version.
-pub const MAGIC: u32 = 0x4f42_5305;
+pub const MAGIC: u32 = 0x4f42_5306;
 /// The parts of a storey's mesh, in the order of their triangles: the shells, then storey 0's guard rails and
 /// delineators (`mesh::edges`).
 pub const PARTS: [&str; 9] = ["top", "underside", "edge", "parapet", "railing", "post", "pier", "rail", "delineator"];
@@ -474,6 +474,23 @@ const STUB_PROBE_M: f64 = 0.3;
 /// A stub's line and its deck's meet at the end line; past this apart a face's line belongs to another way (metres).
 const STUB_STEP_M: f64 = 0.25;
 
+mod paint;
+
+/// Whether the ground label belongs to another deck's approach on this storey at the same grade.
+fn approach(lines: &Lines, storeys: &Storeys, level: i8, l: u32, g: u32, q: [f64; 2]) -> Option<u32> {
+    let words = lines.words;
+    let (deck, other) = (*storeys.approaches.get(&lines.way(g)?)?)?;
+    if other != level || deck == lines.way(l)? || records::label(words, g)[0] & 0xff != Surface::Carriageway as u32 {
+        return None;
+    }
+    same_grade(words, l, g, q).then_some(deck)
+}
+
+fn same_grade(words: &[u32], l: u32, g: u32, q: [f64; 2]) -> bool {
+    let height = |label| crate::faces::heights::height_at(words, q, Some(label), f64::NAN).h;
+    (height(l) - height(g)).abs() <= STUB_STEP_M
+}
+
 /// At staggered ends a free side of the sheet can lie inside the next deck's approach.
 /// Keep both halves of a barrier on a cell cut, where neither cell sees the full side.
 fn on_approach(lines: &Lines, storeys: &Storeys, level: i8, l: u32, a: P, b: P) -> bool {
@@ -481,30 +498,19 @@ fn on_approach(lines: &Lines, storeys: &Storeys, level: i8, l: u32, a: P, b: P) 
         return false;
     }
     let words = lines.words;
-    let Some(own) = lines.way(l) else { return false };
     let delta = [0, 1].map(|i| f64::from(b[i] - a[i]));
     let radius = libm::hypot(delta[0], delta[1]) / 8.0;
-    let mut approach = None;
+    let mut matched = None;
     for k in [1, 3, 5, 7] {
         let q = [0, 1].map(|i| f64::from(a[i]) + f64::from(k) * delta[i] / 8.0);
         let Some(g) = find(words, q) else { return false };
-        let Some(stub) = lines.way(g) else { return false };
-        let Some(&Some((deck, other))) = storeys.approaches.get(&stub) else { return false };
-        if other != level
-            || deck == own
-            || approach.is_some_and(|w| w != deck)
-            || records::label(words, g)[0] & 0xff != Surface::Carriageway as u32
-        {
+        let Some(deck) = approach(lines, storeys, level, l, g, q) else { return false };
+        if matched.is_some_and(|w| w != deck) {
             return false;
         }
-        approach = Some(deck);
+        matched = Some(deck);
         // The inscribed disc at each midpoint must cover its whole quarter of the edge.
         if records::paved_outline_units(words, q) + radius > crate::faces::DECK_END_UNITS {
-            return false;
-        }
-        let height = |label| crate::faces::heights::height_at(words, q, Some(label), f64::NAN).h;
-        let step = (height(l) - height(g)).abs();
-        if !step.is_finite() || step > STUB_STEP_M {
             return false;
         }
     }
@@ -777,6 +783,7 @@ pub fn mesh_storeys(
     let mut stats = ShellStats::default();
     let mut open = Vec::new();
     let mut all_labels = Vec::new();
+    let mut joined = std::collections::BTreeSet::new();
     for plan in &storeys.plans {
         let labels = face_labels(&plan.faces, words);
         let sheet = |f: u32| f != OUTSIDE && plan.faces[f as usize].surface != Surface::Terrain;
@@ -830,6 +837,10 @@ pub fn mesh_storeys(
             let shared = storeys.ground_ends.get(&opposite);
             for p in [pa, pc] {
                 if let Some(g) = stub_label(&lines, l, p, mpu(p[1]), shared) {
+                    // The seam borrows the stub's height label. Check coverage with the deck's own label.
+                    if paint::deck(&lines, storeys, l, p.map(f64::from)) {
+                        joined.insert(corner_key(p, g));
+                    }
                     b.relabel.push((corner_key(p, l), g));
                 }
             }
@@ -1063,7 +1074,9 @@ pub fn mesh_storeys(
     let corners = (unique.iter())
         .map(|&(key, offset)| {
             let (label, x, y) = ((key as u32) & NO_LABEL, (key >> 25) as u32 & 0x7ffff, (key >> 44) as u32);
-            [x | label << 19, y | (label >> 13) << 19, offset]
+            let open = offset == 0
+                && (joined.contains(&key) || paint::deck(&lines, storeys, label, [f64::from(x), f64::from(y)]));
+            [x | label << 19, y | (label >> 13) << 19 | u32::from(open) << 31, offset]
         })
         .collect();
     Ok(StoreyMesh {

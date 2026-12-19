@@ -15,6 +15,7 @@ struct PieceOut {
     // A piece's normal in LOD-space axes; zero on a detail.
     @location(6) normal: vec3f,
     @location(8) @interpolate(flat) tail: u32,
+    @location(9) covered: f32,
 }
 
 fn corridor_in(in: PieceOut) -> PieceOut {

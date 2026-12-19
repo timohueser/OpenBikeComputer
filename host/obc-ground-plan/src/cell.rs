@@ -244,3 +244,66 @@ fn staggered_decks_keep_barriers_only_on_exposed_sides() {
         assert_eq!(barriers(path, cut, vec![next(y, cut, 25.0, "1")]), [true, true]);
     }
 }
+
+#[cfg(all(test, feature = "storeys"))]
+#[test]
+fn staggered_deck_paint_stays_on_the_shared_edge() {
+    use crate::faces::tests::{cell, input_of, line, mpu};
+    use crate::frame::CELL_UNITS;
+
+    let rules = Rules::embedded();
+    let half = CELL_UNITS as f64 / 2.0;
+    let paint = |offset: f64, z: f64, level: &'static str, surface: &'static str| {
+        let tags = [("highway", "primary"), ("levels", "D 20 A O"), ("storey", level), ("surface", surface)];
+        let mut next = line("road", &tags, &[[offset - 25.0, 5.0], [offset + 25.0, 5.0]]);
+        next.z.fill(z);
+        let tags = [("highway", "primary"), ("levels", "D 25 A O"), ("bridge", "yes")];
+        let own = line("road", &tags, &[[offset - 25.0, 0.0], [offset + 25.0, 0.0]]);
+        let input = input_of(cell(), &[own, next]);
+        let mut b = level_0(&input, rules, 0.0, &mut || 0.0);
+        add_storeys(&mut b, &input, rules, true);
+        let upper = mesh::shell::mesh_storeys(cell(), &b.storeys, &b.records, &rules.structures).unwrap();
+        let ground = mesh::mesh_cell(&b.faces, &b.records, &mesh::Reads::of(&b.faces, &[]), &mut || 0.).unwrap();
+        let before: Vec<_> = (0..ground.corners.len()).map(|k| ground.corner(k)).collect();
+        let ground = ground.with_approaches(&b.storeys, &b.records);
+        assert!(before.iter().enumerate().all(|(i, &c)| ground.corner(i) == c));
+        let mut painted = [false; 2];
+        // The shader requires three covered corners. Check their whole extent, including the side away from the join.
+        let mut check = |side: usize, corners: [([i32; 2], bool); 3]| {
+            if corners.iter().all(|c| c.1) {
+                for (p, _) in corners {
+                    let [x, y] = p.map(|v| (f64::from(v) - half) * mpu());
+                    assert!((-5.01..=0.01).contains(&(x - offset)) && (0.0..5.2).contains(&y));
+                }
+                painted[side] = true;
+            }
+        };
+        for t in &upper.triangles[upper.part(0)] {
+            check(
+                0,
+                t.map(|v| {
+                    let k = v as usize;
+                    (upper.corner(k).0, upper.corners[k][1] >> 31 != 0)
+                }),
+            );
+        }
+        for t in &ground.triangles {
+            check(
+                1,
+                t.map(|v| {
+                    let k = v as usize;
+                    let (p, _, terrain) = ground.corner(k);
+                    (p, !terrain && ground.corners[k][1] >> 31 != 0)
+                }),
+            );
+        }
+        painted
+    };
+    let cut = half * mpu();
+    for offset in [0., cut + 2.5, -cut + 2.5] {
+        assert_eq!(paint(offset, 500., "1", "asphalt"), [true, true]);
+    }
+    assert_eq!(paint(0., 500., "1", "concrete"), [false, false]);
+    assert_eq!(paint(0., 495., "1", "asphalt"), [false, false]);
+    assert_eq!(paint(0., 500., "2", "asphalt"), [false, false]);
+}

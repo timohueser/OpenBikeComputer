@@ -10,19 +10,23 @@ const GRID = 1024;
 describe('the mesh reader', () => {
     it('expands runs past padded triangles and keeps the draw indices independent of the packed mesh', () => {
         const packed = (...indices: number[]) => new Uint32Array(new Uint16Array(indices).buffer);
+        const corner = [7 << 19 | 31, 23], open = [corner[0], corner[1] + 0x80000000];
+        const terrain = [0xfff80000, 0xfff80000];
         const bytes = new Uint32Array([
             // Ground header and corners, one padded triangle, two step runs and the region bits.
-            0x4f424d05, 7, 9, 8, 1, 0, 1, 2, 2, 0, 0, 0, ...new Uint32Array(2 * 8),
+            0x4f424d06, 7, 9, 8, 1, 0, 1, 2, 2, 0, 0, 0, ...corner, ...open, ...terrain, ...new Uint32Array(2 * 5),
             1, 4, ...packed(0, 1, 2, 0xffff),
             1, 0, 1, 4, ...packed(0, 1, 2, 3, 3, 2, 1, 0),
             ...new Uint32Array(Math.ceil((130 * 130) / 32)),
             // Storey header and corners, two runs sharing a single pad, then one slot.
-            0x4f425305, 7, 9, 8, 3, 2, 1, 1, 0, 1, 2, ...new Uint32Array(10), ...new Uint32Array(3 * 8),
+            0x4f425306, 7, 9, 8, 3, 2, 1, 1, 0, 1, 2, ...new Uint32Array(10), ...corner, 0, ...open, 0, ...new Uint32Array(3 * 6),
             1, 0, 2, 4, ...packed(0, 1, 2, 2, 1, 0, 0, 2, 3, 0xffff),
             1, 4, ...packed(1, 0, 3, 2),
         ]).buffer;
         const mesh = cellMesh(bytes);
         structuredClone(bytes, { transfer: [bytes] });
+        expect(Array.from(mesh.corners.slice(0, 6))).toEqual([...corner, ...open, ...terrain]);
+        expect(Array.from(mesh.storeys!.corners.slice(0, 4))).toEqual([...corner, ...open]);
         expect(mesh.runs).toEqual([{ count: 1, base: 4 }]);
         expect(mesh.triangles).toEqual(new Uint16Array([0, 1, 2]));
         expect(new Uint16Array(mesh.triangles.buffer)).toEqual(new Uint16Array([0, 1, 2, 0xffff]));
@@ -49,7 +53,8 @@ describe('the mesh reader', () => {
             let terrain = 0, inside = 0;
             for (let k = 0; k < corners; k++) {
                 const x = mesh.corners[2 * k] & 0x7ffff, y = mesh.corners[2 * k + 1] & 0x7ffff;
-                if (mesh.corners[2 * k + 1] >>> 31 === 0) continue;
+                // On a labelled corner the high bit opens the edge into an adjoining road.
+                if (mesh.corners[2 * k] >>> 19 !== 0x1fff || mesh.corners[2 * k + 1] >>> 19 !== 0x1fff) continue;
                 terrain++;
                 // A terrain vertex is a grid point on R's border: the terrain draws it, so it never sinks.
                 expect([x % GRID, y % GRID, +sunk(x / GRID, y / GRID)]).toEqual([0, 0, 0]);

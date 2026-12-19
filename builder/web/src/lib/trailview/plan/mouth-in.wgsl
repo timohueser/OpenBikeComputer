@@ -21,6 +21,7 @@ struct PieceOut {
     // The corner's label in its cell's records.
     @location(7) @interpolate(flat) label: u32,
     @location(8) @interpolate(flat) tail: u32,
+    @location(9) covered: f32,
 }
 
 fn corridor_in(in: PieceOut) -> PieceOut {
