@@ -373,7 +373,16 @@ pub(crate) fn beds(net: &Network, classes: &Classes, terrain: &dyn Terrain, pit:
         let own =
             (first..=last).filter(|&v| leading(&leader, v) == group(net, classes, w)).count() * 2 > last - first + 1;
         let span = run.last().map_or(0.0, |&i| s[i] - s[run[0]]);
-        if span >= BESIDE_MIN_M / 2.0 && trend(&run, &s, &d).abs() > if own { BESIDE_TREND_GROUP } else { BESIDE_TREND }
+        // The slope beside a shared gallery measures the cliff, not the approach.
+        let covered = net.bed_layer[w].is_some()
+            && group(net, classes, w) == PATHS
+            && (first..=last).all(|v| {
+                let other = net.segment_way[leader[v].unwrap().0];
+                net.bed_layer[other].is_some() && group(net, classes, other) == ROADS
+            });
+        if !covered
+            && span >= BESIDE_MIN_M / 2.0
+            && trend(&run, &s, &d).abs() > if own { BESIDE_TREND_GROUP } else { BESIDE_TREND }
         {
             leader[first..=last].fill(None);
             continue;
@@ -486,7 +495,8 @@ fn leaders(
     let total = net.vertex_xy.len();
     // The state of a way (on the ground, on a bridge, in a tunnel) and its layer, as a bit.
     let state = |w: usize| {
-        1u64 << (16 * (u64::from(net.free[w]) + u64::from(net.tunnel[w])) + (net.layer[w].clamp(-8, 7) + 8) as u64)
+        let layer = net.bed_layer[w].map_or(net.layer[w], i64::from);
+        1u64 << (16 * (u64::from(net.free[w]) + u64::from(net.tunnel[w])) + (layer.clamp(-8, 7) + 8) as u64)
     };
     let mut stroke: Vec<usize> = (0..links.len()).collect();
     for (w, ends) in links.iter().enumerate() {

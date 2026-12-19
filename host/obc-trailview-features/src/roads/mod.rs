@@ -107,10 +107,10 @@ pub const COVER_M: f64 = 1.0;
 /// BESIDE_GAP_M apart, and two other ways of one group where their carriageways overlap. BESIDE_GAP_M is
 /// the owner's choice from the census of box B: at 3 m, lakeside paths that lie lower rise to the road.
 const PARALLEL_M: f64 = 6.0;
-const PARALLEL_COS: f64 = 0.9;
-const BESIDE_GAP_M: f64 = 2.0;
+pub(crate) const PARALLEL_COS: f64 = 0.9;
+pub(crate) const BESIDE_GAP_M: f64 = 2.0;
 /// A stretch shorter than BESIDE_MIN_M is no bed: such stretches are forks for the most part.
-const BESIDE_MIN_M: f64 = 30.0;
+pub(crate) const BESIDE_MIN_M: f64 = 30.0;
 /// The most that the terrain under a follower may climb per metre against that under its leader on a bed,
 /// BESIDE_TREND_GROUP for two ways of one group: the owner's choice from the census of box B.
 const BESIDE_TREND: f64 = 0.05;
@@ -119,7 +119,7 @@ const BESIDE_TREND_GROUP: f64 = 0.03;
 /// BESIDE_RISE_M, under half the 7 m of a track over a track; two roads or two paths, where it is more
 /// than PARALLEL_RISE_M: the terrain cannot tell a steady offset of two levels from a slope otherwise.
 const BESIDE_RISE_M: f64 = 3.0;
-const PARALLEL_RISE_M: f64 = 0.5;
+pub(crate) const PARALLEL_RISE_M: f64 = 0.5;
 /// A follower on a bed lies within APART_M of the height of its leader at its foot (`Metrics::beds_apart`).
 const APART_M: f64 = 0.05;
 /// Weights against one metre of terrain samples: the terrain under a bridge or tunnel that meets no
@@ -222,6 +222,10 @@ pub struct Feature {
     pub ford: bool,
     /// A path over stepping stones: no ford, it keeps its height.
     pub stones: bool,
+    /// A road under a roof that is open at one side: the terrain there is the roof, or the slope over it.
+    pub gallery: bool,
+    /// A path under the road’s roof takes its layer only for the bed and its openings.
+    pub bed_layer: Option<i8>,
     /// Its OSM `layer`, 0 without one, and whether it has one.
     pub layer: i64,
     pub layered: bool,
