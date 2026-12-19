@@ -264,8 +264,15 @@ fn piece_fragment(raw: PieceOut) -> @location(0) vec4f {
     if (PIECE) {
         in = corridor_in(raw);
     }
-    if (PIECE && CUT && dither(in.clip.xy + PLAN_DITHER) >= plan_share(in.u)) {
-        discard;
+    if (PIECE && CUT) {
+        var share = plan_range_share(in.u);
+        // Only ground pieces have a page underneath. A storey's fallback bridge may still be loading.
+        if (params.tris == 0u) {
+            share = min(share, plan_edge(in.u) / PLAN_EDGE);
+        }
+        if (dither(in.clip.xy + PLAN_DITHER) >= share) {
+            discard;
+        }
     }
     let mat = in.word & MAT_BITS;
     if (!PIECE && mat >= LOOK_TREAD && mat <= LOOK_LOG && dither(in.clip.xy + PLAN_DITHER) < detail_fade(length(in.relative.xy))) {
@@ -376,7 +383,7 @@ struct Piece {
     first: u32,
     culverts: u32,
     offsets: u32,
-    tris: u32,
+    tris: u32, // Storey triangle offset, zero for ground pieces.
     top: u32,
     // A storey mesh's first triangle of its railings and posts, and of its piers (mesh/shell.rs's PARTS).
     railings: u32,

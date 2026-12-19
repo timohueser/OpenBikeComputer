@@ -54,20 +54,44 @@ test('the terrain has no crack, and drawnHeight is the drawn mesh: no pixel show
     expect(errors).toEqual([]);
 });
 
-test('a road across a missing mesh keeps its neighbours and leaves no crack', { tag: '@gpu' }, async ({ page }) => {
-    const errors = errorsOf(page);
-    await open(page, '?lat=46.822555&lon=8.416512&alt=1096&pitch=-82&heading=48&tier=phone&date=2026-08-15&time=10:30&weather=sunny');
-    await page.addStyleTag({ content: '#hud { display: none; }' });
-    const before = await page.evaluate(() => {
+/** Hold back one mesh without removing its records or height pages. */
+async function withoutMesh(page, x, y, view) {
+    const before = await page.evaluate(({ x, y }) => {
         const tv = window.trailView, count = tv.stats().terrain.pieces.inView;
-        // The southern half of the bend keeps its records and height pages but has no mesh.
-        tv.terrain.pieces.remove({ level: 16, x: 34300, y: 23098 });
+        tv.terrain.pieces.remove({ level: 16, x, y });
         return count;
-    });
-    await debug(page, 'cracks');
+    }, { x, y });
+    await debug(page, view);
     expect(before).toBeGreaterThan(1);
     expect(await page.evaluate(() => window.trailView.stats().terrain.pieces.inView)).toBe(before - 1);
-    expect(await redPixels(page)).toBe(0);
+}
+
+for (const finest of [17, 18]) {
+    test(`a missing mesh leaves no crack across a bend at level ${finest}`, { tag: '@gpu' }, async ({ page }) => {
+        const errors = errorsOf(page);
+        await open(page, `?lat=46.822555&lon=8.416512&alt=1096&pitch=-82&heading=48&tier=phone&date=2026-08-15&time=10:30&weather=sunny&finest=${finest}`);
+        await page.addStyleTag({ content: '#hud { display: none; }' });
+        await withoutMesh(page, 34300, 23098, 'cracks');
+        expect(await redPixels(page)).toBe(0);
+        expect(errors).toEqual([]);
+    });
+}
+
+test('a bridge deck stays solid up to a missing neighbour without a fallback structure', { tag: '@gpu' }, async ({ page }) => {
+    const errors = errorsOf(page);
+    await open(page, '?lat=46.80757957&lon=8.43470419&alt=1065&pitch=-89&heading=0&tier=phone&date=2026-08-15&time=10:30&weather=sunny');
+    await page.addStyleTag({ content: '#hud { display: none; }' });
+    await page.evaluate(() => window.trailView.showMarker(null));
+    await withoutMesh(page, 34303, 23102, 'owned');
+    // The owned view omits fallback structures. The centre of the northern deck must stay green.
+    const { width, height, rgba } = await screenPixels(page);
+    const cx = Math.floor(width / 2), cy = Math.floor(height / 2);
+    let gaps = 0;
+    for (let y = cy - 24; y < cy; y++) for (let x = cx - 8; x < cx + 8; x++) {
+        const i = 4 * (y * width + x);
+        if (rgba[i + 1] <= Math.max(rgba[i], rgba[i + 2])) gaps++;
+    }
+    expect(gaps).toBe(0);
     expect(errors).toEqual([]);
 });
 

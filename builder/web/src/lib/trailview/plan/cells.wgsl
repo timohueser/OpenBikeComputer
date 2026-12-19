@@ -70,14 +70,20 @@ fn plan_within(u: vec2i, m: f32) -> bool {
     return length(vec3f(lod_space(vec2f(u)), surface.above)) < m;
 }
 
-// A cut piece and the structure underneath it use complementary pixels, both at the end of
-// level 18 and at a missing mesh. The dither is offset from the paint's.
+// The dither of a cut piece and its fallback is offset from the paint's.
 const PLAN_DITHER: vec2f = vec2f(61.0, 7.0);
 
-fn plan_share(u: vec2f) -> f32 {
+fn plan_range_share(u: vec2f) -> f32 {
     let d = length(vec3f(lod_space(u), surface.above));
-    let share = 1.0 - smoothstep(plan_sink_m() + PLAN_TRIANGLE_UNITS * surface.unit, surface.range * exp2(-18.0), d);
-    return min(share, plan_edge(u) / PLAN_EDGE);
+    return 1.0 - smoothstep(plan_sink_m() + PLAN_TRIANGLE_UNITS * surface.unit, surface.range * exp2(-18.0), d);
+}
+
+// Bridge faces yield to the storeys of a drawn cell all the way to its edge.
+fn plan_share(u: vec2f) -> f32 {
+    if (plan_slot((surface.anchor + vec2i(floor(u))) >> vec2u(14u)) == 0u) {
+        return 0.0;
+    }
+    return plan_range_share(u);
 }
 
 // Whether a mesh draws a grid point whole: its cell has one, and the point lies before the band where the
