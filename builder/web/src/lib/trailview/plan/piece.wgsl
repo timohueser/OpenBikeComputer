@@ -315,7 +315,11 @@ struct PieceLook {
 
 fn piece_look(in: PieceOut, su: vec2f, d: mat2x3f) -> PieceLook {
     let mat = in.word & MAT_BITS;
-    if (mat == MAT_GROUND) {
+    // Require all corners, allowing for interpolation roundoff. One covered corner cannot open a long tail.
+    let joined = PIECE && in.covered > 0.99999;
+    // At a staggered end the shoulder or the strip under the rail is inside the adjoining road.
+    let band = joined && (mat == MAT_GROUND || mat == MAT_DECK || mat == MAT_TIMBER || mat == MAT_STEEL || abs(in.road.x) > in.road.y);
+    if (mat == MAT_GROUND && !band) {
         return PieceLook(vec3f(0.0), 1.0, vec4f(0.0));
     }
     // The fall of a piece's water is the slope of its surface, which is level across its line: a step's
@@ -356,10 +360,16 @@ fn piece_look(in: PieceOut, su: vec2f, d: mat2x3f) -> PieceLook {
     } else if (PIECE && (in.word & STOREY_TOP) == 0u && inside < EDGE_LOOK_M) {
         open = smoothstep(OPEN_FROM_M, OPEN_TO_M, -paved_edge(su, u32(ceil(lod(su)))) - inside);
     }
-    let way = WayPixel(p, across, in.road.y, in.along, pw, cw, aw, open);
+    let way = WayPixel(p, across, in.road.y, in.along, pw, cw, aw, select(open, 1.0, joined));
     let code = (in.word >> CODE_SHIFT) & 15u;
     let flags = ((in.word >> FLAGS_SHIFT) & FLAGS_BITS) | select(0u, CF_NO_LEFT_LINE | CF_NO_RIGHT_LINE, past);
-    let l = way_look(mat, code, region_at(su), su, way, flags, n.z, in.altitude, PIECE);
+    let region = region_at(su);
+    var l: WayLook;
+    if (band) {
+        l.albedo = asphalt(CODE_MAIN, region, p, pw);
+    } else {
+        l = way_look(mat, code, region, su, way, flags, n.z, in.altitude, PIECE);
+    }
     if (PIECE && l.ground >= 1.0) {
         return PieceLook(vec3f(0.0), 1.0, vec4f(0.0));
     }
@@ -420,12 +430,21 @@ struct PieceVertex {
     h: f32,
 }
 
+fn corner_label(k: u32) -> u32 {
+    return (piece[2u * k] >> 19u) | (((piece[2u * k + 1u] >> 19u) & 0xfffu) << 13u);
+}
+
+// Only a labelled corner can open into another carriageway. On an unlabelled corner this is the terrain bit.
+fn covered(k: u32) -> f32 {
+    return select(0.0, 1.0, (piece[2u * k + 1u] >> 31u) != 0u && corner_label(k) != NO_LABEL);
+}
+
 // A corner's place and height: a terrain vertex as the terrain's vertex_main makes it, any other at its stored height.
 fn corner_at(k: u32) -> PieceVertex {
     let w0 = piece[2u * k];
     let w1 = piece[2u * k + 1u];
     let q = vec2u(w0 & 0x7ffffu, w1 & 0x7ffffu);
-    if ((w1 >> 31u) == 1u) {
+    if ((w1 >> 31u) == 1u && corner_label(k) == NO_LABEL) {
         let u = params.origin - surface.anchor + vec2i(q / 16u);
         // At the finest level 17 the mesh lies over level-17 nodes: the vertex is the terrain's level-17 vertex at
         // the even point that it slides to, by the same code, so that it lands where the terrain's does (the strip
@@ -526,10 +545,11 @@ fn piece_out(v: PieceVertex, word: u32, place: CornerPlace, normal: vec3f) -> Pi
 fn piece_vertex(@builtin(vertex_index) k: u32, @builtin(instance_index) tail: u32) -> PieceOut {
     let o = params.out + 4u * k;
     var out = piece_out(corner_at(k), piece[o + 1u], place_at(k), octahedral(unpack2x16snorm(piece[o + 3u])));
+    out.covered = covered(k);
     corridor_tail(&out, tail);
     if (MOUTH) {
         // The corner's label, as corners.wgsl reads it.
-        let label = (piece[2u * k] >> 19u) | (((piece[2u * k + 1u] >> 19u) & 0xfffu) << 13u);
+        let label = corner_label(k);
         corridor_label(&out, select(label, 0xffffffffu, label == NO_LABEL));
     }
     return out;
@@ -725,6 +745,7 @@ fn storey_vertex(@builtin(vertex_index) index: u32) -> PieceOut {
             word = (word & ~MAT_BITS) | build;
         }
         out = piece_out(v, word, place_at(k), octahedral(unpack2x16snorm(piece[o + 3u])));
+        out.covered = covered(k);
     } else {
         // Counter-clockwise from outside in lod space (east, north, up): the normal points out.
         let n = normalize(cross(vec3f(b.s - a.s, b.h - a.h), vec3f(c.s - a.s, c.h - a.h)) + vec3f(0.0, 0.0, 1e-9));

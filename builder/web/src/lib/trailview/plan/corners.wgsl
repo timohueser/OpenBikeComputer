@@ -377,9 +377,10 @@ fn corners(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) gr
     let w0 = piece[2u * min(k, params.corners - 1u)];
     let w1 = piece[2u * min(k, params.corners - 1u) + 1u];
     // A terrain vertex draws with the terrain's vertex code, as ground.
-    let makes = lane < LANES * GROUP_CORNERS && k < params.corners && (w1 >> 31u) == 0u;
     let q = vec2i(i32(w0 & 0x7ffffu), i32(w1 & 0x7ffffu));
     var label = (w0 >> 19u) | (((w1 >> 19u) & 0xfffu) << 13u);
+    let terrain = label == NO_LABEL && (w1 >> 31u) == 1u;
+    let makes = lane < LANES * GROUP_CORNERS && k < params.corners && !terrain;
     if (label == NO_LABEL) {
         label = M_NONE;
     }

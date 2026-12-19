@@ -261,9 +261,10 @@ impl MeshInput {
     pub fn mesh(&self, rims: &[u32]) -> Result<Vec<u8>, Error> {
         let rims = Rim::from_words(rims).map_err(error)?;
         let reads = Reads::of(&self.plan, &rims);
-        mesh_cell(&self.plan, &self.records, &reads, &mut now)
-            .map(|m| m.to_bytes())
-            .map_err(|e| error(format!("{e:?}")))
+        let mesh = mesh_cell(&self.plan, &self.records, &reads, &mut now).map_err(|e| error(format!("{e:?}")))?;
+        #[cfg(feature = "storeys")]
+        let mesh = mesh.with_approaches(&self.storeys, &self.records);
+        Ok(mesh.to_bytes())
     }
 
     /// The bytes of the meshes of the cell's storeys over the ground (`StoreyMesh::to_bytes`).

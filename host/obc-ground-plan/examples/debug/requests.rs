@@ -74,6 +74,7 @@ fn mesh_check(
     crate::write(&out.join(&file), &little(&words))?;
     let reads = Reads::of(&b.faces, &around);
     let mesh = mesh_cell(&b.faces, &b.records, &reads, &mut || 0.0).map_err(|e| format!("{e:?}"))?;
+    let mesh = mesh.with_approaches(&b.storeys, &b.records);
     let upper = mesh_storeys(key, &b.storeys, &b.records, &rules.structures).map_err(|e| format!("{e:?}"))?;
     Ok(json!({"rims": file, "rim": fnv(&little(&rim.to_words())), "near": fnv(&little(&b.records)),
               "ground": fnv(&mesh.to_bytes()), "storeys": fnv(&upper.to_bytes())}))

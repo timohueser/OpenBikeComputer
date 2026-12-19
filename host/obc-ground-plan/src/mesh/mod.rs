@@ -34,7 +34,8 @@
 //! the run table.
 //!
 //! A corner: word 0 holds x in bits 0–18 and the label's bits 0–12 in bits 19–31; word 1 holds y in
-//! bits 0–18, the label's bits 13–24 in bits 19–30 and the terrain-vertex flag in bit 31. x and y are
+//! bits 0–18, the label's bits 13–24 in bits 19–30 and a flag in bit 31. On a labelled corner the flag opens
+//! the edge into an adjoining carriageway; on an unlabelled corner it marks a terrain vertex. x and y are
 //! frame units from the cell's origin (x east, y south), 0 to 2^18. The label indexes the labels of
 //! the cell's near records (the block built with the faces); `NO_LABEL` is the terrain rule (the plain
 //! terrain). A terrain vertex is a grid point on ∂R: it draws with the terrain's own vertex code
@@ -90,7 +91,7 @@ use region::{grid_of, Region, MARK_WORDS};
 pub use region::REGION_WORDS;
 
 /// "OBM" and the layout's version.
-pub const MAGIC: u32 = 0x4f42_4d05;
+pub const MAGIC: u32 = 0x4f42_4d06;
 pub const HEAD: usize = 12;
 /// A culvert mouth's corners lie this far from its point, on the water and in the zone (metres).
 pub const MOUTH_M: f64 = 0.1;
@@ -276,7 +277,8 @@ impl CellMesh {
     pub fn corner(&self, k: usize) -> ([i32; 2], u32, bool) {
         let [w0, w1] = self.corners[k];
         let mask = (1 << 19) - 1;
-        ([(w0 & mask) as i32, (w1 & mask) as i32], w0 >> 19 | (w1 >> 19 & 0xfff) << 13, w1 >> 31 == 1)
+        let label = w0 >> 19 | (w1 >> 19 & 0xfff) << 13;
+        ([(w0 & mask) as i32, (w1 & mask) as i32], label, label == NO_LABEL && w1 >> 31 == 1)
     }
 }
 

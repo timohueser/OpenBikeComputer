@@ -2,9 +2,9 @@
 // obc-ground-plan), then the meshes of its storeys over the ground (`StoreyMesh::to_bytes` of `mesh/shell.rs`)
 // where it has any: the one reader of those bytes, in the form that pieces.ts uploads.
 
-const MAGIC = 0x4f424d05;
+const MAGIC = 0x4f424d06;
 const HEAD = 12;
-const STOREY_MAGIC = 0x4f425305;
+const STOREY_MAGIC = 0x4f425306;
 /** The storey mesh's head: its magic, cell, counts and top slots, the triangles of each of its 9 parts (`PARTS`), and the counts of the details' rings, items and ranges. */
 const STOREY_HEAD = 21;
 /** Region cells (2 × 2 grid cells) along a side of a cell, as `params::CELLS`, and the words of R on the cell and one ring. */
@@ -18,7 +18,7 @@ export interface CellMesh {
     /** The cell, zoom 16. */
     x: number;
     y: number;
-    /** Two words per corner: x and y in frame units from the cell's origin, the label and the terrain-vertex flag. */
+    /** Two words per corner: x and y in frame units from the cell's origin, the label and the open-edge flag (terrain vertex for an unlabelled corner). */
     corners: Uint32Array<ArrayBuffer>;
     /** Three 16-bit corner indices per triangle, the strip's among them, each less the base of its run. */
     triangles: Uint16Array<ArrayBuffer>;
