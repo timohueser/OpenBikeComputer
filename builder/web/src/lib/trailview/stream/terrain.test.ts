@@ -6,10 +6,10 @@ import { FORMAT } from './features';
 import { zxyToTileId } from 'pmtiles';
 import { featureTiles, fineTerrain, releaseTiles } from './terrain';
 
-const gets = vi.hoisted(() => ({ count: 0, format: 0 }));
+const gets = vi.hoisted(() => ({ tile: vi.fn<Source['get']>(async () => new Uint8Array([1, 2, 3]).buffer), format: 0 }));
 vi.mock('../../planner/layers/archive', async original => ({
     ...(await original<typeof import('../../planner/layers/archive')>()),
-    openSource: async () => ({ metadata: { features_format: gets.format }, get: async () => (gets.count++, new Uint8Array([1, 2, 3])) }) as unknown as Source,
+    openSource: async () => ({ metadata: { features_format: gets.format }, get: gets.tile }) as unknown as Source,
 }));
 
 const RELEASE = 'https://maps.test/releases/abc';
@@ -164,14 +164,74 @@ describe('the stored terrain of a release', () => {
 });
 
 describe('the feature tiles of a release', () => {
+    const release = { layers: { 'trailview-features': 'https://maps.test/features.pmtiles' } } as unknown as Parameters<typeof featureTiles>[0];
+    afterEach(() => {
+        gets.tile.mockReset();
+        vi.useRealTimers();
+    });
+
     it.each([5, FORMAT])('fetches a format %i tile once and gives three readers independent buffers', async format => {
         gets.format = format;
-        gets.count = 0;
-        const tiles = featureTiles({ layers: { 'trailview-features': 'https://maps.test/features.pmtiles' } } as unknown as Parameters<typeof featureTiles>[0])!;
+        const tiles = featureTiles(release)!;
         const [a, b, c] = await Promise.all([tiles(14, 1, 2), tiles(14, 1, 2), tiles(14, 1, 2)]);
-        expect(gets.count).toBe(1);
+        expect(gets.tile).toHaveBeenCalledOnce();
         structuredClone(a, { transfer: [a!] });
         expect(a!.byteLength).toBe(0);
         expect([new Uint8Array(b!), new Uint8Array(c!)]).toEqual([new Uint8Array([1, 2, 3]), new Uint8Array([1, 2, 3])]);
+    });
+
+    it('shares a repeated failure across nodes, leaving other tiles usable', async () => {
+        vi.useFakeTimers();
+        gets.format = FORMAT;
+        const tiles = featureTiles(release)!, read = () => tiles(13, 1, 2);
+        const error = new Error('incomplete range');
+        gets.tile.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(error);
+        await expect(read()).rejects.toThrow('offline');
+        await vi.advanceTimersByTimeAsync(200);
+        await Promise.all([read(), read()].map(request => expect(request).rejects.toBe(error)));
+        await vi.advanceTimersByTimeAsync(499);
+        await expect(read()).rejects.toBe(error);
+        expect(gets.tile).toHaveBeenCalledTimes(2);
+        expect(await tiles(13, 2, 2)).toBeInstanceOf(ArrayBuffer);
+        gets.tile.mockResolvedValueOnce(undefined);
+        expect(await tiles(12, 1, 2)).toBeUndefined();
+        expect(await tiles(12, 1, 2)).toBeUndefined();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(gets.tile).toHaveBeenCalledTimes(4);
+        const [a, b] = await Promise.all([read(), read()]);
+        expect(gets.tile).toHaveBeenCalledTimes(5);
+        expect(a).toBeInstanceOf(ArrayBuffer);
+        expect(b).not.toBe(a);
+    });
+
+    it('forgets a burst after a quiet interval without scheduling any network work', async () => {
+        vi.useFakeTimers();
+        gets.format = FORMAT;
+        const tiles = featureTiles(release)!, read = () => tiles(13, 1, 2);
+        gets.tile.mockRejectedValue(new Error('offline'));
+        await expect(read()).rejects.toThrow('offline');
+        await expect(read()).rejects.toThrow('offline');
+        await vi.advanceTimersByTimeAsync(500);
+        await expect(read()).rejects.toThrow('offline');
+        await expect(read()).rejects.toThrow('offline');
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(gets.tile).toHaveBeenCalledTimes(3);
+        await expect(read()).rejects.toThrow('offline');
+        gets.tile.mockReset();
+        expect(await read()).toBeInstanceOf(ArrayBuffer);
+    });
+
+    it('retries a single failure immediately and stops even during a shared failure', async () => {
+        vi.useFakeTimers();
+        gets.format = FORMAT;
+        const stop = new AbortController(), tiles = featureTiles(release, stop.signal)!;
+        gets.tile.mockRejectedValueOnce(new Error('offline'));
+        await expect(tiles(13, 1, 2)).rejects.toThrow('offline');
+        expect(await tiles(13, 1, 2)).toBeInstanceOf(ArrayBuffer);
+        gets.tile.mockRejectedValue(new Error('offline'));
+        for (let i = 0; i < 2; i++) await expect(tiles(13, 2, 2)).rejects.toThrow('offline');
+        stop.abort();
+        await expect(tiles(13, 2, 2)).rejects.toMatchObject({ name: 'AbortError' });
+        expect(gets.tile).toHaveBeenCalledTimes(4);
     });
 });
