@@ -623,10 +623,10 @@ export function addClickedPoint(trip: Trip, line: RoutingLine | undefined, point
     return point.kind === 'marker' ? addPointNear(trip, line, point) : intoLeg(trip, point, orderedRoutePoints(trip).at(-1)!.id);
 }
 
-/** Adds a point in the leg nearest to it; the other points keep their order. */
-export function addPointNear(trip: Trip, line: RoutingLine | undefined, point: RoutePoint): Trip {
+/** A route search can select a later pass through the same coordinates. */
+export function addPointNear(trip: Trip, line: RoutingLine | undefined, point: RoutePoint, along?: number): Trip {
     if (point.kind === 'marker') return { ...trip, points: [...trip.points, anchorMarker(trip, line, point)] };
-    return intoLeg(trip, point, nearestLegEnd(trip, line, point.coordinate));
+    return intoLeg(trip, point, nearestLegEnd(trip, line, point.coordinate, along));
 }
 
 /** Replaces point `id` with `point`, which can have another kind and ID. A marker that becomes a route point joins its
@@ -701,9 +701,9 @@ export function routeLegsAround(trip: Trip, id: string): Trip {
     return { ...trip, points: trip.points.map(p => ends.has(p.id) && p.leg === 'drawn' ? { ...p, leg: undefined, drawn: undefined } : p) };
 }
 
-function nearestLegEnd(trip: Trip, line: RoutingLine | undefined, coordinate: Coordinate): string {
+function nearestLegEnd(trip: Trip, line: RoutingLine | undefined, coordinate: Coordinate, along?: number): string {
     const { coordinates, stops, total } = planView(trip, line);
-    const distance = nearestProgress(coordinates, coordinate) * total;
+    const distance = along ?? nearestProgress(coordinates, coordinate) * total;
     // The start ends no leg, so a point at or before it joins the first leg.
     return (stops.slice(1).find(stop => stop.distance >= distance) ?? stops.at(-1)!).point.id;
 }

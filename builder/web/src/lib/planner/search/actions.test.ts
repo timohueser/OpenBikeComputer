@@ -7,6 +7,7 @@ import { calculateLine, type RoutingLine } from '../routing';
 import { LegCache } from '../route-legs';
 import { routeService } from '../../../../test-support/planner/route-service';
 import { applyQueryChanges, placeChange, placeCheck } from './actions';
+import { searchPlan } from './plan';
 import type { QueryChange, SearchContext, SearchPlace } from './types';
 
 const view = ({ trip, line }: { trip: Trip; line?: RoutingLine }) => planView(trip, line);
@@ -112,9 +113,16 @@ describe('the action on a place of the search list', () => {
         expect(placeChange('route', place(), plan, [7.9, 48])).toEqual({ changes: [{ op: 'route', points: [{ coordinate: [7.9, 48], label: 'Your location' }, point] }], description: 'The route now ends at Rewe' });
         expect(placeChange('route', place(), plan).changes[0].points?.[0]).toEqual({ coordinate: [8, 48], label: 'Freiburg' });
         expect(() => placeChange('route', place(), { ...plan, points: [] })).toThrow('allow location access');
-        expect(placeChange('add_point', place({ along: 3, distance: 0 }), plan)).toEqual({ changes: [{ op: 'add_point', kind: 'stop', point }], description: 'Rewe is now a stop on Day 1' });
+        expect(placeChange('add_point', place({ along: 3, distance: 0 }), plan)).toEqual({ changes: [{ op: 'add_point', kind: 'stop', point: { ...point, along: 3 } }], description: 'Rewe is now a stop on Day 1' });
         // With no place along the route, the nearest point of the route gives the day.
         expect(placeChange('end_day', place(), plan)).toEqual({ changes: [{ op: 'end_day', day: 2, point }], description: 'Day 2 now ends at Rewe' });
+    });
+    it('inserts a return-leg search result after the turnaround on an out-and-back', async () => {
+        const trip = loopTrip(emptyTrip(), [[8, 48], [8.2, 48]]);
+        const line = testLine(trip);
+        const { changes } = placeChange('add_point', place({ along: 18.6, distance: 0.1 }), searchPlan(trip, planView(trip, line)));
+        const next = await applyQueryChanges(trip, line, changes, async trip => testLine(trip));
+        expect(next.trip.routeOrder).toEqual([trip.routeOrder[0], next.trip.points.find(p => p.placeId === 'n/1')!.id]);
     });
     it('applies a day end only before the last riding day, a stop or a day end only with a start and a finish or a loop, and names a point of the plan', () => {
         const trip = (points: Trip['points'], loop?: boolean): Trip => ({ ...emptyTrip(), points, ...loop ? { loop: true } : {} });

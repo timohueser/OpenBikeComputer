@@ -237,6 +237,11 @@ for lang, kinds in KIND_TERMS.items():
     TABLES[f"kind_{lang}"] = Table((term, kind) for kind, terms in kinds.items() for term in terms)
 TABLES["split_verb"] = Table(((t, "split") for ts in WORDS["intent"]["split"].values()
                               for t in ts), typos=5)
+_JOIN = [t for t, k in pairs("intent") if k == "join"]
+_JOIN += ["together", "as one", "in one", "into one", "zusammenführen", "an einem Tag",
+          "zu einem Tag", "in einem Rutsch", "am Stück", "ensemble", "en un seul jour",
+          "enchaîner", "enchaîne", "raggruppa", "insieme", "in un solo giorno", "concatena"]
+TABLES["join_cue"] = Table(((t, "join") for t in _JOIN), typos=6, stem=False)
 # "Plan" can name the existing route. An edit cue must match without stemming or typo correction.
 _ADD_CUES = [t for t, v in pairs("intent") if v == "add" and t != "plan"]
 _ADD_CUES += ["via", "waypoint", "to see", "let's see", "über", "ueber", "mitnehmen", "aufnehmen", "sehen",

@@ -823,11 +823,15 @@ def _edit_cue(text: str, labels: list[str], req: dict) -> bool:
         return _add_cue(text, labels, req)
     if intent == "route" and req.keys() & {"from", "via", "bike", "goal", "days", "per_day"}:
         return True
-    if intent in {"split", "join"}:
+    if intent == "split" and any(tag.endswith(("-DAYS", "-PER_DAY")) for tag in labels):
         return True
     # A name, a day number or an endpoint on its own cannot authorize a change.
     sp = Span(text)
     sp.used = [labels[i] != "O" for i in sp.wi]
+    if intent == "join":
+        return bool(sp.scan("join_cue"))
+    if intent == "split":
+        return bool(sp.scan("split_verb"))
     if intent == "reverse":
         return bool(sp.scan("reverse_cue"))
     if intent == "remove_point":

@@ -120,6 +120,8 @@ test('a category stop stays inside the same route interval as a lookup', () => {
     /No mapped bakery in this part/);
   assert.equal(stop({day:1}).changes[0].point.source, 'n1');
   assert.throws(() => stop({day:2}), /No mapped bakery in this part/);
+  assert.throws(() => stop({day:2,part:'end'}), /No mapped bakery in this part/);
+  assert.throws(() => stop({near:[{plan:'end'}]}), /No mapped bakery in this part/);
 });
 
 test('repeated stops bound work before resolving duplicate destinations', () => {
@@ -213,6 +215,13 @@ test('each riding day, night window and anchor uses its own pass on a simplified
   const first=['n70',2,20], turn=['n71',10,20], last=['n70',18,20], bridge=['n72',12,20];
   assert.deepEqual(stops({day:1}),[first,['n72',8,20],turn]);
   assert.deepEqual(stops({day:2}),[bridge,last]);
+  const stop=resolve(db,{type:'add_point',point:{kind:'hotel'},where:{day:2}},ctx).changes[0].point;
+  assert.equal(stop.source,'n72');
+  assert.equal(stop.along,12);
+  for (const where of [{scope:'route',part:'end'}, {near:[{plan:'end'}]}]) {
+    const circle = findPlaces(db,{...request,where,radius:km(3)},ctx);
+    assert.equal(circle.results[0].position.along,18);
+  }
   assert.deepEqual(stops({day:2},1),[bridge]);
   assert.deepEqual(stops({day:2,before:{name:'Bridge'}}),[bridge]);
   assert.deepEqual(stops({after:{along:{ref:'km',at:km(15)}}}),[last]);

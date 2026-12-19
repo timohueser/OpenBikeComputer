@@ -335,7 +335,7 @@ function scopedPlaces(db, request, context, sc, all) {
   const ds = planKm(context);
   const position = (range) => routePositions(context.plan.coordinates, ds, range);
   const ahead = sc.w.along?.ref === 'here' && !sc.w.along.at && !sc.w.part;
-  const onRoute = (sc.range || alongRoute || all) && context.plan?.coordinates?.length > 1;
+  const onRoute = (sc.range || sc.endpoint || alongRoute || all) && context.plan?.coordinates?.length > 1;
   const found = new Map();
   let truncated = false,
     unknown = 0;
@@ -363,6 +363,11 @@ function scopedPlaces(db, request, context, sc, all) {
         if (visits[0]?.along === sc.dayStart || (ahead && visits[0]?.along === sc.range[0])) visits.shift();
         if (!visits.length) return [];
         pos = ahead ? visits[0] : visits.reduce((a,b) => a.distance <= b.distance ? a : b);
+      } else if (sc.endpoint) {
+        // A loop's start and finish share a coordinate but belong to different legs.
+        const km = sc.anchor?.along ?? sc.range[sc.w.part === 'start' ? 0 : 1];
+        const passes = project(point, sc.radial);
+        pos = passes.length ? passes.reduce((a,b) => Math.abs(a.along-km) <= Math.abs(b.along-km) ? a : b) : project(point);
       } else pos = project?.(point) ?? null;
       if (ahead && pos.along <= sc.range[0]) return [];
       if (cuisine && !servesCuisine(p, cuisine)) return [];
@@ -575,13 +580,13 @@ export function resolve(db, request, context) {
       }
     } else {
       let point;
-      if (request.point.kind && sc.line) {
+      if (request.point.kind && (sc.range || sc.endpoint)) {
         // The closest place to the start of an interval can be on a different day.
         const lookup = { type: 'places', what: [request.point.kind], where: sc.w };
         const { all } = scopedPlaces(db, lookup, context, sc, true);
         const p = all.reduce((best, row) => !best || row.distance < best.distance ? row : best, null);
         if (!p) throw new Error(`No mapped ${label(request.point.kind)} in this part of the route.`);
-        point = pointResult([p.lon, p.lat], p.name, { source: p.source, kind: p.kind });
+        point = pointResult([p.lon, p.lat], p.name, { source: p.source, kind: p.kind, along: p.position.along });
       } else {
         point = resolvePoint(db, request.point, context, sc.focus);
       }
