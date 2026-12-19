@@ -79,9 +79,10 @@ def has_poi(p):
     if not usable(p):
         return False
     kind, ns = category(p), names(p)
-    # A rider cannot pitch a tent at a caravan site, and a bus shelter gives no shelter. The place tiles read this
-    # database, so they leave both out too.
-    if kind in ('caravan_site', 'other_shelter'):
+    # A raw OSM value alone cannot certify a refill. Only the baker sees the drinking-water tags.
+    if not p.get('kind') and kind in ('spring', 'water_tap', 'water_point', 'fountain'):
+        return False
+    if kind in ('caravan_site', 'other_shelter', 'undrinkable_water'):
         return False
     return kind != 'street' and (bool(ns) or kind in unnamed_kinds()) and not (
         p['osm_key'] == 'building' and p.get('housenumber') and not ns)
