@@ -224,8 +224,8 @@ pub struct Feature {
     pub stones: bool,
     /// A road under a roof that is open at one side: the terrain there is the roof, or the slope over it.
     pub gallery: bool,
-    /// A path under the road’s roof takes its layer only for the bed and its openings.
-    pub bed_layer: Option<i8>,
+    /// Shared road feature id and layer, used only for the bed and its openings.
+    pub gallery_bed: Option<(u32, i8)>,
     /// Its OSM `layer`, 0 without one, and whether it has one.
     pub layer: i64,
     pub layered: bool,

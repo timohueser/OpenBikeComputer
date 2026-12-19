@@ -25,8 +25,9 @@ fn foot(p: Point, line: &[Point]) -> (usize, f64, f64, f64) {
             let ([x, y], [a, b]) = (s[0], s[1]);
             let (dx, dy) = (a - x, b - y);
             let (u, v) = (p[0] - x, p[1] - y);
-            let t = ((u * dx + v * dy) / (dx * dx + dy * dy).max(1e-300)).clamp(0.0, 1.0);
-            (i, t, (u - t * dx).hypot(v - t * dy) * metres(p[1]), dx * v - dy * u)
+            let t = (u * dx + v * dy) / (dx * dx + dy * dy).max(1e-300);
+            let end = t.clamp(0.0, 1.0);
+            (i, t, (u - end * dx).hypot(v - end * dy) * metres(p[1]), dx * v - dy * u)
         })
         .min_by(|a, b| a.2.total_cmp(&b.2))
         .unwrap()
@@ -113,8 +114,8 @@ pub(super) fn pair(ways: &mut [Feature], kept: &[usize], classes: &Classes, terr
             continue;
         }
         for (f, r) in [(i, j), (first.path, first.road), (last.path, last.road)] {
-            ways[r].bed_layer = Some(ways[r].layer.clamp(-8, 7) as i8);
-            ways[f].bed_layer = ways[r].bed_layer;
+            ways[r].gallery_bed = Some((r as u32, ways[r].layer.clamp(-8, 7) as i8));
+            ways[f].gallery_bed = ways[r].gallery_bed;
         }
         pairs.extend([first, last]);
     }
@@ -132,6 +133,11 @@ pub(super) fn roofs(ways: &mut [(usize, Tags, Vec<Part>)], pairs: &[Pair], terra
             let Some(h) = &line.z else { return false };
             line.points.iter().zip(h).all(|(&p, &height)| {
                 let (i, t, d, side) = foot(p, &axis.points);
+                // A wider frame still stops at the road's two end caps.
+                if i == 0 && t < 0.0 || i + 2 == axis.points.len() && t > 1.0 {
+                    return false;
+                }
+                let t = t.clamp(0.0, 1.0);
                 width = width.max(d + half);
                 d <= reach
                     && (id == link || side != 0.0 && (side > 0.0) == left)
@@ -185,7 +191,7 @@ mod tests {
         let flat = |_: f64, _: f64| 100.0;
         let pairs = pair(&mut ways, &[0, 1, 2, 3, 4, 5, 6, 7], &classes, &flat);
         assert_eq!(pairs.len(), 2);
-        assert_eq!((ways[3].bed_layer, ways[3].layer), (Some(-1), 0));
+        assert_eq!((ways[3].gallery_bed, ways[3].layer), (Some((2, -1)), 0));
         let mut drawn: Vec<_> = ways
             .iter()
             .map(|w| {
@@ -193,6 +199,14 @@ mod tests {
                 (0, Tags::new(), vec![part])
             })
             .collect();
+        let mut projected = drawn.clone();
+        let past = 0.5 - 3.0 / metres(0.5);
+        projected[1].2[0].points[1][0] = past;
+        projected[6].2[0].points[1][0] = past;
+        roofs(&mut projected, &pairs, &flat);
+        for id in [0, 1, 6] {
+            assert!(projected[id].1.is_empty());
+        }
         for height in [104.0, 99.8] {
             drawn[5].2[0].z = Some(vec![height; 2]);
             roofs(&mut drawn, &pairs, &flat);
@@ -223,7 +237,7 @@ mod tests {
         assert_eq!(pair(&mut ways.clone(), &second, &classes, &flat).len(), 2);
         let kept: Vec<_> = (0..ways.len()).collect();
         assert!(pair(&mut ways, &kept, &classes, &flat).is_empty());
-        assert!(ways.iter().all(|w| w.bed_layer.is_none()));
+        assert!(ways.iter().all(|w| w.gallery_bed.is_none()));
     }
 
     #[test]

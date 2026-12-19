@@ -274,7 +274,7 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
    claim the same road gallery, neither matches.
 
    For rule 8 only, each paired path takes its road's layer, including at the openings.
-   On a matched gallery run led by the paired roads, skip the terrain trend test. The slope
+   On a gallery run led throughout by its own paired road, skip the terrain trend test. The slope
    there measures the cliff. Crossing order still uses the mapped layers.
 8. A vertex of a way is beside the nearest way that meets each of these conditions:
    1. That way runs within 26° of the way, it is not of the way's stroke (see Alignment), and the
@@ -627,7 +627,7 @@ The bake adds these to the features of the road solver:
 | tag `deck` | each way of a bridge | The final slab depth in metres, the same at every zoom (see Levels) |
 | tag `bridge:structure` | each way of a bridge that hangs | `simple-suspension`, where OSM does not tag a cable bridge: a path bridge longer than 40 m that runs more than 25 m over the terrain |
 | tag `uphill` | each `gallery` | `left` or `right` of its way: the side where the terrain 10 m from it lies higher on average |
-| tag `valley_m` | shared `gallery` (Road solver, rule 7) | on the road, metres to the outer edge of the path and its link, rounded up to centimetres. Zero on the path and link, which keep their surfaces under the road roof. Present only where their finished curves remain in reach and differ from the road height by less than the slab drop of 0.15 m and the path stays on the valley side. The roof, sill and posts extend past this edge, the uphill wall stays in place |
+| tag `valley_m` | shared `gallery` (Road solver, rule 7) | on the road, metres to the outer edge of the path and its link, rounded up to centimetres. Zero on the path and link, which keep their surfaces under the road roof. Their finished curves must stay within the road's end caps and lateral reach, differing from its height by less than the slab drop of 0.15 m. The path stays on the valley side. The sill and posts remain beyond the path even where the uphill wall tapers to a narrower bridge |
 | point `bridge-pier` | each pier of a bridge | Its height is the bridge's road there, on the curve of its deck (see Alignment). Its kind has the `min_zoom` of its bridge |
 | tag `stations` | each `aerialway` with an end that has no station of its own | `start`, `end` or `none`: the ends that have one |
 | point `catenary-mast` | each mast of the contact wire of a `railway` tagged `electrified` `contact_line` or `yes`, but not a funicular | Its height is its track's rail there. Tag `on` `deck` on a bridge |

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Feature } from '../stream/features';
-import { features, metresPerUnit } from '../terrain/bins';
+import { BRIDGE, features, metresPerUnit, ROAD, type Line } from '../terrain/bins';
 import { galleries } from './galleries';
 import { MeshBuilder, STRUCTURE_VERTEX } from './mesh';
 
@@ -24,5 +24,30 @@ it('keeps the uphill wall and moves the valley sill and every post beyond the sh
         }
         expect(Math.min(...sides.filter(d => d > 0))).toBeCloseTo(7.4, 1);
         expect(Math.max(...sides.filter(d => d < 0))).toBeCloseTo(-lines[0].h - 0.4, 1);
+    }
+});
+
+it('tapers to a narrow bridge without pulling shared posts into the path', () => {
+    const y = 2 ** 29, unit = metresPerUnit(y);
+    for (const hill of [1, -1] as const) {
+        const road: Line = { kind: ROAD, xy: [0, y, 1000, y], z: [5, 5], h: 3, profile: 0, code: 2, deck: 6.2, gallery: hill };
+        const bridge: Line = { ...road, kind: BRIDGE, xy: [-1000, y, 0, y], h: 2, gallery: undefined };
+        const sill = (valley?: number) => {
+            const b = new MeshBuilder();
+            galleries(b, [{ ...road, valley }, bridge], () => true);
+            const vertices = b.mesh()!.vertices, words = new Int32Array(vertices), z = new Float32Array(vertices);
+            let wall = Infinity, post = Infinity;
+            for (let i = 0; i < words.length; i += STRUCTURE_VERTEX) {
+                if (words[i] !== 0 || z[i + 2] >= 6) continue;
+                const d = (words[i + 1] - y) * unit * hill;
+                wall = Math.min(wall, d);
+                if (d > 0 && z[i + 2] > 5) post = Math.min(post, d);
+            }
+            return [wall, post];
+        };
+        const [wall, post] = sill(7);
+        expect(wall).toBeCloseTo(-3.05, 1);
+        expect(post).toBeCloseTo(7.4, 1);
+        expect(sill()[1]).toBeCloseTo(3.4 * 3.05 / 4.05, 1);
     }
 });
