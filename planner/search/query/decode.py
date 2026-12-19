@@ -235,10 +235,13 @@ _DAY_VALUES = {"today": ("today", None), "tomorrow": ("tomorrow", None),
                "everymorning": ("every", "start")}
 
 
+_SHORT_DAY = re.compile(r"[dtjg][1-9]\d?", re.IGNORECASE)
+
+
 def parse_day(sp: Span) -> tuple[Any, str | None, list[int]]:
     """(day, part, further day numbers) of a day phrase: "end of day 4", "tomorrow",
     "every night", "4. Tag", "troisième jour"."""
-    if re.fullmatch(r"[dtjg][1-9]\d?", sp.text.casefold()):
+    if _SHORT_DAY.fullmatch(sp.text):
         sp.mark(0, len(sp.t))
         return int(sp.text[1:]), None, []
     day, part, ints = None, None, []
@@ -701,17 +704,28 @@ def _empty(text: str) -> bool:
         t and (T["here"].whole(t) or _from_rider(t) or (T["scope"].whole(t) or [None])[0] == "here"))
 
 
+_NEGATIVES = {
+    "no", "not", "never", "forbidden", "prohibited",
+    "nicht", "nie", "kein", "keine", "keinen", "verboten",
+    "pas", "jamais", "interdit", "interdite", "defense",
+    "non", "mai", "vietato", "vietata",
+}
+
+
 def _negated(text: str, labels: list[str]) -> bool:
     # A name or an understood goal can contain a negative, e.g. "Pas de Calais", "not hilly".
     for (word, _, _), label in zip(words.split(text), labels):
-        if label == "O" or label.endswith("-IGNORED"):
+        if label == "O" or label.endswith(("-IGNORED", "-KIND", "-EVERY")):
             token = fold(word)
-            if token in {"not", "never", "nicht", "nie", "pas", "jamais", "non", "mai"} or token.endswith("n't"):
+            if token in _NEGATIVES or token.endswith("n't"):
                 return True
     return False
 
 
 def _add_cue(text: str, labels: list[str], req: dict) -> bool:
+    # A missed day or distance can move a proposed stop to a different part of the trip.
+    if any(label == "O" and _DIGITS.fullmatch(word) for (word, _, _), label in zip(words.split(text), labels)):
+        return False
     # A trailing courtesy word can turn a category into a spurious business name.
     name = Span(req["point"].get("name", "")).t
     if name and name[-1] in {"please", "pls", "thanks", "bitte", "danke", "svp", "merci", "grazie"}:
@@ -734,19 +748,39 @@ def _add_cue(text: str, labels: list[str], req: dict) -> bool:
     if "every" in req and any(slot == "EVERY" and Span(s).scan("every", strict=True)
                               for slot, s in words.spans(text, labels)):
         return True
-    if req.get("kind") != "stop":
-        return False
-    # A category such as "bus stop" can itself be split into POINT and KIND.
-    target = [t for t, i in zip(sp.t, sp.wi) if labels[i].endswith(("-POINT", "-KIND", "-WHAT"))]
-    if T["kind_exact"].whole(_strip_lead(target)):
-        return False
-    for i, token in enumerate(target):
-        match = T["point_kind"].match_at(target, i)
-        if match and match[1:3] == ("stop", 0):
+    # "Stop at a café" is an instruction. "Coffee stop" alone is a search.
+    if req.get("kind") == "stop":
+        outside = [t if not used else None for t, used in zip(sp.t, sp.used)]
+        start = 1 if outside and outside[0] in ("please", "pls") else 0
+        if outside[start:start + 2] in (["stop", "at"], ["stop", "in"]):
             return True
-        if compound(token, "kind", "compound_tail", exact=True) == (req["point"].get("kind"), "stop"):
+        if any(t in {"einlegen", "anhalten", "programma", "pianifica"} for t in outside):
             return True
+        # A leading time or distance can precede the imperative. "On the plan" cannot.
+        return any(t in {"plan", "make", "fais", "fai"} and
+                   (i == start or i > 0 and labels[sp.wi[i - 1]].endswith(("-DAY", "-ALONG")))
+                   for i, t in enumerate(outside))
     return False
+
+
+def _stop_lookup(text: str, labels: list[str]) -> tuple[_Req, str] | None:
+    """A break noun and a category can be tagged as one WHAT or split across edit slots."""
+    tags = labels.copy()
+    target = []
+    for i, (word, _, _) in enumerate(words.split(text)):
+        if tags[i] != "O" and not tags[i].endswith(("-POINT", "-KIND", "-WHAT")):
+            continue
+        token = fold(word)
+        if tags[i] == "O" and T["plan"].whole([token]) in (("start", 0), ("end", 0)):
+            tags[i] = "B-SCOPE"
+            continue
+        if tags[i] != "O" or token not in _LEAD:
+            target.append(word)
+        tags[i] = "O"
+    pair = _split_point(" ".join(target), lang_of(text), exact=True)
+    if not pair or pair[1] != "stop" or any(t.endswith("-EVERY") for t in labels) or _negated(text, labels):
+        return None
+    return _Req(text, _place_labels(text, tags)), pair[0]["kind"]
 
 
 _EDITS = {"route", "end_day", "add_point", "remove_point", "split", "join", "reverse"}
@@ -822,14 +856,25 @@ def _edit_cue(text: str, labels: list[str], req: dict) -> bool:
 
 
 def decode(text: str, intent: str, labels: list[str]) -> dict:
+    ws = words.split(text)
+    if intent in {"add_point", "places", "end_day"}:
+        # Compact day shorthand is two words to the tagger. Never strip it from a name.
+        for i, (_, start, _) in enumerate(ws[:-1]):
+            if labels[i] == labels[i + 1] == "O" and _SHORT_DAY.fullmatch(text[start:ws[i + 1][2]]):
+                labels = labels[:i] + ["B-DAY", "I-DAY"] + labels[i + 2:]
     r = _Req(text, _place_labels(text, labels) if intent == "places" else labels)
     build = _BUILD.get(intent)
     req = build(r) if build else None
-    if req is None or (intent in _EDITS and not _edit_cue(text, labels, req)):
+    if req and intent in _EDITS and not _edit_cue(text, labels, req):
+        req = None
+    if intent == "places" or (not req and intent in {"add_point", "end_day"}):
+        if lookup := _stop_lookup(text, labels):
+            r, kind = lookup
+            req = _place_filters(r, [kind])
+    if req is None:
         return {"type": "none", "ignored": []}
     req = r.done(req)
     # An untagged distance must not silently become an unrestricted request.
-    ws = words.split(text)
     for i, (word, start, _) in enumerate(ws[:-1]):
         if labels[i] == labels[i + 1] == "O" and _DIGITS.fullmatch(word):
             unit, _, end = ws[i + 1]
@@ -853,6 +898,10 @@ def _places(r: _Req):
         r.ignore(i, sp.leftover() if new and len(new) <= room else [text])
     if not what:
         return None
+    return _place_filters(r, what)
+
+
+def _place_filters(r: _Req, what: list[str]):
     req: dict[str, Any] = {"type": "places", "what": what}
     w = r.places_where()
     if w:
@@ -962,7 +1011,7 @@ def _add_point(r: _Req):
     for i, text in pts:
         if point is not None:
             r.ignore(i, [text])
-        elif split := _split_point(text):
+        elif split := _split_point(text, r.lang):
             point, kind = split[0], kind or split[1]
         else:
             point, rest = parse_point(text, r.lang)
@@ -982,17 +1031,23 @@ def _add_point(r: _Req):
     return req
 
 
-def _split_point(text: str) -> tuple[dict, str] | None:
+def _split_point(text: str, lang: str | None, *, exact: bool = False) -> tuple[dict, str] | None:
     """A kind and a point kind in one span, either order: "coffee stops", "Bäcker-Halt",
     "arrêts boulangerie", "soste pranzo", "Mittagspause"."""
     t = Span(text).t
     lo = len(t) - len(_strip_lead(t))
+    # Exact categories like "bus stop" keep their ordinary lookup reading.
+    if exact and T["kind_exact"].whole(t[lo:]):
+        return None
+    table = T["kind_exact" if exact else "kind"]
     for cut in range(lo + 1, len(t)):
         for a, b in ((t[lo:cut], t[cut:]), (t[cut:], t[lo:cut])):
-            kd, pk = T["kind"].whole(a), T["point_kind"].whole(_strip_lead(b))
-            if pk and kd and pk[1] <= 1:
-                return {"kind": kd[0]}, pk[0]
-    c = compound(t[lo], "kind", "compound_tail") if len(t) - lo == 1 else None
+            if exact:
+                a = _strip_lead(a)
+            kd, pk = table.whole(a), T["point_kind"].whole(_strip_lead(b))
+            if pk and kd and pk[1] <= (0 if exact else 1):
+                return {"kind": SENSE.get(lang, {}).get(" ".join(a), kd[0])}, pk[0]
+    c = compound(t[lo], "kind", "compound_tail", exact=exact) if len(t) - lo == 1 else None
     return ({"kind": c[0]}, "stop") if c and c[1] == "stop" else None
 
 
@@ -1006,7 +1061,7 @@ def _strip_lead(t: list[str]) -> list[str]:
 
 def _remove_point(r: _Req):
     for i, (slot, text) in enumerate(r.spans):
-        if slot == "POINT" and (split := _split_point(text)):     # "remove the coffee stop"
+        if slot == "POINT" and (split := _split_point(text, r.lang)):     # "remove the coffee stop"
             r.taken[i] = True
             return {"type": "remove_point", "point": split[0]}
     p = r.point("POINT") or _fallback_point(r)

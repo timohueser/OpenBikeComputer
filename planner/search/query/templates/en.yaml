@@ -286,6 +286,7 @@ stretches:
 
 banks:
   WHAT:
+    break: ["<{kind:mod}> (break|stop)"]
     plural: ["{kind:pl}"]
     single: ["{a} {kind:sg}"]
     default: ["{kind:any}"]
@@ -734,6 +735,10 @@ points:
 
 templates:
   places:
+    - "{WHAT:break} {DAY:dated}"
+    - "{WHAT:break} {ALONG:mark}"
+    - "{WHAT:break} {ALONG:interval}"
+    - "{WHAT:break} {SCOPE:edge}"
     - "{WHAT} {RADIUS:distance} {SCOPE:rider}"
     - "{RADIUS:distance} {SCOPE:rider}, {WHAT:single}"
     - "(find|show us|could you find|look for) {WHAT:single} (|please|thanks)"
@@ -983,6 +988,7 @@ templates:
     - "(push|ride) {DAY:plain} (on |)(to|until) {POINT:.name}"
 
   add_point:
+    - "(add|schedule) {a} {POINT:mod} [stop|break|KIND=stop] {ALONG:interval}"
     - "(insert|add|include) {POINT:.kind} {ALONG:mark}"
     - "via {POINT}"
     - "via {POINT:biz_town}"
@@ -995,9 +1001,7 @@ templates:
     - "(add|include) {POINT:.name} [as a stop|as a break|KIND=stop]"
     - "(add|plan|schedule|I want) {a} {POINT:mod} [stop|break|KIND=stop] {EVERY}"
     - "{a} {POINT:mod} [stop|break|KIND=stop] {EVERY}"
-    - "{a} {POINT:mod} [stop|break|KIND=stop] {ALONG:mark}"
-    - "(add|plan|I want) {a} {POINT:mod} [break|stop|KIND=stop] {ALONG:mark}"
-    - "{POINT:mod} [break|stop|KIND=stop] {ALONG:mark}"
+    - "(add|plan) {a} {POINT:mod} [break|stop|KIND=stop] {ALONG:mark}"
     - "{POINT:mod} {EVERY}"
     - "(add|include) {POINT} {DAY:dated}"
     - "(add|put) {a} [stop|KIND=stop] (at|in) {POINT} {DAY:dated}"
@@ -1011,7 +1015,7 @@ templates:
     - "{POINT:.name} (as|) (waypoint|via point)"
     - "(please |)(add|insert) {POINT} (to the plan|to my route|to the route)"
     - "{a} {POINT:mod} [stop|break|KIND=stop] {EVERY} {DAY}"
-    - "(add|I need) {a} {POINT:mod} [break|stop|KIND=stop] {DAY:dated}"
+    - "(add|schedule) {a} {POINT:mod} [break|stop|KIND=stop] {DAY:dated}"
     - "(add|include) a detour to {POINT}"
     - "(can you|could you) add {POINT} (to the route|)(?|)"
     - "(route|go) via {POINT} {DAY:dated}"
@@ -1157,6 +1161,7 @@ templates:
     - "(where are the|show the) {WHAT:stretch}(?|)"
 
   none:
+    - "(don't|do not|never) add a {kind:mod} stop {DAY:dated}"
     - "(please don't|don't ever|do not) (flip|reverse) (our ride|this track|my itinerary)"
     - "don't end day {n} in {name:town}"
     - "should we (reverse it|leave it as it is) or (start again|swap the stops)?"

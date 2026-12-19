@@ -58,7 +58,8 @@ family and their intersection.
   `dropped` lists absent fields and `changed` lists wrong values. A silent error has
   neither ignored words nor a notice, including a silent bypass.
 - `passed` additionally requires the allowed first destination, an empty refusal or the
-  specified split proposal. `top1` counts acceptable first hits out of `topN` lookups,
+  specified edit proposal. A category stop must match the direct control and an eligible
+  mapped source in the requested interval. `top1` counts acceptable first hits out of `topN` lookups,
   even on a wrong interpretation. `wrongEdit` and `silentEdit` count proposed changes. Nothing
   is applied. Task counts require all variants to pass, with illustrative Wilson 95% intervals.
   Synthetic stress cases cannot estimate rider accuracy.
@@ -72,7 +73,7 @@ exports and score definition on development data. Never use the blind files with
 The sample directory holds `tasks.jsonl` with a unique string `group`, `family`, canonical
 `request` and mapped `point` (longitude, latitude) per task. The four language files
 (`en.tsv`, `de.tsv`, `fr.tsv`, `it.tsv`) have one row per group without a header. Put the
-group first, then one or more tab-separated queries. Use `edit` for split proposals and
+group first, then one or more tab-separated queries. Use `edit` for splits or single category stops and
 `unsupported` for refusals. Both count separately from supported lookups.
 
 The Swiss runner verifies both database hashes. Its synthetic three-day line passes

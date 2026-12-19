@@ -49,9 +49,16 @@ def score(row, result):
     crash = bool(result.get("crash") or invoked and row.get("parserError"))
     correct = not crash and (refused if unsupported else exact and flagged)
     accepted = bool(actual) and not fallback and not ignored and actual["type"] != "none"
-    split = gold["type"] == "split"
-    edit_ok = (split and len(changes) == 1 and changes[0]["op"] == "split"
-               and changes[0]["count"] == gold["days"] and changes == result["resolved"].get("changes"))
+    edit = gold["type"] in ("split", "add_point")
+    edit_ok = False
+    if edit and len(changes) == 1 and changes == result.get("resolved", {}).get("changes"):
+        change = changes[0]
+        if gold["type"] == "split":
+            edit_ok = change["op"] == "split" and change["count"] == gold["days"]
+        elif change["op"] == "add_point" and change["kind"] == gold.get("kind") == "stop":
+            point = change["point"]
+            edit_ok = any(point.get("source") == p["source"] and point.get("kind") == p["kind"]
+                          for p in result["allow"])
     wrong_edit = bool(changes) and not (correct and edit_ok)
     if crash:
         stage = "crash"
@@ -64,7 +71,7 @@ def score(row, result):
             stage = "afterParser"
         else:
             stage = "parser"
-    elif wrong_edit or split and not changes:
+    elif wrong_edit or edit and not changes:
         stage = "edit"
     elif result.get("top1") is False or unsupported and answer["count"]:
         stage = "destination"

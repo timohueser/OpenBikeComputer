@@ -250,6 +250,20 @@ def test_refusal_excludes_parser_crashes_and_silent_edits():
     assert result['acceptedUnsupported'] and result['silentEdit'] and result['wrongEdit']
 
 
+def test_stop_proposal_must_match_control_and_land_in_requested_interval():
+    from interpretation import score
+
+    gold = dict(type='add_point', kind='stop', point={'kind': 'cafe'}, where={'day': 2})
+    row = dict(text='add coffee break day 2', request=gold, parsed=gold)
+    point = dict(source='n1', kind='cafe')
+    change = dict(op='add_point', kind='stop', point=point)
+    result = dict(request=gold, allow=[point], submitted={'changes': [change]}, resolved={'changes': [change]})
+    assert score(row, result)['passed']
+    assert score(row, {**result, 'submitted': {}})['stage'] == 'edit'
+    assert score(row, {**result, 'resolved': {}})['wrongEdit']
+    assert score(row, {**result, 'allow': [dict(point, source='n2')]})['silentEdit']
+
+
 def test_blind_comparison_pairs_whole_tasks_and_separates_controls(tmp_path):
     from blind import paired, prompts
     from development import LANGS

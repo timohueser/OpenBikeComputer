@@ -286,6 +286,7 @@ stretches:
 
 banks:
   WHAT:
+    break: ["{kind:stop}"]
     plural: ["{kind:pl}"]
     single: ["~(einen|eine|ein) {kind:sg}"]
     default: ["{kind:any}"]
@@ -813,6 +814,10 @@ points:
 
 templates:
   places:
+    - "{WHAT:break} {DAY:dated}"
+    - "{WHAT:break} {ALONG:mark}"
+    - "{WHAT:break} {ALONG:interval}"
+    - "{WHAT:break} {SCOPE:edge}"
     - "{WHAT} {RADIUS:distance} {SCOPE:rider}"
     - "{RADIUS:distance} {SCOPE:rider}, {WHAT:single}"
     - "(finde|zeig mir|ich suche|wir suchen) {WHAT:single} (|bitte|danke)"
@@ -1056,6 +1061,7 @@ templates:
     - "{DAY:plain} verkürzen, {POINT:bei} beenden"
 
   add_point:
+    - "{POINT:stop} {ALONG:interval} einplanen"
     - "{POINT:akk.kind} {ALONG:mark} (einfügen|hinzufügen|einplanen)"
     - "über {POINT:.name}"
     - "via {POINT}"
@@ -1064,22 +1070,17 @@ templates:
     - "(füge|füg) {POINT:akk} (hinzu|ein)"
     - "(fahr|fahre|Route) über {POINT:.name}"
     - "{POINT:.name} (besuchen|anschauen|ansehen|mitnehmen)"
-    - "(einen|) [Stopp|Halt|Zwischenstopp|KIND=stop] {POINT:bei}"
     - "(eine|) [Pause|Rast|KIND=stop] {POINT:bei} (einlegen|einplanen|machen)"
     - "[durch|KIND=pass] {POINT:.name} (fahren|durchfahren)"
     - "an {POINT:.name} [vorbei|vorbeifahren|KIND=pass]"
-    - "{POINT:.name} [als Stopp|als Pause|als Zwischenstopp|KIND=stop] (einplanen|hinzufügen|)"
+    - "{POINT:.name} [als Stopp|als Pause|als Zwischenstopp|KIND=stop] (einplanen|hinzufügen)"
     - "~(einen|eine|ein) {POINT:stop} {EVERY}"
     - "{EVERY} ~(einen|eine|ein) {POINT:stop}"
-    - "{POINT:stop} {ALONG:mark}"
-    - "eine [Pause|Rast|KIND=stop] {POINT:bei.kind} {ALONG:mark}"
-    - "~(einen|eine|ein) {POINT:stop} {ALONG:mark} (einplanen|einlegen|)"
+    - "~(einen|eine|ein) {POINT:stop} {ALONG:mark} (einplanen|einlegen)"
     - "{EVERY} (eine|) [Pause|Stopp|KIND=stop] {POINT:bei.kind}"
     - "{POINT:akk} {DAY:dated} (einbauen|hinzufügen|einplanen)"
-    - "[Pause|Stopp|KIND=stop] {POINT:bei} {DAY:dated}"
     - "{POINT:akk.kind} {ALONG:range} (einbauen|einplanen|hinzufügen)"
     - "{POINT:akk} {BEFORE:vor.name} (einbauen|einplanen)"
-    - "~(einen|eine|ein) {POINT:stop} {BEFORE:vor.name}"
     - "(ich will|ich möchte) (noch |){POINT:.name} (besuchen|sehen|anschauen)"
     - "(auch|und) über {POINT:.name}"
     - "{POINT:.name} als (Wegpunkt|Zwischenziel|Via-Punkt)"
@@ -1237,6 +1238,7 @@ templates:
     - "wie lange (habe ich|gibt es) {WHAT:gap_kein}(?|)"
 
   none:
+    - "{kind:stop} {DAY:dated} nicht einplanen"
     - "(meine Strecke|die Rundfahrt|den Track) (bitte nicht|auf keinen Fall) (umdrehen|umkehren)"
     - "Tag {n} nicht in {name:town} beenden"
     - "lieber umkehren oder neu planen?"

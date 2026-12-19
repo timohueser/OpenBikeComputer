@@ -29,7 +29,7 @@ const context = {view:DEFAULT_VIEW, here:coordinates[0], plan, now};
 // Enumerate all acceptable sources independently of the parser and ranked results.
 const records = new Map();
 const widths = new Map(Object.values(kinds.categories).flatMap(c => Object.keys(c.kinds).map(k => [k,c.routeM/1000])));
-function scenario({point,request:{type,where={},what,name,radius}}) {
+function scenario({point,request:{type,where={},what,name,radius,point:target}}) {
   const [lon,lat] = point ?? [8.2,46.85];
   const offset = where.day ? 10*where.day-5 : where.along?.ref === 'end' ? 29 :
     where.along ? 6 : where.part === 'end' ? 29.8 : .2;
@@ -38,8 +38,9 @@ function scenario({point,request:{type,where={},what,name,radius}}) {
     days:[1,2,3].map(number => ({number,from:10*(number-1),to:10*number}))};
   const here = at(where.along ? 5 : 0);
   const input = {plan,here,view:around([lon,lat],3),now};
-  if (!['place','places'].includes(type)) return {input,allow:[]};
-  const kind = what?.[0];
+  const stop = type === 'add_point' && target.kind;
+  if (!stop && !['place','places'].includes(type)) return {input,allow:[]};
+  const kind = stop || what?.[0];
   const key = name ?? kind;
   if (!records.has(key)) {
     const sql = 'SELECT source,kind,lon,lat FROM {c}.place_records WHERE '+
@@ -55,7 +56,8 @@ function scenario({point,request:{type,where={},what,name,radius}}) {
   const allow = records.get(key).filter(p => {
     const xy = [p.lon,p.lat];
     if (name) return distance(xy,point) < .001;
-    if (range) return project(xy,widths.get(p.kind) ?? 1).length > 0;
+    if (range) return project(xy,widths.get(p.kind) ?? 1).some(pos =>
+      !(where.day > 1 || where.along?.ref === 'here') || pos.along > range[0]);
     return distance(xy,end ? at(30) : here) <= (radius?.value ?? (where.part ? 1 : 5));
   }).map(({source,kind}) => ({source,kind,precision:'place'}));
   if (!allow.length) throw new Error('Empty reference set for '+(name || kind));
@@ -79,7 +81,8 @@ try {
     try {
       const {metrics,invoked,request,submitted,resolved,literal} =
         await measure(db,parser,{id,family,input,meaning,allow});
-      console.log(JSON.stringify({id,view,allow,...(swiss && {input}),invoked,request,submitted,resolved,literal,top1:metrics.top1}));
+      const top1 = meaning.type === 'add_point' ? null : metrics.top1;
+      console.log(JSON.stringify({id,view,allow,...(swiss && {input}),invoked,request,submitted,resolved,literal,top1}));
     } catch (error) {
       console.log(JSON.stringify({id,crash:String(error)}));
     }

@@ -274,6 +274,7 @@ stretches:
 
 banks:
   WHAT:
+    break: ["(pause|arrêt) <{kind:mod}>"]
     plural: ["{kind:pl}"]
     single: ["{art:indef} {kind:sg}"]
     default: ["{kind:any}"]
@@ -741,6 +742,10 @@ points:
 
 templates:
   places:
+    - "{WHAT:break} {DAY:dated}"
+    - "{WHAT:break} {ALONG:mark}"
+    - "{WHAT:break} {ALONG:interval}"
+    - "{WHAT:break} {SCOPE:edge}"
     - "{WHAT} {RADIUS:distance} {SCOPE:rider}"
     - "{RADIUS:distance} {SCOPE:rider}, {WHAT:single}"
     - "(trouve|montre-moi|je cherche|on cherche) {WHAT:single} (|stp|s’il te plaît|merci)"
@@ -978,6 +983,8 @@ templates:
     - "(je préfère|je voudrais) finir {DAY:plain} {POINT:a}"
 
   add_point:
+    - "ajoute une [pause|KIND=stop] {POINT:mod} {DAY:dated}"
+    - "ajoute une [pause|KIND=stop] {POINT:mod} {ALONG:interval}"
     - "(ajouter|ajoute|insère) {POINT:obj.kind} {ALONG:mark}"
     - "via {POINT}"
     - "via {POINT:biz_town}"
@@ -987,17 +994,13 @@ templates:
     - "(visiter|voir) {POINT:.name}"
     - "(ajoute|fais|prévoir) un [arrêt|KIND=stop] {POINT:a}"
     - "(fais|prévoir|ajoute) une [pause|halte|KIND=stop] {POINT:a}"
-    - "[arrêt|pause|KIND=stop] {POINT:a}"
     - "(ajoute|ajouter) {POINT:.name} [comme arrêt|comme pause|KIND=stop]"
     - "une [pause|halte|KIND=stop] {POINT:mod} {EVERY}"
-    - "[pause|arrêt|KIND=stop] {POINT:mod} {ALONG:mark}"
-    - "une [pause|halte|KIND=stop] {POINT:mod} {ALONG:mark}"
     - "(ajoute|prévois) une [pause|KIND=stop] {POINT:mod} {ALONG:mark}"
     - "{EVERY} une [pause|halte|KIND=stop] {POINT:mod}"
     - "{POINT:mod} {EVERY}"
     - "{EVERY} {POINT:obj.kind}"
     - "(ajoute|ajouter) {POINT:obj} {DAY:dated}"
-    - "[pause|arrêt|KIND=stop] {POINT:a} {DAY:dated}"
     - "(ajoute|ajouter) {POINT:obj.kind} {ALONG:range}"
     - "(ajoute|prévois) une [pause|KIND=stop] {POINT:mod} {BEFORE:avant.name}"
     - "(ajoute|ajouter) {POINT:obj} {BEFORE:avant.day+along}"
@@ -1138,6 +1141,7 @@ templates:
     - "combien de km {WHAT:gap_sans}( ?|?|)"
 
   none:
+    - "ne pas ajouter de pause {kind:mod} {DAY:dated}"
     - "(ne retourne pas|n'inverse surtout pas) (ma trace|ce trajet|notre parcours)"
     - "ne termine pas le jour {n} à {name:town}"
     - "on inverse le trajet ou on recommence?"

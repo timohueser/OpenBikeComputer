@@ -272,6 +272,7 @@ stretches:
 
 banks:
   WHAT:
+    break: ["(pausa|sosta) <{kind:mod}>"]
     plural: ["{kind:pl}"]
     single: ["{art:indef} {kind:sg}"]
     default: ["{kind:any}"]
@@ -736,6 +737,10 @@ points:
 
 templates:
   places:
+    - "{WHAT:break} {DAY:dated}"
+    - "{WHAT:break} {ALONG:mark}"
+    - "{WHAT:break} {ALONG:interval}"
+    - "{WHAT:break} {SCOPE:edge}"
     - "{WHAT} {RADIUS:distance} {SCOPE:rider}"
     - "{RADIUS:distance} {SCOPE:rider}, {WHAT:single}"
     - "(trova|mostrami|cerchiamo|mi trovi) {WHAT:single} (|per favore|grazie)"
@@ -973,6 +978,8 @@ templates:
     - "(preferisco|vorrei) finire {DAY:plain} {POINT:at}"
 
   add_point:
+    - "aggiungi una [sosta|KIND=stop] {POINT:mod} {DAY:dated}"
+    - "aggiungi una [sosta|KIND=stop] {POINT:mod} {ALONG:interval}"
     - "(aggiungi|inserisci|includi) {POINT:obj.kind} {ALONG:mark}"
     - "via {POINT}"
     - "via {POINT:biz_town}"
@@ -980,17 +987,13 @@ templates:
     - "(aggiungi|aggiungere|inserisci|includi) {POINT:obj} (al percorso|come tappa|)"
     - "(visitare|vedere) {POINT:.name}"
     - "(aggiungi|fai|prevedi) una [sosta|pausa|fermata|KIND=stop] {POINT:at}"
-    - "[sosta|pausa|fermata|KIND=stop] {POINT:at}"
     - "(aggiungi|aggiungere) {POINT:.name} [come sosta|come pausa|KIND=stop]"
     - "una [sosta|pausa|KIND=stop] {POINT:mod} {EVERY}"
-    - "[sosta|pausa|KIND=stop] {POINT:mod} {ALONG:mark}"
-    - "una [sosta|pausa|KIND=stop] {POINT:mod} {ALONG:mark}"
     - "(aggiungi|prevedi) una [sosta|pausa|KIND=stop] {POINT:mod} {ALONG:mark}"
     - "{EVERY} una [sosta|pausa|KIND=stop] {POINT:mod}"
     - "{POINT:mod} {EVERY}"
     - "{EVERY} {POINT:obj.kind}"
     - "(aggiungi|aggiungere) {POINT:obj} {DAY:dated}"
-    - "[sosta|pausa|KIND=stop] {POINT:at} {DAY:dated}"
     - "(aggiungi|aggiungere) {POINT:obj.kind} {ALONG:range}"
     - "(aggiungi|prevedi) una [sosta|KIND=stop] {POINT:mod} {BEFORE:prima.name}"
     - "(aggiungi|aggiungere) {POINT:obj} {BEFORE:prima.day+along}"
@@ -1131,6 +1134,7 @@ templates:
     - "quanti km {WHAT:gap_senza}(?|)"
 
   none:
+    - "non aggiungere una sosta {kind:mod} {DAY:dated}"
     - "(non invertire|non ribaltare) (il mio giro|questa traccia|il tragitto)"
     - "non finire il giorno {n} a {name:town}"
     - "invertiamo il giro o ripartiamo da capo?"

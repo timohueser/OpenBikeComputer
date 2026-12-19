@@ -311,8 +311,11 @@ export function findPlaces(db, request, context, { all = false } = {}) {
       ...(all ? { all: results } : {}),
     };
   }
-  const sc = scope(db, request, context),
-    { kinds, cuisine } = placeKinds(request.what, request.cuisine);
+  return scopedPlaces(db, request, context, scope(db, request, context), all);
+}
+
+function scopedPlaces(db, request, context, sc, all) {
+  const { kinds, cuisine } = placeKinds(request.what, request.cuisine);
   // Only the candidate boxes share the widest radius. Unmapped kinds use 1 km.
   const width = kind => {
     const km = routeKm.get(kind) ?? 1;
@@ -526,9 +529,9 @@ export function resolve(db, request, context) {
     }
     description = `Move ${changes.length === 1 ? `Day ${changes[0].day} end to ${changes[0].point.label}` : 'the day ends'}`;
   } else if (request.type === 'add_point') {
-    const sc = scope(db, request, context),
-      range = sc.range || planRange(context);
+    const sc = scope(db, request, context);
     if (request.every) {
+      const range = sc.range || planRange(context);
       if (request.every.value <= 0)
         throw new Error('Choose a repeat distance greater than zero.');
       const span = request.every.unit === 'h'
@@ -570,12 +573,24 @@ export function resolve(db, request, context) {
             'This adds more than 50 stops. Use a larger interval.',
           );
       }
-    } else
+    } else {
+      let point;
+      if (request.point.kind && sc.line) {
+        // The closest place to the start of an interval can be on a different day.
+        const lookup = { type: 'places', what: [request.point.kind], where: sc.w };
+        const { all } = scopedPlaces(db, lookup, context, sc, true);
+        const p = all.reduce((best, row) => !best || row.distance < best.distance ? row : best, null);
+        if (!p) throw new Error(`No mapped ${label(request.point.kind)} in this part of the route.`);
+        point = pointResult([p.lon, p.lat], p.name, { source: p.source, kind: p.kind });
+      } else {
+        point = resolvePoint(db, request.point, context, sc.focus);
+      }
       changes.push({
         op: 'add_point',
         kind: request.kind || 'visit',
-        point: resolvePoint(db, request.point, context, sc.focus),
+        point,
       });
+    }
     if (!changes.length) throw new Error('No stop fits inside that interval.');
     description =
       changes.length === 1

@@ -114,6 +114,14 @@ test('a category point is the nearest mapped place within 25 km', () => {
   assert.throws(() => add({anchor:[9.5,47.99]}), /No mapped bakery within 25 km/);
 });
 
+test('a category stop stays inside the same route interval as a lookup', () => {
+  const stop = where => resolve(db, {type:'add_point',kind:'stop',point:{kind:'bakery'},where},context);
+  assert.throws(() => stop({along:{ref:'km',from:{value:2.5,unit:'km'},to:{value:2.8,unit:'km'}}}),
+    /No mapped bakery in this part/);
+  assert.equal(stop({day:1}).changes[0].point.source, 'n1');
+  assert.throws(() => stop({day:2}), /No mapped bakery in this part/);
+});
+
 test('repeated stops bound work before resolving duplicate destinations', () => {
   assert.throws(() => resolve(db, {type:'add_point', point:{name:'Kandel'}, every:{value:0.001,unit:'km'}}, context), /50 stop intervals/);
 });
