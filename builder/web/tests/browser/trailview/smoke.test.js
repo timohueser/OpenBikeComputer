@@ -54,6 +54,26 @@ test('the terrain has no crack, and drawnHeight is the drawn mesh: no pixel show
     expect(errors).toEqual([]);
 });
 
+test('coarser height pages keep the road meshes on the selected grid', { tag: '@gpu' }, async ({ page }) => {
+    const errors = errorsOf(page);
+    await open(page, VILLAGE + '&tier=phone');
+    await page.addStyleTag({ content: '#hud { display: none; }' });
+    const before = await page.evaluate(() => window.trailView.stats().terrain);
+    expect(before.pieces.inView).toBeGreaterThan(0);
+    // Force even level 17 to lose pages without changing the selected grid or reallocating GPU textures.
+    const limit = synth => page.evaluate(count => { window.trailView.terrain.pages.capacity.synth = count; }, synth);
+    await limit(32);
+    await debug(page, 'cracks');
+    const { left, pieces } = await page.evaluate(() => window.trailView.stats().terrain);
+    expect(left[17]).toBeGreaterThan(0);
+    expect(pieces.inView).toBe(before.pieces.inView);
+    expect(await redPixels(page)).toBe(0);
+    await limit(before.capacity.synth);
+    await debug(page, 'off');
+    expect(await page.evaluate(() => window.trailView.stats().terrain.pieces.inView)).toBe(before.pieces.inView);
+    expect(errors).toEqual([]);
+});
+
 test('a terrain tile that the host refuses once loads after the wait that its Retry-After asks for, and leaves no hole', { tag: '@gpu' }, async ({ page }) => {
     const errors = errorsOf(page), asked = [];
     await routeFixture(page);

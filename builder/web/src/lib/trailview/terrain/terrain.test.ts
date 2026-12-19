@@ -5,9 +5,32 @@ import { TILE_ZOOM } from '../stream/terrain';
 import { CALM, cdlod, GRID, select, size } from './lod';
 import { MODE, type Page } from './pages';
 import { BOX } from '../structures/node';
-import { gridIndices, holes, stampJobs, stepQuality, SYNTH_PAGES, SYNTHESIZED, Terrain } from './terrain';
+import { EMPTY_MESHES } from './node-bytes';
+import { gridIndices, holes, pageWaits, stampJobs, stepQuality, SYNTH_PAGES, SYNTHESIZED, Terrain } from './terrain';
 
 const { least, morph } = BUDGETS.desktop.lod;
+
+describe('the page under a pending mesh', () => {
+    it('can paint with its own records and local structures, including while corners are pending', () => {
+        const page = { level: 18, x: 25, y: 65 };
+        const records = { waits: () => false, meshComing: () => true };
+        const pieces = { level: 18, ready: () => false };
+        const deck = { vertices: new ArrayBuffer(4), indices: new Uint32Array(3), decks: 3 };
+        const empty = { data: null, heights: false, mask: false, water: null, floors: null, portals: null, meshes: EMPTY_MESHES };
+        const owner = { ...empty, meshes: { ...EMPTY_MESHES, far: { structures: deck, anchored: null } } };
+        const stamps = { known: ({ level, x, y }: typeof page) => level === 15 && x === 3 && y === 8 ? owner : undefined };
+        expect(pageWaits(page, records, pieces, stamps)).toBe(false);
+        expect(pageWaits({ ...page, x: 32 }, records, pieces, stamps)).toBe(true);
+        expect(pageWaits(page, { ...records, waits: () => true }, pieces, stamps)).toBe(true);
+        records.meshComing = () => false;
+        expect(pageWaits(page, records, pieces, stamps)).toBe(false);
+        expect(pageWaits(page, records, pieces, { known: () => empty })).toBe(true);
+        const lamps = { ...empty, meshes: { ...EMPTY_MESHES, points: new Uint32Array(4) } };
+        expect(pageWaits(page, records, pieces, { known: () => lamps })).toBe(false);
+        pieces.ready = () => true;
+        expect(pageWaits(page, records, pieces, { known: () => undefined })).toBe(false);
+    });
+});
 
 describe('portal cuts', () => {
     it('keeps the nearest resident boxes once, skipping a missing owner without closing its neighbour', () => {

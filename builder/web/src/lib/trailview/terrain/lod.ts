@@ -36,6 +36,8 @@ export const nodeOf = (name: string): Node => {
     const [level, x, y] = name.split('/').map(Number);
     return { level, x, y };
 };
+/** The structure owner of a node at level OWNER or finer. */
+export const ownerOf = ({ level, x, y }: Node): Node => ({ level: OWNER, x: x >> (level - OWNER), y: y >> (level - OWNER) });
 /** The cell of a node of level CELL_LEVEL or finer. */
 export const cellOf = ({ level, x, y }: Node): Node => ({ level: CELL_LEVEL, x: x >> (level - CELL_LEVEL), y: y >> (level - CELL_LEVEL) });
 
