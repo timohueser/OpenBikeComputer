@@ -56,7 +56,7 @@ cache, pass `OBC_SEARCH_DATA` and `OBC_SEARCH_REGIONS=baden-wuerttemberg` to the
 Run from the checkout root with Node 24. The fixture uses an unavailable parser stand-in.
 It needs no release, Python or weights. The Swiss run needs the installed Central Switzerland
 release `fb3b44e197b9` and the Python environment from Setup. Point at its absolute `search`
-directory containing `pois/`, `addresses/` and `model/` (query-parser-v2 int8). The
+directory containing `pois/`, `addresses/` and `model/` (the pinned int8 export). The
 [cases](test/relevance-cases.mjs) pin both database hashes. A missing or different database
 or unavailable model stops the regional run. Nothing is downloaded by the benchmark.
 

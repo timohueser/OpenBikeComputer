@@ -14,7 +14,7 @@ from schema import canonical, validate
 MODEL = {
     "labels.json": "f0f50354f70c53a1868d8143abc271145d7d4bb968b7e690fb1a0fb9d428215a",
     "tokenizer.json": "d4d69ce59d919e367d1718870255d514cd682b73e4cd17bc17bc874b36abb939",
-    "model.int8.onnx": "c15f8c01a0d2e1f2a286b87091b91bc6e8c45c549020b172e2e3e9da6fbd3d43",
+    "model.int8.onnx": "95472915f4d0d488a5c2cc33c4b7e4ef1c4d37a195e15f0ecacd41d5a68ddac3",
 }
 
 
@@ -125,7 +125,7 @@ def main():
     candidate = args.candidate
     model = Parser(candidate or HERE.parent / "data/model")
     if candidate is None and model.identity != MODEL:
-        raise ValueError("Expected the pinned query-parser-v2 int8 export")
+        raise ValueError("Expected the pinned query model. Run planner/search/setup.py.")
     runner = ["node", HERE.parent / "test/interpretation.mjs"]
     if args.blind:
         from blind import prompts

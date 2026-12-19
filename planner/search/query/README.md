@@ -100,7 +100,8 @@ Training needs a separate environment with PyTorch:
 UV_PROJECT_ENVIRONMENT="$PWD/speed/.venv" uv sync --locked --project ../../.. --group search-training
 ```
 
-Restore the pinned inputs from the repository's model release:
+Restore the base encoder, training data and starting checkpoint from the v2 release.
+The runtime pin is separate. Its archive includes the training arguments and input hashes in `training.json`.
 
 ```sh
 gh release download spike/query-parser-v2 -R timohueser/OpenBikeComputer -D ../data/training

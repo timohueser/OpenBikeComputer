@@ -4319,9 +4319,9 @@ use = "The model that parses a search query"
 licence = "MIT"
 obligations = "Keep the MIT notice of mmBERT-small, the model it derives from"
 # `planner/search/setup.py` pins the SHA-256 of the archive.
-fetch = { kind = "http", url = "https://maps.openbikecomputer.com/assets/query-model/{version}/query-parser-v2-int8.tar.gz" }
+fetch = { kind = "http", url = "https://maps.openbikecomputer.com/assets/query-model/{version}/query-parser-{version}-int8.tar.gz" }
 version = "release"
-start = "v2"
+start = "v3"
 keep = "prepared"
 redistribute = true
 
