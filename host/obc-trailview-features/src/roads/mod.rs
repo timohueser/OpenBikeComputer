@@ -119,7 +119,7 @@ const BESIDE_TREND_GROUP: f64 = 0.03;
 /// BESIDE_RISE_M, under half the 7 m of a track over a track; two roads or two paths, where it is more
 /// than PARALLEL_RISE_M: the terrain cannot tell a steady offset of two levels from a slope otherwise.
 const BESIDE_RISE_M: f64 = 3.0;
-pub(crate) const PARALLEL_RISE_M: f64 = 0.5;
+const PARALLEL_RISE_M: f64 = 0.5;
 /// A follower on a bed lies within APART_M of the height of its leader at its foot (`Metrics::beds_apart`).
 const APART_M: f64 = 0.05;
 /// Weights against one metre of terrain samples: the terrain under a bridge or tunnel that meets no

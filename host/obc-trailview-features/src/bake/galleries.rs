@@ -1,7 +1,10 @@
 //! A shared gallery on each approach to a tunnel. Trace the covered links on whole ways, before tile cuts.
 use super::{key, metres, roads, structures, Classes, HashMap, Part, Tags, Terrain};
 use crate::parts::distance;
-use roads::{Feature, BESIDE_GAP_M, BESIDE_MIN_M, PARALLEL_COS, PARALLEL_RISE_M};
+use roads::{Feature, BESIDE_GAP_M, BESIDE_MIN_M, PARALLEL_COS};
+
+/// The top of the projecting slab in the viewer's galleries.ts lies this far below the road.
+const SLAB_DROP_M: f64 = 0.15;
 
 type Point = [f64; 2];
 
@@ -92,15 +95,23 @@ pub(super) fn pair(ways: &mut [Feature], kept: &[usize], classes: &Classes, terr
         Some((bore, q, Pair { road, path: walk, link, half: w.half.max(l.half), reach }))
     };
     let mut matches = Vec::new();
+    let mut claims = HashMap::new();
     for (i, p, q) in tunnels {
         let Some((j, a, first)) = approach(p) else { continue };
         let Some((k, b, last)) = approach(q) else { continue };
         if j == k && a != b && first.link != last.link && beside(&ways[i], &ways[j], None) {
+            for road in [first.road, last.road] {
+                *claims.entry(road).or_insert(0) += 1;
+            }
             matches.push((i, j, first, last));
         }
     }
     let mut pairs = Vec::new();
     for (i, j, first, last) in matches {
+        // A road gallery has only one valley edge. Two paths can reach it by different links.
+        if claims[&first.road] != 1 || claims[&last.road] != 1 {
+            continue;
+        }
         for (f, r) in [(i, j), (first.path, first.road), (last.path, last.road)] {
             ways[r].bed_layer = Some(ways[r].layer.clamp(-8, 7) as i8);
             ways[f].bed_layer = ways[r].bed_layer;
@@ -124,7 +135,7 @@ pub(super) fn roofs(ways: &mut [(usize, Tags, Vec<Part>)], pairs: &[Pair], terra
                 width = width.max(d + half);
                 d <= reach
                     && (id == link || side != 0.0 && (side > 0.0) == left)
-                    && (height - (z[i] + t * (z[i + 1] - z[i]))).abs() <= PARALLEL_RISE_M
+                    && (height - (z[i] + t * (z[i + 1] - z[i]))).abs() < SLAB_DROP_M
             })
         });
         if fits {
@@ -182,15 +193,37 @@ mod tests {
                 (0, Tags::new(), vec![part])
             })
             .collect();
-        drawn[5].2[0].z = Some(vec![104.0; 2]);
-        roofs(&mut drawn, &pairs, &flat);
+        for height in [104.0, 99.8] {
+            drawn[5].2[0].z = Some(vec![height; 2]);
+            roofs(&mut drawn, &pairs, &flat);
+            for id in [2, 3, 4, 5, 7] {
+                assert!(drawn[id].1.is_empty());
+            }
+        }
         assert!((drawn[0].1["valley_m"].parse::<f64>().unwrap() - 7.0).abs() < 0.011);
         for id in [1, 6] {
             assert_eq!(drawn[id].1["valley_m"], "0");
         }
-        for id in [2, 3, 4, 5, 7] {
-            assert!(drawn[id].1.is_empty());
+    }
+
+    #[test]
+    fn two_paths_claiming_one_road_leave_both_beds_and_roofs_separate() {
+        let (mut ways, classes) = corridor();
+        for i in [1, 3, 5, 6, 7] {
+            let mut parallel = ways[i].clone();
+            for p in &mut parallel.parts[0] {
+                if p[1] > 0.5 {
+                    p[1] += 1.5 / metres(0.5);
+                }
+            }
+            ways.push(parallel);
         }
+        let flat = |_: f64, _: f64| 100.0;
+        let second = [0, 2, 4, 8, 9, 10, 11, 12];
+        assert_eq!(pair(&mut ways.clone(), &second, &classes, &flat).len(), 2);
+        let kept: Vec<_> = (0..ways.len()).collect();
+        assert!(pair(&mut ways, &kept, &classes, &flat).is_empty());
+        assert!(ways.iter().all(|w| w.bed_layer.is_none()));
     }
 
     #[test]
