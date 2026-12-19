@@ -1,5 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { EMPTY_MESHES } from './node-bytes';
+import { EMPTY_MESHES, encodeNode } from './node-bytes';
+import { Structures } from '../structures/structures';
 import { Stamps, type BakedNodes } from './stamps';
 import { stampRank } from './terrain';
 import type { Node } from './lod';
@@ -15,7 +16,7 @@ const name = ({ level, x, y }: Node) => `${level}/${x}/${y}`;
  * by the order of the workers' start, and whether the body of its tile came with it. `answer` answers the first `count`
  * jobs that wait, `answerJob` the job named `job`. Without `held` each job answers at once.
  */
-function fakeWorker(held = false) {
+function fakeWorker(held = false, floors: Float64Array | null = null) {
     const jobs: string[] = [], posts: { worker: number; job: string; body: boolean }[] = [], waiting: { job: string; answer: () => void }[] = [];
     let started = 0;
     Object.assign(globalThis, {
@@ -26,7 +27,7 @@ function fakeWorker(held = false) {
                 const job = `${what} ${name(node)}`;
                 jobs.push(job);
                 posts.push({ worker: this.index, job, body: body !== undefined });
-                const stamps = { data: null, heights: false, mask: false, water: null, meshes: null, floors: null, portals: null };
+                const stamps = { data: null, heights: false, mask: false, water: null, meshes: null, floors, portals: null };
                 const answer = () => this.onmessage?.({ data: { id, result: what === 'meshes' ? WORKER : stamps } });
                 if (held) waiting.push({ job, answer });
                 else queueMicrotask(answer);
@@ -63,6 +64,33 @@ const mask = (bits: number) => new Uint8Array(new Uint16Array([bits]).buffer);
 const corrupt = new Uint8Array([3, 0, 0, 0, 1]);
 
 describe('stamps from the stamp layer', () => {
+    it.each(['packed', 'missing'])('gives the camera its floor before a late mesh (%s) without releasing the node', async source => {
+        const x = L15.x * 2 ** 15, y = L15.y * 2 ** 15;
+        const { jobs } = fakeWorker(false, new Float64Array([x, y, x + 100, y, 106, 106, 2]));
+        let release!: () => void;
+        const held = new Promise<void>(resolve => { release = resolve; });
+        const changed = vi.fn();
+        const stamps = new Stamps(async () => new ArrayBuffer(8), changed, new AbortController().signal, async z => {
+            if (z === 13) return mask(1 << 13);
+            await held;
+            return source === 'packed' ? encodeNode(EMPTY_MESHES) : undefined;
+        });
+        const structures = new Structures(stamps);
+        stamps.get(L15);
+        stamps.send(() => 0);
+        await settle();
+        expect(changed).toHaveBeenCalled();
+        expect(stamps.get(L15)).toBeUndefined();
+        expect(structures.floor(x, y, 99)).toBe(106);
+        expect(structures.floor(x + 5, y, 105, 107, 100)).toBe(106);
+        expect(structures.floor(x + 5, y, 99, 101, 100)).toBeUndefined();
+        release();
+        await vi.waitFor(() => expect(stamps.loading).toBe(false));
+        expect(structures.floor(x, y, 99)).toBe(106);
+        expect(stamps.known(L15)?.meshes).toEqual(source === 'packed' ? EMPTY_MESHES : WORKER);
+        expect(jobs).toEqual(source === 'packed' ? [`stamps ${name(L15)}`] : [`stamps ${name(L15)}`, `meshes ${name(L15)}`]);
+    });
+
     it('come from the worker where a node does not decode', async () => {
         const coarse = await load(L12, async () => corrupt);
         expect(coarse.jobs).toEqual([`stamps ${name(L12)}`]);

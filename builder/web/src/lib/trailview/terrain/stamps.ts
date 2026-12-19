@@ -69,6 +69,8 @@ export class Stamps implements StampSource {
     private nodeBytes = 0;
     /** The nodes on their way. */
     private readonly pending = new Map<string, Node>();
+    /** References into worker results still waiting for the owner's packed mesh. */
+    private readonly pendingFloors = new Map<string, Float64Array>();
     private readonly masks = new Map<string, Promise<number | undefined>>();
     /** The nodes that the frame asked for and that are not on their way. */
     private readonly wishes = new Map<string, Node>();
@@ -208,6 +210,7 @@ export class Stamps implements StampSource {
             else this.failures.failed(name);
         }).finally(() => {
             this.pending.delete(name);
+            this.pendingFloors.delete(name);
             this.refill();
             this.changed();
         });
@@ -246,8 +249,21 @@ export class Stamps implements StampSource {
             const baked = await this.read(node);
             if (baked) return baked as NodeFeatures;
         }
-        const [stamps, meshes] = await Promise.all([this.ask<NodeFeatures>(tile, node, 'stamps'), node.level === OWNER && this.baked ? this.layerMeshes(tile, node) : undefined]);
+        const worker = this.ask<NodeFeatures>(tile, node, 'stamps');
+        if (node.level !== OWNER || !this.baked) return worker;
+        const layer = this.layerMeshes(tile, node);
+        const stamps = await worker;
+        if (stamps.floors?.length) {
+            this.pendingFloors.set(key(node), stamps.floors);
+            this.changed();
+        }
+        const meshes = await layer;
         return stamps === NOTHING || !meshes ? stamps : { ...stamps, meshes };
+    }
+
+    /** Only the camera reads floors before the node is ready to draw. */
+    floors(node: Node): Float64Array | undefined {
+        return this.known(node)?.floors ?? this.pendingFloors.get(key(node));
     }
 
     /** An owner node's structure meshes as the stamp layer gives them; undefined where it cannot. */

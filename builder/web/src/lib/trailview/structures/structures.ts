@@ -167,7 +167,7 @@ export class Structures {
      * its node's floors are known. With no upper bound, a new walk ignores approach extensions.
      */
     floor(x: number, y: number, low: number, high?: number, ground?: number): number | undefined {
-        const side = 2 ** (30 - OWNER), floors = this.stamps.known({ level: OWNER, x: Math.floor(x / side), y: Math.floor(y / side) })?.floors;
+        const side = size(OWNER), floors = this.stamps.floors({ level: OWNER, x: Math.floor(x / side), y: Math.floor(y / side) });
         if (!floors) return undefined;
         // A chord under the eye takes priority over an extension of a neighbouring chord.
         // At a crossing, compare heights only within the requested level.
