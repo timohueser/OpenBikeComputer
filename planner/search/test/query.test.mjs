@@ -282,6 +282,20 @@ test('short day and distance searches preserve the complete filter without infer
     ['Apotheke 9 km vor Tourende','pharmacy',end],
     ['boulangerie 9 derniers km','bakery',end],
     ['ultimi 9km acqua','water',end],
+    ['bakery last 9km to the finish','bakery',end],
+    ['Apotheke auf den letzten 9km bis zum Ziel','pharmacy',end],
+    ['café sur les 9 derniers km du parcours','cafe',end],
+    ["acqua ultimi 9km prima dell’arrivo",'water',end],
+    ['eau dans les 3km à venir','water',{along:{ref:'here',to:km(3)}}],
+    ['acqua nei 3km a venire','water',{along:{ref:'here',to:km(3)}}],
+    ['pharmacie à 450m max de moi','pharmacy',{scope:'here'},km(.45)],
+    ["café à moins de 450m d'ici",'cafe',{scope:'here'},km(.45)],
+    ['acqua entro 450m da qui','water',{scope:'here'},km(.45)],
+    ['water within 450m from my location','water',{scope:'here'},km(.45)],
+    ['acqua nei dintorni della partenza','water',{scope:'route',part:'start'}],
+    ['café à proximité du départ','cafe',{scope:'route',part:'start'}],
+    ['farmacia più vicina a me','pharmacy',{scope:'here'}],
+    ['eau sur la fin du parcours','water',{scope:'route',part:'end',section:true}],
     ['water next 3km','water',{along:{ref:'here',to:km(3)}}],
     ['bike shop 450m','bike_shop',{scope:'here'},km(.45)],
     ['bikeshop 650 meters','bike_shop',{scope:'here'},km(.65)],
@@ -320,6 +334,7 @@ test('short day and distance searches preserve the complete filter without infer
     ['pharmacy last few miles','pharmacy',{scope:'route',part:'end',section:true}],
     ['auf dem ersten Teilstück Wasser','water',{scope:'route',part:'start',section:true}],
     ['Wasser im Schlussabschnitt','water',{scope:'route',part:'end',section:true}],
+    ['Wasser zu Beginn der Tour','water',{scope:'route',part:'start',section:true}],
     ["eau fin d'itinéraire",'water',{scope:'route',part:'end',section:true}],
     ['acqua nel tratto iniziale','water',{scope:'route',part:'start',section:true}],
     ['cycle shop at start','bike_shop',{scope:'route',part:'start'}],
@@ -342,7 +357,9 @@ test('short day and distance searches preserve the complete filter without infer
     assert.deepEqual(interpret(q,{whole:true}).request,{type:'place',name:q});
   for(const q of ['water 20','hotel 48 Main St','water -4km','cafe d2 open','water 1km 2km','coffee first half day one open now',
     'coffee first half day -1','water 1km uphill','water 100001km','bike shop 450m open today','water 24 hours','water last 8km closed',
-    'water km 9–4','water day 2 5km','water day 3 next 8km','water last 8km day 2 after lunch'])
+    'water km 9–4','water day 2 5km','water day 3 next 8km','water last 8km day 2 after lunch',
+    'water first 9km before finish','water last 9km from me','café à 300m max de Paris','water 9km from finish',
+    'water 9km here of the route'])
     assert.equal(interpret(q).request.type,'place',q);
 });
 

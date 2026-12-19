@@ -246,9 +246,9 @@ scope:
     it: [mappa, la mappa, sulla mappa, mio schermo, vista attuale, vista, la vista, area visibile, quest'area, questa zona, schermo, sullo schermo]
   here:
     en: [here, right here, exactly here, around here, nearby, near here, near me, close by, close to me, around me, near my location, in the area, close, local, local area]
-    de: [hier, genau hier, hier in der Gegend, in der Gegend, Gegend, hier in der Nähe, in der Nähe, in meiner Nähe, um mich herum, bei mir, nahe, in der Umgebung, Umgebung, hier herum, hierzu]
-    fr: [ici, juste ici, ici même, près d'ici, autour d'ici, autour de moi, près de moi, à proximité, dans le coin, aux alentours, dans les environs, par ici]
-    it: [qui, qua, proprio qui, qui vicino, qua vicino, vicino a me, nelle vicinanze, nei dintorni, qui intorno, intorno a me, in zona, nei paraggi]
+    de: [hier, genau hier, hier in der Gegend, in der Gegend, Gegend, hier in der Nähe, in der Nähe, in meiner Nähe, um mich herum, bei mir, nahe, in der Umgebung, Umgebung, hier herum, hierzu, hier im Umkreis, bei mir in der Nähe]
+    fr: [ici, juste ici, ici même, près d'ici, autour d'ici, autour de moi, près de moi, à proximité, à proximité d’ici, dans le coin, aux alentours, dans les environs, par ici]
+    it: [qui, qua, proprio qui, qui vicino, qua vicino, vicino a me, nelle vicinanze, nei dintorni, qui intorno, intorno a me, in zona, nei paraggi, qui attorno, qui attorno a me, nei miei paraggi, nelle mie vicinanze]
 
 # Words for the rider's position, as a point ("from here", "near me").
 here:
@@ -271,14 +271,14 @@ route_section:
     it: [tratto iniziale, parte iniziale, sezione iniziale, segmento iniziale, inizio giro, inizio percorso, a inizio itinerario]
   end:
     en: [late on the route, late in the ride, home stretch, last few km, last few kilometres, last few kilometers, last few miles, final few km, final few kilometres, final few kilometers]
-    de: [Schlussstück, Schlussabschnitt, Endstück, Endabschnitt, Zielabschnitt, vor Tourende, kurz vor Ziel, kurz vor dem Ziel, gegen Tourende]
-    fr: [fin de parcours, fin de trajet, fin d'itinéraire, fin de sortie, sur la fin, partie finale, tronçon final]
-    it: [tratto finale, parte finale, sezione finale, segmento finale, fine giro, fine percorso, a fine itinerario]
+    de: [Schlussstück, Schlussabschnitt, Schlussteil, Endstück, Endabschnitt, Zielabschnitt, vor Tourende, kurz vor Ziel, kurz vor dem Ziel, gegen Tourende]
+    fr: [fin de parcours, fin de trajet, fin d'itinéraire, fin de sortie, sur la fin, partie finale, portion finale, tronçon final]
+    it: [tratto finale, tratto conclusivo, parte finale, sezione finale, segmento finale, fine giro, fine percorso, a fine itinerario]
 
 # Explicit proximity to the departure point, distinct from the opening section.
 start_point:
   start:
-    en: [at start, at the start, at departure, at the starting point, at the trailhead, at route start, at the route start, at the start point]
+    en: [at start, at the start, at departure, at starting point, at the starting point, at the trailhead, at route start, at the route start, at the start point, at start line, at the start line]
     de: [am Start, am Startpunkt, am Tourstart, am Streckenstart, am Ausgangspunkt]
     fr: [au départ, au point de départ]
     it: [alla partenza, al punto di partenza]
@@ -286,12 +286,12 @@ start_point:
 # Start or end of the whole plan, as a point.
 plan:
   start:
-    en: [start, the start, beginning, the beginning, the starting point, start of the route, start of the trip, the start of the route, starting point, departure, trailhead, start of my route, start point, route start, departure point]
+    en: [start, the start, beginning, the beginning, the starting point, start of the route, start of the trip, the start of the route, starting point, departure, trailhead, start of my route, start point, route start, departure point, start line, the start line]
     de: [Start, den Start, der Start, Anfang, Startpunkt, Beginn, Start der Route, Anfang der Route, Beginn der Tour, Start der Tour, Ausgangspunkt, Startort, Routenstart, Tourstart, Streckenstart]
     fr: [départ, le départ, début, le début, début du parcours, départ de l'itinéraire, point de départ, début de l'itinéraire]
     it: [partenza, la partenza, inizio, l'inizio, inizio del percorso, punto di partenza, partenza del giro]
   end:
-    en: [end, the end, finish, the finish, end of the route, end of the trip, the end of the route, destination, finish line, end of my route, finish point, route finish, route end]
+    en: [end, the end, finish, the finish, end of the route, end of the trip, the end of the route, destination, finish line, end of my route, finish point, route finish, route end, end point]
     de: [Ende, das Ende, Ziel, das Ziel, Ende der Route, Ende der Tour, Endpunkt, Zielort, Zielpunkt, Routenziel, Tourziel, Streckenziel]
     fr: [fin, la fin, arrivée, l'arrivée, fin du parcours, fin de l'itinéraire, point d'arrivée, destination]
     it: [fine, la fine, arrivo, l'arrivo, fine del percorso, punto di arrivo, destinazione, traguardo]
@@ -306,15 +306,15 @@ nearest:
 
 # ALONG qualifiers.
 qualifier:
-  before_end: {en: [before finish, before end, before the finish, before the end], de: [vor Ziel, vor Ende, vor dem Ziel, vor dem Ende, vorm Ziel, vor Tourende], fr: [avant arrivée, avant fin, avant la fin, avant l'arrivée], it: [prima del traguardo, prima della fine, prima dell'arrivo, prima arrivo]}
+  before_end: {en: [before finish, before end, before the finish, before the end, to the finish, to destination, to the destination], de: [vor Ziel, vor Ende, vor dem Ziel, vor dem Ende, vorm Ziel, vor Tourende, bis zum Ziel, bis Ziel], fr: [avant arrivée, avant fin, avant la fin, avant l'arrivée, précédant l'arrivée, qui précèdent l'arrivée], it: [prima del traguardo, prima della fine, prima dell'arrivo, prima arrivo, che precedono l’arrivo]}
   first: {en: [first, the first, initial, opening], de: [erste, ersten, erster, erstes, erstem, ersten paar], fr: [premier, premiers, première, premières, les premiers], it: [primo, primi, prima, prime, i primi]}
   last: {en: [last, the last, final, closing], de: [letzte, letzten, letzter, letztes, letztem, letzten paar], fr: [dernier, derniers, dernière, dernières, les derniers], it: [ultimo, ultimi, ultima, ultime, gli ultimi]}
-  next: {en: [next, the next, coming, following, upcoming], de: [nächste, nächsten, kommenden, folgenden, kommende], fr: [prochain, prochains, prochaine, prochaines, suivants, suivantes], it: [prossimo, prossimi, prossima, prossime, successivi, seguenti]}
+  next: {en: [next, the next, coming, following, upcoming], de: [nächste, nächsten, kommenden, folgenden, kommende], fr: [prochain, prochains, prochaine, prochaines, suivants, suivantes, à venir, qui viennent], it: [prossimo, prossimi, prossima, prossime, successivi, seguenti, a venire]}
   after: {en: [after, beyond, past, later than], de: [nach, hinter, später als, ab], fr: [après, au-delà de, passé], it: [dopo, oltre]}
   at: {en: [at, at around, "@", on], de: [bei, an, am, auf], fr: [à, au, sur], it: [a, al, all', sul]}
   around: {en: [around, about, approximately, approx, roughly, near, circa, ca], de: [etwa, ungefähr, rund, um, ca, circa, zirka, gegen], fr: [environ, vers, autour de, à peu près, aux alentours de], it: [circa, verso, intorno a, intorno al, attorno a, più o meno]}
   between: {en: [between], de: [zwischen], fr: [entre], it: [tra, fra]}
-  within: {en: [within, inside, in the], de: [innerhalb, innerhalb der, in den, auf den], fr: [dans les, sur les], it: [entro, nei, negli, nelle, nel, entro i]}
+  within: {en: [within, inside, in the, in], de: [innerhalb, innerhalb der, in den, auf den], fr: [dans les, sur les], it: [entro, nei, negli, nelle, nel, entro i]}
   from: {en: [from, since, starting at, starting from], de: [von, vom, ab, seit], fr: [de, du, depuis, à partir de, à partir du], it: [da, dal, dalla, dai, a partire da, a partire dal]}
   to: {en: [to, until, till, up to, "-", "–", through], de: [bis, bis zu, bis zum, bis km, "-"], fr: [à, au, jusqu'à, jusqu'au, "-"], it: [a, al, fino a, fino al, "-"]}
   and: {en: [and], de: [und], fr: [et], it: [e]}

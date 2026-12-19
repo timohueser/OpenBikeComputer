@@ -32,7 +32,12 @@ const near=new Set(qualifiers.near), at=new Set(qualifiers.at);
 const here=new Set(qualifiers.here.map(norm)), next=new Set(qualifiers.next);
 const endpoints=new Map(Object.entries(qualifiers.endpoint).map(([term,part])=>[norm(term),part]));
 const rider=new Set(qualifiers.rider.map(norm));
-const proximity=[...near,'proche','proche du','in zona','zona','in der nahe des','nahe dem','am','au','al','alla'];
+const proximity=[...near,'proche','proche du','a proximite de','a proximite du','autour du','aux abords de',
+  'in zona','zona','nei dintorni del','nei dintorni della','nelle vicinanze di','nelle vicinanze della',
+  'in der nahe des','nahe dem','nah bei','nah an','am','au','al','alla'];
+const routeTail=/ (?:of the route|der route|der strecke|der tour|du parcours|du trajet|du trace|del giro|del percorso)$/;
+const beforeEnd=new Set(qualifiers.beforeEnd.map(norm));
+const within=qualifiers.within.toSorted((a,b)=>b.length-a.length);
 const sections=new Map(Object.entries(qualifiers.routeSection).map(([term,part])=>[norm(term),part]));
 const linkLength=Math.max(...[...near,...at].map(link=>link.split(' ').length));
 const places=(kind,where)=>({type:'places',what:[kind],...(where && {where})});
@@ -99,19 +104,21 @@ function section(text) {
   if(days.has(key))return {where:{day:days.get(key)}};
   if(qualifiers.startPoint.includes(key))return {where:{scope:'route',part:'start'}};
   if(key==='the first leg')return {where:{day:1}};
-  for(const link of proximity)if(key.startsWith(link+' ')) {
-    const target=key.slice(link.length+1);
+  const nearby=key.replace(/^(?:(?:le|la|les) plus |tout |piu |direkt )/,'').replace(/^vicina /,'vicino ');
+  if(nearby!==key && here.has(nearby))return {where:{scope:'here'}};
+  for(const link of proximity)if(nearby.startsWith(link+' ')) {
+    const target=nearby.slice(link.length+1);
     if(rider.has(target))return {where:{scope:'here'}};
     const part=endpoints.get(target);
     if(part)return {where:{scope:'route',part}};
   }
   if(/\s/u.test(text) && endpoints.has(key))return {where:{scope:'route',part:endpoints.get(key)}};
-  const phrase=key.replace(/^(?:on the|in the|auf dem|auf der|auf den|aufm|im|en|sur le|sur la|sur les|nel|nei|negli|nella|sul|sulla|lungo il|lungo) /,'');
+  const phrase=key.replace(/^(?:on the|in the|auf dem|auf der|auf den|aufm|im|en|sur le|sur la|sur les|dans les|le long du|nel|nei|negli|nella|sul|sulla|lungo il|lungo l|lungo) /,'');
   const day=!/[-−]\s*\d/u.test(text) && daySection(phrase);
   if(day)return day;
-  const explicit=sections.get(key) ?? sections.get(phrase);
+  const section=phrase.replace(routeTail,'');
+  const explicit=sections.get(key) ?? sections.get(phrase) ?? sections.get(key.replace(routeTail,'')) ?? sections.get(section);
   if(explicit)return {where:{scope:'route',part:explicit,section:true}};
-  const section=phrase.replace(/ (?:of the route|der route|der strecke|der tour|du parcours|du trajet|del giro|del percorso)$/,'');
   const split=section.lastIndexOf(' ');
   if(split<0 || !qualifiers.section.includes(section.slice(split+1)))return;
   const edge=section.slice(0,split);
@@ -156,7 +163,11 @@ function numeric(text) {
   if(!mark && !distance)return;
   let [,prefix,number,unit,suffix]=distance || [null,null,mark[2],'km'];
   // French puts the qualifier between the number and unit ("3 prochains km").
-  if(suffix && qualifiers.kilometres.includes(norm(suffix))) [unit,suffix]=[suffix,unit];
+  if(suffix && qualifiers.kilometres.includes(norm(suffix.split(/\s+/)[0]))) {
+    const [km,...tail]=suffix.split(/\s+/);
+    suffix=[unit,...tail].join(' ');
+    unit=km;
+  }
   const metres=qualifiers.metres.includes(norm(unit));
   if(!metres && !qualifiers.kilometres.includes(norm(unit)))return;
   const value=Number(number.replace(',','.'))/(metres?1000:1);
@@ -166,20 +177,23 @@ function numeric(text) {
     const side=!mark[1]?'at':/^(after|nach|apres|après|dopo)$/i.test(mark[1])?'from':'to';
     return {where:{along:{ref:'km',[side]:amount}}};
   }
-  if(prefix && /^[\p{L}\p{M}'’\s]+$/u.test(prefix)) {
-    const key=norm(prefix);
-    const link=qualifiers.within.find(term=>key===term || key.startsWith(term+' '));
-    if(link && (suffix || key!==link))prefix=key.slice(link.length).trim();
-  }
-  const words=[prefix,suffix].filter(Boolean);
-  if(!words.length)return {where:{scope:'here'},radius:amount};
-  if(words.length!==1 || !/^[\p{L}\p{M}'’\s]+$/u.test(words[0]))return;
-  const key=norm(words[0]);
-  if(suffix && /^(?:off (?:the )?route|from the route|von der route|du parcours|dal percorso)$/.test(key))
+  if([prefix,suffix].some(s=>s && !/^[\p{L}\p{M}'’\s]+$/u.test(s)))return;
+  const left=norm(prefix||''), right=norm(suffix||'');
+  const link=within.find(term=>left===term || left.startsWith(term+' '));
+  const head=link && (right || left!==link) ? left.slice(link.length).trim() : left;
+  if(!head && /^(?:off (?:the )?route|from the route|von der route|du parcours|dal percorso)$/.test(right))
     return {where:{scope:'route'},radius:amount};
-  if(here.has(key) || qualifiers.radius.includes(key))return {where:{scope:'here'},radius:amount};
+  const anchor=/^(?:(max|maxi|or less) )?(?:from|von|de|d|da|dalla) (.+)$/.exec(right);
+  if(anchor && rider.has(anchor[2]) && (!head || qualifiers.radius.includes(head) || head==='a' && anchor[1]))
+    return {where:{scope:'here'},radius:amount};
+  // Repeated cues must agree. "First 5 km before the finish" has two different edges.
+  const tail=right.replace(routeTail,'');
+  if(head && tail && !(qualifiers.last.includes(head) && beforeEnd.has(tail)))return;
+  const key=head || tail;
+  if(right===tail && (!key || here.has(key) || qualifiers.radius.includes(key)))
+    return {where:{scope:'here'},radius:amount};
   if(qualifiers.first.includes(key))return {where:{along:{ref:'start',to:amount}}};
-  if(qualifiers.last.includes(key) || qualifiers.beforeEnd.some(t=>norm(t)===key))
+  if(qualifiers.last.includes(key) || beforeEnd.has(key))
     return {where:{along:{ref:'end',to:amount}}};
   if(next.has(key))return {where:{along:{ref:'here',to:amount}}};
 }

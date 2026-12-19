@@ -2792,6 +2792,8 @@
    "umgebung",
    "hier herum",
    "hierzu",
+   "hier im umkreis",
+   "bei mir in der nahe",
    "ici",
    "juste ici",
    "ici meme",
@@ -2800,6 +2802,7 @@
    "autour de moi",
    "pres de moi",
    "a proximite",
+   "a proximite d'ici",
    "dans le coin",
    "aux alentours",
    "dans les environs",
@@ -2815,7 +2818,11 @@
    "qui intorno",
    "intorno a me",
    "in zona",
-   "nei paraggi"
+   "nei paraggi",
+   "qui attorno",
+   "qui attorno a me",
+   "nei miei paraggi",
+   "nelle mie vicinanze"
   ]
  },
  "now": {

@@ -707,7 +707,7 @@ def _empty(text: str) -> bool:
 _NEGATIVES = {
     "no", "not", "never", "forbidden", "prohibited",
     "nicht", "nie", "kein", "keine", "keinen", "verboten",
-    "pas", "jamais", "interdit", "interdite", "defense",
+    "pas", "jamais", "aucun", "aucune", "interdit", "interdite", "defense",
     "non", "mai", "vietato", "vietata",
 }
 
@@ -793,7 +793,10 @@ def _partial_point(text: str, labels: list[str], req: dict) -> bool:
     named = any("name" in p for p in points)
     sp = Span(text)
     sp.used = [labels[i] != "O" for i in sp.wi]
-    sp.scan("prep", "trip_noun", "add_cue", "edit_cue", strict=True)
+    cues = sp.scan("prep", "trip_noun", "add_cue", "edit_cue", strict=True)
+    # "Near the start" cannot supply a route origin, even when tagged as FROM.
+    if req["type"] == "route" and any(table == "prep" and value == "near" for _, _, table, value in cues):
+        return True
     if req.get("kind") == "pass":
         sp.scan("visit_cue", strict=True)
     if req["type"] == "remove_point":
@@ -857,6 +860,13 @@ def _edit_cue(text: str, labels: list[str], req: dict) -> bool:
 
 def decode(text: str, intent: str, labels: list[str]) -> dict:
     ws = words.split(text)
+    # A negated stop command can be tagged as a lookup with the verb outside all slots.
+    if intent in {"places", "stretches"} and _negated(text, labels) and any(
+        T["point_kind"].whole([fold(word)]) == ("stop", 0) and
+        (tag == "O" or tag.endswith(("-KIND", "-WHAT", "-IGNORED")))
+        for (word, _, _), tag in zip(ws, labels)
+    ):
+        return {"type": "none", "ignored": []}
     if intent in {"add_point", "places", "end_day"}:
         # Compact day shorthand is two words to the tagger. Never strip it from a name.
         for i, (_, start, _) in enumerate(ws[:-1]):
