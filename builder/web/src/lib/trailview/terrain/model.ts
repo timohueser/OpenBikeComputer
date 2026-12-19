@@ -91,15 +91,23 @@ type Cell = {
     /** The labels of its near block that are junctions with a stop arm (mouthLabels). */
     mouths?: Set<number>;
     /** The mesh asked for lacks the rim of a failed neighbour: it differs from a built one, so it is not cached. */
-    partial?: boolean;
+    partial?: string[];
+    /** A partial mesh stays on screen while the worker builds its replacement. */
+    shown?: boolean;
     /** The crate refused its far block, which is empty: the cell builds in full, and its pages look its near block up. */
     farFailed?: boolean;
-    /** A full build of a cell that holds its far block failed: it keeps the far block and builds in full no more. */
+    /** A failed full build leaves the far block in place until its input recovers. */
     fullFailed?: boolean;
     /** The failed fetches of its inputs since it last built, and whether it waits out RETRY_MS before it is asked again. */
     tries?: number;
     waiting?: boolean;
+    /** After the last try, only a shared answer for the failed feature tile can reopen this cell. */
+    recovered?: () => boolean;
 };
+
+class FeatureFailure {
+    constructor(readonly recovered: () => boolean) {}
+}
 
 export interface RecordsStats {
     /** Cells with a placed block, and the bytes of their blocks on the device. */
@@ -239,6 +247,13 @@ export class Records {
         if (!features) {
             this.error = 'the release has no feature tiles';
             return;
+        }
+        if (features.loaded) {
+            const loaded = features.loaded;
+            this.features = (z, x, y) => features(z, x, y).catch(error => {
+                if (stopped(error)) throw error;
+                throw new FeatureFailure(() => loaded(z, x, y));
+            });
         }
         void this.load();
     }
@@ -429,7 +444,7 @@ export class Records {
         let left = this.rows - 1, coming = 0;
         for (const tier of tiers) for (const [kind, name] of tier) {
             const cell = this.cells.get(name);
-            if (cell?.state === 'empty' || cell?.state === 'failed') continue;
+            if (cell?.state === 'empty' || cell?.state === 'failed' || (kind === 'near' && cell?.fullFailed)) continue;
             const rows = cell?.[kind]?.rows;
             // With `sure`, a block that misses only for the reserves of the blocks on their way ends the walk: a later
             // tier must not take rows that those blocks get.
@@ -491,6 +506,7 @@ export class Records {
     private mesh(cell: Cell, bytes: ArrayBuffer): void {
         if (!placed(cell.near) || !this.meshWanted.has(key(cell.node))) return;
         cell.mesh = 'done';
+        cell.shown = true;
         this.meshed({ node: cell.node, bytes, block: cell.near.first * MODEL_ROW, mouths: cell.mouths ?? new Set() });
     }
 
@@ -593,7 +609,10 @@ export class Records {
 
     /** Takes a cell's mesh off, and frees its kept input. */
     private unmesh(cell: Cell): void {
-        if (cell.mesh === 'done') this.unmeshed(cell.node);
+        if (cell.shown) this.unmeshed(cell.node);
+        if (cell.mesh === 'done') cell.recovered = undefined;
+        cell.shown = false;
+        cell.partial = undefined;
         if (cell.worker !== undefined && cell.mesh !== 'asked') this.pool[cell.worker]?.worker.postMessage({ type: 'drop', cell: cell.node } satisfies PlanRequest);
         cell.mesh = undefined;
         cell.worker = undefined;
@@ -628,7 +647,19 @@ export class Records {
         });
         for (const [name, cell] of this.cells) {
             const own = this.rank.get(name);
-            if (own) cell.distance = own.distance;
+            if (own) {
+                cell.distance = own.distance;
+                if (cell.recovered?.()) {
+                    cell.recovered = undefined;
+                    if (cell.state === 'failed') cell.state = 'asked';
+                    cell.fullFailed = false;
+                    cell.mesh = undefined;
+                }
+                if (cell.mesh === 'done' && cell.shown && cell.partial?.some(name => this.cells.get(name)?.rim)) {
+                    cell.mesh = undefined;
+                    cell.partial = undefined;
+                }
+            }
             // A cell past the rank keeps its blocks until target entries take their rows, and its posted build until it
             // answers: the answer drops the mesh input that the worker kept for it.
             else if (!placed(cell.near) && !placed(cell.far) && cell.job === undefined) {
@@ -801,6 +832,7 @@ export class Records {
         } else {
             this.down = now + DOWN_MS;
             this.fail(cell);
+            if (error instanceof FeatureFailure) cell.recovered = error.recovered;
         }
         this.answered();
     }
@@ -810,19 +842,18 @@ export class Records {
         const cell = this.cells.get(name);
         if (!placed(cell?.near) || cell.worker === undefined || cell.mesh !== undefined || !cell.rim) return;
         const rims: Uint32Array[] = [cell.rim];
-        let waiting = false, partial = false;
+        const missing: string[] = [];
         for (const other of around(cell.node)) {
             const neighbour = this.cells.get(key(other));
             if (neighbour?.rim) rims.push(neighbour.rim);
-            else if (neighbour?.state === 'failed' || neighbour?.fullFailed) partial = true;
+            else if (neighbour?.state === 'failed' || neighbour?.fullFailed) missing.push(key(other));
             // A neighbour on its way, or not asked yet: `update` asks for it, for its rim.
-            else if (neighbour?.state !== 'empty') waiting = true;
+            else if (neighbour?.state !== 'empty') return;
         }
-        if (waiting) return;
         const slot = this.pool[cell.worker], id = this.next++;
         const all = new Uint32Array(rims.reduce((sum, r) => sum + r.length, 0));
         rims.reduce((at, r) => (all.set(r, at), at + r.length), 0);
-        Object.assign(cell, { mesh: 'asked', meshJob: id, partial });
+        Object.assign(cell, { mesh: 'asked', meshJob: id, partial: missing.length ? missing : undefined });
         slot.jobs.set(id, name);
         slot.worker.postMessage({ type: 'mesh', id, cell: cell.node, rims: all } satisfies PlanRequest, [all.buffer]);
     }

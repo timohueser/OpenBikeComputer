@@ -6,6 +6,7 @@ import { worldPixel } from '../../planner/layers/mercator';
 import { DEEPEST, FORMAT } from './features';
 import type { PageData } from './heights';
 import { CAPS, DeviceCache } from '../terrain/device-cache';
+import type { FeatureTiles } from '../terrain/stamps';
 import { BUDGETS, MiB, type Budget } from '../budget';
 
 /** The deepest stored zoom: the planner's zooms 0 to 12, and zoom 13 where a national model holds the ground. */
@@ -143,7 +144,7 @@ export function pageDecoder(stop: AbortSignal): TerrainSource['decode'] {
  * Undefined when the release has no feature layer. It keeps `keptMiB` of bodies for the terrain and the houses, which
  * read the same tiles. An abort of `stop` ends every request.
  */
-export function featureTiles(config: PlannerConfig, stop = new AbortController().signal, keptMiB = BUDGETS.desktop.caps.featureBodies): ((z: number, x: number, y: number) => Promise<ArrayBuffer | undefined>) | undefined {
+export function featureTiles(config: PlannerConfig, stop = new AbortController().signal, keptMiB = BUDGETS.desktop.caps.featureBodies): FeatureTiles | undefined {
     const url = (config.layers as Record<string, string | undefined>)['trailview-features'];
     if (!url) return undefined;
     let source: Promise<Source | undefined> | undefined;
@@ -178,7 +179,9 @@ export function featureTiles(config: PlannerConfig, stop = new AbortController()
             throw error;
         }
     }, body => body.buffer, keptMiB * MiB, body => body.byteLength);
-    return async (z, x, y) => (await tiles.tile(z, x, y))?.slice(0);
+    const read: FeatureTiles = async (z, x, y) => (await tiles.tile(z, x, y))?.slice(0);
+    read.loaded = (z, x, y) => tiles.loaded(z, x, y) !== undefined;
+    return read;
 }
 
 /**

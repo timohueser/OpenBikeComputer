@@ -45,7 +45,11 @@ const bytesOf = ({ data, water, meshes, floors, portals }: NodeFeatures) =>
     ENTRY_BYTES + (data?.byteLength ?? 0) + meshBytes(water) + (meshes ? kindBytes(meshes) : 0) + (floors?.byteLength ?? 0) + (portals?.byteLength ?? 0);
 
 /** The body of feature tile z/x/y, undefined where it is absent. */
-export type FeatureTiles = (z: number, x: number, y: number) => Promise<ArrayBuffer | undefined>;
+export interface FeatureTiles {
+    (z: number, x: number, y: number): Promise<ArrayBuffer | undefined>;
+    /** Whether the shared cache has an answer, including a known absence, without starting a read. */
+    loaded?(z: number, x: number, y: number): boolean;
+}
 /** The bytes of node z/x/y of the stamp layer (node-bytes.ts), undefined where the layer holds none. */
 export type BakedNodes = (z: number, x: number, y: number) => Promise<Uint8Array | undefined>;
 
