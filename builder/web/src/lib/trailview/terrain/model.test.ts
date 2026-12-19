@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CELL_LEVEL, MODEL_ROW, Records, type Source } from './model';
+import type { FeatureTiles } from './stamps';
 import { DeviceCache } from './device-cache';
 import { FakeCaches } from '../../../../test-support/fake-caches';
 import { BUDGETS, MiB } from '../budget';
@@ -53,11 +54,11 @@ describe('the records store', () => {
     });
 
     /** A records store with its two workers ready; `features` gives a feature tile's body. */
-    async function store(features: () => Promise<ArrayBuffer> = async () => new ArrayBuffer(4)) {
+    async function store(features: FeatureTiles = async () => new ArrayBuffer(4), meshed = () => {}, unmeshed = () => {}) {
         FakeWorker.all = [];
         vi.stubGlobal('Worker', FakeWorker);
         vi.stubGlobal('fetch', async () => new Response(readFileSync(new URL('../plan/pkg/obc_ground_plan_bridge_bg.wasm', import.meta.url))));
-        const records = new Records(features, async () => undefined, () => {}, new AbortController().signal, undefined, undefined, undefined, BUDGET);
+        const records = new Records(features, async () => undefined, () => {}, new AbortController().signal, meshed, unmeshed, undefined, BUDGET);
         for (let i = 0; i < 20 && FakeWorker.all.length < 2; i++) await settle();
         await settle();
         /** The builds that the workers hold, taken from them. */
@@ -357,6 +358,84 @@ describe('the records store', () => {
         expect([records.loading, records.stats.failed]).toEqual([true, 0]);
         await vi.advanceTimersByTimeAsync(1_000);
         expect([records.loading, records.stats.failed, records.waits(cells[7].node)]).toEqual([false, 8, false]);
+    });
+
+    it('keeps the far block usable while a full build waits for its exhausted tile to return', async () => {
+        let online = true;
+        const features: FeatureTiles = async () => {
+            if (!online) throw new TypeError('offline');
+            return new ArrayBuffer(4);
+        };
+        features.loaded = () => online;
+        const { records, posted } = await store(features);
+        const node = at(2, 3), cells = [{ node, distance: 0 }];
+        records.update(cells);
+        await settle();
+        const [{ worker, build }] = posted();
+        worker.answer(build, 1);
+        const far = records.blocks();
+        vi.useFakeTimers();
+        online = false;
+        records.update(cells, cells);
+        await vi.advanceTimersByTimeAsync(13_000);
+        expect([records.blocks(), records.loading, records.settled(node), posted()]).toEqual([far, false, true, []]);
+        online = true;
+        records.update(cells, cells);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(posted().map(({ build }) => [build.type, build.cell])).toContainEqual(['cell', node]);
+    });
+
+    it('reopens only the exhausted cells whose feature tile returned and replaces the mesh missing their rims', async () => {
+        const available = new Set([4286]), meshed = vi.fn(), unmeshed = vi.fn();
+        const features: FeatureTiles = async (_, x) => {
+            if (!available.has(x)) throw new TypeError('offline');
+            return new ArrayBuffer(4);
+        };
+        features.loaded = (z, x, y) => z === 13 && y === 2888 && available.has(x);
+        const { records, posted } = await store(features, meshed, unmeshed);
+        vi.useFakeTimers();
+        // Only the three eastern rims need 4287. A separate far cell needs 4285.
+        const eye = at(5, 3), mesh = [{ node: eye, distance: 0 }];
+        const update = () => records.update([...mesh, { node: at(-5, 3), distance: 500 }], mesh);
+        const drain = async () => {
+            const built = [];
+            for (let i = 0; i < 12; i++) {
+                await vi.advanceTimersByTimeAsync(0);
+                for (const { worker, build } of posted()) {
+                    built.push(build.cell);
+                    worker.answer(build, 1, new Uint32Array([1]));
+                }
+            }
+            return built;
+        };
+        const answer = (count: number) => {
+            const worker = FakeWorker.all.find(w => w.meshes.length)!;
+            const { id, rims } = worker.meshes.shift()!;
+            expect(rims).toHaveLength(count);
+            worker.onmessage?.({ data: { id, ok: true, mesh: new ArrayBuffer(4), ms: 1 } });
+        };
+        update();
+        expect(await drain()).toHaveLength(6);
+        await vi.advanceTimersByTimeAsync(13_000);
+        answer(6);
+        const block = records.block(eye);
+        expect([records.loading, records.stats.failed]).toEqual([false, 4]);
+        available.add(4288);
+        update();
+        expect(await drain()).toEqual([]);
+        available.add(4287);
+        update();
+        expect(await drain()).toEqual(expect.arrayContaining([eye, at(6, 2), at(6, 3), at(6, 4)]));
+        expect([records.stats.builds, records.stats.failed, records.block(eye)]).toEqual([10, 1, block]);
+        expect(unmeshed).not.toHaveBeenCalled();
+        answer(9);
+        expect(meshed).toHaveBeenCalledTimes(2);
+        expect(records.loading).toBe(false);
+        records.update([]);
+        available.add(4285);
+        records.update([]);
+        expect(await drain()).toEqual([]);
+        expect(unmeshed).toHaveBeenCalledOnce();
     });
 
     it('places a cell\'s near and far blocks apart: its pages draw the far block as strokes, but those of the finest level, and of a cell whose far block the crate refused, look the near block up', async () => {

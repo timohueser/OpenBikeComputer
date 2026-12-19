@@ -191,14 +191,18 @@ describe('the feature tiles of a release', () => {
         await Promise.all([read(), read()].map(request => expect(request).rejects.toBe(error)));
         await vi.advanceTimersByTimeAsync(499);
         await expect(read()).rejects.toBe(error);
+        expect(tiles.loaded!(13, 1, 2)).toBe(false);
         expect(gets.tile).toHaveBeenCalledTimes(2);
         expect(await tiles(13, 2, 2)).toBeInstanceOf(ArrayBuffer);
         gets.tile.mockResolvedValueOnce(undefined);
         expect(await tiles(12, 1, 2)).toBeUndefined();
+        expect(tiles.loaded!(12, 1, 2)).toBe(true);
+        expect(tiles.loaded!(13, 1, 2)).toBe(false);
         expect(await tiles(12, 1, 2)).toBeUndefined();
         await vi.advanceTimersByTimeAsync(1);
         expect(gets.tile).toHaveBeenCalledTimes(4);
         const [a, b] = await Promise.all([read(), read()]);
+        expect(tiles.loaded!(13, 1, 2)).toBe(true);
         expect(gets.tile).toHaveBeenCalledTimes(5);
         expect(a).toBeInstanceOf(ArrayBuffer);
         expect(b).not.toBe(a);
