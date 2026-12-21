@@ -1,0 +1,11 @@
+name = "Switzerland, Austria and southern Germany"
+kind = "union"
+union = [
+  "europe/switzerland",
+  "europe/austria",
+  "europe/germany/baden-wuerttemberg",
+  "europe/germany/bayern",
+]
+# The first country is the one of a place that lies in no country, such as on Lake Constance.
+countries = ["CH", "DE", "AT", "LI"]
+time_zone = "Europe/Zurich"
