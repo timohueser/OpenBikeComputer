@@ -524,9 +524,11 @@ pub fn bake(
                 _ if is_bridge(kind, tags) => "deck",
                 _ => "ground",
             };
+            let rank = options.widths.way(kind, tags, false).rank;
             Side {
                 osm: way_ids[n],
-                class: &options.class_names[options.widths.way(kind, tags, false).rank],
+                class: &options.class_names[rank],
+                grade: options.classes.rows[rank].grade,
                 level,
                 layer: layer(tags),
                 deck: tags.get("deck").and_then(|d| d.parse().ok()),
@@ -536,7 +538,7 @@ pub fn bake(
         On::River(r) => {
             let ((e, tags, _), osm, part) = rivers[r];
             let (class, line) = (kinds[*e].kind.as_str(), Some(river_part(part)));
-            Side { osm, class, level: "water", layer: layer(tags), deck: None, line }
+            Side { osm, class, level: "water", grade: f64::INFINITY, layer: layer(tags), deck: None, line }
         }
     });
     metrics.insert("crossings".into(), crossings);
@@ -1185,7 +1187,7 @@ mod tests {
                 ),
                 On::River(_) => (2, "stream", "water", river_part(&stream)),
             };
-            Side { osm, class, level, layer: 0, deck: None, line: Some(part) }
+            Side { osm, class, level, grade: f64::INFINITY, layer: 0, deck: None, line: Some(part) }
         });
         assert_eq!(records[0]["solved_m"], 5.0);
         assert_eq!(records[0]["drawn_m"], 1.0);
