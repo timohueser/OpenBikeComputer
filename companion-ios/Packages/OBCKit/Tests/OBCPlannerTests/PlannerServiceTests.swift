@@ -182,7 +182,7 @@ struct PlannerServiceTests {
             let url = request.url!.absoluteString
             await sent.append(Data(url.utf8))
             let catalogs = await sent.values.filter { $0 == Data("https://planner.test/catalog.json".utf8) }.count
-            let body: [String: Any] = url.hasSuffix("/catalog.json") ? ["format": 1, "active": catalogRelease(catalogs == 1 ? "a" : "b")]
+            let body: [String: Any] = url.hasSuffix("/catalog.json") ? ["format": 2, "active": catalogRelease(catalogs == 1 ? "a" : "b")]
                 : ["routing_package": packageID, "profiles": ["gravel"]]
             let status = url.hasPrefix("https://planner.test/a/") ? 404 : 200
             return (try JSONSerialization.data(withJSONObject: body), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
@@ -204,7 +204,7 @@ struct PlannerServiceTests {
                     guard let text = value as? String else { return value }
                     return text.replacingOccurrences(of: "https://planner.test", with: local)
                 }
-                let body = try JSONSerialization.data(withJSONObject: ["format": 1, "active": active])
+                let body = try JSONSerialization.data(withJSONObject: ["format": 2, "active": active])
                 return (body, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
             }
         }
@@ -265,7 +265,7 @@ private let goodRoute = "good"
 private func catalogRelease(_ id: Character) -> [String: Any] {
     let host = "https://planner.test/\(id)"
     return ["id": String(repeating: id, count: 64), "region": "test", "bounds": [7, 47, 9, 49], "basemap": host + "/basemap.json", "places": host + "/places.json",
-            "glyphs": host + "/fonts/{fontstack}/{range}.pbf", "sprites": host + "/sprites", "terrain": host + "/{z}/{x}/{y}.webp",
+            "glyphs": host + "/fonts/{fontstack}/{range}.pbf", "sprites": host + "/sprites", "terrain": host + "/maps/terrain.json",
             "terrain_attribution": "Terrain", "search": host + "/search", "routing": host + "/routing",
             "manifest": host + "/manifest.json", "overlays": host + "/overlays.json", "downloads": host + "/downloads"]
 }
@@ -290,8 +290,8 @@ private final class StubHTTP: URLProtocol, @unchecked Sendable {
             let kind = components.queryItems!.first!.value!
             let suffix = "?route=" + kind.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
             let release: [String: Any] = ["id": String(repeating: "a", count: 64), "region": "test", "bounds": [7, 47, 9, 49],
-                "basemap": host + "/basemap.json", "places": host + "/places.json", "glyphs": host + "/fonts/{fontstack}/{range}.pbf", "sprites": host + "/sprites", "terrain": host + "/{z}/{x}/{y}.webp", "terrain_attribution": "Terrain", "search": host + "/search", "routing": host + "/" + kind, "manifest": host + "/manifest.json" + suffix, "overlays": host + "/overlays.json"]
-            data = try! JSONSerialization.data(withJSONObject: ["format": 1, "active": release])
+                "basemap": host + "/basemap.json", "places": host + "/places.json", "glyphs": host + "/fonts/{fontstack}/{range}.pbf", "sprites": host + "/sprites", "terrain": host + "/maps/terrain.json", "terrain_attribution": "Terrain", "search": host + "/search", "routing": host + "/" + kind, "manifest": host + "/manifest.json" + suffix, "overlays": host + "/overlays.json"]
+            data = try! JSONSerialization.data(withJSONObject: ["format": 2, "active": release])
         } else if url.lastPathComponent == "manifest.json" {
             data = try! JSONSerialization.data(withJSONObject: ["routing_package": packageID, "profiles": ["gravel", "gravel/less-climbing"]])
         } else if url.lastPathComponent == "query" {

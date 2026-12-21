@@ -20,8 +20,13 @@ final class PMTilesArchive {
     private var leaves: [(UInt64, [Entry])] = []
     private let lock = NSLock()
 
-    init(_ url: URL) throws {
+    convenience init(_ url: URL) throws {
         let file = try Data(contentsOf: url, options: .mappedIfSafe)
+        try self.init(prefix: file, size: file.count)
+    }
+
+    /// The root directory fits in the first 16 KiB, even when the rest is fetched by range.
+    init(prefix file: Data, size: Int) throws {
         guard file.count >= 127, file.prefix(8) == Data([80, 77, 84, 105, 108, 101, 115, 3]),
               [1, 2].contains(file[97]), [1, 2].contains(file[98]) else { throw URLError(.cannotParseResponse) }
         func number(_ offset: Int) -> UInt64 { file.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt64.self).littleEndian } }
@@ -30,10 +35,28 @@ final class PMTilesArchive {
         leafOffset = number(40); leafLength = number(48)
         tileOffset = number(56); tileLength = number(64)
         for (offset, length) in [(number(8), number(16)), (leafOffset, leafLength), (tileOffset, tileLength)] {
-            guard offset <= file.count, length <= UInt64(file.count) - offset else { throw URLError(.cannotParseResponse) }
+            guard offset <= size, length <= UInt64(size) - offset else { throw URLError(.cannotParseResponse) }
         }
         guard number(8) >= 127, number(8) + number(16) <= 16384 else { throw URLError(.cannotParseResponse) }
         root = try Self.directory(Self.slice(file, number(8), number(16)), compression: internalCompression)
+    }
+
+    private func entry(_ wanted: UInt64, in directory: [Entry]) throws -> (range: Range<Int>, tile: Bool)? {
+        var low = 0, high = directory.count
+        while low < high {
+            let middle = (low + high) / 2
+            if directory[middle].id <= wanted { low = middle + 1 } else { high = middle }
+        }
+        guard low > 0 else { return nil }
+        let entry = directory[low - 1]
+        let tile = entry.run > 0
+        if tile && wanted - entry.id >= entry.run { return nil }
+        let length = tile ? tileLength : leafLength
+        guard entry.offset <= length, entry.length <= length - entry.offset, entry.length <= 32 * 1024 * 1024 else {
+            throw URLError(.cannotParseResponse)
+        }
+        let start = Int((tile ? tileOffset : leafOffset) + entry.offset)
+        return (start..<(start + Int(entry.length)), tile)
     }
 
     func tile(z: Int, x: Int, y: Int) throws -> Data? {
@@ -42,27 +65,34 @@ final class PMTilesArchive {
         lock.lock(); defer { lock.unlock() }
         var directory = root
         for _ in 0..<4 {
-            var low = 0, high = directory.count
-            while low < high {
-                let middle = (low + high) / 2
-                if directory[middle].id <= wanted { low = middle + 1 } else { high = middle }
-            }
-            guard low > 0 else { return nil }
-            let entry = directory[low - 1]
-            if entry.run > 0 {
-                guard wanted - entry.id < entry.run else { return nil }
-                guard entry.offset <= tileLength, entry.length <= tileLength - entry.offset else { throw URLError(.cannotParseResponse) }
-                let data = try Self.slice(file, tileOffset + entry.offset, entry.length)
+            guard let part = try entry(wanted, in: directory) else { return nil }
+            guard part.range.upperBound <= file.count else { throw URLError(.cannotParseResponse) }
+            if part.tile {
+                let data = file.subdata(in: part.range)
                 return tileCompression == 2 ? try Self.inflate(data) : data
             }
-            guard entry.offset <= leafLength, entry.length <= leafLength - entry.offset else { throw URLError(.cannotParseResponse) }
-            if let index = leaves.firstIndex(where: { $0.0 == entry.offset }) {
+            let offset = UInt64(part.range.lowerBound)
+            if let index = leaves.firstIndex(where: { $0.0 == offset }) {
                 let cached = leaves.remove(at: index); leaves.append(cached); directory = cached.1
             } else {
-                directory = try Self.directory(Self.slice(file, leafOffset + entry.offset, entry.length), compression: internalCompression)
-                leaves.append((entry.offset, directory))
+                directory = try Self.directory(file.subdata(in: part.range), compression: internalCompression)
+                leaves.append((offset, directory))
                 if leaves.count > 4 { leaves.removeFirst() }
             }
+        }
+        throw URLError(.cannotParseResponse)
+    }
+
+    func tile(z: Int, x: Int, y: Int, read: (Range<Int>) async throws -> Data) async throws -> Data? {
+        guard (0...22).contains(z), (0..<(1 << z)).contains(x), (0..<(1 << z)).contains(y) else { throw URLError(.badURL) }
+        let wanted = Self.tileID(z: z, x: x, y: y)
+        var directory = root
+        for _ in 0..<4 {
+            guard let part = try entry(wanted, in: directory) else { return nil }
+            let data = part.range.upperBound <= file.count ? file.subdata(in: part.range) : try await read(part.range)
+            guard data.count == part.range.count else { throw URLError(.badServerResponse) }
+            if part.tile { return tileCompression == 2 ? try Self.inflate(data) : data }
+            directory = try Self.directory(data, compression: internalCompression)
         }
         throw URLError(.cannotParseResponse)
     }

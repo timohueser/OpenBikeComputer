@@ -13,6 +13,7 @@ sources are in [`sim/phone/app`](../sim/phone/app/README.md) and it links nothin
 | Path | What |
 | --- | --- |
 | `OBCCompanion/` | The composition root: the only target that chooses a transport and a planner provider. Open `OBCCompanionApp.swift`. |
+| [`OBCNext/`](OBCNext/) | Standalone SwiftUI prototype. Start in `OBCNextApp.swift` and `NextStore.swift`. `Planning/` uses the native map in `Packages/OBCKit/Sources/OBCUI/DayPlanner/`. |
 | `Packages/OBCKit/` | The Swift package with the screens, the domain, the transport and the planner client. `Package.swift` lists the targets. |
 | `store-client/` | The companion's C interface to the Rust v4 store client, packaged in `OBCHost`. |
 | [`PlannerNative/`](PlannerNative/README.md) | Routing through `planner-service`, and the PMTiles reader. |
@@ -38,6 +39,25 @@ xcodegen generate              # then use the OBCCompanion scheme
 `obc ios-companion` builds Release with real Bluetooth and installs it on the paired iPhone;
 `obc ios-device` does the same for `OBCDevice`. XcodeGen runs `npm ci` for the replay renderer
 and the search runtime; the build phases compile `planner-service` for the selected iOS target.
+
+For **OBC Next** on an iPhone, run `obc ios-host` from the repo root, then `xcodegen generate`
+in `companion-ios/`. Open the generated project, select the OBCNext scheme, sign with your
+team and run on the phone. It installs alongside OBC. On the simulator use the same scheme after
+the simulator setup above. The Debug argument `-OBCExamples` loads a separate local library,
+a simulated device and a 30× replay in Record. Turn it off to use your own library. The
+single active plan autosaves locally. Routing uses the planner service. TrailView uses
+bundled terrain around the Swiss examples. Shared routes show sample collaborators.
+Device transfers stay within the prototype.
+
+Choose Phone GPS in Record for foreground location updates. Keep the app open during a
+recording. Pause and finish to review, then hold Save activity or Discard for half a second.
+Run the UI suite from `companion-ios/` with the name of an installed simulator. Each test
+launches with `-Transient <UUID>` to isolate its library across launches.
+
+```sh
+xcodebuild test -project OBCCompanion.xcodeproj -scheme OBCNext \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+```
 
 ## Test
 

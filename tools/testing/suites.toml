@@ -790,6 +790,7 @@ triggers = [
   "planner/search/place-kinds.json",
   "companion-ios/scripts/generate-website-fixture.py",
   "companion-ios/OBCCompanion/**",
+  "companion-ios/OBCNext/**",
   "companion-ios/OBCCompanionUITests/**",
   "companion-ios/project.yml",
   "companion-ios/ReplayAssets/**",

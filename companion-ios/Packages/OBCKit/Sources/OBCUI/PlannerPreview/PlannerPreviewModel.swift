@@ -592,6 +592,12 @@ public final class PlannerPreviewModel {
         edit { $0.legs[id] = mode == .routed && leg.drawn == nil ? nil : .init(mode: mode, drawn: leg.drawn) }
     }
 
+    func shapeRoute(via coordinate: Coordinate) {
+        guard canSave, !legRanges.isEmpty else { return }
+        let leg = state.legIDs[rideOrderIndex(of: coordinate) - 1]
+        addPoint(on: .init(from: leg.from, to: leg.to, coordinate: coordinate))
+    }
+
     /// Adds a shaping point on the line of a leg. A drawn line splits there and does not change.
     public func addPoint(on hit: PlannerPreviewLegHit) {
         guard let from = state.points.first(where: { $0.id == hit.from }), let to = state.points.firstIndex(where: { $0.id == hit.to }) else { return }

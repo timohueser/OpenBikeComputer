@@ -2,7 +2,7 @@ import Foundation
 
 @main struct TileTests {
     struct Expected: Decodable { let z: Int; let x: Int; let y: Int; let text: String }
-    static func main() throws {
+    static func main() async throws {
         let root = URL(fileURLWithPath: CommandLine.arguments[1])
         let archive = try PMTilesArchive(root.appendingPathComponent("tiles.pmtiles"))
         let expected = try JSONDecoder().decode([Expected].self, from: Data(contentsOf: root.appendingPathComponent("expected.json")))
@@ -11,7 +11,13 @@ import Foundation
             guard actual == Data(tile.text.utf8) else { throw URLError(.cannotDecodeContentData) }
         }
         guard try archive.tile(z: 9, x: 0, y: 0) == nil else { throw URLError(.cannotParseResponse) }
-        var invalid = try Data(contentsOf: root.appendingPathComponent("tiles.pmtiles"))
+        let file = try Data(contentsOf: root.appendingPathComponent("tiles.pmtiles"))
+        let remote = try PMTilesArchive(prefix: file.prefix(16384), size: file.count)
+        for tile in [expected.first!, expected.last!] {
+            let actual = try await remote.tile(z: tile.z, x: tile.x, y: tile.y) { @Sendable in file.subdata(in: $0) }
+            guard actual == Data(tile.text.utf8) else { throw URLError(.cannotDecodeContentData) }
+        }
+        var invalid = file
         invalid.replaceSubrange(8..<16, with: repeatElement(UInt8(255), count: 8))
         let broken = root.appendingPathComponent("invalid.pmtiles")
         try invalid.write(to: broken)

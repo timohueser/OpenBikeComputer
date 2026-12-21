@@ -1,5 +1,6 @@
 import Foundation
 import OBCPlanner
+import OBCDomain
 
 enum PlannerPreviewQueryField: String, Identifiable {
     case what, name, area, radius
@@ -100,14 +101,17 @@ struct PlannerPreviewPlaceQuery: Equatable {
 
     @MainActor
     func serverQuery(text: String, view: [Double]?, model: PlannerPreviewModel) -> PlannerSearchQuery {
+        serverQuery(text: text, view: view, coordinates: model.geometry, length: model.routeLine.length)
+    }
+
+    func serverQuery(text: String, view: [Double]?, coordinates: [Coordinate], length: Double) -> PlannerSearchQuery {
         var query = PlannerSearchQuery(text: name.isEmpty ? text : name, view: view)
         query.kinds = kinds.map { $0 == .camping ? "campsite" : $0 == .shop ? "resupply" : $0.rawValue }.sorted()
-        query.route = model.geometry
-        query.routeLengthMeters = model.routeLine.length
+        query.route = coordinates
+        query.routeLengthMeters = length
         query.radiusMeters = radiusMeters
         if area != .view {
             query.alongRoute = true
-            let length = model.routeLine.length
             switch area {
             case .start: query.toMeters = length / 3
             case .middle: query.fromMeters = length / 3; query.toMeters = length * 2 / 3

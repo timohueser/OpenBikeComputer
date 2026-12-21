@@ -177,11 +177,7 @@ final class OBCNativeMapView: MLNMapView {
             .replacingOccurrences(of: "__ATTRIBUTION__", with: release.attribution ?? "")
             .replacingOccurrences(of: landcover.1, with: landcover.0)
         sources["basemap"]?["attribution"] = credit
-        sources["terrain"]?["tiles"] = [release.terrain]
-        if release.isLocal {
-            sources["terrain"]?.removeValue(forKey: "tiles")
-            sources["terrain"]?["url"] = release.terrain
-        }
+        sources["terrain"]?["url"] = release.terrain
         sources["terrain"]?["bounds"] = release.bounds
         sources["terrain"]?["attribution"] = release.terrain_attribution
         // Each network layer draws one layer of the tiles; the planner map shows one network at a time.

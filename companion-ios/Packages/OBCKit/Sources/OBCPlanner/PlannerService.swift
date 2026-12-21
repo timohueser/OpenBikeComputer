@@ -274,7 +274,7 @@ public actor PlannerService: PlannerDataSource {
             let r = catalog.active
             // A catalogue names its URLs with its own scheme: HTTPS when it is published, HTTP from `obc data serve`.
             let scheme = catalogURL.scheme ?? "https"
-            guard catalog.format == 1, r.id.count == 64, r.id.allSatisfy({ $0.isHexDigit && $0.isASCII }), r.bounds.count == 4,
+            guard catalog.format == 2, r.id.count == 64, r.id.allSatisfy({ $0.isHexDigit && $0.isASCII }), r.bounds.count == 4,
                   r.bounds.allSatisfy(\.isFinite), r.bounds[0] < r.bounds[2], r.bounds[1] < r.bounds[3],
                   r.bounds[0] >= -180, r.bounds[2] <= 180, r.bounds[1] >= -90, r.bounds[3] <= 90,
                   r.basemap.scheme == scheme, r.places.scheme == scheme, r.routing.scheme == scheme, r.manifest.scheme == scheme, r.search.scheme == scheme,

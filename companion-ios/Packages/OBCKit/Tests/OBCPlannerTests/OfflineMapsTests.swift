@@ -50,10 +50,10 @@ struct OfflineMapsTests {
         let host = "https://planner.test"
         let active: [String: Any] = ["id": String(repeating: "a", count: 64), "region": "test", "bounds": [7, 47, 9, 49],
             "basemap": host + "/basemap.json", "places": host + "/places.json", "glyphs": host + "/fonts/{fontstack}/{range}.pbf",
-            "sprites": host + "/sprites", "terrain": host + "/{z}/{x}/{y}.webp", "terrain_attribution": "Terrain",
+            "sprites": host + "/sprites", "terrain": host + "/maps/terrain.json", "terrain_attribution": "Terrain",
             "search": host + "/search", "routing": host + "/routing", "manifest": host + "/manifest.json",
             "overlays": host + "/overlays.json"]
-        let catalog = try JSONSerialization.data(withJSONObject: ["format": 1, "active": active])
+        let catalog = try JSONSerialization.data(withJSONObject: ["format": 2, "active": active])
         let planner = PlannerService(catalogURL: URL(string: host + "/planner/catalog.json")!) { request in
             (catalog, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }

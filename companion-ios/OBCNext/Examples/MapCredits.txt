@@ -1,0 +1,5 @@
+© OpenStreetMap contributors
+
+ESA WorldCover
+
+© swisstopo (Open data, attribution required); Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0 (dl-de/by-2-0); © IGN (Licence Ouverte / Open Licence); produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved; © OpenStreetMap contributors; © Regione Piemonte (CC BY 4.0); Bundesamt für Eich- und Vermessungswesen (BEV) (CC BY 4.0); TINITALY/1.1 © INGV, doi:10.13127/tinitaly/1.1 (CC BY 4.0)

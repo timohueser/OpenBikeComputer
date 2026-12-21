@@ -7,6 +7,31 @@ import OBCPlanner
 
 @MainActor
 struct PlannerPreviewModelTests {
+    @Test func aDraftCanReopenAfterJustTheStartAndKeepTheOrderOfLaterEdits() async throws {
+        let service = PlannerTestSource()
+        let blank = PlannerPreviewModel(service: service)
+        let places = PlannerPreviewModel.sampleMapPlaces
+        blank.setStart(places[0])
+        let saved = try JSONEncoder().encode(blank.exportPlan())
+        let draft = PlannerPreviewModel(plan: try JSONDecoder().decode(PlannerPlan.self, from: saved), service: service)
+        #expect(draft.start?.coordinate == places[0].coordinate)
+        #expect(draft.finish == nil)
+        draft.setFinish(places[1])
+        await draft.calculateRoute()
+        let later = draft.routeLine.coordinate(at: draft.routeLine.length * 0.8)
+        draft.shapeRoute(via: later)
+        await draft.calculateRoute()
+        let earlier = draft.routeLine.coordinate(at: draft.routeLine.length * 0.2)
+        draft.shapeRoute(via: earlier)
+        let plan = draft.exportPlan()
+        #expect(plan.routePoints.map(\.coordinate) == [places[0].coordinate, earlier, later, places[1].coordinate])
+        #expect(plan.routePoints.map(\.kind) == [.start, .via, .via, .finish])
+        draft.undo()
+        #expect(draft.points.map(\.place.coordinate) == [places[0].coordinate, later, places[1].coordinate])
+        draft.redo()
+        #expect(draft.exportPlan() == plan)
+    }
+
     @Test func projectionsAndMapFeaturesRetainPlaceDetails() async throws {
         let model = PlannerPreviewModel(sample: true, service: PlannerTestSource())
         await model.calculateRoute()

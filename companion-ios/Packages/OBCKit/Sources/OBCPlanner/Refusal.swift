@@ -10,7 +10,7 @@ func refused(_ response: URLResponse) -> Bool {
 /// `Retry-After` over 60 s gives up at once. The waits outlast a block of the Cloudflare rate rule, 10 s with no
 /// `Retry-After`. An error ends it, and so does a cancellation during a wait. `discard` frees the value
 /// of each refused answer that it tries again. Only a request that is safe to repeat goes through it.
-@usableFromInline func retryingRefusals<T>(
+public func retryingRefusals<T>(
     isolation: isolated (any Actor)? = #isolation,
     sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
     spread: () -> Double = { .random(in: 0..<0.5) },
