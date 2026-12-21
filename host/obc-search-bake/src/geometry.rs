@@ -5,7 +5,7 @@ use geo::{
 use rstar::{PointDistance, RTreeObject, AABB};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 pub struct Entry {
     pub index: usize,
     pub envelope: AABB<[f64; 2]>,
@@ -113,8 +113,8 @@ pub fn distance2(a: Point, b: Point) -> f64 {
 }
 
 // Join by node identity. Missing members and unclosed rings invalidate the area.
-pub fn rings(mut parts: Vec<Vec<i64>>) -> Option<Vec<Vec<i64>>> {
-    let mut endpoints: BTreeMap<i64, BTreeSet<usize>> = BTreeMap::new();
+pub fn rings<T: Copy + Ord>(mut parts: Vec<Vec<T>>) -> Option<Vec<Vec<T>>> {
+    let mut endpoints: BTreeMap<T, BTreeSet<usize>> = BTreeMap::new();
     for (i, part) in parts.iter().enumerate() {
         if part.len() < 2 {
             return None;

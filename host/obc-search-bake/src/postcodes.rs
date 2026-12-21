@@ -1,17 +1,18 @@
+use super::spatial::Spatial;
 use super::{
     features::Input,
     geometry::{center, envelope, Entry},
 };
 use geo::{CoordsIter, Distance, Euclidean, Geometry, Intersects, Point};
+use obc_bake_work::{sort, Column};
 use obc_formats::geo::M_PER_DEG;
 use osmpbfreader::OsmId;
-use rstar::{primitives::GeomWithData, Envelope, RTree, AABB};
+use rstar::{Envelope, RTree, AABB};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-/// A code that fewer addresses carry gets a position only where no other code has more addresses
-/// within `NEAR_M` of it. So a few mistagged addresses among the addresses of another code give
-/// none, also in an input cut to a box that keeps only them of their code; the addresses of a
-/// small village with its own code do.
+/// A sparse code gets a position only if no other code has more addresses within `NEAR_M`.
+/// An isolated outlier can still win locally. Compute medians over the whole region before
+/// cutting offline cells, even when the lookup itself only needs nearby candidates.
 const MIN_ADDRESSES: usize = 5;
 const NEAR_M: f64 = 250.;
 
@@ -28,21 +29,33 @@ pub struct Postcodes {
     tree: RTree<Entry>,
 }
 
+fn median(points: &mut [Entry], axis: usize) -> f64 {
+    let coordinate = |e: &Entry| e.envelope.lower()[axis];
+    let n = points.len();
+    let (left, mid, _) = points.select_nth_unstable_by(n / 2, |a, b| coordinate(a).total_cmp(&coordinate(b)));
+    if n % 2 == 1 {
+        coordinate(mid)
+    } else {
+        (left.iter().map(coordinate).max_by(f64::total_cmp).unwrap() + coordinate(mid)) / 2.
+    }
+}
+
 impl Postcodes {
-    pub fn new(input: &Input, countries: &[&str], policy: &super::policy::Policy) -> Self {
+    pub fn new(input: &Input, countries: &super::countries::Codes<'_>, policy: &super::policy::Policy) -> Self {
         let mut entries = Vec::new();
         let mut covered = BTreeSet::new();
-        for (i, f) in input.features.iter().enumerate() {
+        for (i, row) in input.features.rows().iter().enumerate() {
+            if !matches!(row.source, OsmId::Relation(_)) || !row.polygon {
+                continue;
+            }
+            let f = input.features.get(i);
             let country = countries[i];
-            if f.tag("boundary") != "postal_code"
-                || !matches!(f.source, OsmId::Relation(_))
-                || !matches!(f.geometry, Geometry::Polygon(_) | Geometry::MultiPolygon(_))
-            {
+            if f.tag("boundary") != "postal_code" {
                 continue;
             }
             let code = if f.tag("postal_code").is_empty() { f.tag("addr:postcode") } else { f.tag("postal_code") };
             if let Some(code) = policy.postcode(code, country) {
-                covered.insert((country.to_string(), code.clone()));
+                covered.insert((country, code.clone()));
                 entries.push(Postcode {
                     country: country.to_string(),
                     code,
@@ -52,8 +65,8 @@ impl Postcodes {
                 });
             }
         }
-        let mut points: BTreeMap<(String, String), Vec<Point>> = BTreeMap::new();
-        let mut seen = BTreeSet::new();
+        let mut groups = BTreeMap::new();
+        let mut points = Column::default();
         let areas = RTree::bulk_load(
             entries.iter().enumerate().map(|(index, pc)| Entry { index, envelope: pc.envelope }).collect(),
         );
@@ -66,7 +79,8 @@ impl Postcodes {
             let Some(code) = policy.postcode(code, country) else {
                 continue;
             };
-            if covered.contains(&(country.to_string(), code.clone())) {
+            let key = (country, code);
+            if covered.contains(&key) {
                 continue;
             }
             let p = center(&f.geometry);
@@ -77,44 +91,37 @@ impl Postcodes {
                 continue;
             }
             let point = ((p.x() * 1e7).round() as i64, (p.y() * 1e7).round() as i64);
-            if !seen.insert((country.to_string(), code.clone(), point)) {
-                continue;
-            }
-            points.entry((country.to_string(), code)).or_default().push(p);
+            let next = groups.len();
+            let id = *groups.entry(key).or_insert(next);
+            // Equal rounded points keep the first exact coordinate in feature order.
+            points.push((id, point, i, p.x().to_bits(), p.y().to_bits()));
         }
-        // The median, not the mean: a few addresses far away, also outside the input, do not move it.
-        let median = |mut values: Vec<f64>| {
-            values.sort_by(f64::total_cmp);
-            let n = values.len();
-            if n % 2 == 1 {
-                values[n / 2]
-            } else {
-                (values[n / 2 - 1] + values[n / 2]) / 2.
+        drop(covered);
+        drop(areas);
+        let mut previous = None;
+        let mut addresses = Column::default();
+        for (index, point, _, x, y) in sort::sorted(points) {
+            if previous.replace((index, point)) != Some((index, point)) {
+                addresses.push(Entry { index, envelope: AABB::from_point([f64::from_bits(x), f64::from_bits(y)]) });
             }
-        };
+        }
+        // Select both medians in the same mapped slice before packing the spatial tree.
+        let mut centers = Vec::with_capacity(groups.len());
+        for group in addresses.values_mut().chunk_by_mut(|a, b| a.index == b.index) {
+            centers.push((group.len(), Point::new(median(group, 0), median(group, 1))));
+        }
         let around = |p: Point, metres: f64| {
             let dy = metres / M_PER_DEG;
             let dx = dy / p.y().to_radians().cos().abs().max(0.01);
             AABB::from_corners([p.x() - dx, p.y() - dy], [p.x() + dx, p.y() + dy])
         };
-        let points: Vec<_> = points.into_iter().collect();
-        // Each address point, with the index of its code.
-        let near = RTree::bulk_load(
-            points
-                .iter()
-                .enumerate()
-                .flat_map(|(i, (_, points))| points.iter().map(move |p| GeomWithData::new([p.x(), p.y()], i)))
-                .collect(),
-        );
-        for (i, ((country, code), points)) in points.iter().enumerate() {
-            let p = Point::new(
-                median(points.iter().map(|p| p.x()).collect()),
-                median(points.iter().map(|p| p.y()).collect()),
-            );
-            if points.len() < MIN_ADDRESSES {
+        let near = Spatial::new(addresses);
+        for ((country, code), i) in groups {
+            let (count, p) = centers[i];
+            if count < MIN_ADDRESSES {
                 let mut counts = HashMap::<usize, usize>::new();
-                for point in near.locate_in_envelope(&around(p, NEAR_M)) {
-                    *counts.entry(point.data).or_default() += 1;
+                for point in near.locate_in_envelope_intersecting(&around(p, NEAR_M)) {
+                    *counts.entry(point.index).or_default() += 1;
                 }
                 let own = counts.get(&i).copied().unwrap_or(0);
                 if counts.values().any(|&n| n > own) {
@@ -122,8 +129,8 @@ impl Postcodes {
                 }
             }
             entries.push(Postcode {
-                country: country.clone(),
-                code: code.clone(),
+                country: country.to_string(),
+                code,
                 geometry: None,
                 center: p,
                 envelope: around(p, policy.postcode_extent(country)),

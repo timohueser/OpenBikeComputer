@@ -10,20 +10,26 @@ from records import has_addresses, has_poi
 
 
 def split_lines(lines, outputs):
+    import orjson
+
+    encode = json.JSONEncoder(ensure_ascii=False, separators=(',', ':')).encode
     membership = {'pois': has_poi, 'addresses': has_addresses}
     counts = dict.fromkeys(membership, 0)
     for line in lines:
-        obj = json.loads(line)
+        obj = orjson.loads(line)
+        encoded = None
         for component, output in outputs.items():
             if obj['type'] == 'Place':
                 places = [p for p in obj['content'] if membership[component](p)]
                 if not places:
                     continue
-                value = {**obj, 'content': places}
                 counts[component] += len(places)
-            else:
-                value = obj
-            output.write(json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode() + b'\n')
+                if len(places) != len(obj['content']):
+                    output.write(encode({**obj, 'content': places}).encode() + b'\n')
+                    continue
+            if encoded is None:
+                encoded = encode(obj).encode() + b'\n'
+            output.write(encoded)
     return counts
 
 

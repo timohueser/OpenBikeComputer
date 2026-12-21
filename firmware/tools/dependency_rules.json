@@ -45,6 +45,7 @@
     ],
     "host": [
       "obc-bake",
+      "obc-bake-work",
       "obc-bench",
       "obc-builder-bridge",
       "obc-data",

@@ -126,7 +126,7 @@ pub fn record(f: &Feature, i: usize, index: &Index<'_>) -> Option<Value> {
         OsmId::Relation(r) => ("R", r.0),
     };
     let (address, country) = index.address(i);
-    let extent = geometry::envelope(&index.place_boundary(i).unwrap_or(f).geometry);
+    let extent = geometry::envelope(&index.place_boundary(i).as_deref().unwrap_or(f).geometry);
     let address_type = if key == "place" {
         value
     } else if key == "boundary" {

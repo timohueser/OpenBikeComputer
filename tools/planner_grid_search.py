@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 import sys
 import tempfile
+import time
 
 from . import planner_grid as grid, planner_offline as offline, planner_runtime as runtime, step_request
 
@@ -83,7 +84,9 @@ def step(request):
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
         lookup = work / "lookup.sqlite"
+        start = time.monotonic()
         search_lookup(source, lookup)
+        ready = time.monotonic()
         for name, bounds in grid.reach(metadata["bounds"], request["options"]["areas"]):
             shard = work / f"{name}.sqlite"
             search_shard(source, lookup, shard, bounds, metadata)
@@ -91,8 +94,10 @@ def step(request):
             files[logical] = offline.pack_file(shard, output / "objects")
             cells.append({"id": name, "bounds": bounds, "files": [logical]})
             shard.unlink()
+        done = time.monotonic()
     offline.write_index(output, {"format": 1, "kind": component, "metadata": metadata, "files": files, "cells": cells})
-    step_request.metrics(request, {"cells": len(cells)})
+    step_request.metrics(request, {"cells": len(cells), "lookup_ms": round((ready - start) * 1000),
+                                   "cells_ms": round((done - ready) * 1000)})
 
 
 def main():

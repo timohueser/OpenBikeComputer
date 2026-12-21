@@ -1,35 +1,22 @@
-//! Flat containers of fixed-width values in memory-mapped work files, the storage of the large
-//! tables of the bake, and the stored columns of its work layers.
+//! Stored columns and layout of routing work layers.
 
-use crate::work;
-use memmap2::{Mmap, MmapMut};
+pub use obc_bake_work::Column;
 use planner_router::model::Point;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
-use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
 #[cfg(target_endian = "big")]
 compile_error!("a stored column holds little-endian values: the bake runs only on a little-endian target");
 
-/// A fixed-width value without references or heap data, which a work file can hold.
-pub trait Plain: Copy {}
-
-macro_rules! plain {
-    ($($type:ty),*) => {
-        $(impl Plain for $type {})*
-    };
-}
-
-plain!(bool, [i32; 2], [u8; 2]);
-
-impl<A: Plain, B: Plain> Plain for (A, B) {}
-
 /// A value that a stored column holds: an integer, or a `#[repr(C)]` record of integers whose
 /// size is the sum of its fields, so the file has no byte that the bake did not write.
 /// `Point` also holds its `f32` height.
-pub trait Stored: Plain {
+///
+/// # Safety
+/// Every bit pattern must be valid and there must be no padding.
+pub unsafe trait Stored: Copy {
     /// The type in `layout.json`.
     const NAME: &'static str;
 }
@@ -37,8 +24,8 @@ pub trait Stored: Plain {
 macro_rules! stored {
     ($($type:ty),*) => {
         $(
-            impl Plain for $type {}
-            impl Stored for $type {
+            // SAFETY: integer fields with checked record sizes.
+            unsafe impl Stored for $type {
                 const NAME: &'static str = stringify!($type);
             }
         )*
@@ -59,209 +46,12 @@ stored!(
     crate::Turn
 );
 
-impl Plain for Point {}
-impl Stored for Point {
+// SAFETY: two integers and a float, with the size checked below.
+unsafe impl Stored for Point {
     const NAME: &'static str = "Point";
 }
 
 const _: () = assert!(size_of::<Point>() == 4 + 4 + 4);
-
-/// The smallest file of a column, and its smallest growth step.
-const FIRST_BYTES: usize = 1 << 16;
-
-/// Invariant: the first `len` slots of the mapping hold values that `extend` wrote, and nothing
-/// else maps or writes the file.
-pub struct Column<T> {
-    len: usize,
-    /// None until the column takes its first value.
-    file: Option<Mapped>,
-    values: PhantomData<T>,
-}
-
-enum Mapped {
-    Work {
-        /// Dropped before `file` removes the file: Windows cannot remove or resize a mapped file.
-        map: MmapMut,
-        file: work::File,
-    },
-    /// A stored file, read-only: `push` and `values_mut` panic.
-    Stored(Mmap),
-}
-
-impl<T> Default for Column<T> {
-    fn default() -> Self {
-        Self { len: 0, file: None, values: PhantomData }
-    }
-}
-
-impl<T: Plain> Column<T> {
-    pub fn filled(len: usize, value: T) -> Self {
-        std::iter::repeat_n(value, len).collect()
-    }
-
-    pub fn push(&mut self, value: T) {
-        self.extend(&[value]);
-    }
-
-    pub fn extend(&mut self, values: &[T]) {
-        if values.is_empty() {
-            return;
-        }
-        self.reserve(values.len());
-        let Some(Mapped::Work { map, .. }) = &mut self.file else { unreachable!("reserve maps a work file") };
-        // SAFETY: `reserve` made room for `values` after the first `len` slots, and a mapping is
-        // page-aligned, so every slot is aligned for `T`.
-        unsafe {
-            let end = map.as_mut_ptr().cast::<T>().add(self.len);
-            std::ptr::copy_nonoverlapping(values.as_ptr(), end, values.len());
-        }
-        self.len += values.len();
-    }
-
-    pub fn pop(&mut self) -> Option<T> {
-        let value = *self.values().last()?;
-        self.len -= 1;
-        Some(value)
-    }
-
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
-    pub fn values(&self) -> &[T] {
-        let start = match &self.file {
-            None => return &[],
-            Some(Mapped::Work { map, .. }) => map.as_ptr(),
-            Some(Mapped::Stored(map)) => map.as_ptr(),
-        };
-        // SAFETY: see the invariant of `Column`; `open` checks the size of a stored file.
-        unsafe { std::slice::from_raw_parts(start.cast(), self.len) }
-    }
-
-    pub fn values_mut(&mut self) -> &mut [T] {
-        match &mut self.file {
-            None => &mut [],
-            // SAFETY: see the invariant of `Column`.
-            Some(Mapped::Work { map, .. }) => unsafe {
-                std::slice::from_raw_parts_mut(map.as_mut_ptr().cast(), self.len)
-            },
-            Some(Mapped::Stored(_)) => panic!("a stored column is read-only"),
-        }
-    }
-
-    /// Appends value `order[i]` of `source` for each `i`.
-    pub fn extend_permuted(&mut self, source: &Self, order: &[u32]) {
-        self.reserve(order.len());
-        let values = source.values();
-        for &i in order {
-            self.push(values[i as usize]);
-        }
-    }
-
-    fn capacity(&self) -> usize {
-        match &self.file {
-            None => 0,
-            Some(Mapped::Work { map, .. }) => map.len() / size_of::<T>(),
-            Some(Mapped::Stored(_)) => self.len,
-        }
-    }
-
-    /// Grows the file until it holds `additional` more values. A remap copies no data, so a step
-    /// of 1/8 of the file keeps growth amortized O(1), and a column takes at most about 1/8 more
-    /// disk than its values.
-    fn reserve(&mut self, additional: usize) {
-        let needed = self.len + additional;
-        if needed <= self.capacity() {
-            return;
-        }
-        let (file, old) = match self.file.take() {
-            Some(Mapped::Work { map, file }) => (file, map.len()),
-            Some(Mapped::Stored(_)) => panic!("a stored column is read-only"),
-            None => (work::File::create().unwrap_or_else(|e| panic!("create a work file: {e}")), 0),
-        };
-        let bytes = (needed * size_of::<T>()).max(old + (old / 8).max(FIRST_BYTES));
-        let map =
-            map(&file, old, bytes).unwrap_or_else(|e| panic!("grow the work file {}: {e}", file.path().display()));
-        self.file = Some(Mapped::Work { map, file });
-    }
-}
-
-impl<T: Stored> Column<T> {
-    /// Moves the values into the file `path`: a rename of the work file, cut to its values, or a
-    /// copy where the rename fails, such as across file systems.
-    pub fn save(mut self, path: &Path) -> std::io::Result<()> {
-        let bytes = self.len * size_of::<T>();
-        match self.file.take() {
-            Some(Mapped::Work { map, file }) => {
-                drop(map);
-                fs::OpenOptions::new().write(true).open(file.path())?.set_len(bytes as u64)?;
-                if fs::rename(file.path(), path).is_err() {
-                    fs::copy(file.path(), path)?;
-                }
-                Ok(())
-            }
-            Some(Mapped::Stored(map)) => fs::write(path, &map[..bytes]),
-            None => fs::write(path, []),
-        }
-    }
-
-    /// Maps the file `path` read-only.
-    pub fn open(path: &Path) -> std::io::Result<Self> {
-        let file = fs::File::open(path)?;
-        let bytes = file.metadata()?.len() as usize;
-        if !bytes.is_multiple_of(size_of::<T>()) {
-            let message = format!("{} is not a whole number of {}", path.display(), T::NAME);
-            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, message));
-        }
-        if bytes == 0 {
-            return Ok(Self::default());
-        }
-        // SAFETY: a store object is never changed in place: a new version is a new file.
-        let map = unsafe { Mmap::map(&file)? };
-        Ok(Self { len: bytes / size_of::<T>(), file: Some(Mapped::Stored(map)), values: PhantomData })
-    }
-}
-
-/// Writes zeros from byte `old` to byte `bytes`, then maps the file. A sparse file would fault on a
-/// store into the mapping when the disk is full; a write gives an error instead.
-fn map(file: &work::File, old: usize, bytes: usize) -> std::io::Result<MmapMut> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut handle = std::fs::OpenOptions::new().read(true).write(true).open(file.path())?;
-    handle.seek(SeekFrom::Start(old as u64))?;
-    std::io::copy(&mut std::io::repeat(0).take((bytes - old) as u64), &mut handle)?;
-    // SAFETY: the file is the column's own, in the bake's own folder: no one else changes it.
-    unsafe { MmapMut::map_mut(&handle) }
-}
-
-impl<T: Plain> FromIterator<T> for Column<T> {
-    fn from_iter<I: IntoIterator<Item = T>>(values: I) -> Self {
-        let values = values.into_iter();
-        let mut column = Self::default();
-        column.reserve(values.size_hint().0);
-        for value in values {
-            column.push(value);
-        }
-        column
-    }
-}
-
-impl<T: Plain> Clone for Column<T> {
-    fn clone(&self) -> Self {
-        let mut column = Self::default();
-        column.extend(self.values());
-        column
-    }
-}
-
-impl<T: Plain + std::fmt::Debug> std::fmt::Debug for Column<T> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_list().entries(self.values()).finish()
-    }
-}
 
 /// `values` cut into consecutive parts of `lengths`.
 pub fn split_mut<T>(mut values: &mut [T], lengths: impl IntoIterator<Item = usize>) -> Vec<&mut [T]> {
@@ -275,18 +65,18 @@ pub fn split_mut<T>(mut values: &mut [T], lengths: impl IntoIterator<Item = usiz
 
 /// Many variable-length lists in one column.
 #[derive(Clone, Debug)]
-pub struct Lists<T: Plain> {
+pub struct Lists<T: Copy> {
     ends: Column<u64>,
     values: Column<T>,
 }
 
-impl<T: Plain> Default for Lists<T> {
+impl<T: Copy> Default for Lists<T> {
     fn default() -> Self {
         Self { ends: Column::default(), values: Column::default() }
     }
 }
 
-impl<T: Plain> Lists<T> {
+impl<T: Copy> Lists<T> {
     pub fn push(&mut self, list: &[T]) {
         self.values.extend(list);
         self.ends.push(self.values.values().len() as u64);
@@ -424,7 +214,8 @@ impl Layout {
             return Err(format!("{name} holds {kind}, not {}", T::NAME));
         }
         let path = self.path(name)?;
-        let column = Column::open(&path).map_err(|e| format!("{name}: {e}"))?;
+        // SAFETY: Stored accepts every bit pattern. Work layers are immutable store objects.
+        let column = unsafe { Column::open(&path) }.map_err(|e| format!("{name}: {e}"))?;
         if column.len() as u64 != *len {
             return Err(format!("{name} holds {} values, layout.json says {len}", column.len()));
         }
@@ -443,24 +234,6 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_column_reads_back_what_it_took_across_growth() {
-        type Value = (u64, u32);
-        let first = FIRST_BYTES / size_of::<Value>();
-        let taken: Vec<Value> = (0..3 * first as u64).map(|i| (i * 7919, i as u32)).collect();
-        let mut column = Column::default();
-        for &value in &taken {
-            column.push(value);
-        }
-        assert!(column.capacity() > first, "the file grew");
-        assert_eq!(column.values(), taken);
-        let Some(Mapped::Work { file, .. }) = &column.file else { panic!("a work column") };
-        let path = file.path().to_owned();
-        assert!(path.exists());
-        drop(column);
-        assert!(!path.exists(), "a dropped column removes its file");
-    }
 
     #[test]
     fn a_saved_column_opens_with_its_values() {

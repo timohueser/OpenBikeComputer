@@ -1,0 +1,11 @@
+[package]
+name = "obc-bake-work"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-only"
+description = "Mapped work columns and merge sort for the planner bakers"
+
+[dependencies]
+memmap2 = "0.9.11"
+obc-data = { workspace = true }

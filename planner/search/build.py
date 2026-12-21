@@ -111,12 +111,18 @@ def build(dump, source, output, component, region, bounds, countries, time_zone,
                     break
             if limit and n >= limit:
                 break
+    finish_seconds = 0
     for w in writers.values():
         if component != 'addresses':
             from content import add
             add(w, landmarks, peaks, bounds)
+        before = time.monotonic()
         w.finish(meta)
+        finish_seconds += time.monotonic() - before
     print(f'Complete: {n:,} records, {time.monotonic()-start:.0f}s', flush=True)
+    return {'records': n, 'finish_ms': round(finish_seconds * 1000),
+            'streets': sum(len(w.streets) for w in writers.values()),
+            'contexts': sum(len(w.contexts) for w in writers.values())}
 
 
 def step():
@@ -136,11 +142,11 @@ def step():
         # By file, not by step name: each source area has its own content step.
         return [files[path] for files in request['layers'].values() if path in files]
 
-    build(dump, name, output, component, options['region'], options['bounds'],
-          [country.lower() for country in options['countries']], ZoneInfo(options['time_zone']),
-          options['attribution'], landmarks=content('landmarks/content.json'), peaks=content('peaks/peaks.json'))
+    metrics = build(dump, name, output, component, options['region'], options['bounds'],
+                    [country.lower() for country in options['countries']], ZoneInfo(options['time_zone']),
+                    options['attribution'], landmarks=content('landmarks/content.json'), peaks=content('peaks/peaks.json'))
     # The key holds no SQLite version, so the metrics record it.
-    step_request.metrics(request, {'sqlite': sqlite3.sqlite_version})
+    step_request.metrics(request, {'sqlite': sqlite3.sqlite_version, **metrics})
 
 
 if __name__ == '__main__':

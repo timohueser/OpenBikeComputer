@@ -36,6 +36,7 @@ members = [
     "host/obc-places",
     "host/obc-search-bake",
     "host/obc-bake",
+    "host/obc-bake-work",
     "host/obc-osm",
     "host/obc-dem",
     "host/obc-mkimage",
@@ -87,6 +88,7 @@ obc-link = { path = "firmware/obc-link" }
 obc-map-scene = { path = "firmware/obc-map-scene" }
 obc-pack = { path = "host/obc-pack" }
 obc-bake = { path = "host/obc-bake" }
+obc-bake-work = { path = "host/obc-bake-work" }
 obc-draw = { path = "host/obc-draw" }
 obc-network = { path = "host/obc-network" }
 obc-pbf = { path = "host/obc-pbf" }

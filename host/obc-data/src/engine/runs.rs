@@ -664,7 +664,7 @@ impl Run {
                 // A step that reserves more than the memory runs alone, as one that reserves all.
                 let cost = match (&prepared, limits.memory_bytes) {
                     (Ok((receipt, _)), Some(memory)) => {
-                        reservation(build.estimate, measured.get(kind(&receipt.step)), receipt.bytes_in).min(memory)
+                        reservation(build.estimate, measured.get(&kind(receipt)), receipt.bytes_in).min(memory)
                     }
                     _ => 0,
                 };
@@ -925,7 +925,7 @@ pub(super) const UNMEASURED: (u64, u64) = (512 << 20, 16);
 /// an estimate without a peak, the larger of that peak and what the measured runs of the step tell:
 /// their smallest peak or, when that is more, its input bytes times the peak per input byte of the
 /// run that read the most. The per-byte peak of a run that read little is mostly the fixed memory of
-/// a process. Else [`UNMEASURED`].
+/// a process. Without a measured run, [`UNMEASURED`] takes their place.
 fn reservation(estimate: Option<Estimate>, measured: Option<&Measured>, bytes_in: u64) -> u64 {
     let peak = estimate.and_then(|estimate| estimate.peak_rss_bytes);
     if let Some(peak) = peak.filter(|_| estimate.is_some_and(|estimate| !estimate.guess)) {
@@ -934,7 +934,8 @@ fn reservation(estimate: Option<Estimate>, measured: Option<&Measured>, bytes_in
     let learned = measured.map(|&Measured { smallest, largest: (read, most) }| {
         smallest.max((bytes_in as f64 * most as f64 / read as f64).ceil() as u64)
     });
-    peak.max(learned).unwrap_or_else(|| UNMEASURED.0.saturating_add(bytes_in.saturating_mul(UNMEASURED.1)))
+    let sized = learned.unwrap_or_else(|| UNMEASURED.0.saturating_add(bytes_in.saturating_mul(UNMEASURED.1)));
+    sized.max(peak.unwrap_or_default())
 }
 
 /// The disks that steps write: that of the store, which takes their output, and that of the work
@@ -1000,18 +1001,22 @@ fn same_disk(_: &Path, _: &Path) -> bool {
     true
 }
 
-/// The step without its leaf: the leaves of a tiled step run one program.
-fn kind(step: &str) -> &str {
-    super::leaf(step).map_or(step, |leaf| &step[..step.len() - leaf.len() - 1])
+/// Leaves share a program, but a new version can have a different memory profile.
+type Kind = (String, u32, u32, String);
+
+fn kind(receipt: &Receipt) -> Kind {
+    let step = &receipt.step;
+    let name = super::leaf(step).map_or(step.as_str(), |leaf| &step[..step.len() - leaf.len() - 1]);
+    (receipt.layer.clone(), receipt.format, receipt.revision, name.into())
 }
 
 /// Add the peak of `receipt` to what the measured runs of its step tell.
-fn learn(measured: &mut HashMap<String, Measured>, receipt: &Receipt) {
+fn learn(measured: &mut HashMap<Kind, Measured>, receipt: &Receipt) {
     let Some(peak) = receipt.peak_rss_bytes.filter(|_| receipt.own_process && receipt.bytes_in > 0) else {
         return;
     };
     let read = (receipt.bytes_in, peak);
-    let step = measured.entry(kind(&receipt.step).into()).or_insert(Measured { smallest: peak, largest: read });
+    let step = measured.entry(kind(receipt)).or_insert(Measured { smallest: peak, largest: read });
     step.smallest = step.smallest.min(peak);
     step.largest = step.largest.max(read);
 }
@@ -2103,12 +2108,12 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
 
         // A receipt of the step measured 100 bytes for 5 bytes of input: the step without an
         // estimate that reads 5 bytes reserves 100.
-        let measured = |fixture: &crate::engine::tests::Fixture, step: &str, peak: u64| {
+        let measured = |fixture: &crate::engine::tests::Fixture, step: &str, revision, peak: u64| {
             let receipt = Receipt {
                 layer: "test".into(),
                 step: step.into(),
                 format: 1,
-                revision: 1,
+                revision,
                 cache: false,
                 key: crate::store::sha256_hex(b"old"),
                 inputs: Vec::new(),
@@ -2129,14 +2134,17 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
             fixture.store.put_layer(&receipt).unwrap();
         };
         let scaled = fixture("runs-memory-scaled");
-        measured(&scaled, "test/a", 100);
+        measured(&scaled, "test/a", 1, 100);
         assert!(together(&scaled, [None, Some(100)], 1000), "it reserves the peak per input byte of the step");
         let large = fixture("runs-memory-scaled-large");
-        measured(&large, "test/a", 600);
+        measured(&large, "test/a", 1, 600);
         assert!(!together(&large, [None, Some(600)], 1000));
         let other = fixture("runs-memory-other-step");
-        measured(&other, "test/other", 100);
+        measured(&other, "test/other", 1, 100);
         assert!(!together(&other, [None, Some(100)], 1000), "another step of the layer does not count");
+        let stale = fixture("runs-memory-stale");
+        measured(&stale, "test/a", 0, 100);
+        assert!(!together(&stale, [None, Some(100)], 1000), "a previous revision does not count");
     }
 
     #[test]
@@ -2176,9 +2184,10 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
         // A run measured 100 bytes for 10 bytes of input; the step reads 50 now.
         let measured = Measured { smallest: 100, largest: (10, 100) };
         let of = |guess| Some(Estimate { guess, ..estimate(0, Some(200)).unwrap() });
-        assert_eq!(reservation(of(false), Some(&measured), 50), 200, "a peak with the same options");
+        assert_eq!(reservation(of(false), Some(&measured), 50), 200, "a comparable receipt");
         assert_eq!(reservation(of(true), Some(&measured), 50), 500, "a guess: 50 bytes at 10 per byte");
         assert_eq!(reservation(of(true), Some(&measured), 1), 200, "a guess: no less than its peak");
+        assert_eq!(reservation(of(true), None, 50), UNMEASURED.0 + 50 * UNMEASURED.1);
     }
 
     #[test]

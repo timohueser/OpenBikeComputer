@@ -749,13 +749,19 @@ fn execute(
     stop: &AtomicBool,
 ) -> Result<(), String> {
     fs::create_dir_all(&request.output).map_err(|e| format!("{}: {e}", request.output.display()))?;
-    let usage = process::run(root, &step.run, request, work, cache, stop)?;
+    let (usage, peaks) = process::run(root, &step.run, request, work, cache, stop)?;
     receipt.files = collect(store, &request.output, &step.outputs)?;
     receipt.metrics = match fs::read_to_string(&request.metrics) {
         Ok(text) => serde_json::from_str(&text).map_err(|e| format!("the metrics are not a JSON object: {e}"))?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
         Err(e) => return Err(format!("{}: {e}", request.metrics.display())),
     };
+    if let Some(bytes) = peaks.largest_worker {
+        receipt.metrics.insert("worker_peak_private_dirty_bytes".into(), bytes.into());
+    }
+    if let Some(bytes) = peaks.all_workers {
+        receipt.metrics.insert("workers_private_dirty_bytes_at_peak".into(), bytes.into());
+    }
     receipt.digest = digest(receipt.files.iter().map(|file| (file.path.as_str(), file.sha256.as_str())));
     receipt.bytes_out = receipt.files.iter().map(|file| file.size).sum();
     receipt.built = date::timestamp(date::now());
@@ -1129,13 +1135,23 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
     /// Four workers that each write 100 MiB. It writes `ready` when all of them hold it, and holds
     /// it until it is killed.
     #[cfg(target_os = "linux")]
-    const POOL: &str = "import signal, subprocess, sys\n\
-                        hold = \"import signal; held = b'x' * (100 << 20); print(flush=True); signal.pause()\"\n\
-                        workers = [subprocess.Popen([sys.executable, '-c', hold], stdout=subprocess.PIPE) \
-                        for _ in range(4)]\n\
-                        [worker.stdout.readline() for worker in workers]\n\
-                        print('ready', flush=True)\n\
-                        signal.pause()\n";
+    const POOL: &str = r#"
+import multiprocessing, signal
+from tools import step_pool
+
+ready = multiprocessing.get_context("fork").Barrier(5, timeout=15)
+shared = b's' * (64 << 20)
+def hold():
+    held = b'x' * (100 << 20)
+    ready.wait()
+    signal.pause()
+
+pool = step_pool.pool(4)
+tasks = [pool.submit(hold) for _ in range(4)]
+ready.wait()
+print('ready', flush=True)
+signal.pause()
+"#;
 
     /// Holds 200 MiB beside a process that shares its memory, as a child between `vfork` and `exec`
     /// does, writes `ready`, and holds it until it is killed.
@@ -1171,7 +1187,7 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
     /// The [`process::anonymous`] memory of `command`, run in a process group of its own with
     /// `input`, once it writes a line that ends in `ready`. Then the group is killed.
     #[cfg(target_os = "linux")]
-    fn held(mut command: Command, input: &[u8]) -> Option<u64> {
+    fn held(mut command: Command, input: &[u8]) -> process::Memory {
         use std::io::{BufRead, BufReader};
         use std::os::unix::process::CommandExt;
         use std::process::Stdio;
@@ -1180,7 +1196,7 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         // A test harness on one thread writes `test obc_data_step ... ` before it, on the same line.
         let lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let ready = lines.map_while(Result::ok).any(|line| line.ends_with("ready"));
-        let memory = process::anonymous(child.id()).filter(|_| ready);
+        let memory = process::anonymous(child.id());
         // SAFETY: kill sends a signal to the group of the child, which is not reaped yet.
         unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
         child.wait().unwrap();
@@ -1193,9 +1209,14 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
     #[test]
     fn the_memory_of_a_step_is_that_of_all_its_processes_with_a_shared_memory_once() {
         let mut pool = Command::new("python3");
-        pool.args(["-c", POOL]);
-        let pool = held(pool, b"").unwrap();
-        assert!(pool >= 400 << 20, "{pool}");
+        pool.current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).args(["-c", POOL]);
+        let sample = held(pool, b"");
+        let pool = sample.total.unwrap();
+        assert!(pool >= 464 << 20, "{pool}");
+        let single = sample.largest_worker.unwrap();
+        let total = sample.all_workers.unwrap();
+        assert!((100 << 20..120 << 20).contains(&single), "{single}");
+        assert!((400 << 20..450 << 20).contains(&total), "{total}");
         let scratch = Scratch::new("engine-shared");
         let request = Request {
             step: "test/shared".into(),
@@ -1209,7 +1230,10 @@ json.dump({'characters': len(upper + tail)}, open(request['metrics'], 'w'))
         };
         let mut shared = Command::new("/proc/self/exe");
         shared.args([process::CHILD, SHARED.name]);
-        let shared = held(shared, &serde_json::to_vec(&request).unwrap()).unwrap();
+        let sample = held(shared, &serde_json::to_vec(&request).unwrap());
+        assert_eq!(sample.largest_worker, None);
+        assert_eq!(sample.all_workers, None);
+        let shared = sample.total.unwrap();
         assert!((200 << 20..300 << 20).contains(&shared), "a memory that two processes share counts once: {shared}");
     }
 

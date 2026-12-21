@@ -25,6 +25,10 @@ def article(record):
 
 
 def add(writer, landmarks=(), peaks=(), bounds=None):
+    # Build the final source index after bulk import, before the per-article lookups.
+    if landmarks or peaks:
+        writer.db.execute('CREATE INDEX IF NOT EXISTS source_lookup ON place_records(source)')
+
     def within(lon, lat):
         return not bounds or bounds[0] <= lon <= bounds[2] and bounds[1] <= lat <= bounds[3]
 

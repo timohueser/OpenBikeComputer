@@ -56,6 +56,30 @@ Check with `python3 tools/check_data_sources.py` and
 `uv run --locked --group trailview python -m tools.trailview.rules`. Before a bulk download, one
 HEAD request shows the rate limit that a server states in its headers.
 
+## Bake PC storage
+
+| Disk | Contents |
+| --- | --- |
+| 8 TB HDD | `OBC_DATA_ARCHIVE`, `OBC_WIKI_DUMPS`, `OBC_DATA_STORE` and the `local` target beside the store |
+| 1 TB SSD | `OBC_DATA_WORK` for temporary step files, plus the build caches |
+| 2 TB USB HDD | Offline backup of prepared data and hard-to-replace downloads |
+
+Set these variables in the main checkout's `tools/obc.local`. Move the store and its sibling
+`local` together, preserving hard links. The store can link to archived files on the same
+filesystem. An unset `OBC_DATA_WORK` puts temporary files inside the store.
+
+After a prepare completes, mount the backup drive and export `BACKUP` as its archive root.
+Check the mount before copying. A version can refer to earlier versions, so copy the whole
+prepared tree.
+
+```sh
+obc exec sh -c 'rsync -aH --checksum -- "${OBC_DATA_ARCHIVE:?}/prepared/" "${BACKUP:?}/prepared/"'
+```
+
+For an empty store, copy the contents of `kept/store-seed/` from the archive into it before
+planning. This restores the snapshots and objects for the map and search inputs that have
+no archive dataset, including the compiled basemap tools.
+
 ## Production
 
 Production gets the release that this computer serves, as it is: bake `local`, then publish it.

@@ -1919,8 +1919,10 @@ pub(super) mod tests {
         assert_eq!(unknown.estimate, ["test/upper", "test/join", "test/count"]);
         let first = update(&fixture, &target, region).unwrap();
 
-        write(&fixture.root().join("revised"), "test/join");
+        write(&fixture.root().join("revised"), "test/upper");
         let estimated = checked(|_| Ok(()), &roomy);
+        assert!(estimated.cost.unknown.peak.iter().any(|name| name == "test/upper"));
+        assert!(estimated.cost.unknown.guess.iter().any(|name| name == "test/join"));
         let peak =
             estimated.bakes.iter().find(|bake| bake.step == "test/join").unwrap().estimate.unwrap().peak_rss_bytes;
         let (bytes, peak) = (estimated.cost.store_bytes, peak.unwrap());

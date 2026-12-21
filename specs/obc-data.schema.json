@@ -967,7 +967,7 @@
           "type": "integer"
         },
         "guess": {
-          "description": "It comes from a build of the step with other options, such as another region, scaled to the\ninput size of the step.",
+          "description": "The layer version, options or input byte count differ or could not be compared.",
           "type": "boolean"
         },
         "peak_rss_bytes": {
@@ -4489,7 +4489,7 @@
           "type": "array"
         },
         "guess": {
-          "description": "The bakes whose estimate is a guess from a build with other options.",
+          "description": "The bakes whose layer version, options or input size differ or could not be compared.",
           "items": {
             "type": "string"
           },

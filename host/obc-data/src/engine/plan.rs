@@ -97,8 +97,7 @@ pub struct Estimate {
     /// The highest anonymous memory of the step with all its processes, from a receipt; 512 MiB for
     /// a run that ended before the first sample of its memory.
     pub peak_rss_bytes: Option<u64>,
-    /// It comes from a build of the step with other options, such as another region, scaled to the
-    /// input size of the step.
+    /// The layer version, options or input byte count differ or could not be compared.
     pub guess: bool,
 }
 
@@ -214,17 +213,15 @@ pub fn outputs(store: &Store, steps: &[Step], kept: &Kept) -> Result<Option<Vec<
         .collect())
 }
 
-/// From the newest receipt of the step with the same options, else from the cost of its output in
-/// the release with the same options, else from the newest receipt of the step, else from that
-/// cost. A peak comes only from a receipt of a step that ran in a process of its own: the cost in a
-/// release does not tell. An estimate from other options is a guess: it scales by the input size of
-/// the step, but its peak does not scale: a step that works by chunks keeps its peak at any size,
-/// so it is a lower bound.
+/// Only a comparable receipt can bypass the scheduler's input-based reservation. A release
+/// cost lacks input bytes. A guessed peak stays unscaled since a step may work in chunks.
 fn estimate<'c>(costs: &'c Costs, step: &Step, bytes_in: Option<u64>) -> Option<Estimate> {
+    let current =
+        |r: &Receipt| r.layer == step.layer.name && r.format == step.layer.format && r.revision == step.layer.revision;
     let newest = |same_options: bool| {
         let receipts = costs.receipts.iter();
         let receipts = receipts.filter(|r| r.step == step.name && (!same_options || r.options == step.options));
-        receipts.max_by(|a, b| a.built.cmp(&b.built))
+        receipts.max_by_key(|r| (current(r), bytes_in == Some(r.bytes_in), &r.built))
     };
     let of_receipt = |receipt: &'c Receipt| {
         let estimate = Estimate {
@@ -237,8 +234,8 @@ fn estimate<'c>(costs: &'c Costs, step: &Step, bytes_in: Option<u64>) -> Option<
                 .filter(|file| step.client.includes(&file.path))
                 .map(|file| file.size)
                 .sum(),
-            peak_rss_bytes: peak(receipt),
-            guess: false,
+            peak_rss_bytes: if current(receipt) { peak(receipt) } else { None },
+            guess: !current(receipt) || bytes_in != Some(receipt.bytes_in) || receipt.options != step.options,
         };
         (estimate, &receipt.options, Some(receipt.bytes_in))
     };
@@ -249,14 +246,14 @@ fn estimate<'c>(costs: &'c Costs, step: &Step, bytes_in: Option<u64>) -> Option<
             work_bytes: 0,
             client_bytes: output.client_files().map(|file| file.size).sum(),
             peak_rss_bytes: None,
-            guess: false,
+            guess: true,
         };
         (estimate, &output.options, None)
     });
     let same = served.filter(|(_, options, _)| **options == step.options);
     let (estimate, options, then) =
         newest(true).map(of_receipt).or(same).or_else(|| newest(false).map(of_receipt)).or(served)?;
-    if *options == step.options {
+    if !estimate.guess {
         return Some(estimate);
     }
     let ratio = match (bytes_in, then.filter(|then| *then > 0)) {
@@ -269,7 +266,6 @@ fn estimate<'c>(costs: &'c Costs, step: &Step, bytes_in: Option<u64>) -> Option<
         bytes_out: scaled(estimate.bytes_out),
         work_bytes: scaled(estimate.work_bytes),
         client_bytes: scaled(estimate.client_bytes),
-        guess: true,
         ..estimate
     })
 }
@@ -440,7 +436,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_estimate_comes_from_the_newest_receipt_with_the_same_options_else_it_is_a_scaled_guess() {
+    fn estimates_prefer_matching_options_and_scale_guesses() {
         let fixture = fixture("plan-estimate");
         let built = fixture.build(&steps("1")).unwrap();
         let lower = built.into_iter().find(|built| built.receipt.step == "test/lower").unwrap().receipt;
@@ -458,19 +454,19 @@ pub(crate) mod tests {
         };
         let (none, release) = (BTreeMap::new(), BTreeMap::from([("test/lower", &served)]));
         let wall_ms = |release: &BTreeMap<&str, &Output>, step: &Step| {
-            let estimate = estimate(&Costs { receipts: receipts.clone(), release }, step, None);
+            let estimate = estimate(&Costs { receipts: receipts.clone(), release }, step, Some(lower.bytes_in));
             estimate.map(|estimate| (estimate.wall_ms, estimate.guess))
         };
         step.options = serde_json::json!({ "size": 1 });
         assert_eq!(wall_ms(&release, &step), Some((1000, false)), "the same options, though older");
         step.options = served.options.clone();
-        assert_eq!(wall_ms(&release, &step), Some((3000, false)), "else the cost in the release");
+        assert_eq!(wall_ms(&release, &step), Some((3000, true)), "a release lacks the input size");
         step.options = serde_json::json!({ "size": 3 });
         assert_eq!(wall_ms(&release, &step), Some((2000, true)), "else the newest of the step");
         let only_served = estimate(&Costs { receipts: Vec::new(), release: &release }, &step, None);
         assert_eq!(only_served.map(|estimate| (estimate.wall_ms, estimate.guess)), Some((3000, true)), "else the cost");
 
-        // A peak comes only from a step that ran in a process of its own, with the same options.
+        // A peak comes only from a step that ran in a process of its own.
         let peak = |receipts: Vec<Receipt>, release: &BTreeMap<&str, &Output>, step: &Step| {
             estimate(&Costs { receipts, release }, step, None).and_then(|estimate| estimate.peak_rss_bytes)
         };
@@ -497,5 +493,29 @@ pub(crate) mod tests {
         assert_eq!(scaled(Some(250)), (500, 1000, Some(1 << 30)), "a quarter of the input bytes; the same peak");
         assert_eq!(scaled(None), (1000, 2000, Some(1 << 30)), "half of the area");
         assert_eq!(scaled(Some(3000)), (6000, 12000, Some(1 << 30)), "three times the input bytes; the same peak");
+    }
+
+    #[test]
+    fn only_a_matching_version_and_known_input_size_can_supply_an_exact_peak() {
+        let fixture = fixture("plan-peak");
+        let step = steps("1").remove(3);
+        let mut r = fixture.build(std::slice::from_ref(&step)).unwrap().remove(0).receipt;
+        r.peak_rss_bytes = Some(100);
+        r.wall_ms = 25;
+        let check = |receipts, bytes| estimate(&Costs { receipts, release: &BTreeMap::new() }, &step, bytes).unwrap();
+        assert!(check(vec![r.clone()], None).guess);
+        let larger = check(vec![r.clone()], Some(10 * r.bytes_in));
+        assert!(larger.guess);
+        assert_eq!((larger.wall_ms, larger.peak_rss_bytes), (250, Some(100)));
+        for stale in [Receipt { revision: r.revision + 1, ..r.clone() }, Receipt { format: r.format + 1, ..r.clone() }]
+        {
+            let old = check(vec![stale], Some(r.bytes_in));
+            assert!(old.guess);
+            assert_eq!(old.peak_rss_bytes, None);
+        }
+        let newer = Receipt { bytes_in: r.bytes_in + 1, peak_rss_bytes: Some(200), ..r.clone() };
+        let matched = check(vec![r.clone(), newer], Some(r.bytes_in));
+        assert!(!matched.guess);
+        assert_eq!(matched.peak_rss_bytes, Some(100));
     }
 }

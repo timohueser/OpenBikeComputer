@@ -20,6 +20,25 @@ pub struct Usage {
     pub work_bytes: Option<u64>,
 }
 
+#[derive(Default)]
+pub(super) struct Memory {
+    #[cfg(target_os = "linux")]
+    pub total: Option<u64>,
+    pub largest_worker: Option<u64>,
+    pub all_workers: Option<u64>,
+}
+
+#[cfg(target_os = "linux")]
+impl Memory {
+    fn observe(&mut self, sample: Self) {
+        self.largest_worker = self.largest_worker.max(sample.largest_worker);
+        if sample.total > self.total {
+            self.total = sample.total;
+            self.all_workers = sample.all_workers;
+        }
+    }
+}
+
 /// The first argument of the child process that runs a Rust step: `<binary> obc_data_step
 /// <function>`. A test binary reads its arguments as test names, so it runs its test of this name.
 pub(super) const CHILD: &str = "obc_data_step";
@@ -58,14 +77,14 @@ pub(crate) fn panicked(payload: Box<dyn std::any::Any + Send>) -> String {
 /// as JSON on standard input and `work` as its `TMPDIR`. Its standard output goes to standard error.
 /// When `stop` is set, its process group gets SIGTERM, and the step fails. The CPU time is that of
 /// the process and of the children that it waited for; [`wait`] gives the peaks.
-pub fn run(
+pub(super) fn run(
     root: &Path,
     run: &Run,
     request: &Request,
     work: &Path,
     cache: bool,
     stop: &AtomicBool,
-) -> Result<Usage, String> {
+) -> Result<(Usage, Memory), String> {
     let (mut command, name) = match run {
         Run::Rust(function) => {
             let mut command = Command::new(this_binary()?);
@@ -125,12 +144,14 @@ pub fn run(
         Some(Err(e)) if e.kind() != ErrorKind::BrokenPipe => Some(e),
         _ => None,
     };
-    let ((status, cpu_ms, peak_rss_bytes), work_bytes) = wait(child, work, stop)?;
+    let mut peaks = Memory::default();
+    let ((status, cpu_ms, peak_rss_bytes), work_bytes) = wait(child, work, stop, &mut peaks)?;
     ended(&name, status, errors)?;
     if let Some(e) = unwritten {
         return Err(format!("cannot write the request to `{name}`: {e}"));
     }
-    Ok(Usage { wall_ms: start.elapsed().as_millis() as u64, cpu_ms, peak_rss_bytes, work_bytes })
+    let wall_ms = start.elapsed().as_millis() as u64;
+    Ok((Usage { wall_ms, cpu_ms, peak_rss_bytes, work_bytes }, peaks))
 }
 
 /// The program of this process. On Linux, its image, also when a build replaced its file since.
@@ -246,18 +267,18 @@ fn command(root: &Path, argv: &[String], python: bool) -> Result<Command, String
 /// [`poll`]; `None` when the step ends before the first sample. Its `ru_maxrss` would hold the
 /// resident set of the engine at the fork.
 #[cfg(target_os = "linux")]
-fn wait(child: Child, work: &Path, stop: &AtomicBool) -> Result<(End, Option<u64>), String> {
+fn wait(child: Child, work: &Path, stop: &AtomicBool, peaks: &mut Memory) -> Result<(End, Option<u64>), String> {
     let group = child.id();
-    let (mut peak, mut work_bytes) = (None, 0);
-    let mut memory = || peak = peak.max(anonymous(group));
+    let mut work_bytes = 0;
+    let mut memory = || peaks.observe(anonymous(group));
     let mut walk = || work_bytes = work_bytes.max(disk_bytes(work));
     let (status, cpu_ms, _) = poll(group, stop, &mut [&mut memory, &mut walk])?;
-    Ok(((status, cpu_ms, peak), Some(work_bytes.max(disk_bytes(work)))))
+    Ok(((status, cpu_ms, peaks.total), Some(work_bytes.max(disk_bytes(work)))))
 }
 
 /// [`wait_pid`]: the peak is that of the largest process.
 #[cfg(all(unix, not(target_os = "linux")))]
-fn wait(child: Child, work: &Path, stop: &AtomicBool) -> Result<(End, Option<u64>), String> {
+fn wait(child: Child, work: &Path, stop: &AtomicBool, _: &mut Memory) -> Result<(End, Option<u64>), String> {
     let mut work_bytes = 0;
     let end = poll(child.id(), stop, &mut [&mut || work_bytes = work_bytes.max(disk_bytes(work))])?;
     Ok((end, Some(work_bytes.max(disk_bytes(work)))))
@@ -271,11 +292,13 @@ fn wait(child: Child, work: &Path, stop: &AtomicBool) -> Result<(End, Option<u64
 /// kernel walks the page tables of each process, so a sample takes time in proportion to the
 /// memory of the group.
 #[cfg(target_os = "linux")]
-pub(super) fn anonymous(group: u32) -> Option<u64> {
-    let pids = std::fs::read_dir("/proc").ok()?.filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok());
+pub(super) fn anonymous(group: u32) -> Memory {
+    let mut sample = Memory::default();
+    let Ok(entries) = std::fs::read_dir("/proc") else { return sample };
+    let pids = entries.filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok());
     // SAFETY: getpgid reads the group of a process, or fails for a process that ended.
     let members = pids.filter(|&pid: &libc::pid_t| unsafe { libc::getpgid(pid) } == group as libc::pid_t);
-    let (mut counted, mut sum) = (Vec::new(), None);
+    let mut counted = Vec::new();
     for pid in members {
         if counted.iter().any(|&other| same_memory(pid, other)) {
             continue;
@@ -284,9 +307,15 @@ pub(super) fn anonymous(group: u32) -> Option<u64> {
         let kib = |key| super::stages::kib(&rollup, key);
         let Some(resident) = kib("Pss_Anon:") else { continue };
         counted.push(pid);
-        sum = Some(sum.unwrap_or(0) + resident + kib("SwapPss:").unwrap_or(0));
+        *sample.total.get_or_insert(0) += resident + kib("SwapPss:").unwrap_or(0);
+        if std::fs::read_to_string(format!("/proc/{pid}/comm")).as_deref().ok() == Some("obc-pool-worker\n") {
+            if let Some(bytes) = kib("Private_Dirty:") {
+                sample.largest_worker = sample.largest_worker.max(Some(bytes));
+                *sample.all_workers.get_or_insert(0) += bytes;
+            }
+        }
     }
-    sum
+    sample
 }
 
 /// Whether the processes `a` and `b` share one memory.
@@ -366,7 +395,7 @@ pub(crate) fn try_wait_pid(pid: u32) -> Result<Option<End>, String> {
 }
 
 #[cfg(not(unix))]
-fn wait(mut child: Child, _: &Path, _: &AtomicBool) -> Result<(End, Option<u64>), String> {
+fn wait(mut child: Child, _: &Path, _: &AtomicBool, _: &mut Memory) -> Result<(End, Option<u64>), String> {
     Ok(((child.wait().map_err(|e| format!("wait for the step: {e}"))?, None, None), None))
 }
 
@@ -401,6 +430,20 @@ mod tests {
     use super::*;
     use crate::engine::tests::{write, PYTHON};
     use crate::store::tests::Scratch;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_largest_worker_can_peak_apart_from_the_step() {
+        let mut peaks = Memory::default();
+        peaks.observe(Memory { total: Some(200), largest_worker: Some(40), all_workers: Some(90) });
+        peaks.observe(Memory { total: Some(150), largest_worker: Some(70), all_workers: Some(120) });
+        assert_eq!(peaks.largest_worker, Some(70));
+        assert_eq!(peaks.all_workers, Some(90));
+        peaks.observe(Memory { total: Some(250), ..Memory::default() });
+        assert_eq!(peaks.total, Some(250));
+        assert_eq!(peaks.largest_worker, Some(70));
+        assert_eq!(peaks.all_workers, None);
+    }
 
     #[cfg(unix)]
     #[test]
