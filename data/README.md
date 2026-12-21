@@ -13,7 +13,7 @@ The engine that reads these files is `host/obc-data`; the products and steps are
 | Path | What | Contract |
 | --- | --- | --- |
 | `sources.toml` | One row for each external dataset, asset or tool: licence, credit, fetch, version, `keep`. | [obc-data-registry](../specs/obc-data-registry.md) |
-| `regions/` | Presets; the id is the path without `.toml`. Named regions at the top, Geofabrik paths under `europe/` and `north-america/`, TrailView tune boxes under `trailview/`. | obc-data-registry |
+| `regions/` | Presets; the id is the path without `.toml`. Named regions at the top, Geofabrik paths under `europe/` and `north-america/`, TrailView tune boxes under `trailview/`. A region is `geofabrik`, `box` or a `union` of other region ids, as `regions/switzerland-austria-southern-germany.toml` is. | obc-data-registry |
 | `targets.toml` | Releases go to `prod` (the public bucket) or `local` (this computer). | [obc-data-targets](../specs/obc-data-targets.md) |
 | `archive/` | The datasets of the archive of whole datasets. | [obc-data-archive](../specs/obc-data-archive.md) |
 | `routes/` | Which layers and fields of a route source make a route. | obc-data-registry |
@@ -152,7 +152,11 @@ An update can download a lot: the planet is about 84 GB, the Copernicus terrain 
 - `local` has `device = false` and can serve the planner alone. It is the only folder target.
   [Tune sessions](../tune/README.md#shoot-a-scene) bake standalone scenes with `obc data bake`,
   which opens no target, so the phone and the simulator keep their local release.
-- `obc data deploy services` refuses an uncommitted change of `planner-runtime.toml`.
+- `obc data deploy services` refuses an uncommitted change of `planner-runtime.toml`. It also
+  checks for Caddy 2.7 or newer on the VPS, without holding the deploy back: an older Caddy keeps
+  the HTTP/3 certificate of its first config after a reload. A Firefox request that fails with
+  "CORS request did not succeed" and status `(null)` got no answer at all: look at the
+  connection, and compare the certificate of `curl -vk --http3-only` with that over TCP.
 - Source credentials live in `~/.config/openbikecomputer/`. Never print them. Set one with
   `obc data source credential ID`, which reads standard input.
 - "Cairngorms" in the TrailView regions is a mountain range.
