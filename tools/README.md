@@ -17,7 +17,7 @@ request on standard input. Their product logic belongs to `host/` and `data/`.
 | Test selection | `test_plan.py` (the selector and the table of CI jobs), `testing/suites.toml` (what Cargo cannot see), `ready.py` (`obc ready`), `ci/*.sh` (the body of each CI job), `ci_aggregate.py` (the final CI gate) |
 | Guards | `check_paths.py` (pages, links, named tasks), `check_data_sources.py`, `check_obc_data_licence.py`, `check_fixture_policy.py`, `check_height_shaders.mjs` (inlined WGSL, Node 22.18+), `check_style_literals.py` (colours and curves of the web styles); the firmware guards are in `firmware/tools/` |
 | Reading GitHub | `ci_log.py` (`obc ci`), the `pr` recipe |
-| Fixtures | `fixtures.py` (see [`fixtures/README.md`](../fixtures/README.md)), `fixture_catalog.py` and `loopback_port.mjs` for the browser suites |
+| Fixtures | `fixtures.py` (see [`fixtures/README.md`](../fixtures/README.md)), `fixture_catalog.py`, `loopback_port.mjs` and `loopback_server.py` for the browser suites |
 | Steps of `obc data` | `step_request.py`, `step_pool.py`, `data_registry.py`; `planner_runtime.py` is the hub of the planner bake |
 | Boards and machines | `board.py`, `install-geos.sh`, `install-riscv.sh`, [`vps/`](vps/README.md) (the planner server and its Cloudflare shield) |
 | Licences | `licenses/` (`gen-third-party.sh`, `deny.toml`) |
@@ -93,7 +93,12 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 - A test target that a suite owns (`targets` in `suites.toml`, such as `cells_fixture` or
   `fixture_census`) runs in CI only when the plan selects that suite. A new input of such a
   target needs a trigger, or a change of the input runs nothing.
-- Uncommitted and untracked files are part of the selection.
+- Uncommitted and untracked files are part of the selection: an untracked file under a
+  production path with no owner stops `obc ready`. Run it in a clean worktree of the commit.
+- `obc ready` diffs against the local `origin/develop`. A stale ref plans gates for every path
+  merged since; `git fetch origin develop` first.
+- A browser suite serves its pages through `loopback_server.py` (a listen queue of 128), never
+  `python3 -m http.server`: its queue of 5 makes macOS reset the connections of a page reload.
 - The format gate of `obc ready` writes files and then stops. Commit them and run it again.
 - `obc test -p` uses default features; the fast tier of CI uses `--all-features`. A test behind
   a feature can pass locally because it did not run.

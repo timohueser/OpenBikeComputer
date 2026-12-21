@@ -39,6 +39,9 @@ helper from it before writing one. It compiles twice and so has `#[allow(dead_co
 search of `firmware/` and `sim/` finds a dead helper.
 A screen's own tests call `handle` with a `Ctx` and hold what the stack hides: the kind of a
 transition, a guard, a clamp. They do not repeat a rule that a test through `App` walks.
+A one-shot read of the test host (`took_commit`, `took_release`) answers for every event since
+the last read, so read it after each step. `took_release` is already set once a detour plan
+lands; `navigator.detour_planned()` shows a cancel.
 
 In `obc-fw-nrf54l`, the drivers are `vendor/` and, in `src/`, `ble/`, `usb/`, `flpr/`,
 `semmc.rs`, `ls021_flpr.rs`, `com.rs`, `sensors.rs`, `sensor_bus.rs`, `buzzer.rs`, `panel_power.rs`,
@@ -54,11 +57,8 @@ obc check device             # obc-app and obc-link compile for thumbv8m.main-no
 obc flash                    # build and flash the board image; obc flash-boot once before it
 obc check obc-fw-nrf54l      # clippy and the release build; also obc-boot, obc-sensor-sim
 obc shot NAME                # one UI frame; --check, --accept
-obc fmt                      # the workspace and the three standalone roots
+obc fmt                      # the workspace and the three standalone roots; cargo fmt --all skips those
 ```
-
-The workspace is a virtual manifest: a plain `cargo fmt` formats nothing, and `cargo fmt --all`
-skips the three standalone roots. `obc fmt` runs all four.
 
 Tests of the workspace crates need GEOS: a dev-dependency may reach a host crate, because it
 never enters the `no_std` build. The board image needs the `thumbv8m.main-none-eabihf` target
@@ -73,16 +73,16 @@ then answer any set of removals; never run it again on the reduced suite. That a
 list of candidates: cargo-mutants never deletes a statement, and never mutates test code or a
 file pulled in with `include!` (`obc-app/src/stat_fields/selection.rs`). So before a test goes,
 delete by hand the statement it is about and run the suite; for a draw helper, compare the PNG of
-`obc shot NAME` with its row in `ui-snapshots.sha256`. A behaviour that only the board reads, or
-that no UI frame draws (imperial units), has its unit test as its only check.
+`obc shot NAME` with its row in `ui-snapshots.sha256`. A hand mutant that passes the whole suite
+before any removal points at an assertion that cannot fail. A behaviour that only the board
+reads, or that no UI frame draws (imperial units), has its unit test as its only check.
 
 A UI frame is a row of `ui-frames.toml`, and `ui-snapshots.sha256` holds one PNG digest for each.
 After an intended change of a screen: `obc shot --all`, look at the changed frames, then
 `obc shot --accept`.
 
 `tools/resource_guard.py` holds a release image to `tools/resource_baseline.json`: RAM, frames,
-the boot chain and the flash size. It runs in CI. Resource figures come from one build of the
-head, compared with the baseline; never build the base again for a comparison. A build with
+the boot chain and the flash size. It runs in CI. A build with
 `--features resource-report` is for diagnosis: never flash or package it. Its
 `compile_time_allocations` pin `size_of::<App>()` and the arena arms exactly, so removing a field
 that nothing read needs a re-pin too. A probe gives a size without a board build:
@@ -91,7 +91,8 @@ thumbv8m.main-none-eabihf` fail with the size. Remove it before the commit.
 
 The frame time of a board image moves with its code layout, also for a change that costs nothing
 on that view. For the cost of a change to the renderer, the route planner or Peak View, count
-instructions on the device's code with `sim/m33-profile`.
+instructions on the device's code with `sim/m33-profile`. After a zoom change the map's chunk
+cache can take more than three frames to warm: compare frames with equal hit and feature counts.
 
 ## Firmware update images (OBCU)
 
@@ -107,9 +108,6 @@ cargo run -p obc-mkimage -- wrap --bin app.bin --version "$(git describe --alway
 cargo run -p obc-mkimage -- inspect UPDATE.BIN  # both CRCs and the signature; non-zero if bad
 ```
 
-`wrap` refuses an image over `MAX_IMAGE_LEN`, and warns if the first word is not a plausible
-stack pointer (an ELF, or a wrong section order).
-
 **Signing is not optional.** `wrap` needs a seed, and the armer rejects an unsigned container.
 `obc-mkimage sign` replaces the trailer of a wrapped container, so the machine with the release
 key can re-sign; `keygen` makes a keypair. `obc-dfu/keys/obcu-release.pub` is still the test key:
@@ -122,10 +120,9 @@ and resets into `obc-boot` ([its README](obc-boot/README.md) has the LED codes).
 
 The bootloader counts every boot in the failed-boot word, the first 16 bytes of SRAM. The app
 writes 0 at the keep point, ten minutes after its first frame with the panel still drawing, and
-before a restart the rider or a host asked for. From the count and the boot-state page,
-`obc-dfu/src/ladder.rs` rolls back an unkept update at 4, restores the previous image at 5 and
-parks from 6. The app opens safe mode from 4, on the bootloader's report of a revert, or with Back
-held at start. Spec §4 holds the table and every writer of the word.
+before a restart the rider or a host asked for. `obc-dfu/src/ladder.rs` turns the count into a
+rollback, a restore or a park, and the app opens safe mode from 4, on a reported revert, or with
+Back held at start. Spec §4 holds the table and every writer of the word.
 
 ## Gotchas
 
@@ -163,6 +160,10 @@ held at start. Spec §4 holds the table and every writer of the word.
   never ends a trial.
 - The ride loop is one task. Long work, such as the route planner or the update check, runs in
   steps of at most 100 ms (`NAV_BURST_MS`), so a press is never kept waiting.
+- Each screen has one `Idle` role in its `screens!` row. `Way` leaves after the idle-return
+  setting, `Place` once the bike has moved that long (with no ride, after a five-minute
+  backstop), `Stays` never. The simulator's `I` token waits five minutes and one second, so a
+  frame that parks on a place with no ride and sends `I` lands on Home.
 - The bootloader and the app share the `_SEGGER_RTT` address. A probe-rs session of the bootloader
   left attached across the jump eats the app's first lines, and a session does not follow a pin
   reset.
@@ -198,9 +199,8 @@ held at start. Spec §4 holds the table and every writer of the word.
   Write whole lines, and skip a write that changes nothing.
 - The Bluetooth host (`trouble-host`) gets no logging feature: its logs would hold bond keys.
   cargo-deny holds this (`tools/licenses/board-features.toml`).
-- The vendored crates of the board take only backports of merged upstream commits, which their
-  `VENDORING.md` lists (`obc-fw-nrf54l/vendor/trouble-host/VENDORING.md`). A fix goes upstream
-  first.
+- The vendored crates of the board take only backports of merged upstream commits, listed in each
+  `VENDORING.md` (`obc-fw-nrf54l/vendor/trouble-host/VENDORING.md`); a fix goes upstream first.
 - Check the flash size after every commit. A `const` of a large non-zero value is a `.rodata` copy
   plus a `memcpy`, a branch in a helper inlined at many sites (`fill_solid`) is paid at each, and
   a per-package `opt-level` can grow the image.
@@ -209,11 +209,9 @@ held at start. Spec §4 holds the table and every writer of the word.
 - A new workspace crate goes in one group of `tools/dependency_rules.json`, or
   `tools/check_dependencies.py` fails. Production dependencies point downward; a foundation crate
   takes only `heapless`, `libm` and other foundation crates. Dev-dependencies are not checked.
-- Latitude and longitude are integers of microdegrees in every crate.
-- A "source" in these crates gives bytes (`ByteSource`) or map features (`MapScene`). It is not
-  a source data set such as OpenStreetMap.
+- Latitude and longitude are integers of microdegrees in every crate. A "source" here gives bytes
+  (`ByteSource`) or map features (`MapScene`), not a data set such as OpenStreetMap.
 - A map `Style` stays at 12 bytes or less, because a map source keeps 256 of them in RAM.
-- The companion app has a Swift copy of the CRC-32 of `obc-crc`; the two must agree.
 
 ## Decisions
 
@@ -230,12 +228,12 @@ held at start. Spec §4 holds the table and every writer of the word.
   them for each feature of a frame, and the hot loop pays no dynamic dispatch.
 - The CRC is its own crate with no dependency, because the bootloader links it. The
   `slice-by-8` feature costs 7 KiB of flash for speed; the app turns it on, the bootloader
-  does not. `obc-dfu` uses only `core` for the same reason.
+  does not. `obc-dfu` uses only `core` for the same reason. The companion app's Swift copy of
+  the CRC-32 must agree with it.
 - `obc-fw-nrf54l/build.rs` is the one definition of the contract between the two cores. It
   writes the Rust, C and linker files, so a change of one side only is not possible.
 - Render and present are separate calls, so an object operation never waits behind a panel scan.
-- The app chooses which sound cue plays (`Cue` crosses the port); each platform chooses how it
-  sounds.
+- The app chooses which cue plays (`Cue` crosses the port); each platform chooses how it sounds.
 - The bootloader ends every failure by itself, so no state needs a power cut
   ([#4339](https://github.com/timohueser/OpenBikeComputer/pull/4339)). The watchdog runs on every
   boot and the app feeds it in every wait; a boot proves itself only at the keep point.

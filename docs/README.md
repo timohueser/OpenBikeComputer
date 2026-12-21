@@ -111,6 +111,12 @@ change, check the rendered page at desktop and phone width.
 - The demo controls send Select and Back as button edges (`down:`, `up:`, `cancel:`). The app's
   own recogniser decides between a tap and a hold and fills the hold bar. The page times only
   the pressed look; a press timed in the page never fills the bar.
+- The guided demo presses the keys and housing buttons it uses. A control lets go only of a press
+  it made itself: a pointer that leaves it must not release a key that the guided part holds.
+- The device pictures of the root README (`assets/device/`) are not UI frames, so no one
+  command renders them again. They come from `obc sim` runs with `--at`, `--heading` and
+  `--script-after`: the `map` and `statistics` frames start off route, and on the Grimsel route
+  the Climb screen takes over after about five minutes of replay.
 
 ## Decisions
 

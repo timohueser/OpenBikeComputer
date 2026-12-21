@@ -98,7 +98,10 @@ On a device, accept the Local Network alert (Settings › Privacy & Security ›
   `specs/ble-interface.md` §9.6 to `project.yml`.
 - The map styles, `poi-kinds.json` and `contract.json` under `OBCUI/Resources/Map/` are
   generated and ignored. Edit the web planner sources (`builder/web/src/lib/planner/`) and the
-  place categories (`planner/search/place-kinds.json`).
+  place categories (`planner/search/place-kinds.json`). The category ids, names and symbols of
+  the planner preview (`PlannerPreviewLayerPanel.swift`) are a hand copy of that table, and no
+  test compares them: a new category goes there too. A category without query kinds is ringed
+  on the map's own places, not searched.
 - The Rust store client builds and decodes the v4 frames; Swift checks only the record framing.
 - The Terminus glyphs are a copy of the firmware's; `PixelTextTests` fails when the copy drifts.
 - Each request of `OBCPlanner` goes through `retryingRefusals`

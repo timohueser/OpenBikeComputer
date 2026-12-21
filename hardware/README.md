@@ -219,7 +219,8 @@ a single-supplier quote. It includes every selected MPN. The script uploads noth
   capacitance before a release, and review RF tuning and provisional footprints in the notes.
 - Check the contact numbers of a new footprint against the data sheet, not against a related
   footprint. Hirose numbers the FH34SRJ contacts from the right when the signal lands are above
-  the hold-downs; the 12-contact footprint that J3 came from numbered them from the left.
+  the hold-downs; the 12-contact footprint that J3 came from numbered them from the left. The
+  WE-CNSW HF choke at FL101 has other lands than the standard WE-CNSW 0805.
 - A rule area is a polygon. Its bounding box can hold parts that the area does not.
 - The export scripts of `enclosure/export/` are not in the repository. A new import of a board
   STEP into the Fusion master breaks the pasted copies that point into the old import.
