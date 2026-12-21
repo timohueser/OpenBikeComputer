@@ -92,7 +92,7 @@ Cloudflare can stand in front of the planner server: [the shield](../tools/vps/R
 - `planner-service` and `obc-data` build in two separate cargo calls on the VPS. One call would
   unify their features.
 - The work folder of `router-build` must be on a disk, not tmpfs. A killed bake leaves
-  `obc-router-build-<pid>-<n>` behind. The OSM input must be sorted by ID.
+  `obc-bake-<pid>-<n>` behind. The OSM input must be sorted by ID.
 - The search server exits when inference hangs; it needs a supervisor.
 - `search/query/contract.json` and `marks.json` are generated (`python3 schema.py`,
   `python3 lexicon.py marks`). A stale file fails a test and triggers web and iOS suites.

@@ -1,14 +1,20 @@
-use super::geometry::{coordinates, polygons, rings};
+use super::geometry::{polygons, rings};
+use super::join::{Join, Node};
+use super::store::{Blobs, Features, Sources};
 use geo::Intersects;
 use geo::{Geometry, Point, Polygon};
-use osmpbfreader::{OsmId, OsmObj, Relation, Tags, Way};
+use obc_bake_work::Column;
+use obc_data::engine::stage;
+use osmpbfreader::{OsmId, OsmObj, Relation, Tags, WayId};
 use rayon::prelude::*;
 use rstar::RTree;
 use std::{
     collections::{BTreeMap, BTreeSet},
+    ops::Range,
     path::Path,
 };
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Feature {
     pub source: OsmId,
     pub tags: Tags,
@@ -194,20 +200,16 @@ fn address_tags(mut tags: Tags) -> Tags {
         .collect()
 }
 
-fn line(ids: &[i64], nodes: &[(i64, i32, i32)]) -> Option<geo::LineString> {
-    let points: Option<Vec<_>> = ids
-        .iter()
-        .map(|id| {
-            nodes
-                .binary_search_by_key(id, |n| n.0)
-                .ok()
-                .map(|i| [f64::from(nodes[i].1) / 1e7, f64::from(nodes[i].2) / 1e7])
-        })
-        .collect();
-    Some(coordinates(points?))
+fn line<'a>(nodes: impl ExactSizeIterator<Item = &'a Option<Node>>) -> Option<geo::LineString> {
+    let mut points = Vec::with_capacity(nodes.len());
+    for &node in nodes {
+        let (_, [x, y]) = node?;
+        points.push(geo::Coord { x: f64::from(x) / 1e7, y: f64::from(y) / 1e7 });
+    }
+    Some(geo::LineString(points))
 }
 
-fn relation_geometry(r: &Relation, ways: &BTreeMap<i64, Vec<i64>>, nodes: &[(i64, i32, i32)]) -> Option<Geometry> {
+fn relation_geometry(r: &Relation, ways: &BTreeMap<WayId, Range<usize>>, nodes: &[Option<Node>]) -> Option<Geometry> {
     let mut outer = Vec::new();
     let mut inner = Vec::new();
     for member in &r.refs {
@@ -217,28 +219,31 @@ fn relation_geometry(r: &Relation, ways: &BTreeMap<i64, Vec<i64>>, nodes: &[(i64
                 "inner" => &mut inner,
                 _ => continue,
             };
-            parts.push(ways.get(&id.0)?.clone());
+            parts.push(nodes[ways.get(&id)?.clone()].iter().collect());
         } else if member.role == "outer" || member.role == "inner" {
             return None;
         }
     }
-    let convert = |parts| rings(parts)?.iter().map(|ids| line(ids, nodes)).collect::<Option<Vec<_>>>();
+    let convert = |parts| rings(parts)?.into_iter().map(|ring| line(ring.into_iter())).collect::<Option<Vec<_>>>();
     polygons(convert(outer)?, convert(inner)?)
 }
 
 #[derive(Default)]
 pub struct Input {
-    pub features: Vec<Feature>,
+    pub features: Features,
     pub associated: BTreeMap<OsmId, Vec<OsmId>>,
     pub labels: BTreeMap<OsmId, Vec<OsmId>>,
     pub incomplete_geometries: usize,
     pub nodes: usize,
+    pub way_refs: usize,
 }
 
 pub fn read(path: &Path) -> Result<Input, Box<dyn std::error::Error>> {
-    let mut input = Input::default();
-    let mut nodes = Vec::new();
-    let mut ways: Vec<Way> = Vec::new();
+    // Leave half of the step allowance for indexes, worker buffers and file pages.
+    let budget = obc_bake_work::work::page_budget()?.0 / 2;
+    let mut input = Input { features: Features::new(budget as usize), ..Input::default() };
+    let run_bytes = obc_bake_work::work::sort_run_bytes()?;
+    let mut join = Join::default();
     let mut relations = Vec::new();
     let mut needed = BTreeSet::new();
     // `wanted` and `address_tags` run on the decoding cores; a relation keeps its tags for the type test.
@@ -248,10 +253,6 @@ pub fn read(path: &Path) -> Result<Input, Box<dyn std::error::Error>> {
             n.tags = if wanted { address_tags(n.tags) } else { Tags::new() };
             Some((OsmObj::Node(n), wanted))
         }
-        OsmObj::Way(mut w) if wanted(&w.tags) => {
-            w.tags = address_tags(w.tags);
-            Some((OsmObj::Way(w), true))
-        }
         OsmObj::Way(_) => None,
         OsmObj::Relation(r) => {
             let wanted = wanted(&r.tags);
@@ -260,7 +261,7 @@ pub fn read(path: &Path) -> Result<Input, Box<dyn std::error::Error>> {
     };
     super::input::read(path, prepare, |(object, wanted)| match object {
         OsmObj::Node(n) => {
-            nodes.push((n.id.0, n.decimicro_lon, n.decimicro_lat));
+            join.nodes.push((n.id.0, [n.decimicro_lon, n.decimicro_lat]));
             if wanted {
                 input.features.push(Feature {
                     source: OsmId::Node(n.id),
@@ -269,7 +270,6 @@ pub fn read(path: &Path) -> Result<Input, Box<dyn std::error::Error>> {
                 });
             }
         }
-        OsmObj::Way(w) => ways.push(w),
         OsmObj::Relation(r) if r.tags.get("type").is_some_and(|v| v == "associatedStreet") => {
             let streets: Vec<_> = r.refs.iter().filter(|m| m.role == "street").map(|m| m.member).collect();
             for m in r.refs.iter().filter(|m| m.role == "house" || m.role == "address") {
@@ -284,7 +284,7 @@ pub fn read(path: &Path) -> Result<Input, Box<dyn std::error::Error>> {
                 .insert(OsmId::Relation(r.id), r.refs.iter().filter(|m| m.role == "label").map(|m| m.member).collect());
             for m in &r.refs {
                 if let OsmId::Way(id) = m.member {
-                    needed.insert(id.0);
+                    needed.insert(id);
                 }
             }
             r.tags = address_tags(r.tags);
@@ -292,38 +292,45 @@ pub fn read(path: &Path) -> Result<Input, Box<dyn std::error::Error>> {
         }
         _ => {}
     })?;
-    input.nodes = nodes.len();
-    nodes.sort_unstable_by_key(|n| n.0);
+    input.nodes = join.nodes.len();
+    stage("members");
+    let mut ways = Column::default();
+    let mut way_tags = Blobs::default();
     let mut members = BTreeMap::new();
     super::input::read(
         path,
-        |object| match object {
-            OsmObj::Way(w) if needed.contains(&w.id.0) => Some((w.id.0, w.nodes.iter().map(|n| n.0).collect())),
-            _ => None,
+        |object| {
+            let OsmObj::Way(w) = object else { return None };
+            let member = needed.contains(&w.id);
+            let tags = wanted(&w.tags).then(|| address_tags(w.tags));
+            (member || tags.is_some()).then_some((w.id, w.nodes, tags, member))
         },
-        |(id, nodes)| {
-            members.insert(id, nodes);
+        |(id, nodes, tags, member)| {
+            let range = join.way(nodes.into_iter().map(|n| n.0));
+            if member {
+                members.insert(id, range.clone());
+            }
+            if let Some(tags) = tags {
+                input.way_refs += range.len();
+                ways.push((id, way_tags.push(&tags), range.start, range.end));
+            }
         },
     )?;
-    let endpoints: BTreeMap<_, _> = input
-        .features
-        .iter()
-        .filter_map(|f| match f.source {
-            OsmId::Node(id) if !f.tag("addr:housenumber").is_empty() => Some((id.0, &f.tags)),
-            _ => None,
-        })
-        .collect();
-    // A chunk at a time, so that the features of a chunk exist only once more while they move.
-    let mut interpolated = Vec::with_capacity(ways.len());
-    for chunk in ways.chunks_mut(1 << 16) {
+    drop(needed);
+    let joined = join.finish(run_bytes);
+    let nodes = joined.values();
+    stage("geometry");
+    let endpoints = Sources::new(&input.features, |row| row.numbered);
+    for chunk in ways.values().chunks(1 << 16) {
         let built: Vec<_> = chunk
-            .par_iter_mut()
-            .map(|w| {
-                let ids: Vec<_> = std::mem::take(&mut w.nodes).into_iter().map(|n| n.0).collect();
-                let tags = std::mem::replace(&mut w.tags, Tags::new());
-                let geometry = line(&ids, &nodes).filter(|l| l.0.len() >= 2).map(|l| {
-                    if ids.len() >= 4
-                        && ids.first() == ids.last()
+            .par_iter()
+            .map(|&(id, offset, start, end)| {
+                let source = OsmId::Way(id);
+                let refs = &nodes[start..end];
+                let tags: Tags = way_tags.get(offset);
+                let geometry = line(refs.iter()).filter(|l| l.0.len() >= 2).map(|l| {
+                    if refs.len() >= 4
+                        && refs.first() == refs.last()
                         && (!tags.contains_key("highway") || tags.get("area").is_some_and(|v| v == "yes"))
                     {
                         Geometry::Polygon(Polygon::new(l, vec![]))
@@ -334,101 +341,115 @@ pub fn read(path: &Path) -> Result<Input, Box<dyn std::error::Error>> {
                 let mut ranges = Vec::new();
                 if let Geometry::LineString(line) = &geometry {
                     if tags.contains_key("addr:interpolation") {
-                        let numbered: Vec<_> = ids
+                        let numbered: Vec<_> = refs
                             .iter()
                             .enumerate()
-                            .filter_map(|(i, id)| endpoints.get(id).map(|tags| (i, *tags)))
+                            .filter_map(|(i, node)| {
+                                endpoints
+                                    .get(&OsmId::Node(osmpbfreader::NodeId(node.as_ref()?.0)))
+                                    .map(|&j| (i, input.features.get(j)))
+                            })
                             .collect();
-                        ranges = super::interpolation::ranges(OsmId::Way(w.id), line, &tags, &numbered);
+                        let tags_at: Vec<_> = numbered.iter().map(|(i, f)| (*i, &f.tags)).collect();
+                        ranges = super::interpolation::ranges(source, line, &tags, &tags_at);
                     }
                 }
-                Some((ranges, Feature { source: OsmId::Way(w.id), tags, geometry }))
+                Some((ranges, Feature { source, tags, geometry }))
             })
             .collect();
         for features in built {
             match features {
                 Some((ranges, way)) => {
-                    interpolated.extend(ranges);
-                    interpolated.push(way);
+                    for range in ranges {
+                        input.features.push(range);
+                    }
+                    input.features.push(way);
                 }
                 None => input.incomplete_geometries += 1,
             }
         }
     }
     drop(ways);
-    input.features.extend(interpolated);
+    drop(way_tags);
+    drop(endpoints);
     for r in relations {
-        if let Some(geometry) = relation_geometry(&r, &members, &nodes) {
+        if let Some(geometry) = relation_geometry(&r, &members, nodes) {
             input.features.push(Feature { source: OsmId::Relation(r.id), tags: r.tags, geometry });
         } else {
             input.incomplete_geometries += 1;
         }
     }
+    drop(members);
+    drop(joined);
+    stage("filter");
     // A place node may also be a POI that inherits a building address.
-    let pois: Vec<_> = input
-        .features
-        .iter()
-        .filter(|f| {
-            matches!(f.source, OsmId::Node(_))
-                && !f.tag("place").is_empty()
-                && ["amenity", "shop", "tourism", "office", "craft"].iter().any(|key| !f.tag(key).is_empty())
-        })
-        .map(|f| {
-            let mut tags = f.tags.clone();
-            tags.remove("place");
-            Feature { source: f.source, tags, geometry: f.geometry.clone() }
-        })
-        .collect();
-    input.features.extend(pois);
+    for i in 0..input.features.len() {
+        let row = input.features.rows()[i];
+        if !matches!(row.source, OsmId::Node(_)) || !row.place {
+            continue;
+        }
+        let f = input.features.get(i);
+        if ["amenity", "shop", "tourism", "office", "craft"].iter().any(|key| !f.tag(key).is_empty()) {
+            let mut poi = f.into_owned();
+            poi.tags.remove("place");
+            input.features.push(poi);
+        }
+    }
     mark_lift_stations(&mut input.features);
-    input.features.sort_by_key(|f| f.source);
-    let buildings = RTree::bulk_load(
+    input.features.sort();
+    let buildings = super::spatial::Spatial::new(
         input
             .features
+            .rows()
             .iter()
             .enumerate()
-            .filter(|(_, f)| f.address_tags() && matches!(f.geometry, Geometry::Polygon(_) | Geometry::MultiPolygon(_)))
-            .map(|(index, f)| super::geometry::Entry { index, envelope: super::geometry::envelope(&f.geometry) })
+            .filter(|(_, row)| row.address && row.polygon)
+            .map(|(index, _)| super::geometry::Entry {
+                index,
+                envelope: super::geometry::envelope(&input.features.get(index).geometry),
+            })
             .collect(),
     );
-    let keep: Vec<_> = input
-        .features
-        .iter()
-        .map(|f| {
-            f.tags.contains_key("_poi")
-                || f.address_tags()
-                || f.road()
-                || !f.tag("place").is_empty()
-                || !f.tag("boundary").is_empty()
-                || (!f.tag("landuse").is_empty() && !f.name().is_empty())
-                || (matches!(f.source, OsmId::Node(_))
-                    && buildings
-                        .locate_in_envelope_intersecting(&super::geometry::envelope(&f.geometry))
-                        .any(|e| input.features[e.index].geometry.intersects(&f.geometry)))
-        })
-        .collect();
-    let mut keep = keep.into_iter();
-    input.features.retain(|_| keep.next().unwrap());
+    input.features.retain(|features, i| {
+        let row = &features.rows()[i];
+        if row.poi || row.address || row.road || row.place || row.keep {
+            return true;
+        }
+        if !matches!(row.source, OsmId::Node(_)) {
+            return false;
+        }
+        let f = features.get(i);
+        buildings
+            .locate_in_envelope_intersecting(&super::geometry::envelope(&f.geometry))
+            .any(|e| features.get(e.index).geometry.intersects(&f.geometry))
+    });
     Ok(input)
 }
 
 /// Tag each `aerialway=station` on a lift that riders take with `_lift=yes`: a station node of the line, or a station
 /// area that a node of the line lies in.
-fn mark_lift_stations(features: &mut [Feature]) {
-    let points: Vec<[f64; 2]> = features
-        .iter()
-        .filter(|f| obc_places::kind::rider_lift(|key| f.tag(key)))
-        .filter_map(|f| match &f.geometry {
-            Geometry::LineString(line) => Some(line.0.iter().map(|c| [c.x, c.y])),
-            _ => None,
-        })
-        .flatten()
-        .collect();
+fn mark_lift_stations(features: &mut Features) {
+    let mut points = Vec::new();
+    for (i, _) in features.rows().iter().enumerate().filter(|(_, r)| r.aerialway) {
+        let f = features.get(i);
+        if obc_places::kind::rider_lift(|key| f.tag(key)) {
+            if let Geometry::LineString(line) = &f.geometry {
+                points.extend(line.0.iter().map(|c| [c.x, c.y]));
+            }
+        }
+    }
     let lifts = RTree::bulk_load(points);
-    for f in features.iter_mut().filter(|f| f.tag("aerialway") == "station") {
+    for i in 0..features.len() {
+        if !features.rows()[i].aerialway {
+            continue;
+        }
+        let f = features.get(i);
+        if f.tag("aerialway") != "station" {
+            continue;
+        }
         let envelope = super::geometry::envelope(&f.geometry);
         if lifts.locate_in_envelope_intersecting(&envelope).any(|&[x, y]| f.geometry.intersects(&Point::new(x, y))) {
-            f.tags.insert("_lift".into(), "yes".into());
+            features.mark_lift(i);
         }
     }
 }
@@ -448,10 +469,43 @@ mod tests {
     }
 
     #[test]
+    fn a_way_and_its_relations_share_references_without_reordering_them() {
+        use osmpbfreader::{Ref, RelationId};
+        let mut join = Join::default();
+        join.nodes.extend(&[(1, [0, 0]), (2, [10, 0]), (3, [0, 10]), (4, [0, 0])]);
+        let members = BTreeMap::from([
+            (WayId(1), join.way([1, 2, 3].into_iter())),
+            (WayId(2), join.way([1, 3].into_iter())),
+            (WayId(3), join.way([1, 99, 3].into_iter())),
+            (WayId(4), join.way([4, 3].into_iter())),
+        ]);
+        let joined = join.finish(32);
+        let nodes = joined.values();
+        let geometry = |first, second| {
+            relation_geometry(
+                &Relation {
+                    id: RelationId(1),
+                    tags: Tags::new(),
+                    refs: [first, second].map(|id| Ref { member: OsmId::Way(WayId(id)), role: "outer".into() }).into(),
+                },
+                &members,
+                nodes,
+            )
+        };
+        assert!(geometry(1, 2).is_some());
+        assert!(geometry(2, 1).is_some());
+        assert!(geometry(1, 3).is_none());
+        assert!(geometry(1, 4).is_none(), "coincident endpoints have different IDs");
+        let way = |id| line(nodes[members[&WayId(id)].clone()].iter());
+        assert_eq!(way(1).unwrap(), line_string![(x:0., y:0.), (x:1e-6, y:0.), (x:0., y:1e-6)]);
+        assert!(way(3).is_none());
+    }
+
+    #[test]
     fn stations_on_a_lift_that_riders_take_are_marked() {
         let station =
             |id, x: f64| feature(OsmId::Node(NodeId(id)), &[("aerialway", "station")], Point::new(x, 0.).into());
-        let mut features = vec![
+        let mut features: Features = vec![
             feature(
                 OsmId::Way(WayId(1)),
                 &[("aerialway", "chair_lift")],
@@ -470,7 +524,8 @@ mod tests {
                 &[("aerialway", "station")],
                 polygon![(x: 0.9, y: 0.9), (x: 1.1, y: 0.9), (x: 1.1, y: 1.1), (x: 0.9, y: 1.1)].into(),
             ),
-        ];
+        ]
+        .into();
         mark_lift_stations(&mut features);
         let marked: Vec<_> = features.iter().map(|f| f.tag("_lift") == "yes").collect();
         assert_eq!(marked, [false, false, true, false, false, true]);

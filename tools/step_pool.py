@@ -38,10 +38,13 @@ def end_with(parent):
     import ctypes
     import signal
 
-    PR_SET_PDEATHSIG = 1
-    ctypes.CDLL(None).prctl(PR_SET_PDEATHSIG, signal.SIGKILL)
+    PR_SET_PDEATHSIG, PR_SET_NAME = 1, 15
+    prctl = ctypes.CDLL(None).prctl
+    prctl(PR_SET_PDEATHSIG, signal.SIGKILL)
     if os.getppid() != parent:
         os._exit(1)
+    # The engine uses the Linux task name to distinguish pool workers from other children.
+    prctl(PR_SET_NAME, b"obc-pool-worker", 0, 0, 0)
 
 
 def lock():

@@ -170,7 +170,7 @@ test('independent POI and address inputs preserve search, locality ownership and
   const directory=mkdtempSync(join(tmpdir(),'obc-search-components-'));
   let installed;
   try {
-    execFileSync('python3',['-c',`import io,json,sys
+    execFileSync('uv',['run','--locked','--project',new URL('../../..',import.meta.url).pathname,'--group','planner-search','python','-c',`import io,json,sys
 sys.path.insert(0,sys.argv[1])
 from pathlib import Path
 from writer import Writer
@@ -186,7 +186,14 @@ header={'type':'NominatimDumpFile','content':{'data_timestamp':'2026-01-01T00:00
 outputs={c:io.BytesIO() for c in ('pois','addresses')}
 counts=split_lines([json.dumps(header),json.dumps({'type':'Place','content':records})],outputs)
 assert counts=={'pois':3,'addresses':3},counts
+single={c:io.BytesIO() for c in outputs}
+def packed(obj):
+ return json.dumps(obj,ensure_ascii=False,separators=(',',':')).encode()+b'\\n'
+singles=[packed(header)]+[packed({'type':'Place','content':[record]}) for record in records]
+assert split_lines(singles,single)==counts
 for component,output in outputs.items():
+ selected=[1,4,5] if component=='pois' else [2,3,4]
+ assert single[component].getvalue()==singles[0]+b''.join(singles[i] for i in selected)
  lines=[json.loads(line) for line in output.getvalue().splitlines()]
  assert lines[0]==header
  writer=Writer('test',Path(sys.argv[2])/component,component)

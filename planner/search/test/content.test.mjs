@@ -46,6 +46,9 @@ for identity,kind,qid,wiki in [(1,'castle','Q1',''),(2,'attraction','Q9',''),(3,
         'centroid':[8.03001,48.03001] if identity==4 else [8+identity/100,48+identity/100],'name':{'name':'Castle' if qid or wiki else 'Peak'},'extra':{'wikidata':qid,'wikipedia':wiki}})
 w.add({'object_type':'N','object_id':8,'osm_key':'historic','osm_value':'ruins','centroid':[8,48],'extra':{'wikidata':'Q6'}})
 add(w,[Path(sys.argv[2])/'landmarks.json'],[Path(sys.argv[2])/'peaks.json'],[7,47,9,49])
+for where,params in [('source=?',('Q2',)),('source=? AND kind=?',('n3','summit'))]:
+ plan=w.db.execute('EXPLAIN QUERY PLAN SELECT id FROM place_records WHERE '+where,params).fetchall()
+ assert any('SEARCH' in detail and 'source_lookup' in detail for *_,detail in plan),plan
 w.finish({'bounds':[7,47,9,49],'osm_sha256':'a'*64})
 # The native offline shards carry the compact content, not photo payloads.
 sys.path.insert(0,sys.argv[3])

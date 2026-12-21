@@ -293,6 +293,14 @@ time_zone = "Europe/Berlin"
     assert!(sync.unwrap().success(), "uv sync of the planner groups");
     let built = build(&steps(true, &inputs));
     let metrics = |step: &str| &built.iter().find(|built| built.receipt.step == step).unwrap().receipt.metrics;
+    let dump = metrics("planner/search/dump");
+    assert!(dump["way_refs"].as_u64().unwrap() > 0);
+    assert!(dump["index"]["stored_contexts"].as_u64().unwrap() > 0);
+    let storage = &dump["storage"];
+    assert!(storage["charged_bytes"].as_u64().unwrap() <= storage["budget_bytes"].as_u64().unwrap());
+    assert!(storage["resident"].as_u64().unwrap() > 0 || storage["spill_bytes"].as_u64().unwrap() > 0);
+    let stages: Vec<_> = dump["stages"].as_array().unwrap().iter().map(|s| s["stage"].as_str().unwrap()).collect();
+    assert!(stages.windows(3).any(|s| s == ["node-join", "reference-order", "geometry"]));
     assert_eq!(
         (&metrics("planner/search/records")["pois"], &metrics("planner/search/records")["addresses"]),
         (&3.into(), &4.into())
@@ -300,6 +308,8 @@ time_zone = "Europe/Berlin"
     let database = |step: &str| {
         let receipt = &built.iter().find(|built| built.receipt.step == step).unwrap().receipt;
         assert!(receipt.metrics["sqlite"].is_string(), "{step} names the SQLite version");
+        assert!(receipt.metrics["contexts"].as_u64().unwrap() > 0);
+        assert!(receipt.metrics["finish_ms"].is_u64());
         rusqlite::Connection::open(store.object(&receipt.files[0].sha256)).unwrap()
     };
     let bakery: (String, String) = database("planner/search/pois")

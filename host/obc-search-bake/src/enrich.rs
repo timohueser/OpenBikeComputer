@@ -1,13 +1,18 @@
 use super::{
+    countries::Codes,
     features::Input,
     geometry::{center, envelope, expanded, Entry},
+    spatial::Spatial,
 };
 use geo::{Distance, Euclidean, Geometry, Intersects, Point};
+use obc_bake_work::Column;
+use obc_data::engine::stage;
 use obc_formats::geo::M_PER_DEG;
 use osmpbfreader::{OsmId, Tags};
 use rayon::prelude::*;
 use rstar::{Envelope, RTree, AABB};
-use std::collections::{BTreeMap, BTreeSet};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 pub type Address = BTreeMap<String, String>;
@@ -46,43 +51,49 @@ fn part(rank: u8) -> &'static str {
 pub struct Index<'a> {
     input: &'a Input,
     policy: &'a super::policy::Policy,
-    countries: &'a [&'a str],
-    centers: Vec<Point>,
-    ranks: Vec<(u8, u8)>,
+    countries: Codes<'a>,
+    centers: Column<Point>,
+    ranks: Column<(u8, u8)>,
     areas: RTree<Entry>,
     prepared_areas: BTreeMap<usize, super::areas::Area>,
-    buildings: RTree<Entry>,
-    roads: RTree<Entry>,
+    buildings: Spatial,
+    roads: Spatial,
     named_roads: BTreeMap<String, RTree<Entry>>,
     named_places: BTreeMap<String, RTree<Entry>>,
-    sources: BTreeMap<OsmId, usize>,
+    sources: super::store::Sources,
     linked: BTreeMap<usize, usize>,
     place_boundaries: BTreeMap<usize, usize>,
     postcodes: super::postcodes::Postcodes,
-    area_postcodes: Vec<Option<String>>,
-    road_contexts: BTreeMap<usize, Address>,
+    area_postcodes: HashMap<usize, String>,
+    road_contexts: Column<usize>,
+    contexts: super::store::Blobs,
+    context_count: usize,
+    stored_contexts: usize,
 }
 
 impl<'a> Index<'a> {
-    pub fn new(input: &'a Input, countries: &'a [&'a str], policy: &'a super::policy::Policy) -> Self {
-        assert_eq!(input.features.len(), countries.len());
-        let mut centers: Vec<_> = input.features.par_iter().map(|f| center(&f.geometry)).collect();
-        let mut ranks: Vec<_> =
-            input.features.par_iter().enumerate().map(|(i, f)| policy.ranks(f, countries[i])).collect();
-        let sources: BTreeMap<_, _> = input
-            .features
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| f.road() || (matches!(f.source, OsmId::Node(_)) && !f.tag("place").is_empty()))
-            .map(|(i, f)| (f.source, i))
-            .collect();
+    pub fn new(input: &'a Input, countries: Codes<'a>, policy: &'a super::policy::Policy) -> Self {
+        stage("boundary-links");
+        let mut positions = Column::filled(input.features.len(), Point::default());
+        let mut levels = Column::filled(input.features.len(), (0, 0));
+        let centers = positions.values_mut();
+        let ranks = levels.values_mut();
+        centers.par_iter_mut().zip(ranks.par_iter_mut()).enumerate().for_each(|(i, (p, r))| {
+            let f = input.features.get(i);
+            *p = center(&f.geometry);
+            *r = policy.ranks(&f, countries[i]);
+        });
+        let sources = super::store::Sources::new(&input.features, |row| {
+            row.road || (matches!(row.source, OsmId::Node(_)) && row.place)
+        });
         let nodes = RTree::bulk_load(
             input
                 .features
+                .rows()
                 .iter()
                 .enumerate()
-                .filter(|(i, f)| matches!(f.source, OsmId::Node(_)) && ranks[*i].1 < 26 && !f.name().is_empty())
-                .map(|(index, f)| Entry { index, envelope: envelope(&f.geometry) })
+                .filter(|(i, f)| matches!(f.source, OsmId::Node(_)) && ranks[*i].1 < 26 && f.named)
+                .map(|(index, _)| Entry { index, envelope: envelope(&input.features.get(index).geometry) })
                 .collect(),
         );
         let mut linked = BTreeMap::new();
@@ -90,28 +101,36 @@ impl<'a> Index<'a> {
         let boundaries = RTree::bulk_load(
             input
                 .features
+                .rows()
                 .iter()
                 .enumerate()
-                .filter(|(i, f)| {
-                    f.tag("boundary") == "administrative"
-                        && (1..26).contains(&ranks[*i].1)
-                        && matches!(f.geometry, Geometry::Polygon(_) | Geometry::MultiPolygon(_))
-                })
-                .map(|(index, f)| Entry { index, envelope: envelope(&f.geometry) })
+                .filter(|(i, f)| f.boundary && (1..26).contains(&ranks[*i].1) && f.polygon)
+                .map(|(index, _)| Entry { index, envelope: envelope(&input.features.get(index).geometry) })
                 .collect(),
         );
-        let boundary_areas: BTreeMap<_, _> =
-            boundaries.iter().map(|e| (e.index, super::areas::Area::new(&input.features[e.index].geometry))).collect();
-        let mut ordered: Vec<_> = input.features.iter().enumerate().collect();
+        let boundary_areas: BTreeMap<_, _> = boundaries
+            .iter()
+            .map(|e| (e.index, super::areas::Area::new(&input.features.get(e.index).geometry)))
+            .collect();
+        let mut ordered: Vec<_> = input
+            .features
+            .rows()
+            .iter()
+            .enumerate()
+            .filter(|(i, f)| f.boundary || ((1..26).contains(&ranks[*i].1) && f.polygon))
+            .collect();
         ordered.sort_by_key(|(i, f)| (ranks[*i].0, f.source));
-        for (i, f) in ordered {
+        for (i, _) in ordered {
+            let f = input.features.get(i);
             let admin = f.tag("admin_level").parse::<u8>().unwrap_or(0);
             let parent_level = if f.tag("boundary") == "administrative" {
                 boundaries
                     .locate_in_envelope_intersecting(&expanded(centers[i], 0.))
                     .filter(|e| e.index != i && countries[e.index] == countries[i])
                     .filter_map(|e| {
-                        input.features[e.index]
+                        input
+                            .features
+                            .get(e.index)
                             .tag("admin_level")
                             .parse::<u8>()
                             .ok()
@@ -139,13 +158,13 @@ impl<'a> Index<'a> {
                 .into_iter()
                 .flatten()
                 .filter_map(|id| sources.get(id))
-                .find(|&&j| !input.features[j].tag("place").is_empty() && !linked_nodes.contains(&j))
+                .find(|&&j| !input.features.get(j).tag("place").is_empty() && !linked_nodes.contains(&j))
                 .copied();
             let name = normalized(f.name());
             let matched = nodes
                 .locate_in_envelope_intersecting(&envelope(&f.geometry))
                 .filter(|e| {
-                    let n = &input.features[e.index];
+                    let n = &input.features.get(e.index);
                     // The point test is the expensive one, so it comes last.
                     !linked_nodes.contains(&e.index)
                         && ((!f.tag("wikidata").is_empty() && f.tag("wikidata") == n.tag("wikidata"))
@@ -168,10 +187,11 @@ impl<'a> Index<'a> {
                 }
             }
         }
+        drop(nodes);
         let mut areas = Vec::new();
-        for (i, f) in input.features.iter().enumerate() {
+        for (i, f) in input.features.rows().iter().enumerate() {
             if matches!(f.source, OsmId::Node(_))
-                && !f.tag("place").is_empty()
+                && f.place
                 && (16..24).contains(&ranks[i].1)
                 && !linked_nodes.contains(&i)
                 && boundaries.locate_in_envelope_intersecting(&expanded(centers[i], 0.)).any(|e| {
@@ -183,8 +203,10 @@ impl<'a> Index<'a> {
                 ranks[i].1 += 2;
             }
         }
-        let mut buildings = Vec::new();
-        let mut roads = Vec::new();
+        drop(boundaries);
+        stage("spatial-indexes");
+        let mut buildings = Column::default();
+        let mut roads = Column::default();
         let mut named_roads: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         let mut named_places: BTreeMap<String, Vec<Entry>> = BTreeMap::new();
         for (index, f) in input.features.iter().enumerate() {
@@ -244,7 +266,7 @@ impl<'a> Index<'a> {
                     RTree::bulk_load(
                         roads
                             .into_iter()
-                            .map(|index| Entry { index, envelope: envelope(&input.features[index].geometry) })
+                            .map(|index| Entry { index, envelope: envelope(&input.features.get(index).geometry) })
                             .collect(),
                     ),
                 )
@@ -253,102 +275,135 @@ impl<'a> Index<'a> {
         let mut boundary_areas = boundary_areas;
         let prepared_areas = areas
             .iter()
-            .filter(|e| matches!(input.features[e.index].geometry, Geometry::Polygon(_) | Geometry::MultiPolygon(_)))
+            .filter(|e| input.features.rows()[e.index].polygon)
             .map(|e| {
                 (
                     e.index,
                     boundary_areas
                         .remove(&e.index)
-                        .unwrap_or_else(|| super::areas::Area::new(&input.features[e.index].geometry)),
+                        .unwrap_or_else(|| super::areas::Area::new(&input.features.get(e.index).geometry)),
                 )
             })
             .collect();
+        drop(boundary_areas);
         let mut result = Self {
             input,
             policy,
-            countries,
-            centers,
-            ranks,
+            centers: positions,
+            ranks: levels,
             areas: RTree::bulk_load(areas),
             prepared_areas,
-            buildings: RTree::bulk_load(buildings),
-            roads: RTree::bulk_load(roads),
+            buildings: Spatial::new(buildings),
+            roads: Spatial::new(roads),
             named_roads,
             named_places: named_places.into_iter().map(|(name, entries)| (name, RTree::bulk_load(entries))).collect(),
             sources,
             place_boundaries: linked.iter().map(|(&boundary, &place)| (place, boundary)).collect(),
             linked,
-            postcodes: super::postcodes::Postcodes::new(input, countries, policy),
-            area_postcodes: vec![None; input.features.len()],
-            road_contexts: BTreeMap::new(),
+            postcodes: {
+                stage("postcodes");
+                super::postcodes::Postcodes::new(input, &countries, policy)
+            },
+            countries,
+            area_postcodes: HashMap::new(),
+            road_contexts: Column::filled(input.features.len(), usize::MAX),
+            contexts: Default::default(),
+            context_count: 0,
+            stored_contexts: 0,
         };
         let mut areas: Vec<_> = result.areas.iter().map(|e| e.index).collect();
-        areas.sort_by_key(|&i| result.ranks[i].1);
+        areas.sort_by_key(|&i| result.ranks.values()[i].1);
         for i in areas {
-            result.area_postcodes[i] = policy
-                .postcode(input.features[i].tag("addr:postcode"), countries[i])
-                .or_else(|| result.context(i, false).remove("postcode"));
+            if let Some(code) = policy
+                .postcode(input.features.get(i).tag("addr:postcode"), result.countries[i])
+                .or_else(|| result.context(i, false).remove("postcode"))
+            {
+                result.area_postcodes.insert(i, code);
+            }
         }
-        let road_contexts = input
-            .features
-            .par_iter()
-            .enumerate()
-            .filter(|(i, f)| f.road() || (4..26).contains(&result.ranks[*i].1))
-            .map(|(i, f)| {
-                let mut context = result.context(i, true);
-                if !f.road() {
-                    context.insert(part(result.ranks[i].1).into(), f.name().into());
-                }
-                result.overlay(&mut context, &f.tags, countries[i]);
-                (i, context)
-            })
-            .collect::<Vec<_>>();
-        result.road_contexts = road_contexts.into_iter().collect();
+        stage("road-context");
+        // Adjacent road segments often share every address field. Intern a batch at a time
+        // so we never hold all the duplicate maps while building the lookup table.
+        for start in (0..input.features.len()).step_by(1 << 16) {
+            let end = (start + (1 << 16)).min(input.features.len());
+            let batch: Vec<_> = (start..end)
+                .into_par_iter()
+                .filter(|&i| input.features.rows()[i].road || (4..26).contains(&result.ranks.values()[i].1))
+                .map(|i| {
+                    let f = &input.features.get(i);
+                    let mut context = result.context(i, true);
+                    if !f.road() {
+                        context.insert(part(result.ranks.values()[i].1).into(), f.name().into());
+                    }
+                    result.overlay(&mut context, &f.tags, result.countries[i]);
+                    (i, context)
+                })
+                .collect();
+            let mut unique = HashMap::new();
+            result.context_count += batch.len();
+            for (i, context) in batch {
+                let offset = *unique.entry(context).or_insert_with_key(|a| result.contexts.push(a));
+                result.road_contexts.values_mut()[i] = offset;
+            }
+            result.stored_contexts += unique.len();
+        }
         result
     }
 
+    pub fn counts(&self) -> serde_json::Value {
+        serde_json::json!({
+            "areas": self.areas.size(), "buildings": self.buildings.size(), "roads": self.roads.size(),
+            "road_aliases": self.named_roads.values().map(RTree::size).sum::<usize>(),
+            "place_aliases": self.named_places.values().map(RTree::size).sum::<usize>(),
+            "contexts": self.context_count, "stored_contexts": self.stored_contexts,
+        })
+    }
+
     pub fn center(&self, i: usize) -> Point {
-        self.centers[i]
+        self.centers.values()[i]
     }
 
-    pub fn linked_place(&self, i: usize) -> Option<&super::features::Feature> {
-        self.linked.get(&i).map(|&j| &self.input.features[j])
+    pub fn linked_place(&self, i: usize) -> Option<Cow<'_, super::features::Feature>> {
+        self.linked.get(&i).map(|&j| self.input.features.get(j))
     }
 
-    pub fn place_boundary(&self, i: usize) -> Option<&super::features::Feature> {
-        self.place_boundaries.get(&i).map(|&j| &self.input.features[j])
+    pub fn place_boundary(&self, i: usize) -> Option<Cow<'_, super::features::Feature>> {
+        self.place_boundaries.get(&i).map(|&j| self.input.features.get(j))
     }
 
     pub fn address_type(&self, i: usize) -> &'static str {
-        part(self.ranks[i].1)
+        part(self.ranks.values()[i].1)
     }
 
     pub fn search_rank(&self, i: usize) -> u8 {
-        self.ranks[i].0
+        self.ranks.values()[i].0
     }
 
-    pub fn tags(&self, i: usize) -> &Tags {
-        let f = &self.input.features[i];
-        if self.ranks[i].0 == 30
+    pub fn tags(&self, i: usize) -> Cow<'_, Tags> {
+        let mut f = self.input.features.get(i);
+        if self.ranks.values()[i].0 == 30
             && f.tags.contains_key("_poi")
             && !f.tags.keys().any(|k| k.starts_with("addr:") && k.as_str() != "addr:housename")
             && matches!(f.source, OsmId::Node(_))
         {
-            let p = self.centers[i];
+            let p = self.centers.values()[i];
             if let Some(building) = self
                 .buildings
                 .locate_in_envelope_intersecting(&expanded(p, 0.))
-                .filter(|e| e.index != i && self.input.features[e.index].geometry.intersects(&p))
-                .min_by_key(|e| self.input.features[e.index].source)
+                .filter(|e| e.index != i && self.input.features.get(e.index).geometry.intersects(&p))
+                .min_by_key(|e| self.input.features.rows()[e.index].source)
             {
-                return &self.input.features[building.index].tags;
+                f = self.input.features.get(building.index);
             }
         }
-        &f.tags
+        match f {
+            Cow::Borrowed(f) => Cow::Borrowed(&f.tags),
+            Cow::Owned(f) => Cow::Owned(f.tags),
+        }
     }
 
     fn road_distance(&self, i: usize, geometry: &Geometry) -> f64 {
-        Euclidean.distance(&self.input.features[i].geometry, geometry).powi(2)
+        Euclidean.distance(&self.input.features.get(i).geometry, geometry).powi(2)
     }
 
     fn parent(&self, i: usize, tags: &Tags) -> Option<usize> {
@@ -363,7 +418,7 @@ impl<'a> Index<'a> {
             })
             .filter(|s| !s.is_empty());
         let place = japanese_place.as_deref().or_else(|| tags.get("addr:place").map(|s| s.as_str()));
-        let bbox = super::geometry::bounds_geometry(&self.input.features[i].geometry);
+        let bbox = super::geometry::bounds_geometry(&self.input.features.get(i).geometry);
         let extent = envelope(&bbox);
         let expand = |radius: f64| {
             AABB::from_corners(
@@ -371,11 +426,11 @@ impl<'a> Index<'a> {
                 [extent.upper()[0] + radius, extent.upper()[1] + radius],
             )
         };
-        if let Some(streets) = self.input.associated.get(&self.input.features[i].source) {
+        if let Some(streets) = self.input.associated.get(&self.input.features.rows()[i].source) {
             if let Some(parent) = streets
                 .iter()
                 .filter_map(|s| self.sources.get(s).copied())
-                .filter(|&j| self.input.features[j].road())
+                .filter(|&j| self.input.features.rows()[j].road)
                 .min_by(|&a, &b| self.road_distance(a, &bbox).total_cmp(&self.road_distance(b, &bbox)).then(a.cmp(&b)))
             {
                 return Some(parent);
@@ -408,12 +463,12 @@ impl<'a> Index<'a> {
             return self
                 .areas
                 .locate_in_envelope_intersecting(&expanded(p, 0.))
-                .filter(|e| (5..26).contains(&self.ranks[e.index].1))
+                .filter(|e| (5..26).contains(&self.ranks.values()[e.index].1))
                 .filter(|e| self.prepared_areas.get(&e.index).is_some_and(|a| a.contains(p)))
-                .max_by_key(|e| self.ranks[e.index].1)
+                .max_by_key(|e| self.ranks.values()[e.index].1)
                 .map(|e| e.index);
         }
-        if let Geometry::LineString(line) = &self.input.features[i].geometry {
+        if let Geometry::LineString(line) = &self.input.features.get(i).geometry {
             if tags.contains_key("_interpolation_range") {
                 let points = [
                     super::interpolation::point(line, 0.),
@@ -425,13 +480,13 @@ impl<'a> Index<'a> {
                     let nearest = self
                         .roads
                         .locate_in_envelope_intersecting(&expand(radius))
-                        .filter(|e| Euclidean.distance(&self.input.features[e.index].geometry, line) <= radius)
+                        .filter(|e| Euclidean.distance(&self.input.features.get(e.index).geometry, line) <= radius)
                         .map(|e| {
                             (
                                 e.index,
                                 points
                                     .iter()
-                                    .map(|p| Euclidean.distance(&self.input.features[e.index].geometry, p))
+                                    .map(|p| Euclidean.distance(&self.input.features.get(e.index).geometry, p))
                                     .sum::<f64>(),
                             )
                         })
@@ -461,23 +516,23 @@ impl<'a> Index<'a> {
     }
 
     fn context(&self, i: usize, infer_postcode: bool) -> Address {
-        let f = &self.input.features[i];
-        let p = self.centers[i];
+        let f = &self.input.features.get(i);
+        let p = self.centers.values()[i];
         let point = Geometry::Point(p);
         let geometry = if matches!(f.geometry, Geometry::LineString(_) | Geometry::MultiLineString(_)) {
             &f.geometry
         } else {
             &point
         };
-        let maxrank = self.ranks[i].1;
+        let maxrank = self.ranks.values()[i].1;
         let maxrank = if maxrank == 0 { 25 } else { maxrank.min(25) };
         let mut candidates: Vec<_> = self
             .areas
             .locate_in_envelope_intersecting(&envelope(geometry))
             .filter(|e| e.index != i && self.countries[e.index] == self.countries[i])
-            .filter(|e| self.ranks[e.index].1 < maxrank)
+            .filter(|e| self.ranks.values()[e.index].1 < maxrank)
             .filter(|e| {
-                if matches!(self.input.features[e.index].geometry, Geometry::Point(_)) {
+                if self.input.features.rows()[e.index].point {
                     let area = e.envelope;
                     geo::Rect::new(
                         geo::Coord { x: area.lower()[0], y: area.lower()[1] },
@@ -488,20 +543,19 @@ impl<'a> Index<'a> {
                     self.prepared_areas
                         .get(&e.index)
                         .map(|a| a.intersects(geometry))
-                        .unwrap_or_else(|| self.input.features[e.index].geometry.intersects(geometry))
+                        .unwrap_or_else(|| self.input.features.get(e.index).geometry.intersects(geometry))
                 }
             })
             .map(|e| {
-                let item = &self.input.features[e.index];
-                let (search, rank) = self.ranks[e.index];
-                let guess = matches!(item.geometry, Geometry::Point(_));
+                let (search, rank) = self.ranks.values()[e.index];
+                let guess = self.input.features.rows()[e.index].point;
                 let weight: f64 = match search {
                     15 if rank == 16 => 0.2,
                     16 if rank == 16 => 0.25,
                     18 if rank == 16 => 0.5,
                     _ => 1.,
                 };
-                let distance = Euclidean.distance(geometry, &self.centers[e.index]);
+                let distance = Euclidean.distance(geometry, &self.centers.values()[e.index]);
                 let distance = if guess {
                     distance
                 } else {
@@ -522,21 +576,22 @@ impl<'a> Index<'a> {
                 if !self
                     .prepared_areas
                     .get(&b)
-                    .map(|a| a.contains(self.centers[index]))
-                    .unwrap_or_else(|| self.input.features[b].geometry.intersects(&self.centers[index]))
+                    .map(|a| a.contains(self.centers.values()[index]))
+                    .unwrap_or_else(|| self.input.features.get(b).geometry.intersects(&self.centers.values()[index]))
                 {
                     continue;
                 }
             }
             if guess
-                && node_area
-                    .is_some_and(|area| !area.contains_point(&[self.centers[index].x(), self.centers[index].y()]))
+                && node_area.is_some_and(|area| {
+                    !area.contains_point(&[self.centers.values()[index].x(), self.centers.values()[index].y()])
+                })
             {
                 continue;
             }
             chosen.insert(rank, index);
             if guess {
-                node_area = Some(fuzzy_area(self.centers[index], self.ranks[index].0));
+                node_area = Some(fuzzy_area(self.centers.values()[index], self.ranks.values()[index].0));
             } else {
                 node_area = None;
                 boundary = Some(index);
@@ -549,14 +604,10 @@ impl<'a> Index<'a> {
             }
         }
         for (rank, index) in chosen.into_iter().rev() {
-            let item = &self.input.features[index];
+            let item = &self.input.features.get(index);
             let key = part(rank);
-            let name = self
-                .linked
-                .get(&index)
-                .map(|&i| self.input.features[i].name())
-                .filter(|s| !s.is_empty())
-                .unwrap_or(item.name());
+            let linked = self.linked_place(index);
+            let name = linked.as_ref().map(|f| f.name()).filter(|s| !s.is_empty()).unwrap_or(item.name());
             a.entry(key.into()).or_insert_with(|| name.into());
             // These are the localized context fields consumed by the search writer.
             // Place records retain their complete name and alias tags separately.
@@ -564,12 +615,12 @@ impl<'a> Index<'a> {
                 let lang = tag.strip_prefix("name:").unwrap();
                 a.entry(format!("{key}:{lang}")).or_insert_with(|| name.to_string());
             }
-            if let Some(code) = &self.area_postcodes[index] {
+            if let Some(code) = self.area_postcodes.get(&index) {
                 a.entry("postcode".into()).or_insert_with(|| code.clone());
             }
         }
         if infer_postcode && !a.contains_key("postcode") {
-            let geometry = if self.ranks[i].1 > 25 { &point } else { &f.geometry };
+            let geometry = if self.ranks.values()[i].1 > 25 { &point } else { &f.geometry };
             if let Some(postcode) = self.postcodes.lookup(geometry, self.countries[i]) {
                 a.insert("postcode".into(), postcode.into());
             }
@@ -578,19 +629,20 @@ impl<'a> Index<'a> {
     }
 
     pub fn address(&self, i: usize) -> (Address, &'a str) {
-        let tags = self.tags(i);
-        let parent = if self.ranks[i].0 <= 27 { None } else { self.parent(i, tags) };
+        let tags = &self.tags(i);
+        let parent = if self.ranks.values()[i].0 <= 27 { None } else { self.parent(i, tags) };
         let country = self.countries[parent.unwrap_or(i)];
-        let mut a = self.road_contexts.get(&parent.unwrap_or(i)).cloned().unwrap_or_else(|| self.context(i, true));
+        let offset = self.road_contexts.values()[parent.unwrap_or(i)];
+        let mut a = if offset == usize::MAX { self.context(i, true) } else { self.contexts.get(offset) };
         if let Some(parent) = parent {
-            if (26..29).contains(&self.ranks[parent].1) {
-                a.insert("street".into(), self.input.features[parent].name().into());
+            if (26..29).contains(&self.ranks.values()[parent].1) {
+                a.insert("street".into(), self.input.features.get(parent).name().into());
             }
-            self.overlay(&mut a, &self.input.features[parent].tags, self.countries[parent]);
+            self.overlay(&mut a, &self.input.features.get(parent).tags, self.countries[parent]);
         }
         self.overlay(&mut a, tags, self.countries[i]);
-        if !a.contains_key("postcode") && self.ranks[i].0 > 27 {
-            if let Some(postcode) = self.postcodes.lookup(&self.centers[i].into(), self.countries[i]) {
+        if !a.contains_key("postcode") && self.ranks.values()[i].0 > 27 {
+            if let Some(postcode) = self.postcodes.lookup(&self.centers.values()[i].into(), self.countries[i]) {
                 a.insert("postcode".into(), postcode.into());
             }
         }
@@ -699,11 +751,29 @@ mod tests {
     }
 
     fn input(features: Vec<Feature>) -> Input {
-        Input { features, associated: BTreeMap::new(), labels: BTreeMap::new(), incomplete_geometries: 0, nodes: 0 }
+        Input { features: features.into(), ..Input::default() }
     }
 
     fn area() -> Geometry {
         geo::Rect::new(geo::Coord { x: 8., y: 48. }, geo::Coord { x: 8.01, y: 48.01 }).to_polygon().into()
+    }
+
+    #[test]
+    fn roads_share_only_identical_address_contexts() {
+        let road = |id, city| {
+            feature(
+                id,
+                coordinates([[8., 48.], [8.01, 48.]]).into(),
+                &[("highway", "residential"), ("name", "Main"), ("addr:city", city)],
+            )
+        };
+        let input = input(vec![road(1, "West"), road(2, "West"), road(3, "East")]);
+        let policy = super::super::policy::Policy::test_policy();
+        let index = Index::new(&input, Codes::from_slice(&["de"; 3]), &policy);
+        assert_eq!(index.stored_contexts, 2);
+        assert_eq!(index.address(0).0, index.address(1).0);
+        assert_eq!(index.address(1).0["city"], "West");
+        assert_eq!(index.address(2).0["city"], "East");
     }
 
     #[test]
@@ -722,11 +792,11 @@ mod tests {
         ]);
         let policy = super::super::policy::Policy::test_policy();
         let countries = vec!["de"; input.features.len()];
-        let index = Index::new(&input, &countries, &policy);
-        assert_eq!(house_numbers(index.tags(2)), ["12"]);
-        assert!(house_numbers(index.tags(3)).is_empty());
-        assert!(house_numbers(index.tags(4)).is_empty());
-        assert_eq!(house_numbers(index.tags(5)), ["14"]);
+        let index = Index::new(&input, Codes::from_slice(&countries), &policy);
+        assert_eq!(house_numbers(&index.tags(2)), ["12"]);
+        assert!(house_numbers(&index.tags(3)).is_empty());
+        assert!(house_numbers(&index.tags(4)).is_empty());
+        assert_eq!(house_numbers(&index.tags(5)), ["14"]);
     }
 
     #[test]
@@ -749,7 +819,7 @@ mod tests {
             ),
         ]);
         let policy = super::super::policy::Policy::test_policy();
-        let index = Index::new(&input, &["ch", "de", "de"], &policy);
+        let index = Index::new(&input, Codes::from_slice(&["ch", "de", "de"]), &policy);
         let (address, country) = index.address(2);
         assert_eq!(country, "ch");
         assert_eq!(address["street"], "D12");
@@ -774,7 +844,7 @@ mod tests {
             ),
         ]);
         let policy = super::super::policy::Policy::test_policy();
-        let index = Index::new(&input, &["de"; 4], &policy);
+        let index = Index::new(&input, Codes::from_slice(&["de"; 4]), &policy);
         assert_eq!(index.address(2).0["city"], "City");
         assert!(!index.address(3).0.contains_key("city"));
     }
@@ -805,7 +875,7 @@ mod tests {
             ),
         ]);
         let policy = super::super::policy::Policy::test_policy();
-        let index = Index::new(&input, &["jp"; 4], &policy);
+        let index = Index::new(&input, Codes::from_slice(&["jp"; 4]), &policy);
         let block = index.address(2).0;
         assert_eq!(block["street"], "4");
         assert_eq!(block["postcode"], "123-4567");
@@ -826,8 +896,8 @@ mod tests {
             feature(3, Point::new(8.005, 48.).into(), &[("addr:street", "か\u{3099}"), ("addr:housenumber", "2")]),
         ]);
         let policy = super::super::policy::Policy::test_policy();
-        let index = Index::new(&input, &["jp"; 3], &policy);
-        assert_eq!(index.parent(2, index.tags(2)), Some(1));
+        let index = Index::new(&input, Codes::from_slice(&["jp"; 3]), &policy);
+        assert_eq!(index.parent(2, &index.tags(2)), Some(1));
     }
 
     #[test]
@@ -850,7 +920,7 @@ mod tests {
             ),
         ]);
         let policy = super::super::policy::Policy::test_policy();
-        let index = Index::new(&input, &["de"; 2], &policy);
+        let index = Index::new(&input, Codes::from_slice(&["de"; 2]), &policy);
         assert_eq!(index.address(1).0["street"], "Current name");
     }
     #[test]
@@ -884,21 +954,21 @@ mod tests {
                     Geometry::LineString(coordinates([[8.0002, 48.0002], [8.0008, 48.0008]])),
                     &[("amenity", "cafe")],
                 ),
-            ],
+            ]
+            .into(),
             associated: BTreeMap::new(),
             labels: BTreeMap::new(),
-            incomplete_geometries: 0,
-            nodes: 0,
+            ..Input::default()
         };
         let countries = vec!["de"; input.features.len()];
         let policy = super::super::policy::Policy::test_policy();
-        let index = Index::new(&input, &countries, &policy);
+        let index = Index::new(&input, Codes::from_slice(&countries), &policy);
         assert_eq!(index.address(3).0.get("city").unwrap(), "Postal City");
-        assert_eq!(house_numbers(index.tags(3)), ["12", "14"]);
+        assert_eq!(house_numbers(&index.tags(3)), ["12", "14"]);
         assert_eq!(index.address(3).0.get("street").unwrap(), "Main");
         assert_eq!(index.address(4).0.get("street").unwrap(), "Farm");
-        assert_eq!(house_numbers(index.tags(4)), ["16"]);
-        assert!(house_numbers(index.tags(5)).is_empty());
+        assert_eq!(house_numbers(&index.tags(4)), ["16"]);
+        assert!(house_numbers(&index.tags(5)).is_empty());
     }
     #[test]
     fn associated_street_precedes_proximity_and_city_boundaries_precede_place_guesses() {
@@ -924,15 +994,15 @@ mod tests {
                     &[("highway", "residential"), ("name", "Associated")],
                 ),
                 feature(5, Point::new(8.005, 48.0001).into(), &[("addr:housenumber", "1")]),
-            ],
+            ]
+            .into(),
             associated: BTreeMap::from([(OsmId::Node(NodeId(5)), vec![OsmId::Way(WayId(4))])]),
             labels: BTreeMap::new(),
-            incomplete_geometries: 0,
-            nodes: 0,
+            ..Input::default()
         };
         let countries = vec!["de"; input.features.len()];
         let policy = super::super::policy::Policy::test_policy();
-        let index = Index::new(&input, &countries, &policy);
+        let index = Index::new(&input, Codes::from_slice(&countries), &policy);
         let a = index.address(4).0;
         assert_eq!(a.get("street").unwrap(), "Associated");
         assert_eq!(a.get("city").unwrap(), "Boundary");
@@ -950,20 +1020,38 @@ mod tests {
                 feature(2, Point::new(-105.001, 40.001).into(), &[("addr:housenumber", "2"), ("addr:place", "Farm")]),
                 feature(3, Point::new(-104., 40.).into(), &[("addr:housenumber", "3"), ("addr:place", "Farm")]),
                 feature(4, Point::new(-105.001, 40.001).into(), &[("addr:housenumber", "4"), ("addr:place", "Farm")]),
-            ],
+            ]
+            .into(),
             associated: BTreeMap::new(),
             labels: BTreeMap::new(),
-            incomplete_geometries: 0,
-            nodes: 0,
+            ..Input::default()
         };
         // One address gives its code a position: no other code has addresses near it.
         let countries = vec!["us", "us", "us", "de"];
         let policy = super::super::policy::Policy::test_policy();
-        let index = Index::new(&input, &countries, &policy);
+        let index = Index::new(&input, Codes::from_slice(&countries), &policy);
         assert_eq!(index.address(0).0.get("postcode").unwrap(), "80481");
         assert_eq!(index.address(1).0.get("postcode").unwrap(), "80481");
         assert!(!index.address(2).0.contains_key("postcode"));
         assert!(!index.address(3).0.contains_key("postcode"));
+    }
+
+    #[test]
+    fn postcode_inference_uses_the_regional_median_even_for_a_local_outlier() {
+        let address =
+            |id, x, code| feature(id, Point::new(x, 48.).into(), &[("addr:housenumber", "1"), ("addr:postcode", code)]);
+        // The outlier is closer to the untagged house and has no competing code within 250 m.
+        let input = input(vec![
+            address(1, 8., "80001"),
+            feature(2, Point::new(8.001, 48.).into(), &[("addr:housenumber", "2")]),
+            address(3, 8.02, "80002"),
+            address(4, 9., "80001"),
+            address(5, 9.001, "80001"),
+        ]);
+        let policy = super::super::policy::Policy::test_policy();
+        let index = Index::new(&input, Codes::from_slice(&["de"; 5]), &policy);
+        assert_eq!(index.address(0).0["postcode"], "80001");
+        assert_eq!(index.address(1).0["postcode"], "80002");
     }
 
     /// A mistagged address among the addresses of another code gives its code no position, and two
@@ -985,7 +1073,7 @@ mod tests {
         let input = input(features);
         let policy = super::super::policy::Policy::test_policy();
         let countries = vec!["de"; input.features.len()];
-        let index = Index::new(&input, &countries, &policy);
+        let index = Index::new(&input, Codes::from_slice(&countries), &policy);
         assert_eq!(index.address(23).0.get("postcode").unwrap(), "80001");
     }
 }

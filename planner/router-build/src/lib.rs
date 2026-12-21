@@ -15,7 +15,7 @@ pub mod osm;
 pub mod overlays;
 pub mod partition;
 mod road_bike;
-pub mod sort;
+pub use obc_bake_work::sort;
 pub mod source;
 pub mod step;
 mod suitability;
@@ -23,10 +23,10 @@ pub mod tables;
 pub mod terrain;
 mod traffic;
 pub mod ways;
-mod work;
+use obc_bake_work::work;
 
 use base::{Dictionary, Topology};
-use column::{Column, Layout, Lists, Plain};
+use column::{Column, Layout, Lists};
 use planner_router::{
     cost::CostBasis,
     model::{Point, Profile, Road},
@@ -122,7 +122,7 @@ impl Graph {
 
     /// Puts each junction column into the order `order`: the old ID of each new junction ID.
     pub fn permute_junctions(&mut self, order: &Column<u32>) -> Result<(), String> {
-        fn permute<T: Plain>(column: &mut Column<T>, order: &Column<u32>) -> Result<(), String> {
+        fn permute<T: Copy>(column: &mut Column<T>, order: &Column<u32>) -> Result<(), String> {
             if column.len() != order.len() {
                 return Err(format!("a junction column has {} entries, not {}", column.len(), order.len()));
             }

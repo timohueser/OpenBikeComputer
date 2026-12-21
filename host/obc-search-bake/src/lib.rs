@@ -5,13 +5,17 @@ mod features;
 mod geometry;
 mod input;
 mod interpolation;
+mod join;
 mod places;
 mod policy;
 mod postcodes;
+mod spatial;
 pub mod step;
+mod store;
 
 use enrich::{house_addresses, Index};
-use obc_data::engine::sorted;
+
+use obc_data::engine::stage;
 use osmpbfreader::OsmId;
 use rayon::prelude::*;
 use serde_json::json;
@@ -37,8 +41,8 @@ fn hash(path: &Path) -> Result<String, Box<dyn std::error::Error>> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-/// Write the search dump of `osm` to `output`, which must not exist. Returns the report: the record
-/// count, the time, the OSM digest and the count of incomplete geometries.
+/// Write the search dump of `osm` to `output`, which must not exist. Returns the report: the
+/// records, the time, the OSM digest and the counts of the input, the indexes and the storage.
 pub fn bake(
     osm: &Path,
     output: &Path,
@@ -57,6 +61,7 @@ pub fn bake(
     let policy_hash = hash(policy_path)?;
     let osm_hash = hash(osm)?;
     let grid_hash = country_grid.map(hash).transpose()?;
+    stage("decode");
     let input = features::read(osm)?;
     eprintln!(
         "Read {} nodes, {} features; {} incomplete geometries",
@@ -64,24 +69,24 @@ pub fn bake(
         input.features.len(),
         input.incomplete_geometries
     );
+    stage("countries");
     let grid = countries::Countries::read(country_grid, &input)?;
-    let countries: Vec<_> =
-        input.features.par_iter().map(|f| grid.at(geometry::center(&f.geometry)).unwrap_or(country)).collect();
+    let countries = grid.resolve(&input, country);
     eprintln!("Resolved country polygons; build address indexes");
-    let index = Index::new(&input, &countries, &policy);
+    let index = Index::new(&input, countries, &policy);
+    stage("addresses");
     eprintln!("Write address records");
     let count = write_dump(output, |stream| {
         stream.write_all(&line(json!({"type":"NominatimDumpFile","content":{
             "generator":"obc-search-bake","scope":"all","osm_sha256":osm_hash,"data_timestamp":null,
             "default_country":country,"country_grid_sha256":grid_hash,"policy_sha256":policy_hash
         }})))?;
-        let addresses: Vec<_> = (0..input.features.len())
-            .filter(|&i| input.features[i].road() && !input.features[i].name().is_empty())
-            .chain((0..input.features.len()).filter(|&i| !input.features[i].road()))
-            .collect();
-        let mut count = write_lines(stream, &addresses, |&i, lines| {
-            let f = &input.features[i];
-            let tags = index.tags(i);
+        let addresses = (0..input.features.len())
+            .filter(|&i| input.features.rows()[i].road && input.features.rows()[i].named)
+            .chain((0..input.features.len()).filter(|&i| !input.features.rows()[i].road));
+        let mut count = write_lines(stream, addresses, |&i, lines| {
+            let f = &input.features.get(i);
+            let tags = &index.tags(i);
             let houses = house_addresses(tags);
             if !f.road() && houses.is_empty() {
                 return Ok(());
@@ -135,13 +140,17 @@ pub fn bake(
             }
             Ok(())
         })?;
+        stage("places");
         eprintln!("Wrote {count} address records; write POIs and localities");
         // One OSM object writes one place record. `features::read` sorts the features by source, so
         // the copies of an object are adjacent and `write_lines` drops the later ones.
-        debug_assert!(input.features.windows(2).all(|pair| pair[0].source <= pair[1].source));
-        let features: Vec<_> = (0..input.features.len()).collect();
-        count += write_lines(stream, &features, |&i, lines| {
-            let f = &input.features[i];
+        debug_assert!(input.features.rows().windows(2).all(|pair| pair[0].source <= pair[1].source));
+        let places = (0..input.features.len()).filter(|&i| {
+            let row = &input.features.rows()[i];
+            row.poi || row.named
+        });
+        count += write_lines(stream, places, |&i, lines| {
+            let f = &input.features.get(i);
             if let Some(record) = places::record(f, i, &index) {
                 lines.push((Some(f.source), line(json!({"type":"Place","content":[record]}))));
             }
@@ -149,15 +158,20 @@ pub fn bake(
         })?;
         Ok(count)
     })?;
-    Ok(
-        json!({"records":count,"seconds":start.elapsed().as_secs_f64(),"osm_sha256":osm_hash,"incomplete_geometries":input.incomplete_geometries}),
-    )
+    let polygon_vertices: usize = input.features.rows().iter().filter(|r| r.polygon).map(|r| r.vertices).sum();
+    Ok(json!({
+        "records": count, "seconds": start.elapsed().as_secs_f64(), "osm_sha256": osm_hash,
+        "incomplete_geometries": input.incomplete_geometries, "nodes": input.nodes,
+        "way_refs": input.way_refs, "features": input.features.len(), "polygon_vertices": polygon_vertices,
+        "index": index.counts(), "storage": input.features.metrics(),
+    }))
 }
 
 /// `value` as one line, with the keys of each object in byte order: the order of the dump also in a
 /// binary in which another crate enables `serde_json/preserve_order`.
-fn line(value: serde_json::Value) -> Vec<u8> {
-    let mut line = serde_json::to_vec(&sorted(value)).expect("a JSON value serializes");
+fn line(mut value: serde_json::Value) -> Vec<u8> {
+    value.sort_all_objects();
+    let mut line = serde_json::to_vec(&value).expect("a JSON value serializes");
     line.push(b'\n');
     line
 }
@@ -170,14 +184,18 @@ type Lines = Vec<(Option<OsmId>, Vec<u8>)>;
 /// on every core, while this thread compresses the batch before it.
 fn write_lines<T: Sync>(
     stream: &mut dyn Write,
-    items: &[T],
+    mut items: impl Iterator<Item = T> + Send,
     lines: impl Fn(&T, &mut Lines) -> Result<(), String> + Sync,
 ) -> Result<usize, Box<dyn std::error::Error>> {
     let (sender, batches) = std::sync::mpsc::sync_channel(1);
     let lines = &lines;
     std::thread::scope(|scope| {
         scope.spawn(move || {
-            for batch in items.chunks(1 << 14) {
+            loop {
+                let batch: Vec<_> = items.by_ref().take(1 << 14).collect();
+                if batch.is_empty() {
+                    break;
+                }
                 let built = batch
                     .par_chunks(256)
                     .map(|chunk| {
@@ -249,10 +267,10 @@ mod tests {
             }
         }
         let mut written = Vec::new();
-        let count = write_lines(&mut written, &items, lines).unwrap();
+        let count = write_lines(&mut written, items.iter().copied(), lines).unwrap();
         assert_eq!(count, expected.iter().filter(|&&b| b == b'\n').count());
         assert!(written == expected);
         let failing = |&item: &i64, _: &mut Lines| if item % 500 == 499 { Err(format!("item {item}")) } else { Ok(()) };
-        assert_eq!(write_lines(&mut Vec::new(), &items, failing).unwrap_err().to_string(), "item 499");
+        assert_eq!(write_lines(&mut Vec::new(), items.iter().copied(), failing).unwrap_err().to_string(), "item 499");
     }
 }

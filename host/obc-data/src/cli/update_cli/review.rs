@@ -183,7 +183,7 @@ pub struct Unknown {
     pub estimate: Vec<String>,
     /// The bakes whose estimate has no peak.
     pub peak: Vec<String>,
-    /// The bakes whose estimate is a guess from a build with other options.
+    /// The bakes whose layer version, options or input size differ or could not be compared.
     pub guess: Vec<String>,
     /// The fetches whose size is not known, as `SOURCE@VERSION`.
     pub size: Vec<String>,
@@ -448,7 +448,7 @@ fn refusals(
                     "step `{}` needs about {} of memory{}, and this machine has {}",
                     build.step,
                     size(peak),
-                    if estimate.guess { ", a guess from other options" } else { "" },
+                    if estimate.guess { ", a guess" } else { "" },
                     size(memory)
                 ));
             }
@@ -562,7 +562,7 @@ pub fn print(review: &Review) {
     let Unknown { estimate, peak, guess, size: sizes } = &cost.unknown;
     let unknown: Vec<String> = [
         (estimate.len(), "builds without an estimate"),
-        (guess.len(), "builds guessed from other options"),
+        (guess.len(), "builds with guessed costs"),
         (peak.len(), "builds without a RAM estimate"),
         (sizes.len(), "fetches of unknown size"),
     ]

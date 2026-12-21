@@ -7,14 +7,17 @@ license = "GPL-3.0-only"
 description = "OSM enrichment for planner search and place tiles"
 
 [dependencies]
+obc-bake-work = { workspace = true }
 obc-formats = { workspace = true }
 obc-places = { workspace = true }
 # The planner search dump step of `obc data`.
 obc-data = { workspace = true }
-osmpbfreader = { workspace = true }
+osmpbfreader = { workspace = true, features = ["serde"] }
+postcard = { version = "1", default-features = false, features = ["alloc"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
 sha2 = "0.10"
-geo = { version = "0.31", default-features = false }
+geo = { version = "0.31", default-features = false, features = ["use-serde"] }
 rstar = "0.12"
 rayon = "1"
 zstd = "0.14"

@@ -8,8 +8,9 @@ from pathlib import Path
 def values(d, keys):
     out = []
     for k in keys:
-        v = d.get(k, '')
-        out.extend(v if isinstance(v, list) else [v])
+        v = d.get(k)
+        if v:
+            out.extend(v if isinstance(v, list) else [v])
     return list(dict.fromkeys(str(v) for v in out if v))
 
 
@@ -78,14 +79,15 @@ def has_addresses(p):
 def has_poi(p):
     if not usable(p):
         return False
-    kind, ns = category(p), names(p)
+    kind = category(p)
     # A raw OSM value alone cannot certify a refill. Only the baker sees the drinking-water tags.
     if not p.get('kind') and kind in ('spring', 'water_tap', 'water_point', 'fountain'):
         return False
-    if kind in ('caravan_site', 'other_shelter', 'undrinkable_water'):
+    if kind in ('street', 'caravan_site', 'other_shelter', 'undrinkable_water'):
         return False
-    return kind != 'street' and (bool(ns) or kind in unnamed_kinds()) and not (
-        p['osm_key'] == 'building' and p.get('housenumber') and not ns)
+    if p.get('name') and names(p):
+        return True
+    return kind in unnamed_kinds() and not (p['osm_key'] == 'building' and p.get('housenumber'))
 
 
 def wikipedia_identity(value, language=''):

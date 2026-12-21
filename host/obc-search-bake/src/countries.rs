@@ -4,12 +4,34 @@ use super::{
 };
 use flate2::read::GzDecoder;
 use geo::{Area, BoundingRect, Geometry, Point, Polygon};
+use obc_bake_work::Column;
+use rayon::prelude::*;
 use rstar::{Envelope, RTree};
 use std::{
     fs::File,
     io::{BufRead, BufReader, Read},
     path::Path,
 };
+
+pub struct Codes<'a> {
+    codes: Vec<&'a str>,
+    ids: Column<u32>,
+}
+
+impl<'a> std::ops::Index<usize> for Codes<'a> {
+    type Output = &'a str;
+
+    fn index(&self, i: usize) -> &Self::Output {
+        &self.codes[self.ids.values()[i] as usize]
+    }
+}
+
+#[cfg(test)]
+impl<'a> Codes<'a> {
+    pub fn from_slice(codes: &[&'a str]) -> Self {
+        Self { codes: codes.to_vec(), ids: (0..codes.len() as u32).collect() }
+    }
+}
 
 struct Country {
     code: String,
@@ -132,12 +154,12 @@ impl Countries {
                 return Err("Country grid does not cover the input".into());
             }
         }
-        for f in &input.features {
-            if f.tag("boundary") != "administrative"
-                || f.tag("admin_level") != "2"
-                || !matches!(f.source, osmpbfreader::OsmId::Relation(_))
-                || !matches!(f.geometry, Geometry::Polygon(_) | Geometry::MultiPolygon(_))
-            {
+        for (i, row) in input.features.rows().iter().enumerate() {
+            if !row.boundary || !row.polygon {
+                continue;
+            }
+            let f = input.features.get(i);
+            if f.tag("admin_level") != "2" || !matches!(f.source, osmpbfreader::OsmId::Relation(_)) {
                 continue;
             }
             let code = ["ISO3166-1:alpha2", "ISO3166-1"]
@@ -162,6 +184,18 @@ impl Countries {
         );
         let prepared = entries.iter().map(|c| super::areas::Area::new(&c.geometry)).collect();
         Self { entries, tree, prepared }
+    }
+
+    pub fn resolve<'a>(&'a self, input: &Input, fallback: &'a str) -> Codes<'a> {
+        let mut codes: Vec<_> = self.entries.iter().map(|c| c.code.as_str()).chain([fallback]).collect();
+        codes.sort_unstable();
+        codes.dedup();
+        let mut ids = Column::filled(input.features.len(), 0);
+        ids.values_mut().par_iter_mut().zip(input.features.par_iter()).for_each(|(id, f)| {
+            let code = self.at(super::geometry::center(&f.geometry)).unwrap_or(fallback);
+            *id = codes.binary_search(&code).expect("country from grid or fallback") as u32;
+        });
+        Codes { codes, ids }
     }
 
     pub fn at(&self, p: Point) -> Option<&str> {

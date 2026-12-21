@@ -56,7 +56,7 @@ fn base() -> PathBuf {
 fn new_folder(base: &Path) -> std::io::Result<PathBuf> {
     fs::create_dir_all(base)?;
     for attempt in 0u64.. {
-        let folder = base.join(format!("obc-router-build-{}-{attempt}", std::process::id()));
+        let folder = base.join(format!("obc-bake-{}-{attempt}", std::process::id()));
         match fs::create_dir(&folder) {
             Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
             result => return result.map(|()| folder),
@@ -70,7 +70,7 @@ static FILES: Mutex<(Option<PathBuf>, u64, usize)> = Mutex::new((None, 0, 0));
 
 /// A new empty file in the bake's own folder of the work folder, removed when dropped. The folder
 /// exists while it holds a file, so the bake leaves nothing behind after an error or a panic.
-pub struct File(PathBuf);
+pub(crate) struct File(PathBuf);
 
 impl File {
     pub fn create() -> std::io::Result<Self> {

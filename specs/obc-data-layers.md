@@ -186,7 +186,15 @@ step makes it in `TMPDIR` or beside `output`; the engine removes both when the s
 | `own_process` | Whether the step ran in a process of its own. Without it (`false` when absent), `cpu_ms` and `peak_rss_bytes` can be those of the engine, and no estimate reads the peak |
 | `bytes_in` | The size of the input files |
 | `bytes_out` | The size of `files` |
-| `metrics` | The JSON object the step wrote, or `{}` |
+| `metrics` | The JSON object the step wrote, or `{}`, plus the Linux pool measurements below when sampled |
+
+For Linux workers of `tools/step_pool.py`, the engine reads `Private_Dirty` from the same
+`smaps_rollup` samples as the step peak. `metrics.worker_peak_private_dirty_bytes` is the
+largest reading of one worker across all samples. `metrics.workers_private_dirty_bytes_at_peak`
+is the sum for workers in the first sample at the highest whole-step peak. Each field is
+absent if its sample set contains no worker reading. These figures exclude shared pages and
+the parent process. They can include dirty file mappings and exclude swapped pages, so they
+are not an exact partition of `peak_rss_bytes`.
 
 ## Plan
 
@@ -214,16 +222,20 @@ unless `again` is true. Each step of a named layer runs again even on a hit. A s
 for a fetch or for output bytes has a null `key` and `built`. The run checks for reuse
 when it has the inputs. Other steps without a receipt have a known key and a null `built`.
 
-The estimate of a build is `wall_ms`, `bytes_out`, `work_bytes` (`0` for `null`), `client_bytes` (the size of the files that a
-client reads) and `peak_rss_bytes` of the newest receipt, by `built`, of the same step with the same
-options. Without one, it is the `cost` of the output of the step in the serving release with the
-same options, with a `work_bytes` of `0`, else the newest receipt of the step, else that `cost` with other options, or
-`null`. Its `peak_rss_bytes` is `null` unless it comes from a receipt with `own_process`. A receipt
+The estimate of a build gives `wall_ms`, `bytes_out`, `work_bytes` (`0` for `null`), `client_bytes`
+(the size of the files that a client reads) and `peak_rss_bytes`. It uses a receipt of the same
+step with the same options, else the serving release's cost with those options, else a receipt
+of the step, else the serving cost, else `null`. A serving cost gives zero work bytes. Among
+eligible receipts prefer the same layer, format and revision, then the same known input byte
+count, then the latest `built`.
+
+Only a receipt with `own_process` for the same layer, format and revision supplies a peak. A receipt
 with `own_process`, a `peak_rss_bytes` of `null` and a `wall_ms` under 1.1 seconds ended before the
 first sample, which comes a second after the start; `wall_ms` also counts the start of the process.
 It gives 512 MiB, the part that a step without a peak reserves for its process.
-An estimate from a receipt or a cost with other options than the step, such as another region, is
-a guess (`guess`). It scales `wall_ms`, `bytes_out`, `work_bytes` and `client_bytes` by the input size of the
+An estimate is a guess (`guess`) unless the receipt matches the layer, format, revision, options
+and known input byte count. A serving cost lacks the input byte count.
+A guess scales `wall_ms`, `bytes_out`, `work_bytes` and `client_bytes` by the input size of the
 step against theirs: the input bytes (`bytes_in`) when the store has every input of the step and
 the receipt read some, else the area of the option `bounds` (`[west, south, east, north]` in
 degrees, on a sphere) when both have it, else not at all. Its `peak_rss_bytes` does not scale.
@@ -261,11 +273,13 @@ when they are unchanged.
   the physical memory of the machine, or of the least `memory.max` of the cgroup v2 of the process
   and of its parents when that is less. A step reserves its estimated peak (`peak_rss_bytes` of the estimate).
   A step with a guess, or without a peak, reserves from its measured runs too, the larger of the
-  two: the receipts of the step, also with other options or of another leaf of its tiled step,
-  with `own_process`, a peak and input bytes, in the store or of this run. They give their
+  two. The measurements come from receipts for the same step, layer, format and revision,
+  including other options or leaves of a tiled step, with `own_process`, a peak and input bytes,
+  in the store or of this run. They give their
   smallest peak, or, when that is more, its input bytes (`bytes_in`) times the peak per input byte
-  of the run that read the most. Another step of the layer does not count. A step without a peak and without a measured run reserves
-  512 MiB and 16 times its input bytes. A step that reserves more than the memory runs alone.
+  of the run that read the most. Without a measured run the scheduler uses 512 MiB plus 16 times
+  the actual input bytes at dispatch, or the guessed peak if larger. A step that reserves more
+  than the memory runs alone.
 - A step gets `OBC_DATA_MEMORY_BYTES`: the part of the budget that the steps that run do not
   reserve when it starts. On Linux a Python step pool defaults to the number of workers that fit in the available
   cores and memory, with a minimum of one. On other systems it defaults to four threads.
