@@ -29,7 +29,7 @@ it is the way it is. A page states the present.
 | Host tools: `obc data`, the map bakers, test oracles | [host/README.md](host/README.md) |
 | The simulators, the host core, replay, the render bench | [sim/README.md](sim/README.md) |
 | The web app, its WebAssembly bridges, the USB transport | [builder/README.md](builder/README.md) |
-| The planner services: router, search, tiles | [planner/README.md](planner/README.md) |
+| The planner services: router, routing service, search | [planner/README.md](planner/README.md) |
 | The iPhone app | [companion-ios/README.md](companion-ios/README.md) |
 | The registry of sources, regions and targets | [data/README.md](data/README.md) |
 | The contracts: formats, protocols, test vectors | [specs/README.md](specs/README.md) |
@@ -72,7 +72,9 @@ are searched when needed. So:
   obc ready             # before a push: the local gates of the change
   ```
 
-  `obc ready` prints each gate it runs or skips, with the reason. CI runs every other suite.
+  `obc ready` prints each gate it runs or skips, with the reason. It diffs against the local
+  `origin/develop` and counts untracked files: fetch first, and run it on a clean worktree of the
+  commit. CI runs every other suite.
   [docs/testing.md](docs/testing.md) explains the gates and the plan.
 - Run a command that no task covers with `obc exec`: a raw shell lacks the tools of `obc.local`,
   GEOS and the Cargo target of the checkout.

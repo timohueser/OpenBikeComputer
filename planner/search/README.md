@@ -8,8 +8,8 @@ search service. Map tiles and routing are separate services.
 
 `obc data update local` prepares maps, search and routing data; see the
 [planner README](../../builder/web/src/components/planner/README.md). To prepare dependencies and
-the query model separately, install Node 24 or later, Python 3.14 or later, `uv` and the GitHub
-CLI, then run from the repository root:
+the query model separately, install Node 24 or later, Python 3.14 or later and `uv`, then run
+from the repository root:
 
 ```sh
 python3 planner/search/setup.py
@@ -171,6 +171,8 @@ prefixes and names outside the sampled area. Counts describe the retrieved match
 [Addresses](web/addresses.mjs) share the literal FTS budget across up to three possible
 house numbers (a numbered street, house and postcode). Longer sequences stay literal.
 Compare the remaining words with each street group's names, city and mapped postcode.
+Keep every street group until the postcode check ends: two postcodes of one street can lie
+within the street deduplication radius.
 One indexed query checks up to 640 street and number pairs across all readings. If either
 the pairs or the houses exceed 640, ask the rider to narrow the search.
 

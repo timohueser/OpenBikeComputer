@@ -76,8 +76,11 @@ A cell is closed for a search when it has a cost table and holds no level-1 cell
 The search crosses the highest closed cell of a junction in one step with the table, and uses the
 turns at each other junction.
 
-- Snapping uses only roads that the prepared profile permits. A disconnected leg returns `NoPath`;
-  it does not retry other roads.
+- Snapping uses only roads that the prepared profile permits. A point attaches at the first
+  radius of `snap::RADII_M` (250 m, then 1, 4, 16 and 64 km) that finds a usable road. Past
+  `snap::REACH_M` (1 km), a window that meets a missing cell or holds more roads than the limit
+  ends with no road (`NoSnap`), not `MissingRegion` or `Limit`.
+- A disconnected leg returns `NoPath`; it does not retry other roads.
 - Missing terrain stays unknown and uses level slope for moving time.
 - Keep itinerary state and learned pace outside this crate. Preserve a chosen route when the
   itinerary changes.

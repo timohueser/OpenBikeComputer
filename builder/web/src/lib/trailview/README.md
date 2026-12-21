@@ -190,6 +190,20 @@ uv run --locked --group planner-maps python FIX features features.pmtiles
 - The ground noise is in frame metres about the first view: far from it, float32 coarsens its
   finest grains, and a view that starts elsewhere draws other grains. Compare shots of one first
   view.
+- `eye` is a height above the surface. To compare two camera positions, compare the camera's
+  altitude and the sequence of probe and floor heights, not `eye` and the idle terrain.
+- The stamp worker makes the camera floor apart from the packed mesh. To check a late bridge in
+  the planner, hold its level-15 archive response, keep the cover on, and measure the eye from
+  the first partly visible frame.
+- The engine's request count covers the terrain pages, the ground and the forest, not the
+  feature tiles: count the matching PMTiles ranges.
+- Check a deck's coverage apart from the terrain's cracks: ground or water under a deck can cover
+  the pixels that it drops. `debug=owned` hides the fallback structures.
+- The ground guard rails and delineators are the last two runs of the storey mesh. When one
+  survives a tunnel cut, check its triangle range and the near-cell draw before the clearance
+  boxes; the shadow caster draws by another path.
+- The eye can settle before the buildings draw: a label depth image taken then would put a roof
+  pick on the ground behind the building.
 
 ## The still function
 
