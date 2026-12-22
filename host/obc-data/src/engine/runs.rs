@@ -1015,7 +1015,9 @@ fn learn(measured: &mut HashMap<Kind, Measured>, receipt: &Receipt) {
     let Some(peak) = super::plan::peak(receipt).filter(|_| receipt.bytes_in > 0) else {
         return;
     };
-    let read = (receipt.bytes_in, peak);
+    // The peak of a run without a sample is assumed, so it tells no more per input byte than [`UNMEASURED`].
+    let least = if receipt.peak_rss_bytes.is_none() { UNMEASURED.0 / UNMEASURED.1 } else { 0 };
+    let read = (receipt.bytes_in.max(least), peak);
     let step = measured.entry(kind(receipt)).or_insert(Measured { smallest: peak, largest: read });
     step.smallest = step.smallest.min(peak);
     step.largest = step.largest.max(read);
@@ -2198,7 +2200,9 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
         let short = Receipt { own_process: true, peak_rss_bytes: None, wall_ms: 25, ..receipt };
         let mut measured = HashMap::new();
         learn(&mut measured, &short);
-        assert_eq!(reservation(None, measured.get(&kind(&short)), short.bytes_in), UNMEASURED.0);
+        let reserved = |bytes_in| reservation(None, measured.get(&kind(&short)), bytes_in);
+        assert_eq!(reserved(short.bytes_in), UNMEASURED.0);
+        assert_eq!(reserved(1 << 30), UNMEASURED.1 << 30, "no more per byte than an unmeasured step");
     }
 
     #[test]
