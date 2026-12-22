@@ -104,12 +104,10 @@ export function packReader(stop?: AbortSignal, optional = false) {
         // PMTiles retains rejected directory promises. Let a retry open a clean archive.
         const forget = () => { if (packs.get(url) === archive) packs.delete(url); };
         const tile = async () => {
-            try {
-                return (await waiting(archive.getZxy(z, x, y, signal), signal))?.data;
-            } catch (error) {
-                if (!signal.aborted || error !== signal.reason) forget();
-                throw error;
-            }
+            const read = archive.getZxy(z, x, y, signal);
+            // Also after an abort: the header read has no signal, and may fail when no tile waits for it.
+            read.catch(error => { if (error !== signal.reason) forget(); });
+            return (await waiting(read, signal))?.data;
         };
         return { archive, sha256: pack?.sha256 ?? '', forget, tile };
     };
