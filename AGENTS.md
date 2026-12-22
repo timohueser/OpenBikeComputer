@@ -38,8 +38,8 @@ decide a design question.
 
 ## Limits
 
-- Never print `tools/obc.local` or the files in `~/.config/openbikecomputer/`: they hold secrets.
-  List the names with `grep -oE '^\s*(export\s+)?[A-Za-z0-9_]+=' FILE`.
+- Never print `tools/obc.local` or the files in `~/.config/openbikecomputer/`: they hold secrets,
+  and `.claude/settings.json` denies reading them. `obc data setup` shows which credentials are set.
 - Publish to production only with a review ID that the owner approved
   (`obc data publish prod --yes --expect ID`), and never run two publications or deployments at
   the same time.
