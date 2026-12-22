@@ -991,6 +991,7 @@
       var runToken = 0;       // bumped on every mode switch / cancel; async runner re-checks it
       var rafId = null;       // current rAF handle (null = loop stopped)
       var asked = false;      // the visitor started the demo: the wasm loads
+      var slow = false, slowTimer = 0; // the load takes long enough to say so
       var loaded = false;     // wasm module started
       var failed = false;     // wasm failed to load — fallback engaged
       var pageVisible = !document.hidden;
@@ -1037,7 +1038,8 @@
         loadingLabel.textContent = mode === 'warming' ? MODES.warming : 'Press to start';
         loadingBar.hidden = mode !== 'warming';
         if (mode !== 'playing') {
-          setStep(failed ? 'The live demo could not load. Try again, or reload the page.' : '');
+          setStep(failed ? 'The live demo could not load. Try again, or reload the page.'
+            : slow && mode === 'warming' ? 'Still loading. If the demo does not start, reload the page.' : '');
         }
       }
       function setStep(text) { stepLabel.textContent = text; }
@@ -1376,12 +1378,11 @@
         firstPress = act;
         if (!asked) {
           asked = true;
-          failed = false;
+          failed = slow = false;
           renderMode();
-          stage.scrollIntoView({ block: 'nearest' }); // a paused sim never goes live
-          setTimeout(function () {
-            if (asked && !loaded) setStep('Still loading. If the demo does not start, reload the page.');
-          }, 10000);
+          if (!stageOnscreen) stage.scrollIntoView({ block: 'nearest' }); // a paused sim never goes live
+          clearTimeout(slowTimer);
+          slowTimer = setTimeout(function () { slow = true; renderMode(); }, 10000);
           // Trunk.toml defines `obcLoadDemo`. A browser too old for its syntax has none.
           Promise.resolve().then(function () { return window.obcLoadDemo(); }).then(start).catch(enterFallback);
         }
@@ -1442,7 +1443,7 @@
       });
       toggle.addEventListener('click', function () {
         var staged = SCENARIOS[scnIdx].staged;
-        if (!awake(staged ? startDemo : null)) {
+        if (!awake(asked ? firstPress : staged ? startDemo : null)) {
           if (!staged) stage.focus({ preventScroll: true }); // the live ride disables this button
           return;
         }
@@ -1489,6 +1490,10 @@
           press(function () { grabIfDemo(); cmd(btn.getAttribute('data-cmd')); });
         });
       });
+      // On a live device the pointer handlers act, and only a click by the keyboard (detail 0) is left.
+      function clicked(e, c) {
+        if (awake(function () { cmd(c); }) && e.detail === 0) { grabIfDemo(); cmd(c); }
+      }
       document.querySelectorAll('.ctl[data-btn]').forEach(function (btn) {
         var g = btn.getAttribute('data-btn'); // 'press' | 'back'
         var h = holdable(g === 'press' ? 'select' : 'back', [btn, g === 'press' ? sideSelect : sideBack]);
@@ -1496,7 +1501,7 @@
         btn.addEventListener('pointerup', function (e) { e.preventDefault(); if (!ready()) return; h.up(false); });
         btn.addEventListener('pointerleave', function () { if (ready()) h.up(true); });
         btn.addEventListener('pointercancel', function () { if (ready()) h.up(true); });
-        btn.addEventListener('click', function () { awake(function () { cmd(g); }); });
+        btn.addEventListener('click', function (e) { clicked(e, g); });
       });
       document.querySelectorAll('.ctl[data-step]').forEach(function (btn) {
         var dir = btn.getAttribute('data-step'), repeat = null;
@@ -1520,7 +1525,7 @@
           repeat = setInterval(function () { cmd('step:' + dir); }, 160);
         });
         ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { btn.addEventListener(ev, stop); });
-        btn.addEventListener('click', function () { awake(function () { cmd('step:' + dir); }); });
+        btn.addEventListener('click', function (e) { clicked(e, 'step:' + dir); });
       });
 
       compassHeading.addEventListener('input', function () {

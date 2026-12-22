@@ -34,6 +34,8 @@ test('the keyboard starts the demo from a device control, and a copy does not', 
   await expect(page.locator('#tour_card')).toHaveAttribute('data-mode', 'resting');
   await page.getByRole('button', { name: 'Back', exact: true }).press('Enter');
   await page.waitForFunction(() => window.wasmBindings?.obc_demo_state() === 'Statistics');
+  await page.getByRole('button', { name: 'Back', exact: true }).press('Enter');
+  await page.waitForFunction(() => window.wasmBindings.obc_demo_state() === 'Map');
 });
 
 test('a demo that cannot load says so, keeps the picture and starts at the next try', async ({ page }) => {
