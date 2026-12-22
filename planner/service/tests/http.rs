@@ -230,7 +230,7 @@ async fn http_contract_uses_a_closed_package_and_returns_typed_failures() {
 }
 
 #[tokio::test]
-async fn the_service_opens_an_install_of_format_10() {
+async fn the_service_opens_an_install() {
     let scratch = std::env::temp_dir().join(format!("route-server-cells-{}", std::process::id()));
     let _cleanup = Cleanup(scratch.clone());
     let (target, directory) = install(&scratch);

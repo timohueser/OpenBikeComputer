@@ -29,11 +29,10 @@ pub const WARNING: &str = "Terrain estimates use samples at most 20 m apart and 
 
 /// Resamples one road `shape` to points at most 20 m apart and writes them with their heights into
 /// `out`, which has `resampled_len(shape)` points. A height is a whole number of decimetres. A
-/// missing sample stays unknown. Returns the
-/// ascent and the descent in metres. It samples the smaller of `shape` and its reverse, by
-/// (latitude, longitude): the reverse of a shape gets the same points in reverse order and the
-/// ascent and descent swapped, also where the rounding of the interpolation depends on its
-/// direction.
+/// missing sample stays unknown. Returns the ascent and the descent in metres. It samples the
+/// smaller of `shape` and its reverse, by (latitude, longitude): the reverse of a shape gets the
+/// same points in reverse order and the ascent and descent swapped, also where the rounding of the
+/// interpolation depends on its direction.
 pub fn sample(
     shape: &[Point],
     structure: bool,

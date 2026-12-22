@@ -15,7 +15,7 @@ target/release/planner-service --formats
 The argument is an install of the [route package](../../specs/route-package.md), which
 `--install` writes; the service fails at its start when the install does not open. `--scrub` reads
 each installed file again and names those whose SHA-256 differs. `--formats` prints the format of
-the routing package that the service reads: `{"planner/routing":11}`. `obc data serve` starts no
+the routing package that the service reads: `{"planner/routing":N}`. `obc data serve` starts no
 release in another format of `planner/routing`, and starts one service for each planner release
 that it serves, on `<planner folder>/route-cells/`. The planner calls the `routing` prefix of its
 config; see the [planner README](../../builder/web/src/components/planner/README.md).
