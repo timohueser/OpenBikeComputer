@@ -51,10 +51,12 @@
     content="OpenBikeComputer is an open-source GPS bike computer for bikepacking and touring, with offline maps, route navigation and ride recording. Try it in your browser." />
   <meta name="twitter:image" content="https://openbikecomputer.com/og-card.png" />
 
-  <!-- Trunk builds the obc-web-demo crate (in apps/) to wasm — the live device demo:
+  <!-- Trunk builds the obc-web-demo crate to wasm — the live device demo:
        the real firmware render path behind a thin obc_demo_* API (no egui/wgpu; the page's
-       JS below owns the frame loop and the canvas). wasm-opt only runs on --release builds,
-       so dev (trunk serve) stays fast while release ships a small, size-optimised binary. -->
+       JS below owns the frame loop and the canvas). In its place Trunk.toml puts
+       `obcLoadDemo`, so the page downloads the demo only when a visitor starts it. wasm-opt only
+       runs on --release builds, so dev (trunk serve) stays fast while release ships a small,
+       size-optimised binary. -->
   <link data-trunk rel="rust" href="../sim/web-demo/Cargo.toml" data-wasm-opt="z" />
   <!-- Ship the generated documentation under dist/docs/. -->
   <link data-trunk rel="copy-dir" href="docs" />
@@ -62,8 +64,8 @@
   <link data-trunk rel="copy-dir" href="blog" />
   <link data-trunk rel="copy-dir" href="app" />
   <link data-trunk rel="copy-file" href="404.html" />
-  <!-- The device poster (a real sim frame) — shown inside the housing from first paint, behind the
-       readiness gate and the wasm fallback. copy-file
+  <!-- The device poster (a real sim frame) — shown inside the housing until a visitor starts the
+       demo, and when the wasm fails. copy-file
        lands it at the dist root as device-poster.png. -->
   <link data-trunk rel="copy-file" href="assets/device-poster.png" />
   <!-- The share-card image the og:image/twitter:image meta above points at. -->
@@ -149,10 +151,11 @@
     .glass { padding: calc(26 * var(--u)) calc(24 * var(--u)); border-radius: calc(26 * var(--u)); background: #0b0e0f; }
     .panel { position: relative; aspect-ratio: 3 / 4; }
     canvas#device_canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; image-rendering: pixelated; }
-    /* The poster is a real device frame, laid exactly over the canvas from first paint, so a cold
-       load, a wasm failure and a page without scripts all show the device with a map. */
+    /* The poster is a real device frame, laid exactly over the canvas, so a demo that nobody
+       started, a wasm failure and a page without scripts all show the device with a map. */
     #device_poster { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
     #device_poster.gone { display: none; }
+    #loading_text[hidden], #loading_text > [hidden] { display: none; }
     #loading_text {
       position: absolute; left: 50%; bottom: 5%; transform: translateX(-50%);
       display: flex; flex-direction: column; gap: 4px; padding: 5px 10px 7px;
@@ -301,7 +304,7 @@
     .step:focus-visible { outline: none; }
     .step:focus-visible .mark { outline: 2px solid var(--ink); outline-offset: 2px; }
     .step:disabled { cursor: default; }
-    [data-mode="warming"] .ride, [data-mode="failed"] .ride { opacity: 0.4; }
+    [data-mode="warming"] .ride { opacity: 0.4; }
     /* Where the names would touch, only the present step keeps its name. */
     @container (max-width: 750px) {
       .step:not([aria-selected="true"]) .name { display: none; }
@@ -519,7 +522,7 @@
                       <canvas id="device_canvas" width="240" height="320"></canvas>
                       <img id="device_poster" src="device-poster.png" width="240" height="320"
                         alt="OpenBikeComputer showing an offline map of the Grimsel Pass climb, following the rider up a switchback." />
-                      <div id="loading_text" class="obc-float"><span>Warming up…</span><div class="obc-busy"></div></div>
+                      <div id="loading_text" class="obc-float" hidden><span>Press to start</span><div class="obc-busy" hidden></div></div>
                     </div>
                   </div>
                   <span class="wordmark" aria-hidden="true">OBC</span>
@@ -563,7 +566,7 @@
 
         <!-- One day on the Grimsel Pass in seven steps: an app handoff at either end and five steps
              on the firmware between them. Every step has its own #demo/<id> address. -->
-        <div class="demo obc-frame" id="tour_card" data-mode="warming">
+        <div class="demo obc-frame" id="tour_card" data-mode="resting">
           <div class="demo-head">
             <h2>Ride the demo</h2>
             <span class="route-name">Grimsel Pass</span>
@@ -584,7 +587,7 @@
                   <svg class="ico solid i-play" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7Z" /></svg>
                   <svg class="ico i-hand" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11" /><path d="M11 10.5v-6a1.5 1.5 0 0 1 3 0V11" /><path d="M14 11V6a1.5 1.5 0 0 1 3 0v8.5c0 3.6-2.4 6-6 6-2.6 0-4.2-1.2-5.4-3.3L4 13.8a1.5 1.5 0 0 1 2.6-1.5L8 14.5" /></svg>
                   <span class="live-dot"></span>
-                  <span class="dt-label">Warming up…</span>
+                  <span class="dt-label">Start the demo</span>
                 </button>
                 <button class="obc-key obc-square demo-skip" type="button" data-skip="1" aria-label="Next step" disabled>
                   <svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5v14M5 5l10 7-10 7Z" /></svg>
@@ -779,10 +782,11 @@
     // Back go to the device as they go down and come up. The device decides whether that was a tap
     // or a hold, so it charges the hold, fills its bar and fires it.
     //
-    //   • Readiness gate and poster: the committed device frame shows from first paint. The live
-    //     canvas and the controls come alive exactly when `obc_demo_ready()` is true, and no
-    //     staged step starts before then.
-    //   • Fallback: if the wasm never loads, the poster stays and the demo panel says so.
+    //   • Load on request: the committed device frame shows until the visitor presses the device, a
+    //     control or a step, or arrives by a `#demo/<id>` link. That loads the wasm, and the press
+    //     acts once `obc_demo_ready()` is true. No staged step starts before then.
+    //   • Fallback: if the wasm fails to load, the poster stays, the demo panel says so, and the next
+    //     press tries again.
     //   • Visibility: a hidden tab or a device scrolled far offscreen stops the frame loop, cancels
     //     pending steps and pauses the sim. Returning resumes the loop and restarts a running part
     //     from its first step. Commands are never queued against a sim that is not ticking.
@@ -805,6 +809,7 @@
 
       var poster = document.getElementById('device_poster');
       var loading = document.getElementById('loading_text');
+      var loadingLabel = loading.querySelector('span'), loadingBar = loading.querySelector('.obc-busy');
       var deviceCol = document.getElementById('device_col');
       var compassControl = document.getElementById('compass_control');
       var compassHeading = document.getElementById('compass_heading');
@@ -985,11 +990,13 @@
       var demoRunning = false; // a staged script is driving
       var runToken = 0;       // bumped on every mode switch / cancel; async runner re-checks it
       var rafId = null;       // current rAF handle (null = loop stopped)
-      var loaded = false;     // wasm module started (TrunkApplicationStarted fired)
+      var asked = false;      // the visitor started the demo: the wasm loads
+      var slow = false, slowTimer = 0; // the load takes long enough to say so
+      var loaded = false;     // wasm module started
       var failed = false;     // wasm failed to load — fallback engaged
       var pageVisible = !document.hidden;
       var stageOnscreen = true; // updated by the IntersectionObserver
-      var pendingAutostart = false; // a #demo/<scenario> deep link waiting for readiness
+      var firstPress = null;  // what the visitor asked for before the demo was live
       var pendingAmbient = false;   // a switch-to-live reset requested while the loop was paused
 
       function haveApi() { return !!(api && api.obc_demo_cmd && api.obc_demo_state); }
@@ -1002,25 +1009,15 @@
       function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
       // ---- readiness gate ----------------------------------------------------------------------
-      // Swap the poster for the live canvas and enable the controls exactly when the sim is
-      // drivable. Idempotent — called each frame until it fires once. A deep-linked scenario
-      // that was waiting on readiness starts here (never under reduced motion).
+      // Swap the poster for the live canvas exactly when the sim is drivable, and act on what the
+      // visitor pressed. Idempotent — called each frame until it fires once.
       var wentLive = false;
       function goLiveIfReady() {
         if (wentLive || !ready()) return;
         wentLive = true;
         if (poster) poster.classList.add('gone');
-        if (loading) loading.remove();
-        setControlsEnabled(true);
         renderMode();
-        if (pendingAutostart) {
-          pendingAutostart = false;
-          if (SCENARIOS[scnIdx].staged && !prefersReducedMotion()) startDemo();
-        }
-      }
-      function setControlsEnabled(on) {
-        document.querySelectorAll('.ctl').forEach(function (b) { b.disabled = !on; });
-        scnButtons.concat(skipButtons).forEach(function (b) { b.disabled = !on; });
+        if (firstPress) firstPress();
       }
 
       // ---- the demo panel ----------------------------------------------------------------------
@@ -1028,17 +1025,21 @@
       // one. On the open ride there is nothing to play, so it says who is driving. The line under
       // it carries the confirmed step of a running part, and the reason when the demo is missing.
       var MODES = {
-        warming: 'Warming up…', failed: 'Demo unavailable', idle: 'Watch this part',
+        resting: 'Start the demo', warming: 'Warming up…', failed: 'Try again', idle: 'Watch this part',
         playing: 'Take over', live: 'You are driving'
       };
       function renderMode() {
-        var mode = failed ? 'failed' : !wentLive ? 'warming' : demoRunning ? 'playing'
+        var mode = failed ? 'failed' : !asked ? 'resting' : !wentLive ? 'warming' : demoRunning ? 'playing'
           : SCENARIOS[scnIdx].staged ? 'idle' : 'live';
         tourCard.dataset.mode = mode;
         toggleLabel.textContent = MODES[mode];
-        toggle.disabled = mode !== 'idle' && mode !== 'playing';
+        toggle.disabled = mode === 'live';
+        loading.hidden = mode !== 'resting' && mode !== 'warming';
+        loadingLabel.textContent = mode === 'warming' ? MODES.warming : 'Press to start';
+        loadingBar.hidden = mode !== 'warming';
         if (mode !== 'playing') {
-          setStep(failed ? 'The live demo could not load here. The picture is a real frame from the device.' : '');
+          setStep(failed ? 'The live demo could not load. Try again, or reload the page.'
+            : slow && mode === 'warming' ? 'Still loading. If the demo does not start, reload the page.' : '');
         }
       }
       function setStep(text) { stepLabel.textContent = text; }
@@ -1241,8 +1242,10 @@
         scnIdx = i;
         renderScenarioChrome();
         if (history.replaceState) history.replaceState(null, '', '#demo/' + SCENARIOS[i].id);
-        var s = SCENARIOS[i];
-        if (s.staged && !prefersReducedMotion()) {
+        press(beginScenario);
+      }
+      function beginScenario() {
+        if (SCENARIOS[scnIdx].staged && !prefersReducedMotion()) {
           startDemo();          // step 0's `enter` is the reset
         } else if (rafId !== null) {
           cmd('ambient');       // clean ambient baseline, playing from the ride start
@@ -1256,8 +1259,8 @@
       function grabIfDemo() { if (demoRunning) takeControl(); }
 
       // ---- deep links: #demo/<scenario> ----------------------------------------------------------
-      // Opening a scenario URL scrolls to the showcase and (once the sim is ready, and only under
-      // normal motion) starts that scenario. A plain #demo stays a native anchor.
+      // Opening a scenario URL scrolls to the showcase, loads the demo and (only under normal motion)
+      // starts that scenario. A plain #demo stays a native anchor.
       function scenarioIndexFromHash() {
         var m = /^#demo\/([\w-]+)$/.exec(location.hash || '');
         if (!m) return -1;
@@ -1271,15 +1274,13 @@
       var deepIdx = scenarioIndexFromHash();
       if (deepIdx >= 0) {
         scnIdx = deepIdx;
-        pendingAutostart = true; // consumed by goLiveIfReady (reduced motion re-checked there)
-        requestAnimationFrame(function () { scrollToShowcase(false); });
+        requestAnimationFrame(function () { scrollToShowcase(false); selectScenario(deepIdx); });
       }
       addEventListener('hashchange', function () {
         var i = scenarioIndexFromHash();
         if (i < 0) return;
         scrollToShowcase(true);
-        if (ready()) { selectScenario(i); }
-        else { scnIdx = i; pendingAutostart = true; renderScenarioChrome(); }
+        selectScenario(i);
       });
 
       // ---- frame loop --------------------------------------------------------------------------
@@ -1369,28 +1370,38 @@
         io.observe(stage);
       }
 
-      // ---- boot: readiness gate + fallback -----------------------------------------------------
-      // Trunk fires TrunkApplicationStarted once the wasm module is up. If it never fires (blocked
-      // fetch, instantiate failure, too-old browser) the timeout engages the fallback: the poster
-      // stays, the demo panel says why, and the controls stay disabled.
-      var FALLBACK_MS = 10000;
-      var fallbackTimer = setTimeout(enterFallback, FALLBACK_MS);
-      function enterFallback() {
-        if (loaded || failed) return;
+      // ---- load on request + fallback ----------------------------------------------------------
+      // True once the demo is drivable. Before that, the first call loads it, and `act` of the last
+      // call runs when the demo goes live.
+      function awake(act) {
+        if (ready()) return true;
+        firstPress = act;
+        if (!asked) {
+          asked = true;
+          failed = slow = false;
+          renderMode();
+          if (!stageOnscreen) stage.scrollIntoView({ block: 'nearest' }); // a paused sim never goes live
+          clearTimeout(slowTimer);
+          slowTimer = setTimeout(function () { slow = true; renderMode(); }, 10000);
+          // Trunk.toml defines `obcLoadDemo`. A browser too old for its syntax has none.
+          Promise.resolve().then(function () { return window.obcLoadDemo(); }).then(start).catch(enterFallback);
+        }
+        return false;
+      }
+      function press(act) { if (awake(act)) act(); }
+      function enterFallback(error) {
+        console.error(error);
+        asked = false;
         failed = true;
-        clearTimeout(fallbackTimer);
-        if (loading) loading.remove();               // stop the endless "warming up" pill
         renderMode();
       }
       function syncTheme() {
         if (api) api.obc_demo_set_dark(document.documentElement.dataset.theme === 'dark');
       }
       addEventListener('obc-theme-change', syncTheme);
-      addEventListener('TrunkApplicationStarted', function () {
+      function start(demo) {
         loaded = true;
-        failed = false; // A slow terrain download can complete after the poster fallback.
-        clearTimeout(fallbackTimer);
-        api = window.wasmBindings;
+        api = window.wasmBindings = demo; // the browser tests read it
         syncTheme();
         renderScenarioChrome();
         // Dev-time drift check: warn (console.error) if a scenario targets a screen the host
@@ -1409,33 +1420,37 @@
           });
         }
         applyActive(); // starts the loop if visible+onscreen; goLiveIfReady swaps the poster
-      });
+      }
       // Expose a tiny handle for automated verification (no analytics, no behaviour change).
       window.__obcDemo = {
         ready: ready, isLive: function () { return !demoRunning; }, failed: function () { return failed; },
         loaded: function () { return loaded; }, screen: screenName, scenario: function () { return scnIdx; },
-        select: selectScenario, forceFallback: enterFallback, ticking: ticking
+        select: selectScenario, ticking: ticking
       };
 
       // ---- step, skip and play wiring ------------------------------------------------------------
       scnButtons.forEach(function (b) {
         b.addEventListener('click', function (e) {
           e.preventDefault();
-          if (!ready()) return;
           selectScenario(+b.getAttribute('data-scn'));
           stage.focus();
         });
       });
       skipButtons.forEach(function (b) {
         b.addEventListener('click', function () {
-          if (!ready()) return;
           selectScenario((scnIdx + +b.getAttribute('data-skip') + SCENARIOS.length) % SCENARIOS.length);
         });
       });
       toggle.addEventListener('click', function () {
-        if (!ready()) return;
+        var staged = SCENARIOS[scnIdx].staged;
+        if (!awake(asked ? firstPress : staged ? startDemo : null)) {
+          if (!staged) stage.focus({ preventScroll: true }); // the live ride disables this button
+          return;
+        }
         if (demoRunning) takeControl(); else startDemo();
       });
+      stage.addEventListener('click', function () { awake(firstPress); });
+      document.querySelectorAll('.ctl, .step, .demo-skip').forEach(function (b) { b.disabled = false; });
       renderScenarioChrome();
 
       // ---- press/back with the device's long-press semantics -----------------------------------
@@ -1471,12 +1486,14 @@
       // ---- on-screen buttons (touch + mouse) ---------------------------------------------------
       document.querySelectorAll('.ctl[data-cmd]').forEach(function (btn) {
         btn.addEventListener('click', function () {
-          if (!ready()) return;
           stage.focus({ preventScroll: true });
-          grabIfDemo();
-          cmd(btn.getAttribute('data-cmd'));
+          press(function () { grabIfDemo(); cmd(btn.getAttribute('data-cmd')); });
         });
       });
+      // On a live device the pointer handlers act, and only a click by the keyboard (detail 0) is left.
+      function clicked(e, c) {
+        if (awake(function () { cmd(c); }) && e.detail === 0) { grabIfDemo(); cmd(c); }
+      }
       document.querySelectorAll('.ctl[data-btn]').forEach(function (btn) {
         var g = btn.getAttribute('data-btn'); // 'press' | 'back'
         var h = holdable(g === 'press' ? 'select' : 'back', [btn, g === 'press' ? sideSelect : sideBack]);
@@ -1484,7 +1501,7 @@
         btn.addEventListener('pointerup', function (e) { e.preventDefault(); if (!ready()) return; h.up(false); });
         btn.addEventListener('pointerleave', function () { if (ready()) h.up(true); });
         btn.addEventListener('pointercancel', function () { if (ready()) h.up(true); });
-        btn.addEventListener('click', function (e) { e.preventDefault(); });
+        btn.addEventListener('click', function (e) { clicked(e, g); });
       });
       document.querySelectorAll('.ctl[data-step]').forEach(function (btn) {
         var dir = btn.getAttribute('data-step'), repeat = null;
@@ -1508,7 +1525,7 @@
           repeat = setInterval(function () { cmd('step:' + dir); }, 160);
         });
         ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { btn.addEventListener(ev, stop); });
-        btn.addEventListener('click', function (e) { e.preventDefault(); });
+        btn.addEventListener('click', function (e) { clicked(e, 'step:' + dir); });
       });
 
       compassHeading.addEventListener('input', function () {
@@ -1523,8 +1540,15 @@
         Enter: holdable('select', [sideSelect]),
         Backspace: holdable('back', [sideBack])
       };
+      var KEY_CMDS = { q: 'quick', c: 'context', arrowup: 'step:-1', arrowdown: 'step:1', enter: 'press', backspace: 'back' };
       stage.addEventListener('keydown', function (e) {
-        if (!ready()) return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (!ready()) {
+          if (failed) return; // the arrows scroll the page again
+          var first = KEY_CMDS[e.key.toLowerCase()];
+          if (first) { e.preventDefault(); awake(function () { cmd(first); }); }
+          return;
+        }
         if (e.key.toLowerCase() === 'q' || e.key.toLowerCase() === 'c') {
           e.preventDefault();
           if (!e.repeat) { grabIfDemo(); cmd(e.key.toLowerCase() === 'q' ? 'quick' : 'context'); }

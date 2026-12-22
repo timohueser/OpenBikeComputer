@@ -42,6 +42,8 @@ received, saves another ride, then reloads and completes a fresh demo. It checks
 output, and a changed frame after navigation. Errors, panics, failed resets and stalled
 transitions fail the suite. One worker, bounded state waits, no retries.
 
+`start.test.js` holds that the page downloads the demo at the first press and not before.
+
 It covers page, WASM, rendering, controls and reset integration. It asserts no saved-object count,
 identity or sample byte: the native Demo and storage tests own those.
 

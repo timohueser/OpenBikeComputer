@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
 
+async function startDemo(page) {
+  await page.getByRole('button', { name: 'Start the demo' }).click();
+  await page.waitForFunction(() => window.__obcDemo.ready());
+}
+
 async function expectTheme(page, theme) {
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
   await expect(page.getByRole('button', { name: 'Dark mode', exact: true }))
@@ -16,12 +21,12 @@ async function expectTheme(page, theme) {
 test('Page and device start in light mode whatever the system prefers and keep a manual choice', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
   await page.goto('/');
-  await page.waitForFunction(() => window.__obcDemo?.ready());
+  await startDemo(page);
   await expectTheme(page, 'light');
   await page.getByRole('button', { name: 'Dark mode', exact: true }).press('Enter');
   await expectTheme(page, 'dark');
   await page.reload();
-  await page.waitForFunction(() => window.__obcDemo?.ready());
+  await startDemo(page);
   await expectTheme(page, 'dark');
   await page.locator('#device_stage').press('q');
   await page.waitForFunction(() => window.wasmBindings.obc_demo_state() === 'QuickDrawer');
@@ -35,7 +40,7 @@ test('Theme switching works when browser storage is blocked', async ({ page }) =
   });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
-  await page.waitForFunction(() => window.__obcDemo?.ready());
+  await startDemo(page);
   await page.getByRole('button', { name: 'Dark mode', exact: true }).click();
   await expectTheme(page, 'dark');
 });

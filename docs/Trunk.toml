@@ -7,6 +7,17 @@
 [build]
 target = "index.html"
 dist = "dist"
+# Trunk's own script and preload would download the demo for every visitor. index.html calls
+# `obcLoadDemo` when one starts it.
+pattern_preload = ""
+pattern_script = """
+<script>
+  window.obcLoadDemo = async () => {
+    const demo = await import('{base}{js}');
+    await demo.default({ module_or_path: '{base}{wasm}' });
+    return demo;
+  };
+</script>"""
 
 # Render the documentation (content/*.md -> docs/) before every build and serve, so
 # the `copy-dir href="docs"` in index.html always ships current HTML. build_docs.py is

@@ -66,8 +66,10 @@ test('a cold TrailView start stays inside the request budget of each host', asyn
             if (files.has(url.pathname)) return route.fulfill({ json: files.get(url.pathname), headers });
             const object = objects.get(url.pathname);
             if (object) {
-                const part = range(object.body, request.headers().range);
-                if (!request.headers().range.startsWith('bytes=0-')) bodies.add(object.name);
+                const asked = request.headers().range;
+                // A small pack is read whole.
+                const part = asked ? range(object.body, asked) : { status: 200, body: object.body };
+                if (!asked?.startsWith('bytes=0-')) bodies.add(object.name);
                 return route.fulfill({ ...part, headers: { ...part.headers, ...headers } });
             }
             // The local release is sparse outside the camera's footprint.

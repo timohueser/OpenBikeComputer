@@ -3,7 +3,8 @@
 //! the app state, the gesture recogniser, the replay, the planner and the framebuffer.
 //!
 //! The page's DOM buttons, the keyboard and the guided-tour engine all speak the same
-//! `obc_demo_cmd` vocabulary. Every export lands under `window.wasmBindings`.
+//! `obc_demo_cmd` vocabulary. Every export lands under `window.wasmBindings` once a visitor starts
+//! the demo.
 //!
 //! The demo core ([`demo`]) is target-independent and unit-tested natively; only this bindgen shim
 //! is wasm-specific.
@@ -145,7 +146,7 @@ mod web {
     }
 }
 
-/// Wasm entry: Trunk runs `main` during module init, before `TrunkApplicationStarted` fires.
+/// Wasm entry: `main` runs during module init, before the page has the API.
 #[cfg(target_arch = "wasm32")]
 fn main() {
     web::init();

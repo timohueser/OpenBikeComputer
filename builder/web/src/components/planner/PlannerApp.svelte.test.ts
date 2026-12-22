@@ -673,7 +673,7 @@ describe('planner app transitions', () => {
         button('Pick map location').click(); await tick();
         expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe('Add a point');
         escape(button('Pan map')); await tick();
-        document.querySelector<HTMLButtonElement>('.night-seam button.row')!.click(); await tick();
+        await vi.waitFor(() => document.querySelector<HTMLButtonElement>('.night-seam button.row')!.click()); await tick();
         expect(document.querySelector('.callout h2')?.textContent).toBe(tilePlace.label);
         escape(button('Pan map')); await tick();
         expect(document.querySelector('.callout')).toBeNull();

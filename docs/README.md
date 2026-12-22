@@ -124,6 +124,9 @@ change, check the rendered page at desktop and phone width.
   package and the Trunk hook runs anywhere.
 - The landing-page demo is the firmware render path compiled to WebAssembly. Each push rebuilds
   it, so the site never shows a stale screenshot.
+- The demo is most of the weight of the landing page, so it downloads when a visitor starts it.
+  Until then the page shows a real frame of the device. `Trunk.toml` replaces the script and the
+  preload of Trunk for this.
 - One deploy, from `develop` only. Two deploying branches would fight over one Worker.
 - The host is a Worker with static assets, not GitHub Pages: a request for a file is free, has no
   monthly limit, and is still served when the Workers spending limit is reached. Pages cached
