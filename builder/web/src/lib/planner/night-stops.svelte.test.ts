@@ -4,7 +4,7 @@ import { searchPlaces, type SearchContext } from './search/types';
 
 vi.mock('./search/types', () => ({ searchPlaces: vi.fn() }));
 const search = vi.mocked(searchPlaces);
-const context = { plan: { coordinates: [], km: [], days: [], points: [] } } as unknown as SearchContext;
+const context = {} as SearchContext;
 /** Past the rest of a stretch before its search. */
 const settled = () => vi.advanceTimersByTimeAsync(300);
 
@@ -21,7 +21,7 @@ describe('StopFinder', () => {
 
         search.mockReset().mockResolvedValue({ results: [] } as never);
         finder.retry(stretchKey('route', first));
-        await settled();
+        await vi.advanceTimersByTimeAsync(0);
         expect(finder.found[stretchKey('route', first)]).toEqual({ state: 'ready', stops: [] });
 
         search.mockReset().mockReturnValue(new Promise(() => {}));
@@ -41,7 +41,7 @@ describe('StopFinder', () => {
         }
         expect([finder.found[stretchKey('route', edits[2])].state, search.mock.calls.length]).toEqual(['loading', 0]);
         await settled();
-        expect(search.mock.calls.map(call => call[4]!.where!.along!.from!.value)).toEqual([14]);
+        expect(search.mock.calls.map(call => [call[4]!.where!.along!.from!.value, call[5]])).toEqual([[14, [14, 34]]]);
     });
 
     it('keeps only the places inside the stretch', async () => {

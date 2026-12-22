@@ -37,16 +37,15 @@ const OFFSET_KM = .01;
 // Search places hour marks between kept points by kilometre. Ten seconds of riding is about as
 // far as the offset moves a place along the route.
 const DELAY_SECONDS = 10;
-const ROUNDED_KM = .001;
 
-/** The context of a search of the kilometres `from` to `to` of the route only. Its line keeps the kilometres of the full
- *  route, with a point beyond each end: search reads the line across a cut to tell a place at the cut from one past it. */
-export function searchStretch(context: SearchContext, from: number, to: number): SearchContext {
-    const { coordinates, km, hiking } = context.plan;
-    // Search receives rounded kilometres, so the points beyond the ends lie further out than the rounding.
-    const first = Math.max(0, km.findIndex(at => at >= from - ROUNDED_KM) - 1), after = km.findIndex(at => at > to + ROUNDED_KM);
-    const last = after < 0 ? km.length : after + 1;
-    return { ...context, plan: { hiking, coordinates: coordinates.slice(first, last), km: km.slice(first, last), days: [], points: [] } };
+/** The plan of a search of the kilometres `from` to `to` only. Its line is that part of `searchLine`, at the kilometres of
+ *  the full route, with a point beyond each end: search reads the line across a cut to tell a place at the cut from one past
+ *  it. A part simplified by itself keeps other points on the two ways of an out-and-back, which moves places between them. */
+export function searchStretch({ hiking, coordinates, km, seconds }: SearchContext['plan'], [from, to]: [number, number]) {
+    const line = searchLine(coordinates, km, seconds);
+    const first = Math.max(0, line.km.findIndex(at => at >= from) - 1), after = line.km.findIndex(at => at > to);
+    const last = after < 0 ? line.km.length : after + 1;
+    return { hiking, coordinates: line.coordinates.slice(first, last), km: line.km.slice(first, last), days: [], points: [] };
 }
 
 /** The plan that a search request carries: the line of `view`, its days in km, and the points of `trip`. */

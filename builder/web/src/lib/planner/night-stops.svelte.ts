@@ -1,6 +1,5 @@
 import type { Day, Place, Stay } from './editor';
 import { groupStops, type Proposal, type Stop } from './stops';
-import { searchStretch } from './search/plan';
 import { searchPlaces, type SearchContext, type SearchPlace } from './search/types';
 
 export interface NightPreview { night: number; town: string; placeId?: string; days: Day[]; off: number }
@@ -26,7 +25,7 @@ export class StopFinder {
 
     /** Searches the `stretches` of `route` not yet found, along the route that `context` describes, and stops the
      * searches of other stretches. */
-    want(route: string, context: SearchContext, stretches: [number, number][]): void {
+    want(route: string, context: SearchContext, stretches: [number, number][], rest = REST_MS): void {
         this.wanted = { route, context, stretches };
         const keys = new Set(stretches.map(stretch => stretchKey(route, stretch)));
         let found = this.found;
@@ -41,7 +40,7 @@ export class StopFinder {
             const key = stretchKey(route, stretch);
             if (!found[key]) {
                 found = { ...found, [key]: { state: 'loading' } };
-                this.search(key, context, stretch);
+                this.search(key, context, stretch, rest);
             }
         }
         const old = Object.keys(found).filter(key => !keys.has(key));
@@ -50,14 +49,14 @@ export class StopFinder {
         if (found !== this.found) this.found = found;
     }
 
-    /** Searches a failed stretch again. */
+    /** Searches a failed stretch again, at once. */
     retry(key: string): void {
         const { [key]: _, ...rest } = this.found;
         this.found = rest;
-        if (this.wanted) this.want(this.wanted.route, this.wanted.context, this.wanted.stretches);
+        if (this.wanted) this.want(this.wanted.route, this.wanted.context, this.wanted.stretches, 0);
     }
 
-    private search(key: string, context: SearchContext, [from, to]: [number, number]): void {
+    private search(key: string, context: SearchContext, [from, to]: [number, number], rest: number): void {
         const abort = new AbortController();
         this.aborts.set(key, abort);
         const where = along(from, to), { from: start, to: end } = where.along;
@@ -69,10 +68,10 @@ export class StopFinder {
         };
         setTimeout(() => {
             if (abort.signal.aborted) return;
-            searchPlaces('', searchStretch(context, start.value, end.value), 80, abort.signal, { type: 'places', what: ['sleep'], where })
+            searchPlaces('', context, 80, abort.signal, { type: 'places', what: ['sleep'], where }, [start.value, end.value])
                 .then(sleep => settle({ state: 'ready', stops: groupStops(inside(sleep.results)) }),
                     () => settle({ state: 'error', message: 'Places to sleep could not load. Check your connection and retry.' }));
-        }, REST_MS);
+        }, rest);
     }
 }
 
