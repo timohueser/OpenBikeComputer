@@ -23,8 +23,8 @@ On Linux, use `npx playwright install --with-deps chromium --only-shell` to get 
 libraries too. The lock file pins Playwright and its Chromium headless shell revision. The suite
 runs on Linux and macOS.
 
-**The suite never builds a second copy of the demo**: it serves the existing `docs/dist` from a
-loopback server on a free port. `OBC_BROWSER_PORT` sets the
+**The suite never builds a second copy of the demo**: it serves the existing `docs/dist` through
+`tools/loopback_server.py` on a free port. `OBC_BROWSER_PORT` sets the
 port, and an existing server on that port is an error.
 
 Each run clears `.artifacts/web-demo/` and writes JUnit and browser diagnostics there. A failed
@@ -47,9 +47,9 @@ identity or sample byte: the native Demo and storage tests own those.
 
 ## Guided Visit
 
-The Add a stop chapter pauses the captured ride mid-climb. The `find` command opens the shared Find
-Place screen; the tour selects Train, waits for a measured choice, opens Gletsch and waits for the
-complete Visit preview. Select accepts that route and returns to the map; the Recorder continues
+The Add a stop chapter pauses the captured ride and opens the ride tools (`context`), the ride
+assistant and its Find Place screen; the tour picks the mapped station, waits for a measured
+choice, opens Gletsch and waits for the complete Visit preview. Select accepts that route and returns to the map; the Recorder continues
 through acceptance.
 
 The page waits on `obc_demo_find_ready()` and `obc_demo_visit_status()` as well as the screen

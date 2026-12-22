@@ -32,6 +32,20 @@ node planner/tile-pictures.mjs --base http://127.0.0.1:5316 [--only cycling,cont
 The script writes `src/components/planner/tiles/<id>-<light|dark>.jpg`. It needs the network of
 the planner release. The pictures `steepness` and `trail-grade` need a release with `ways`.
 
+## Stubs and fixtures
+
+- A stored cover of a test sets `lineKey: coverKey(route)`. With `lineKey(route)` the card still
+  shows the image, only without mark, part and pins, so nothing looks broken.
+- The route files are one per cell and activity. A test that answers the files of one activity
+  answers the others too, or the shared stub (`stubs.js`) fills them in.
+- The shared stub's long-trail files are empty. A test that wants trails answers
+  `/routes/tiles/trails/7-X-Y.json` itself, as `explore-trails.test.js` does.
+- A row asks for its cover only once its IntersectionObserver reports it near the view, which
+  sometimes never happens in a container. A test that needs the ask selects the row.
+- A wheel can scroll the page on past the end of a list, and Explore's page sometimes scrolls by
+  itself on a phone. A test that needs one scroll box scrolls that box. A wheel step in headless
+  Chromium is one jump of 100 px.
+
 ## Pinned boxes
 
 `routes.test.js` holds the boxes that CI measures in Chromium on Linux, where bold Atkinson is wider than on a Mac, so on a Mac the test fails at 1440 and 390 px; its failure prints each box it measured.
