@@ -2,7 +2,7 @@ use planner_router::cost::RoadCost;
 use planner_router::{
     answer::answer,
     host::Memory,
-    model::{Pace, Point, Profile, Road, Surface, BIKE, FOOT, NO_ELEVATION, PUSH},
+    model::{height, Pace, Point, Profile, Road, Surface, BIKE, FOOT, NO_ELEVATION, PUSH},
     region::Region,
     snap::{Candidate, Policy, Position, REACH_M},
     Control, Error, Request, Route, Router,
@@ -678,7 +678,7 @@ fn closed_packages_route_across_multiple_checked_blocks() {
 #[test]
 fn a_leg_adds_the_sub_metre_climb_of_its_pieces_before_it_rounds() {
     let template = roads(&fixture())[0].clone();
-    let points: Vec<_> = (0..11).map(|i| Point { lon: i * 100, lat: 0, elevation: i as f32 * 0.4 }).collect();
+    let points: Vec<_> = (0..11).map(|i| Point { lon: i * 100, lat: 0, elevation: height(i * 4) }).collect();
     let mut roads = vec![];
     for i in 0..10u32 {
         for (a, b) in [(i, i + 1), (i + 1, i)] {
@@ -716,7 +716,7 @@ fn each_leg_smooths_its_own_heights() {
     let template = roads(&fixture())[0].clone();
     // Heights that alternate by ±0.5 m every 15 m, and climb at 2 % in the second half.
     let shape: Vec<_> = (0..=100)
-        .map(|i| Point { lon: i * 135, lat: 0, elevation: (i % 2) as f32 - 0.5 + 0.3 * (i - 50).max(0) as f32 })
+        .map(|i| Point { lon: i * 135, lat: 0, elevation: height((i % 2) * 10 - 5 + 3 * (i - 50).max(0)) })
         .collect();
     let mut back = shape.clone();
     back.reverse();

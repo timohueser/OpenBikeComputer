@@ -1,5 +1,5 @@
-//! The search on an install of format 11: a search from both ends that gives the least (cost, end
-//! choice, start choice) path.
+//! The search on an install: a search from both ends that gives the least (cost, end choice, start
+//! choice) path.
 //!
 //! The seed cells of a search are the level-1 cells of the roads of its seeds. A cell is closed
 //! when no seed cell lies in it and it has a cost table; each other cell is open. The search
@@ -10,7 +10,7 @@ mod store;
 mod unpack;
 
 use crate::{
-    cells::{invalid, Column, MAX_LEVELS, TABLE_MAX},
+    cells::{invalid, turn_range, Column, Group, TurnCosts, MAX_LEVELS, TABLE_MAX},
     host::Host,
     region::{Closed, Home, Installed, Junction, Place, Shared},
     Error, Result,
@@ -148,7 +148,7 @@ struct Turns<'a> {
     /// The first turn of each road, and the end of the last.
     first: Column<'a>,
     heads: Column<'a>,
-    costs: Column<'a>,
+    costs: TurnCosts<'a>,
     /// The total costs of the roads.
     roads: Column<'a>,
 }
@@ -157,7 +157,12 @@ impl<'a> Turns<'a> {
     fn new<H: Host>(shared: &'a Shared<H>, installed: &Installed, place: &Place<'a>) -> Result<Self> {
         let (group, cell) = shared.group(&place.cell, place.index, &place.level1, installed.group)?;
         let [first, heads] = place.topology.columns(&place.level1)?;
-        Ok(Self { first, heads, costs: group.turns(&cell)?, roads: group.costs(&cell, installed.place)? })
+        Ok(Self {
+            first,
+            heads,
+            costs: group.turns(&place.topology, &place.level1)?,
+            roads: group.costs(&cell, installed.place)?,
+        })
     }
 }
 
@@ -178,7 +183,7 @@ fn turns(
     arcs: &mut Vec<(u32, u64)>,
 ) -> Result<()> {
     let level1 = place.level1;
-    for turn in cell.first.get(place.road)?..cell.first.get(place.road + 1)? {
+    for turn in turn_range(cell.first, level1.turns, place.road)? {
         let Some(penalty) = cell.costs.finite(turn)? else { continue };
         let head = cell.heads.get(turn)?;
         let (to, cost) = if head < level1.roads {
@@ -473,8 +478,7 @@ impl<'a, H: Host> Search<'a, H> {
             self.peak = self.peak.max(self.work.bytes());
         }
         let reverse = &self.work.entered[&key];
-        let (group, cell) = shared.group(&download, index, &level1, installed.group)?;
-        let turn_costs = group.turns(&cell)?;
+        let turn_costs = Group::new(shared.part(&download, 2 + installed.group)?)?.turns(&topology, &level1)?;
         let (low, high) = (reverse.first[target as usize] as usize, reverse.first[target as usize + 1] as usize);
         for &(source, turn) in &reverse.pairs[low..high] {
             if let Some(penalty) = turn_costs.finite(turn)? {

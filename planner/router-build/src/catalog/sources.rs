@@ -3,11 +3,8 @@
 //! `specs/route-catalog.md#second-sources` is the rule.
 use super::{dense, ends, profiles, runs, Failed, Line, Reason, SourceLine, MAX_GAP_M, ROUNDTRIP_M};
 use crate::facts::shares::Roads;
-use planner_router::{
-    host::Host,
-    region::Region,
-    shape::{distance, NEAR_M, P},
-};
+use crate::Costs;
+use planner_router::shape::{distance, NEAR_M, P};
 use serde_json::{Map, Value};
 use std::{collections::HashMap, path::Path};
 
@@ -87,6 +84,8 @@ pub struct Sources {
     pub(super) ids: Vec<String>,
     pub(super) jobs: Vec<SourceJob>,
     pub(super) trails: Vec<SourceTrail>,
+    /// The value of `usable_ways`, which the file does not have.
+    pub(super) usable: HashMap<i64, u8>,
 }
 
 /// The sources and jobs of the `route-sources.json` at `path`.
@@ -161,18 +160,19 @@ fn bit(kind: &str) -> u8 {
 }
 
 /// The OSM ways that the first plan profile of each kind may use, with a bit of each such profile
-/// (`bit`): one pass over the roads of the package, in either direction.
-pub(super) fn usable_ways<H: Host>(region: &Region<H>) -> Result<HashMap<i64, u8>, String> {
-    let first = ["bicycle", "mtb", "hiking"].map(|kind| (profiles(kind)[0], bit(kind)));
+/// (`bit`): one pass over the roads, in either direction.
+pub(crate) fn usable_ways(costs: &Costs, roads: &crate::Roads) -> Result<HashMap<i64, u8>, String> {
+    let mut first = Vec::new();
+    for kind in ["bicycle", "mtb", "hiking"] {
+        let name = profiles(kind)[0];
+        let place = costs.profiles.iter().position(|profile| profile.name == name);
+        first.push((place.ok_or_else(|| format!("no profile `{name}`"))?, bit(kind)));
+    }
     let mut usable = HashMap::new();
-    for road in region.road_ids() {
-        let mut bits = 0;
-        for (profile, bit) in first {
-            bits |= if region.allowed(profile, road).map_err(|e| e.to_string())? { bit } else { 0 };
-        }
+    for road in 0..roads.len() {
+        let bits = first.iter().filter(|(p, _)| costs.snappable(*p, road)).fold(0, |bits, (_, bit)| bits | bit);
         if bits != 0 {
-            let way = region.with_road(road, |road| road.way).map_err(|e| e.to_string())?;
-            *usable.entry(way).or_default() |= bits;
+            *usable.entry(roads.way(road)).or_default() |= bits;
         }
     }
     Ok(usable)
