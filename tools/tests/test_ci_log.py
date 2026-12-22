@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -48,6 +50,36 @@ class ExcerptTests(unittest.TestCase):
                 "##[error]Process completed with exit code 1.",
             ],
         )
+
+
+def job(name, conclusion, runner="", steps=()):
+    return {"id": name, "name": name, "conclusion": conclusion, "runner_name": runner, "steps": list(steps)}
+
+
+class NoRunnerTests(unittest.TestCase):
+    NOTES = {
+        "ios-app": "The job was not acquired by Runner of type hosted even after multiple attempts",
+        "ios-unit": "Canceling since a higher priority waiting request for ci-CI-refs/heads/develop exists",
+    }
+
+    def lost(self, jobs):
+        def gh(_, path):
+            return json.dumps([{"message": self.NOTES[path.split("/")[-2]]}])
+
+        with patch.object(ci_log, "gh", gh):
+            return ci_log.no_runner(jobs)
+
+    def test_only_the_annotation_makes_a_cancelled_job_a_missing_runner(self):
+        jobs = [job("ios-app", "cancelled"), job("ios-unit", "cancelled"), job("test", "cancelled", "runner 1")]
+        self.assertEqual(self.lost(jobs), ["ios-app"])
+
+    def test_a_real_failure_beside_a_missing_runner_is_not_hidden(self):
+        jobs = [job("ios-app", "cancelled"), job("fmt", "success"), job("ci", "failure", "runner 1")]
+        self.assertTrue(ci_log.only_no_runner(jobs, ["ios-app"]))
+        for conclusion in ("failure", "cancelled", "timed_out", None):
+            self.assertFalse(ci_log.only_no_runner([*jobs, job("test", conclusion, "runner 1")], ["ios-app"]))
+        self.assertFalse(ci_log.only_no_runner(jobs[1:], []))
+
 
 if __name__ == "__main__":
     unittest.main()

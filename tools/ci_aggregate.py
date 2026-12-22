@@ -15,6 +15,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import test_plan
 
+#: GitHub gives a job this result in `needs` when no hosted runner took it. The API calls the same
+#: job `cancelled`.
+ABANDONED = "abandoned"
+NO_RUNNER = "no runner"
+FAILED = {"failure", "cancelled", ABANDONED}
+
 
 class AggregateError(RuntimeError):
     """Malformed plan or GitHub result input."""
@@ -35,7 +41,7 @@ class AggregateResult:
 
     @property
     def passed(self) -> bool:
-        bad_states = {"fail", "selected but not run", "blocked by an upstream failure"}
+        bad_states = {"fail", NO_RUNNER, "selected but not run", "blocked by an upstream failure"}
         return not self.global_failures and not any(item.state in bad_states for item in self.suites)
 
 
@@ -48,7 +54,7 @@ def _job_result(needs: Mapping[str, Any], job: str) -> str:
         return "missing"
     result = str(result)
     # Unknown terminal states must fail the gate.
-    return result if result in {"success", "failure", "cancelled", "skipped"} else "failure"
+    return result if result in {"success", "skipped", *FAILED} else "failure"
 
 
 def _blocked_upstream(
@@ -64,7 +70,7 @@ def _blocked_upstream(
             if upstream in seen:
                 continue
             seen.add(upstream)
-            if _job_result(needs, upstream) in {"failure", "cancelled"}:
+            if _job_result(needs, upstream) in FAILED:
                 blocked.append(upstream)
             else:
                 # A healthy producer can still hide a failed producer of its own.
@@ -102,7 +108,7 @@ def evaluate(
             )
             continue
         results = {job: _job_result(needs, job) for job in jobs}
-        failed = [job for job, result in results.items() if result in {"failure", "cancelled"}]
+        failed = [job for job, result in results.items() if result in FAILED]
         incomplete = [job for job, result in results.items() if result in {"skipped", "missing"}]
         blockers = _blocked_upstream(needs, incomplete, upstream_jobs)
         if incomplete and blockers:
@@ -111,6 +117,16 @@ def evaluate(
                     suite_id,
                     "blocked by an upstream failure",
                     f"{reason}; upstream failure: {', '.join(blockers)}",
+                    jobs,
+                )
+            )
+            continue
+        if failed and all(results[job] == ABANDONED for job in failed):
+            suites.append(
+                SuiteResult(
+                    suite_id,
+                    NO_RUNNER,
+                    f"{reason}; GitHub abandoned the job without a test result: {', '.join(failed)}",
                     jobs,
                 )
             )
@@ -141,7 +157,7 @@ def evaluate(
         sorted(
             job
             for job, value in needs.items()
-            if isinstance(value, Mapping) and _job_result(needs, job) in {"failure", "cancelled"}
+            if isinstance(value, Mapping) and _job_result(needs, job) in FAILED
         )
     )
     return AggregateResult(tuple(suites), global_failures)

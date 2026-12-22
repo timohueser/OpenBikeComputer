@@ -156,6 +156,9 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
   [`docs/testing.md`](../docs/testing.md) lists them.
 - State that a weekly job keeps from run to run, such as the fuzz corpus, goes in an artifact:
   GitHub drops a cache entry after seven days without a read, and scheduled runs start late.
+- GitHub cancels a job that no hosted runner takes in 15 minutes, which happens to macOS jobs when
+  its arm64 pool is full. The gate stays red and names the state `no runner`.
+  `rerun-no-runner.yml` re-runs such a run, at most twice, and only when nothing else failed.
 - A selection of the whole graph is CI's work: it does not say that one machine should compile
   the whole repository again.
 - Each script of `ci/` is the one definition of the steps of its CI job; `obc check NAME` runs the

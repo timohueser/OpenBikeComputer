@@ -90,6 +90,12 @@ class AggregateTests(unittest.TestCase):
                     self.assertEqual(json.loads((temp / "ci-needs-results.json").read_text()), job_results)
                     self.assertFalse((temp / "injected").exists())
 
+    def test_a_missing_runner_does_not_hide_a_real_failure(self):
+        for web, state in (("failure", "fail"), ("skipped", "no runner"), ("success", "no runner")):
+            result = evaluate(plan(suite("ios", True, ("test", "web"))), needs(test="abandoned", web=web))
+            self.assertEqual(result.suites[0].state, state)
+            self.assertFalse(result.passed)
+
     def test_json_file_errors_fail_closed(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "input.json"
@@ -105,7 +111,7 @@ class AggregateTests(unittest.TestCase):
         cases = [
             ("selected success", suite("rust.ok", True), needs(), "pass", True),
             ("selected failure", suite("rust.fail", True), needs(test="failure"), "fail", False),
-            ("selected abandoned", suite("rust.abandoned", True), needs(test="abandoned"), "fail", False),
+            ("selected abandoned", suite("rust.abandoned", True), needs(test="abandoned"), "no runner", False),
             ("selected skipped", suite("rust.skip", True), needs(test="skipped"), "selected but not run", False),
             ("selected missing route", suite("missing", True, ()), needs(), "selected but not run", False),
             ("not selected skipped", suite("web.no", False, ("web",)), needs(web="skipped"), "not selected", True),
