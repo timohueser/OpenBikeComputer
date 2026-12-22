@@ -546,9 +546,12 @@ pub fn bake(
     }
     // The tunnel parts read the tiles with the tags of the levels, and come after the sea.
     let pass = Instant::now();
+    let placed_ways: Vec<_> =
+        ways.iter().map(|(e, tags, parts)| (kinds[*e].kind.as_str(), tags, parts.as_slice())).collect();
     let input = parts::Input {
         tunnels: &tunnels,
-        ways: ways.iter().map(|(e, tags, parts)| (kinds[*e].kind.as_str(), tags, parts.as_slice())).collect(),
+        surface: parts::Surface::new(&placed_ways, &tunnel_ways, &options.widths),
+        ways: placed_ways,
         tunnel_ways: &tunnel_ways,
         tiles: &placer.tiles,
         levels: &levels,

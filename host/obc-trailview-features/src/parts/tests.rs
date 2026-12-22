@@ -95,9 +95,11 @@ impl Case {
             .collect();
         let (tiles, levels) = (Tiles::new(self.bounds.unwrap_or(BOUNDS)), HashMap::new());
         let tunnel_ways: HashSet<usize> = tunnels.keys().map(|&id| id as usize).collect();
+        let ways: Vec<_> = self.ways.iter().map(|(k, t, p)| (*k, t, p.as_slice())).collect();
         let input = Input {
             tunnels: &tunnels,
-            ways: self.ways.iter().map(|(k, t, p)| (*k, t, p.as_slice())).collect(),
+            surface: Surface::new(&ways, &tunnel_ways, &widths),
+            ways,
             tunnel_ways: &tunnel_ways,
             tiles: &tiles,
             levels: &levels,
