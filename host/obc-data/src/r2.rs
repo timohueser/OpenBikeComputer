@@ -516,12 +516,14 @@ impl Stats {
     }
 }
 
-/// Refuse a write of an older publisher once the bucket has the `release.json` of `obc data`: from
-/// then on, only `obc data update` changes what the bucket serves.
+/// Refuse a write by hand once the bucket has the `release.json` of `obc data`: from then on, only
+/// `obc data publish` and `rollback` change what the bucket serves.
 pub fn refuse_older_publish(bucket: &Bucket) -> Result<(), String> {
     let serving = crate::release::SERVING;
     if bucket.stat(&[serving.to_string()])?.contains_key(serving) {
-        return Err(format!("the bucket has `{serving}`: `obc data update` publishes to it, and nothing else"));
+        return Err(format!(
+            "the bucket has `{serving}`: `obc data publish` and `rollback` change it, and nothing else"
+        ));
     }
     Ok(())
 }
