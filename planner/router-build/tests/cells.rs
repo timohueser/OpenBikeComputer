@@ -288,7 +288,7 @@ fn an_install_gives_back_each_road() {
             .map(|(view, bytes)| {
                 let (at, size) = view.turn_table().unwrap();
                 let bytes = &bytes[at as usize..(at + size) as usize];
-                bytes.chunks_exact(4).map(|value| u32::from_le_bytes(value.try_into().unwrap())).collect()
+                bytes.as_chunks::<4>().0.iter().map(|value| u32::from_le_bytes(*value)).collect()
             })
             .collect();
         let lists: Vec<Vec<u32>> =
