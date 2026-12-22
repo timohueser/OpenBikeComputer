@@ -304,7 +304,7 @@
     .step:focus-visible { outline: none; }
     .step:focus-visible .mark { outline: 2px solid var(--ink); outline-offset: 2px; }
     .step:disabled { cursor: default; }
-    [data-mode="warming"] .ride, [data-mode="failed"] .ride { opacity: 0.4; }
+    [data-mode="warming"] .ride { opacity: 0.4; }
     /* Where the names would touch, only the present step keeps its name. */
     @container (max-width: 750px) {
       .step:not([aria-selected="true"]) .name { display: none; }
@@ -785,7 +785,8 @@
     //   • Load on request: the committed device frame shows until the visitor presses the device, a
     //     control or a step, or arrives by a `#demo/<id>` link. That loads the wasm, and the press
     //     acts once `obc_demo_ready()` is true. No staged step starts before then.
-    //   • Fallback: if the wasm fails to load, the poster stays and the demo panel says so.
+    //   • Fallback: if the wasm fails to load, the poster stays, the demo panel says so, and the next
+    //     press tries again.
     //   • Visibility: a hidden tab or a device scrolled far offscreen stops the frame loop, cancels
     //     pending steps and pauses the sim. Returning resumes the loop and restarts a running part
     //     from its first step. Commands are never queued against a sim that is not ticking.
@@ -1017,17 +1018,13 @@
         renderMode();
         if (firstPress) firstPress();
       }
-      function setControlsEnabled(on) {
-        document.querySelectorAll('.ctl').forEach(function (b) { b.disabled = !on; });
-        scnButtons.concat(skipButtons).forEach(function (b) { b.disabled = !on; });
-      }
 
       // ---- the demo panel ----------------------------------------------------------------------
       // The play button says what a press does: watch a staged part, or take over from a running
       // one. On the open ride there is nothing to play, so it says who is driving. The line under
       // it carries the confirmed step of a running part, and the reason when the demo is missing.
       var MODES = {
-        resting: 'Start the demo', warming: 'Warming up…', failed: 'Demo unavailable', idle: 'Watch this part',
+        resting: 'Start the demo', warming: 'Warming up…', failed: 'Try again', idle: 'Watch this part',
         playing: 'Take over', live: 'You are driving'
       };
       function renderMode() {
@@ -1035,12 +1032,12 @@
           : SCENARIOS[scnIdx].staged ? 'idle' : 'live';
         tourCard.dataset.mode = mode;
         toggleLabel.textContent = MODES[mode];
-        toggle.disabled = mode === 'warming' || mode === 'failed' || mode === 'live';
+        toggle.disabled = mode === 'live';
         loading.hidden = mode !== 'resting' && mode !== 'warming';
         loadingLabel.textContent = mode === 'warming' ? MODES.warming : 'Press to start';
         loadingBar.hidden = mode !== 'warming';
         if (mode !== 'playing') {
-          setStep(failed ? 'The live demo could not load here. The picture is a real frame from the device.' : '');
+          setStep(failed ? 'The live demo could not load. Try again, or reload the page.' : '');
         }
       }
       function setStep(text) { stepLabel.textContent = text; }
@@ -1379,19 +1376,22 @@
         firstPress = act;
         if (!asked) {
           asked = true;
+          failed = false;
           renderMode();
-          stage.focus(); // brings the device into view: a paused sim never goes live
+          stage.scrollIntoView({ block: 'nearest' }); // a paused sim never goes live
+          setTimeout(function () {
+            if (asked && !loaded) setStep('Still loading. If the demo does not start, reload the page.');
+          }, 10000);
           // Trunk.toml defines `obcLoadDemo`. A browser too old for its syntax has none.
           Promise.resolve().then(function () { return window.obcLoadDemo(); }).then(start).catch(enterFallback);
         }
         return false;
       }
       function press(act) { if (awake(act)) act(); }
-      // The poster stays, the demo panel says why, and the controls are disabled.
       function enterFallback(error) {
         console.error(error);
+        asked = false;
         failed = true;
-        setControlsEnabled(false);
         renderMode();
       }
       function syncTheme() {
@@ -1441,11 +1441,15 @@
         });
       });
       toggle.addEventListener('click', function () {
-        if (!awake(SCENARIOS[scnIdx].staged ? startDemo : null)) return;
+        var staged = SCENARIOS[scnIdx].staged;
+        if (!awake(staged ? startDemo : null)) {
+          if (!staged) stage.focus({ preventScroll: true }); // the live ride disables this button
+          return;
+        }
         if (demoRunning) takeControl(); else startDemo();
       });
       stage.addEventListener('click', function () { awake(firstPress); });
-      setControlsEnabled(true);
+      document.querySelectorAll('.ctl, .step, .demo-skip').forEach(function (b) { b.disabled = false; });
       renderScenarioChrome();
 
       // ---- press/back with the device's long-press semantics -----------------------------------
@@ -1488,11 +1492,11 @@
       document.querySelectorAll('.ctl[data-btn]').forEach(function (btn) {
         var g = btn.getAttribute('data-btn'); // 'press' | 'back'
         var h = holdable(g === 'press' ? 'select' : 'back', [btn, g === 'press' ? sideSelect : sideBack]);
-        btn.addEventListener('pointerdown', function (e) { e.preventDefault(); stage.focus({ preventScroll: true }); if (!awake(function () { cmd(g); })) return; grabIfDemo(); h.down(); });
+        btn.addEventListener('pointerdown', function (e) { e.preventDefault(); if (!ready()) return; stage.focus({ preventScroll: true }); grabIfDemo(); h.down(); });
         btn.addEventListener('pointerup', function (e) { e.preventDefault(); if (!ready()) return; h.up(false); });
         btn.addEventListener('pointerleave', function () { if (ready()) h.up(true); });
         btn.addEventListener('pointercancel', function () { if (ready()) h.up(true); });
-        btn.addEventListener('click', function (e) { e.preventDefault(); });
+        btn.addEventListener('click', function () { awake(function () { cmd(g); }); });
       });
       document.querySelectorAll('.ctl[data-step]').forEach(function (btn) {
         var dir = btn.getAttribute('data-step'), repeat = null;
@@ -1506,8 +1510,8 @@
         }
         btn.addEventListener('pointerdown', function (e) {
           e.preventDefault();
+          if (!ready()) return;
           stage.focus({ preventScroll: true });
-          if (!awake(function () { cmd('step:' + dir); })) return;
           grabIfDemo();
           btn.classList.add('pressed');
           if (pad) pad.classList.add('pressed');
@@ -1516,7 +1520,7 @@
           repeat = setInterval(function () { cmd('step:' + dir); }, 160);
         });
         ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { btn.addEventListener(ev, stop); });
-        btn.addEventListener('click', function (e) { e.preventDefault(); });
+        btn.addEventListener('click', function () { awake(function () { cmd('step:' + dir); }); });
       });
 
       compassHeading.addEventListener('input', function () {
@@ -1533,7 +1537,9 @@
       };
       var KEY_CMDS = { q: 'quick', c: 'context', arrowup: 'step:-1', arrowdown: 'step:1', enter: 'press', backspace: 'back' };
       stage.addEventListener('keydown', function (e) {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
         if (!ready()) {
+          if (failed) return; // the arrows scroll the page again
           var first = KEY_CMDS[e.key.toLowerCase()];
           if (first) { e.preventDefault(); awake(function () { cmd(first); }); }
           return;

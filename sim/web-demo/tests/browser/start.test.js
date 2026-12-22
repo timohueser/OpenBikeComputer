@@ -23,13 +23,25 @@ test('a key on the device and a link to a part start the demo', async ({ page })
   await page.goto('about:blank');
   await page.goto('/#demo/peaks');
   await expect(page.locator('#step_label')).toContainText('Stopped for a look around');
+  // The link gives the keyboard no control of the device: an arrow key scrolls the page.
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('#step_label')).toContainText('Hold Back for the menu');
 });
 
-test('a demo that cannot load says so and keeps the picture', async ({ page }) => {
-  await page.route(/obc-web-demo.*\.wasm$/, route => route.abort());
+test('the keyboard starts the demo from a device control, and a copy does not', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#device_stage').press('Control+c');
+  await expect(page.locator('#tour_card')).toHaveAttribute('data-mode', 'resting');
+  await page.getByRole('button', { name: 'Back', exact: true }).press('Enter');
+  await page.waitForFunction(() => window.wasmBindings?.obc_demo_state() === 'Statistics');
+});
+
+test('a demo that cannot load says so, keeps the picture and starts at the next try', async ({ page }) => {
+  await page.route(/obc-web-demo.*\.wasm$/, route => route.abort(), { times: 1 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Start the demo' }).click();
-  await expect(page.getByRole('button', { name: 'Demo unavailable' })).toBeDisabled();
-  await expect(page.locator('#step_label')).toContainText('could not load here');
+  await expect(page.locator('#step_label')).toContainText('could not load');
   await expect(page.locator('#device_poster')).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('#tour_card')).toHaveAttribute('data-mode', 'live');
 });

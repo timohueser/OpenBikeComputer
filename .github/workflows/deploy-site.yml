@@ -161,7 +161,8 @@ jobs:
             local page="$1" html ref n=0
             html=$(curl -sf "$page") || { echo "  x $page"; fail=1; return; }
             echo "  ok $page"
-            for ref in $(printf '%s' "$html" | grep -oE '(src|href)="[^"]+\.(js|css|wasm)"' | cut -d'"' -f2); do
+            # The second pattern finds the demo, which only the inline loader of the landing page names.
+            for ref in $(printf '%s' "$html" | grep -oE "(src|href)=\"[^\"]+\.(js|css|wasm)\"|'\./obc-web-demo-[^']+'" | tr "'" '"' | cut -d'"' -f2); do
               case "$ref" in
                 *:*|//*) continue ;;                                    # external, not ours
                 /*) echo "     x $ref (rooted at /)"; fail=1; continue ;;
