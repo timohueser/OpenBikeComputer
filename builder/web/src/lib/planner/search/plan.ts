@@ -37,6 +37,17 @@ const OFFSET_KM = .01;
 // Search places hour marks between kept points by kilometre. Ten seconds of riding is about as
 // far as the offset moves a place along the route.
 const DELAY_SECONDS = 10;
+const ROUNDED_KM = .001;
+
+/** The context of a search of the kilometres `from` to `to` of the route only. Its line keeps the kilometres of the full
+ *  route, with a point beyond each end: search reads the line across a cut to tell a place at the cut from one past it. */
+export function searchStretch(context: SearchContext, from: number, to: number): SearchContext {
+    const { coordinates, km, hiking } = context.plan;
+    // Search receives rounded kilometres, so the points beyond the ends lie further out than the rounding.
+    const first = Math.max(0, km.findIndex(at => at >= from - ROUNDED_KM) - 1), after = km.findIndex(at => at > to + ROUNDED_KM);
+    const last = after < 0 ? km.length : after + 1;
+    return { ...context, plan: { hiking, coordinates: coordinates.slice(first, last), km: km.slice(first, last), days: [], points: [] } };
+}
 
 /** The plan that a search request carries: the line of `view`, its days in km, and the points of `trip`. */
 export function searchPlan(trip: Trip, view: PlanView): SearchContext['plan'] {

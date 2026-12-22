@@ -1,5 +1,6 @@
 import type { Day, Place, Stay } from './editor';
 import { groupStops, type Proposal, type Stop } from './stops';
+import { searchStretch } from './search/plan';
 import { searchPlaces, type SearchContext, type SearchPlace } from './search/types';
 
 export interface NightPreview { night: number; town: string; placeId?: string; days: Day[]; off: number }
@@ -13,6 +14,9 @@ export const stretchKey = (route: string, [from, to]: [number, number]) => `${ro
 
 // Answers kept for stretches no longer wanted, so Undo and a step back do not search again.
 const kept = 40;
+
+// A search starts once its stretch has stayed wanted for this long: the server finishes a search that the page leaves.
+const REST_MS = 300;
 
 /** The stops along stretches of routes: one search for places to sleep per stretch. */
 export class StopFinder {
@@ -63,9 +67,12 @@ export class StopFinder {
             this.aborts.delete(key);
             this.found = { ...this.found, [key]: answer };
         };
-        searchPlaces('', context, 80, abort.signal, { type: 'places', what: ['sleep'], where })
-            .then(sleep => settle({ state: 'ready', stops: groupStops(inside(sleep.results)) }),
-                () => settle({ state: 'error', message: 'Places to sleep could not load. Check your connection and retry.' }));
+        setTimeout(() => {
+            if (abort.signal.aborted) return;
+            searchPlaces('', searchStretch(context, start.value, end.value), 80, abort.signal, { type: 'places', what: ['sleep'], where })
+                .then(sleep => settle({ state: 'ready', stops: groupStops(inside(sleep.results)) }),
+                    () => settle({ state: 'error', message: 'Places to sleep could not load. Check your connection and retry.' }));
+        }, REST_MS);
     }
 }
 
