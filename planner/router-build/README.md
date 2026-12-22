@@ -152,7 +152,7 @@ unknown.
 | Any other turn restriction: via ways, several `from` or `to` ways, a missing member, an unknown value | Ignored: it forbids one turn, and closing its roads would cost far more routes than it saves; the warnings count each reason, once for each restricted mode |
 | `yes`, `designated`, `official`, `permissive`, `mtb`, `optional_sidepath` | Keep the mode |
 | `no`; `dismount` for riding | Exclude the mode |
-| Any other access value, on a way or a node | Keep the mode at three times the road cost, or 300 more at a node; the route reports a possible closure (`planner_router_build::source::classify`). `agricultural` and `forestry` cost a rider nothing more: the owner decided that farm and forest roads are open to bikes. Pushing and walking pay, and the route still reports the closure |
+| Any other access value, on a way or a node | Keep the mode; the route reports a possible closure (`planner_router_build::source::classify`). `use_sidepath` and `discouraged` cost three times the road, and the others the chance that the way is shut (`src/risk.rs`). `agricultural` and `forestry` cost nothing: the owner decided that farm and forest roads are open |
 | Conditional access | Keep the mode; the route reports a possible closure |
 | Conditional turns | Ignored |
 | Walking on a cycleway | Allowed. Without a `foot` or `access` tag, a signed hiking route or a rule of the country, the route reports a possible closure |
@@ -185,11 +185,11 @@ profiles.
 | Missing surface | Use highway and track-grade context; no universal unknown-surface penalty |
 | Explicit poor surface | Apply a minimum cost even on a paved road class |
 | Smoothness | Apply gravel-profile dry-surface multipliers |
-| Traffic | The class says how many cars use a road, and the speed limit how fast they are. A cycle track or lane in the travel direction takes the cost away. No measured traffic |
+| Traffic | The class says how many cars use a road, and the speed limit how fast they are. A cycle track in the travel direction takes most of the cost away and a lane a part. No measured traffic |
 | Elevation | Filtered fractional heights; 1.5% slope threshold; additive costs |
 | BRouter elevation buffer | Not reproduced; no path-dependent state in the graph |
 | Estimated traffic, forest and noise | Not inferred from BRouter's derived data |
-| Access | Importer rules. A way that may be shut costs the chance of it times 5 km (`src/risk.rs`) |
+| Access | Importer rules. A way that may be shut costs the chance of it times 5 km, once for each stretch, and each metre of it 1 + 2 × the chance: the way in and back (`src/risk.rs`) |
 | Pushing | Allowed where permitted, with distance and entry costs; no cycling permission implied |
 | Steps and via ferrata | Cycling profiles never use steps; no profile uses a via ferrata |
 
@@ -245,7 +245,7 @@ Each profile pays for a junction in its turn costs (`src/junction.rs`); a walkin
 | Rule | Cost |
 | --- | --- |
 | Turn | 100 m × (1 − cosine of the change of heading): onto the road back always, which is 200 m, and elsewhere where two or more roads other than the road back depart and the next road is of another way, where a rider also pays 30 m at any angle. The headings are taken over the last and the first 15 m |
-| Through road | A turn onto another way costs half where the two ways have the same `name` or are members of one signed cycle route. The next road of the same way costs nothing. The road back always pays in full |
+| Through road | A turn onto another way costs half where the two ways have the same `name` or are members of one signed cycle route. A rider pays no 30 m there. A walker pays nothing along one signed trail. The next road of the same way costs nothing. The road back always pays in full |
 | Signalled junction | 30 m where a road enters a signal group from outside it. A group is the signal nodes that roads of at most 40 m in total join, in any direction, with the junctions on those roads; the joins chain |
 
 ## Route bench
@@ -287,7 +287,7 @@ osmium sort first.osm.pbf second.osm.pbf -o region.osm.pbf
 | --- | --- |
 | Route | The cheapest roads from a junction to a junction, by an exact search of the bench over the road and turn costs of the bake. The production router snaps a point to a place on a road, so a short route can differ at its two ends |
 | Price list | The factor of `cost::way_basis` for a fixed list of tags, with the worldwide access defaults: the cost of 1 m of flat road. A cycling profile also has the factor on a regional and a national cycle route |
-| Signed route | A relation with `route=bicycle` for a cycling profile, `route=hiking` or `route=foot` for a walking profile, `type=route` or `superroute`, not `state=proposed` |
+| Signed route | A relation with `route=mtb` for `mtb`, `route=bicycle` for another cycling profile, `route=hiking` or `route=foot` for a walking profile, `type=route` or `superroute`, not `state=proposed` |
 | Signed line | The route catalog orders the in-bounds main members, prunes forks and places side trips. The bench skips a relation if this ordering fails or its ordered runs total under 5 km. Runs that meet at the same node join. A gap, an inaccessible road or turn, or the wrong direction of a cycling one-way cuts the line. The bench measures pieces of at least 1 km on directed roads |
 | Leg | The signed line between two points at junctions about every 5 km. One search runs for each leg |
 | `near %` | The share of the signed length of the legs within 30 m of the router's line |

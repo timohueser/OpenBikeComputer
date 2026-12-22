@@ -260,7 +260,7 @@ record has no junction.
 The set table is `sets` + 1 offsets (u32) from its first set, then the closure sets in the order of
 their first road. A set is a count (u8) and its entries: `modes` (u8), `kind` (u8, the order of
 `closures::Kind`: permit, private, farm, sidepath, discouraged, limited, seasonal, conditional,
-unclear), and the condition as a varint length and UTF-8. Entries for the way in its direction come
+unclear, locked, reported), and the condition as a varint length and UTF-8. Entries for the way in its direction come
 before those of the arrival node. A repeated entry keeps its first place. [The route API](route-api.md#edges) lists the kinds.
 
 ## Installed files and the installer

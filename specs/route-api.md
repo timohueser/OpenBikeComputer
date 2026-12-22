@@ -75,9 +75,10 @@ edge that is possibly closed for the mode that the route uses on it, and reports
 value, alone or with other `limited` groups, contributes no closure, including in a conditional
 clause. A list such as `private;destination` still contributes a closure. A closure on a node, such
 as a gate, belongs to the edges of the road that arrives at the node. A closure applies
-only to the direction of travel that its tag names. A closure from an access value triples the road's
-distance cost factor. Passing a node with such a closure adds the cost of 300 m of good road. A
-`seasonal` or `conditional` closure adds no cost:
+only to the direction of travel that its tag names. `sidepath` and `discouraged` triple the road's
+distance cost factor. `permit`, `private`, `limited`, `unclear`, `locked` and `reported` cost the
+chance that the way is shut: a longer way in and back, and once the detour. `farm`, `seasonal` and
+`conditional` add no cost:
 
 | `kind` | Source | `condition` |
 | --- | --- | --- |
@@ -89,7 +90,7 @@ distance cost factor. Passing a node with such a closure adds the cost of 300 m 
 | `limited` | Access value for another group: `customers`, `delivery`, `residents`, `military`, or a motor group such as `psv` | The value |
 | `seasonal` | A conditional restriction that names only months, days or seasons | The OSM condition, such as `Nov-May` |
 | `conditional` | Any other conditional restriction | The OSM condition, such as `wet` |
-| `unclear` | An access value or a barrier that the router does not know, a reversible one-way, or a cycleway that nothing opens to walkers | The value, `barrier=VALUE`, `oneway=reversible` or `cycleway` |
+| `unclear` | An access value or a barrier that the router does not know, a reversible one-way, a cycleway that nothing opens to walkers, or `access=no` with a `foot` tag that opens the way | The value, `barrier=VALUE`, `oneway=reversible`, `cycleway` or `access=no` |
 | `locked` | A gate with `locked=yes` that has no open tag for the mode | `locked=yes` |
 | `reported` | A mapper wrote in a note that the way is shut | The note |
 

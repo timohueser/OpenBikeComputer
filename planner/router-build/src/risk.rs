@@ -7,8 +7,8 @@ use planner_router::{
     model::{BIKE, FOOT, PUSH},
 };
 
-/// The metres that a shut way costs on arrival. In four test regions the expected length of the
-/// trips across a doubtful way was the same from 2 to 5 km, and 5 km met the fewest shut ways.
+/// The metres that a shut way costs on arrival. From 2 to 5 km the expected length of a trip across a
+/// doubtful way hardly changes, and 5 km meets the fewest shut ways.
 const SHUT_M: f64 = 5000.0;
 /// A chance is stored in steps of 5 %.
 const STEP: f64 = 0.05;
@@ -61,8 +61,7 @@ pub fn length_factor(steps: u8) -> f64 {
 /// The metres that the turn from a way onto the next costs, once for each doubtful stretch however
 /// many ways it has. A gate on a doubtful way adds only what it has above the way.
 pub fn entry(before: u8, after: u8, node: u8) -> f64 {
-    let gate = if node > before.max(after) { node } else { 0 };
-    SHUT_M * STEP * f64::from(after.saturating_sub(before).max(gate))
+    SHUT_M * STEP * f64::from(after.saturating_sub(before) + node.saturating_sub(before.max(after)))
 }
 
 const NOTES: [&str; 6] = ["note", "description", "fixme", "access:note", "note:access", "access:description"];
@@ -153,6 +152,7 @@ mod tests {
         assert_eq!(entry(private, 0, 0), 0.0);
         assert_eq!(entry(0, private, private), entry(0, private, 0));
         assert_eq!(entry(0, private, steps(Kind::Locked)).round(), 3000.0);
+        assert_eq!(entry(private, private, steps(Kind::Locked)).round(), 1250.0);
         assert_eq!(entry(0, 0, steps(Kind::Unclear)).round(), 500.0);
     }
 

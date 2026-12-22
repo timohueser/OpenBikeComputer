@@ -110,8 +110,12 @@ pub fn way(road: &Road, tags: &Tags, country: Country, profile: &Profile) -> Opt
         }
         minimum_factor *= 1.0 + 0.6 * traffic::stress(tags, road.reversed, country);
     }
-    let trail =
-        class == 4 && road.mtb_scale().is_none() && tag(tags, "tracktype").is_empty() && !matches!(family, Family::Mtb);
+    let trail = class == 4
+        && road.surface != Surface::Paved
+        && road.mtb_scale().is_none()
+        && tag(tags, "tracktype").is_empty()
+        && !made_for_cycling(tags)
+        && !matches!(family, Family::Mtb);
     let fall = if trail { TRAIL_FALL * surface[Surface::Paved as usize] } else { 0.0 };
     Some(Suitability {
         basis: CostBasis { factor: minimum_factor * preference.max(1.0), fall, ferry },

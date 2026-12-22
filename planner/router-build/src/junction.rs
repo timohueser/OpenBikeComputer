@@ -24,7 +24,7 @@ pub const THROUGH_SHARE: f64 = 0.5;
 /// The turn cost of a walker. A trail bends more than a road, so a walker pays less, and nothing
 /// along the same signed trail; without it a route zigzags between parallel paths to save metres.
 pub const WALK_TURN_M: f64 = 40.0;
-/// Leaving the road at a junction, at any angle: a rider must see the turn and take it.
+/// Taking a way of another name at a junction, at any angle: a rider must look for it there.
 pub const HOP_M: f64 = 30.0;
 /// Leaving the signed routes costs as much as this way, and changing to another signed route half
 /// of it. A route so stays on its signs through each bend where a short cut saves less, and still
@@ -120,7 +120,7 @@ impl Junctions {
             through,
             named: name.is_some() && name == wb.tags.get("name"),
             shared: if back { 0 } else { self.shared(a, b, routed & onto) },
-            before: if back { 0 } else { left },
+            before: if back || a == b { 0 } else { left },
             after: joined,
             bend: if through { 0.0 } else { 1.0 - cosine(graph, before, after) },
         }
@@ -139,7 +139,7 @@ pub struct Passage {
     named: bool,
     /// The bits of `signs` whose routes include both ways.
     shared: u8,
-    /// The bits of `signs` of the road before the turn, none for the road back, and after it.
+    /// The bits of `signs` of the road before the turn, none for the same way, and after it.
     before: u8,
     after: u8,
     /// 1 − cosine of the change of heading.

@@ -34,8 +34,8 @@ describe('routing integration', () => {
         const profiles = ['gravel', 'gravel/less-climbing', 'hiking/alpine', 'mtb/technical', 'gravel/more-gravel'];
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ package: 'test', profiles }) }));
         const served = await regionProfiles();
-        expect([servedPresets('gravel', served), servedPresets('hiking', served), servedPresets('mtb', served), servedPresets('road', served), servedPresets('road', undefined), servedPresets('mtb', undefined)])
-            .toEqual([['Balanced', 'Less climbing', 'More gravel'], ['Alpine'], ['Technical'], [], ['Balanced', 'Less climbing'], ['Balanced']]);
+        expect([servedPresets('gravel', served), servedPresets('hiking', served), servedPresets('mtb', served), servedPresets('road', served), servedPresets('road', undefined), servedPresets('mtb', undefined), servedPresets('gravel', undefined)])
+            .toEqual([['Balanced', 'Less climbing', 'More gravel'], ['Alpine'], ['Technical'], [], ['Balanced', 'Less climbing'], ['Balanced'], ['Balanced', 'Less climbing']]);
         for (const [i, preset] of ['Balanced', 'Less climbing', 'Alpine', 'Technical', 'More gravel'].entries()) expect(profileId({ ...trip(), bike: profiles[i].split('/')[0] as BikeType, preset })).toBe(profiles[i]);
         // A saved plan with a preset that its activity does not have routes with Balanced.
         expect(profileId({ ...trip(), bike: 'road', preset: 'Shorter' })).toBe('road');

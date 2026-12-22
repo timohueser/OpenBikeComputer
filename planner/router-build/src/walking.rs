@@ -28,20 +28,19 @@ fn street(road: &Road, tags: &Tags, weights: &[f64; 7]) -> Option<(f64, bool)> {
     let highway = tag(tags, "highway");
     let highway = highway.strip_suffix("_link").unwrap_or(highway);
     let (preference, limit) = match highway {
-        "trunk" | "primary" | "secondary" => (class, 80.0),
-        "tertiary" => (3.0, 60.0),
-        "unclassified" => (1.8, 30.0),
-        "residential" | "living_street" | "road" => (1.8, 30.0),
-        "service" => (1.7, 20.0),
+        "trunk" | "primary" | "secondary" => (class, Some(80.0)),
+        "tertiary" => (3.0, Some(60.0)),
+        "unclassified" | "residential" | "living_street" | "road" => (1.8, None),
+        "service" => (1.7, None),
         _ => return Some((class, false)),
     };
-    let limit = traffic::limit(tags, road.reversed).unwrap_or(limit);
     if pavement(tags) {
         return Some((preference.min(if highway == "tertiary" { 2.0 } else { 3.0 }), false));
     }
-    let through = matches!(highway, "trunk" | "primary" | "secondary" | "tertiary");
-    let fast = limit > 50.0 && through;
-    Some((if fast { preference * 1.5 } else { preference }, fast || through && limit > 30.0))
+    let Some(limit) = limit.map(|limit| traffic::limit(tags, road.reversed).unwrap_or(limit)) else {
+        return Some((preference, false));
+    };
+    Some((if limit > 50.0 { preference * 1.5 } else { preference }, limit > 30.0))
 }
 
 fn pavement(tags: &Tags) -> bool {

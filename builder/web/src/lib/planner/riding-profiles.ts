@@ -54,7 +54,8 @@ const activityPresets: Record<BikeType, string[]> = {
     mtb: ['Balanced', 'Technical'],
     hiking: ['Balanced', 'Alpine'],
 };
-const skillPresets = ['Technical', 'Alpine'];
+/** Presets that some region does not serve: a menu shows them only when the region names them. */
+const regionPresets = ['Technical', 'Alpine', 'More gravel'];
 
 /** The preset that a plan routes with: its own preset when its activity has it, else Balanced. A saved plan can hold a
  * preset that its activity does not have. */
@@ -69,7 +70,7 @@ export function presetProfile(bike: BikeType = 'touring', preset?: string): stri
     return suffix ? `${bike}/${suffix}` : bike;
 }
 
-/** The presets of `bike` that the region's `profiles` serve; while the region is unknown, its presets without a skill preset. */
+/** The presets of `bike` that the region's `profiles` serve; while the region is unknown, those that every region serves. */
 export function servedPresets(bike: BikeType, profiles: string[] | undefined): string[] {
-    return activityPresets[bike].filter(title => profiles ? profiles.includes(presetProfile(bike, title)) : !skillPresets.includes(title));
+    return activityPresets[bike].filter(title => profiles ? profiles.includes(presetProfile(bike, title)) : !regionPresets.includes(title));
 }

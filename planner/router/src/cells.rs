@@ -33,17 +33,6 @@ pub const UPPER_RECORD: usize = 24;
 pub const REFERENCE: usize = 8;
 pub const LONG_RECORD: usize = 20;
 pub const CLASS_ENTRY: usize = 24;
-const KINDS: [Kind; 9] = [
-    Kind::Permit,
-    Kind::Private,
-    Kind::Farm,
-    Kind::Sidepath,
-    Kind::Discouraged,
-    Kind::Limited,
-    Kind::Seasonal,
-    Kind::Conditional,
-    Kind::Unclear,
-];
 
 pub(crate) fn invalid(what: impl std::fmt::Display) -> Error {
     Error::InvalidData(format!("Invalid route cell data: {what}"))
@@ -1215,7 +1204,7 @@ pub fn encode_set(set: &[(u8, Closure)], out: &mut Vec<u8>) -> std::result::Resu
     out.push(u8::try_from(set.len()).map_err(|_| "a closure set has more than 255 entries")?);
     for (modes, closure) in set {
         out.push(*modes);
-        out.push(KINDS.iter().position(|kind| *kind == closure.kind).expect("each kind is listed") as u8);
+        out.push(closure.kind as u8);
         put_varint(out, closure.condition.len() as u64);
         out.extend(closure.condition.as_bytes());
     }
@@ -1229,7 +1218,7 @@ pub fn decode_set(bytes: &[u8]) -> Result<Set> {
     for _ in 0..count {
         let (modes, kind) = (get(bytes, at)?, get(bytes, at + 1)?);
         at += 2;
-        let kind = *KINDS.get(usize::from(kind)).ok_or_else(|| invalid("a bad closure kind"))?;
+        let kind = *Kind::ALL.get(usize::from(kind)).ok_or_else(|| invalid("a bad closure kind"))?;
         let length =
             usize::try_from(varint(bytes, &mut at)?).map_err(|_| invalid("a closure condition above the target"))?;
         let text = bytes.get(at..at.saturating_add(length)).ok_or_else(|| invalid("a short closure condition"))?;
@@ -1247,6 +1236,19 @@ pub fn decode_set(bytes: &[u8]) -> Result<Set> {
 mod tests {
     use super::*;
     use crate::model::NO_ELEVATION;
+
+    #[test]
+    fn a_closure_set_gives_back_each_kind() {
+        let set: Set = (1u8..)
+            .zip(Kind::ALL)
+            .map(|(modes, kind)| (modes, Closure { kind, condition: format!("{kind:?}") }))
+            .collect();
+        let mut bytes = Vec::new();
+        encode_set(&set, &mut bytes).unwrap();
+        assert_eq!(decode_set(&bytes).unwrap(), set);
+        // The last kind of the enum is the last of the list.
+        assert_eq!(Kind::Reported as usize, Kind::ALL.len() - 1);
+    }
 
     #[test]
     fn a_road_record_gives_back_each_field_and_bit() {
