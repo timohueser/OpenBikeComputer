@@ -225,7 +225,7 @@ fn install(objects: &Path, target: &Path, cells: Option<&[u32]>) -> Install {
             let level1 = topology.level1(index).unwrap();
             let cell = costs.level1(index, &level1).unwrap();
             for road in 0..level1.roads {
-                cost[(base + road) as usize] = costs.cost(&cell, place, road).unwrap();
+                cost[(base + road) as usize] = costs.costs(&cell, place).unwrap().finite(road).unwrap();
                 if k == 0 {
                     roads.push(base + road);
                 }
@@ -244,7 +244,7 @@ fn install(objects: &Path, target: &Path, cells: Option<&[u32]>) -> Install {
                         let leaving = topology.leaving(&level1, head - level1.roads).unwrap();
                         first.get(&leaving.cell).map(|first| first + leaving.index)
                     };
-                    if let (Some(to), Some(turn)) = (to, costs.turn(&cell, turn).unwrap()) {
+                    if let (Some(to), Some(turn)) = (to, costs.turns(&cell).unwrap().finite(turn).unwrap()) {
                         if let Some(cost) = cost[to as usize] {
                             list[(base + road) as usize].push((to, u64::from(cost) + u64::from(turn)));
                         }

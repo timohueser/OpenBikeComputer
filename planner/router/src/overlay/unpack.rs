@@ -3,8 +3,9 @@
 //! search inside the cell of the step, which finds a path of exactly the table value: over the
 //! turns of the cell for level 1, else over the tables of its children.
 
-use super::{clock, costs, invalid, target, turns, Entry, Found, Label, Step, Workspace};
+use super::{clock, invalid, target, turns, Entry, Found, Label, Step, Turns, Workspace};
 use crate::{
+    cells::TABLE_MAX,
     host::Host,
     region::{Installed, Place, Shared},
     router::Control,
@@ -104,7 +105,7 @@ impl<H: Host> Unpack<'_, H> {
             1 => (target(shared, installed, b)?, 0..0),
             _ => ((b, None), shared.roads(&home, level)?),
         };
-        let turn_costs = costs(shared, installed, &start)?;
+        let cell_turns = Turns::new(shared, installed, &start)?;
         self.work.labels[0].reset()?;
         self.work.queues[0].clear();
         self.set(a, Label { cost: 0, parent: u32::MAX, origin: 0, level: 0 })?;
@@ -128,13 +129,14 @@ impl<H: Host> Unpack<'_, H> {
             if level == 1 {
                 let road = entry.road - (home.cell.first_road + home.level1.first_road);
                 let place = Place { road, ..start };
-                turns(&place, &turn_costs, |k| Ok((k == column).then_some(end)), &mut arcs)?;
+                turns(&place, &cell_turns, |k| Ok((k == column).then_some(end)), &mut arcs)?;
             } else {
                 let place = shared.place(entry.road)?;
                 let child = shared.closed(&place.home(), level - 1, installed)?;
                 let child = child.ok_or_else(|| invalid("a cell without the table of its child"))?;
                 let row = child.row(place.reference())?;
-                for (column, value) in (0..).zip(child.table.row(row)).filter(|&(_, value)| value != u64::MAX) {
+                let most = (best - entry.cost).min(TABLE_MAX);
+                for (column, value) in (0..).zip(child.table.row(row)).filter(|&(_, value)| value <= most) {
                     if let Some(to) = ids.get(child.leaving(column)?).filter(|to| *to == b || inside.contains(to)) {
                         arcs.push((to, value));
                     }
@@ -184,7 +186,7 @@ impl<H: Host> Unpack<'_, H> {
                 true => target(shared, installed, step.road).map(Some),
                 false => Ok(None),
             };
-            turns(&from, &costs(shared, installed, &from)?, leaving, &mut arcs)?;
+            turns(&from, &Turns::new(shared, installed, &from)?, leaving, &mut arcs)?;
             let weight = arcs.iter().filter(|arc| arc.0 == step.road).map(|arc| arc.1).min();
             let weight = weight.ok_or_else(|| Error::InvalidData("A path road without its turn".into()))?;
             sum = sum.checked_add(weight).ok_or(Error::Limit)?;

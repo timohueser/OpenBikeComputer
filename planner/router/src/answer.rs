@@ -6,14 +6,34 @@ use crate::{
 use serde::Serialize;
 use serde_json::{json, Value};
 
-/// The `routes` list of the answer holds the one route.
-pub fn answer(route: &Route) -> Value {
-    json!({ "routes": [encode(route)] })
+#[derive(Serialize)]
+pub struct Answer<'a> {
+    /// The one route.
+    routes: [Encoded<'a>; 1],
 }
 
-fn encode(route: &Route) -> Value {
+/// A route has thousands of points, so their channels are plain lists and not a `Value` for each number.
+#[derive(Serialize)]
+struct Encoded<'a> {
+    coordinates_udeg: Vec<i64>,
+    edges: Value,
+    elapsed_s: Vec<i64>,
+    elevation_dm: Vec<Option<i64>>,
+    id: &'a str,
+    legs: Vec<Value>,
+    package: &'a str,
+    profile: &'a str,
+    snap_truncated: bool,
+    totals: Value,
+}
+
+pub fn answer(route: &Route) -> Answer<'_> {
+    Answer { routes: [encode(route)] }
+}
+
+fn encode(route: &Route) -> Encoded<'_> {
     let mut previous = [0i64; 2];
-    let coordinates: Vec<i64> = route
+    let coordinates_udeg = route
         .points
         .iter()
         .flat_map(|p| {
@@ -24,31 +44,34 @@ fn encode(route: &Route) -> Value {
         })
         .collect();
     let mut height = 0;
-    let elevation: Vec<Option<i64>> = route
+    let elevation_dm = route
         .points
         .iter()
         .map(|p| (p.elevation != NO_ELEVATION).then(|| delta(&mut height, p.elevation as f64, 10.0)))
         .collect();
     let mut time = 0;
-    let elapsed: Vec<i64> = route.elapsed.iter().map(|&seconds| delta(&mut time, seconds, 1.0)).collect();
-    json!({
-        "id": route.id,
-        "package": route.package,
-        "profile": route.profile,
-        "coordinates_udeg": coordinates,
-        "elevation_dm": elevation,
-        "elapsed_s": elapsed,
-        "edges": edges(route),
-        "legs": route.legs.iter().map(|leg| json!({
+    let elapsed_s = route.elapsed.iter().map(|&seconds| delta(&mut time, seconds, 1.0)).collect();
+    let legs = route.legs.iter().map(|leg| {
+        json!({
             "from_index": leg.from_index,
             "to_index": leg.to_index,
             "start": leg.start.id(),
             "end": leg.end.id(),
             "totals": totals(&leg.totals),
-        })).collect::<Vec<_>>(),
-        "snap_truncated": route.snap_truncated,
-        "totals": totals(&route.totals()),
-    })
+        })
+    });
+    Encoded {
+        coordinates_udeg,
+        edges: edges(route),
+        elapsed_s,
+        elevation_dm,
+        id: &route.id,
+        legs: legs.collect(),
+        package: &route.package,
+        profile: &route.profile,
+        snap_truncated: route.snap_truncated,
+        totals: totals(&route.totals()),
+    }
 }
 
 /// The run channels; a route of one point has no edges and no channels.
@@ -173,6 +196,6 @@ mod tests {
     #[test]
     fn encodes_the_shared_vector() {
         let vector: Value = serde_json::from_str(include_str!("../../../specs/vectors/route-answer.json")).unwrap();
-        assert_eq!(answer(&source(&vector["routes"][0])), vector["answer"]);
+        assert_eq!(json!(answer(&source(&vector["routes"][0]))), vector["answer"]);
     }
 }
