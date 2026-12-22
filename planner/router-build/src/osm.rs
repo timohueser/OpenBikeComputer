@@ -553,13 +553,13 @@ fn facts(osm: &Data, sets: &mut Sets, counts: &mut Counts) -> Column<WayFacts> {
         .collect()
 }
 
-/// Whether nothing says that walkers may use a cycleway: no tag, no signed hiking route on it and no
-/// rule of its country.
-fn walks_unclear_cycleway(tags: &Tags, facts: &WayFacts) -> bool {
+/// Whether nothing says that walkers may use a cycleway in `direction`: no tag, no signed hiking route
+/// on it and no rule of its country.
+fn walks_unclear_cycleway(tags: &Tags, facts: &WayFacts, direction: &str) -> bool {
     tags.contains("highway", "cycleway")
         && facts.country().defaults("cycleway").is_none()
         && facts.signs[0] & signs::HIKING == 0
-        && ["foot", "access"].iter().all(|key| tags.get(key).is_none())
+        && ["foot", "access"].iter().all(|key| tags.get(key).or(tags.get(&format!("{key}:{direction}"))).is_none())
         && !tags.contains("bicycle", "dismount")
 }
 
@@ -567,7 +567,7 @@ fn walks_unclear_cycleway(tags: &Tags, facts: &WayFacts) -> bool {
 pub(crate) fn way_closures(tags: &Tags, facts: &WayFacts, sets: &mut Sets) -> ([u32; 2], [u8; 2], [u8; 2]) {
     let [forward, backward] = ["forward", "backward"].map(|direction| {
         let mut closures = source::closures(tags.iter(), &[direction]);
-        if walks_unclear_cycleway(tags, facts) {
+        if walks_unclear_cycleway(tags, facts, direction) {
             closures.push((FOOT | PUSH, Closure { kind: Kind::Unclear, condition: "cycleway".into() }));
         }
         (cost::doubts(&closures), Risk::of(&closures).0, sets.insert(closures))
@@ -1223,6 +1223,7 @@ mod tests {
         assert_eq!(cycleway(&[], true, "CH"), open);
         assert_eq!(cycleway(&[], false, "NL"), open);
         assert_eq!(cycleway(&[("foot", "yes")], false, "CH"), open);
+        assert_eq!(cycleway(&[("foot:forward", "yes"), ("foot:backward", "no")], false, "CH"), open);
         assert_eq!(cycleway(&[("foot", "no")], true, "CH"), (false, false));
     }
 

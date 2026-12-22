@@ -179,7 +179,8 @@ fn surface_factor(road: &Road, class: u8, tags: &Tags, weights: &[f64; 6]) -> f6
     use Surface::*;
     if known != Unknown {
         // Nobody rides a gravel bike to find setts and planks, so they never cost less than asphalt.
-        let least = built(tag(tags, "surface")).map_or(0.0, |_| weights[Paved as usize]);
+        let material = if tag(tags, "surface").is_empty() { "cycleway:surface" } else { "surface" };
+        let least = built(tag(tags, material)).map_or(0.0, |_| weights[Paved as usize]);
         return weights[known as usize].max(least);
     }
     // A track grade describes firmness, not material, so the less favourable material counts.
@@ -380,6 +381,11 @@ mod tests {
         assert!(floor(&unknown(4), &tags(&path), "touring") > floor(&unknown(4), &lane, "touring"));
         let cycleway = [("highway", "cycleway")];
         assert_eq!(factor(&unknown(0), &cycleway, "touring"), factor(&paved(0), &cycleway, "touring"));
+        let planks = [&cycleway[..], &[("cycleway:surface", "wood")]].concat();
+        assert_eq!(
+            factor(&unknown(0), &planks, "gravel/more-gravel"),
+            factor(&paved(0), &cycleway, "gravel/more-gravel")
+        );
         // A shared path counts as a cycleway; a track grade is a word on the surface.
         let shared = [("highway", "path"), ("bicycle", "designated")];
         assert_eq!(factor(&unknown(4), &shared, "touring"), factor(&paved(0), &cycleway, "touring"));

@@ -262,14 +262,15 @@ pub(crate) fn transition(
     }
     let mut cost = passage.cost(profile);
     if passes {
-        let mode = profile.mode(b);
-        let steps = |road: u32| {
+        let steps = |road: u32, mode: u8| {
             let facts = graph.osm.ways.row(roads.way_row(road as usize) as usize).facts;
             let side = usize::from(roads.reversed(road as usize));
             Risk(facts.risks[side]).steps(mode, facts.signs[side] & signs::of(profile) != 0)
         };
-        let gate = Risk(graph.node_risks.values()[node]).steps(mode, false);
-        cost += risk::entry(steps(before), steps(after), gate);
+        // A rider gets off at a node that lets nobody ride.
+        let crossing = if profile.mode(b) == BIKE && access & BIKE == 0 { PUSH } else { profile.mode(b) };
+        let gate = Risk(graph.node_risks.values()[node]).steps(crossing, false);
+        cost += risk::entry(steps(before, profile.mode(a)), steps(after, profile.mode(b)), gate);
     }
     if wb.ferry && !wa.ferry {
         cost += BOARD_M;
@@ -733,6 +734,18 @@ mod tests {
                 Risk::of(&[(BIKE | FOOT, Closure { kind: Kind::Locked, condition: String::new() })]).0;
             assert_eq!(priced(&gated), (open, [3000, 0]), "{name}");
         }
+        // Each way has the chance of the mode that the rider uses on it: riding is open, pushing private.
+        let walk: &[_] = &[("bicycle", "yes"), ("foot", "private")];
+        let mut mixed = graph([walk, walk, &[]], false);
+        mixed.roads.access.values_mut()[1] = FOOT | PUSH;
+        let touring = Profile::presets().into_iter().find(|p| p.name == "touring").unwrap();
+        assert_eq!(costing(&mixed, &touring, &mut Dictionary::default()).transition(0, 1), Some(1750));
+        // A rider gets off at a gate that is locked for riding alone.
+        let mut gate = graph([&[]; 3], false);
+        gate.node_access.values_mut()[1] = FOOT | PUSH;
+        gate.node_risks.values_mut()[1] =
+            Risk::of(&[(BIKE, Closure { kind: Kind::Locked, condition: String::new() })]).0;
+        assert_eq!(costing(&gate, &touring, &mut Dictionary::default()).transition(0, 1), Some(0));
     }
 
     #[test]

@@ -41,8 +41,10 @@ pub fn towns(graph: &Graph) -> Vec<f32> {
         Point { lat: a.lat.midpoint(b.lat), lon: a.lon.midpoint(b.lon), ..a }
     };
     let mut cells: HashMap<(i32, i32), f64> = HashMap::new();
-    for road in (0..roads.len()).filter(|&road| !roads.reversed(road)) {
-        if street(&graph.osm.ways.row(roads.way_row(road) as usize).tags) {
+    for road in 0..roads.len() {
+        let way = graph.osm.ways.row(roads.way_row(road) as usize);
+        // Each piece once: a piece that is open backward only has no forward road.
+        if (!roads.reversed(road) || way.facts.access[0] == 0) && street(&way.tags) {
             let at = middle(road);
             *cells.entry((row(at), column(at.lon, row(at)))).or_default() += f64::from(roads.length_m.values()[road]);
         }

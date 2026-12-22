@@ -118,6 +118,17 @@ const OTHERS: [&str; 26] = [
     "?",
 ];
 const RIDERS: [&str; 7] = ["radfahr", "fahrrad", "fahrräder", "bicycle", "cyclist", "mtb", "velo"];
+/// Words that name walkers beside riders.
+const WALKERS_TOO: [&str; 8] = [
+    "und fußgänger",
+    "fußgänger und",
+    "und wanderer",
+    "wanderer und",
+    "and pedestrians",
+    "pedestrians and",
+    "and walkers",
+    "walkers and",
+];
 const GROWN: [&str; 4] = ["zugewachsen", "überwuchert", "verwachsen", "overgrown"];
 
 fn notes<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> impl Iterator<Item = (&'a str, String)> {
@@ -129,7 +140,7 @@ fn notes<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> impl Iterator<It
 pub fn reported<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> Option<(u8, &'a str)> {
     let has = |text: &str, words: &[&str]| words.iter().any(|word| text.contains(word));
     notes(tags).find(|(_, text)| has(text, &SHUT) && !has(text, &OTHERS)).map(|(text, lower)| {
-        let modes = if has(&lower, &RIDERS) { BIKE } else { BIKE | FOOT | PUSH };
+        let modes = if has(&lower, &RIDERS) && !has(&lower, &WALKERS_TOO) { BIKE } else { BIKE | FOOT | PUSH };
         (modes, text)
     })
 }
@@ -170,6 +181,7 @@ mod tests {
         let modes = |text| reported([("note", text)].into_iter()).map(|(modes, _)| modes);
         assert_eq!(modes("Der Weg ist gesperrt! Die Brücken wurden demontiert."), Some(BIKE | FOOT | PUSH));
         assert_eq!(modes("Für Radfahrer gesperrt"), Some(BIKE));
+        assert_eq!(modes("Path closed to cyclists and pedestrians"), Some(BIKE | FOOT | PUSH));
         for text in [
             "Für Kfz gesperrt",
             "schmale Stufen, für Pferde nicht passierbar",

@@ -57,8 +57,8 @@
     /** The line of a height profile in a box of 1000 × 100, which the longer route fills. */
     function path(profile: (typeof profiles)[number]): string {
         const length = Math.max(...profiles.map(one => one.length));
-        return profile.heights.flatMap((height, i) => height === null ? [] :
-            `${profileEntry(profile, i) / length * 1000} ${98 - (height - low) / (high - low || 1) * 96}`).map((at, i) => `${i ? 'L' : 'M'}${at}`).join('');
+        return profile.heights.map((height, i) => height === null ? '' :
+            `${(profile.heights[i - 1] ?? null) === null ? 'M' : 'L'}${profileEntry(profile, i) / length * 1000} ${98 - (height - low) / (high - low || 1) * 96}`).join('');
     }
 
     function show(next: Pair | undefined) {
@@ -79,10 +79,15 @@
         if (!pair) show(open() ?? pairs[0]);
     }
 
-    async function vote(pick: Answer) {
+    /** The save of the last answer: the next one waits for it, so the file ends with the last answer. */
+    let saved = Promise.resolve();
+    function vote(pick: Answer) {
         if (!pair) return;
-        failure = '';
         const given = voteOf(round!.round, pair, pick, note);
+        saved = saved.then(() => save(given));
+    }
+    async function save(given: Vote) {
+        failure = '';
         try {
             const response = await fetch('/arena/votes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(given) });
             if (!response.ok) throw new Error(`status ${response.status}`);
@@ -113,15 +118,15 @@
         if (opening || !traces || !trailViewKey) return;
         opening = true;
         failure = '';
-        const box = trailViewKey.getBoundingClientRect(), from = id;
+        const box = trailViewKey.getBoundingClientRect(), from = id, i = letter ? traces.findIndex(one => one.line.includes(letter)) : -1;
+        const along = letter && viewAlong(traces[i], profiles[i], letter);
         try {
             const routes = traces.map((one, i): TrailViewRoute =>
                 ({ id: LETTERS[i], line: one.line, profile: profiles[i], colour: COLOURS[i], colours: stripes(one, COLOURS[i], COLOURS, STRIPE_IN_TRAILVIEW) }));
             const [chunk, { default: component }] = await Promise.all([loadTrailView(), import('../components/planner/TrailViewWindow.svelte')]);
             // A summer morning: snow and bare trees would hide the ways. The size is that of the window.
             const light = { date: `${new Date().getFullYear()}-07-15`, time: '10:00', weather: 'sunny' } as const;
-            const i = letter ? traces.findIndex(one => one.line.includes(letter)) : -1;
-            const view = letter ? { ...viewAlong(traces[i], profiles[i], letter), ...light, debug: 'off', plan: 'off' } as const
+            const view = along ? { ...along, ...light, debug: 'off', plan: 'off' } as const
                 : await chunk.coverView(routes.map(route => route.line), config, { width: innerWidth - 64, height: innerHeight - 64, ...light });
             if (id !== from) return;
             selected = undefined;
@@ -141,7 +146,7 @@
         const busy = event.target instanceof Element && event.target.closest('input, [aria-expanded="true"]') || document.querySelector('dialog[open]');
         if (!active || busy || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
         const answer = ANSWERS[Number(event.key) - 1];
-        if (answer) void vote(answer.pick);
+        if (answer) vote(answer.pick);
         else if (event.key === 'ArrowLeft') step(-1);
         else if (event.key === 'ArrowRight') step(1);
         else if (event.key.toLowerCase() === 't') void openTrailView();
@@ -178,12 +183,12 @@
                     </div>
                 </div>
             {/each}
-            <div class="profile">
+            {#if heights.length}<div class="profile">
                 <svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="Height profile of A and B">
                     {#each profiles as profile, i (i)}<path d={path(profile)} stroke={COLOURS[i]} />{/each}
                 </svg>
                 <span>{Math.round(high)} m</span><span>{Math.round(low)} m</span>
-            </div>
+            </div>{/if}
             {#if hasTrailView(config)}
                 <button type="button" class="obc-key obc-amber" bind:this={trailViewKey} aria-busy={opening} aria-keyshortcuts="T" onclick={() => openTrailView()}>
                     <Icon name="binoculars" size={18} />{opening ? 'TrailView opens…' : 'TrailView'}<kbd class="obc-kbd">T</kbd>
@@ -193,7 +198,7 @@
             {/if}
             <div class="answers" role="group" aria-label="Which one do you like more?">
                 <label class="obc-field"><input type="text" bind:value={note} maxlength="1000" placeholder="Note" aria-label="Note" autocomplete="off"
-                    onchange={() => { if (answered) void vote(answered); }}
+                    onchange={() => { if (answered) vote(answered); }}
                     onkeydown={event => { if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur(); }} /></label>
                 {#each ANSWERS as { pick, label }, i (pick)}
                     {@const name = answered && i < 2 ? ENGINES[shown[i].engine] : ''}

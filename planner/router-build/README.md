@@ -208,7 +208,7 @@ measures of four regions:
 | --- | --- |
 | A signed route is worth following (`src/junction.rs`) | Leaving the signed routes of the activity costs 400 m, and changing to another one 200 m; for a road bike a quarter. A share of the length would keep a route on a long loop as well |
 | Big roads, not fast ones (`src/traffic.rs`) | A trunk, primary or secondary road above 50 km/h with no lane costs up to 5, 4 and 2.5 times as much. A local or regional cycle route keeps half of the extra and a national one 0.15: it takes a main road only where the valley has no better way. A road bike pays a tenth. A small road is quiet whatever its limit |
-| No steep hiking trails (`src/suitability.rs`) | A touring or gravel rider pays 120 m of asphalt for each metre that an unpaved path falls beyond a slope of 15 %, also to push the bike, where the path has no trail grade, no track grade and no cycling designation. MTB pays nothing |
+| No steep hiking trails (`src/suitability.rs`) | A touring or gravel rider pays 120 m of asphalt for each metre that an unpaved path falls beyond a slope of 15 %, also to push the bike, where the path has no `mtb:scale`, no track grade and no cycling designation. MTB pays nothing |
 | Out of the city (`src/town.rs`) | Up to 1.3 times as much for a rider and 1.2 for a walker, by the length of residential street in the square kilometre around the way |
 | No boat (`src/cost.rs`) | Boarding costs 1000 km, so a route takes a boat only where no land way leads on, or where a point lies on the boat line |
 | Trails on foot (`src/walking.rs`) | A signed trail costs 0.8, also on T2 and T3 with a factor of 1.1; an informal path 1.6; a street without a sidewalk by its traffic |

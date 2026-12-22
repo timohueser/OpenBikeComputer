@@ -96,7 +96,8 @@ Cloudflare can stand in front of the planner server: [the shield](../tools/vps/R
   release alike. The web deploy and the data publish must then land together.
 - A change of the cost code of `router-build` raises the revision of the work layer whose step
   runs it, not that of `planner/routing`, which rebuilds when a work layer does. `cost::doubts`
-  runs in the source step and `risk.rs` in the source and the roads steps, not in costs. The comment on the layers in
+  and the chances of `risk.rs` run in the source and the roads steps, and the prices of a chance
+  (`risk::entry`, `risk::length_factor`) in the costs step. The comment on the layers in
   `host/obc-data-steps/src/planner/routing.rs` says which step runs what.
 - The router has only a few unit tests. The integration tests of `planner-router-build` hold it:
   they build, install and route a graph. Test both crates after a router change,

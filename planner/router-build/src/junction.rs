@@ -119,8 +119,8 @@ impl Junctions {
             back,
             through,
             named: name.is_some() && name == wb.tags.get("name"),
-            shared: if back { 0 } else { self.shared(a, b, routed & onto) },
-            before: if back || a == b { 0 } else { left },
+            shared: if a == b { left & joined } else { self.shared(a, b, routed & onto) },
+            before: left,
             after: joined,
             bend: if through { 0.0 } else { 1.0 - cosine(graph, before, after) },
         }
@@ -139,7 +139,7 @@ pub struct Passage {
     named: bool,
     /// The bits of `signs` whose routes include both ways.
     shared: u8,
-    /// The bits of `signs` of the road before the turn, none for the same way, and after it.
+    /// The bits of `signs` of the road before the turn and after it, each in its direction.
     before: u8,
     after: u8,
     /// 1 − cosine of the change of heading.
@@ -450,6 +450,13 @@ pub(crate) mod tests {
             // The other signed route starts here, straight on.
             let changing = if route == "bicycle" { [30 + 200, 0] } else { [30, 200] };
             assert_eq!(turn(&graph, [0, 1, 4]), changing, "{route}");
+            assert_eq!(turn(&graph, [0, 1, 0]), [200, 80], "{route}");
+            // The way back of a way that the route signs forward only leaves the route.
+            let mut facts: crate::column::Column<_> = graph.osm.ways.iter().map(|way| way.facts).collect();
+            facts.values_mut()[0].signs[1] = 0;
+            graph.osm.ways.set_facts(facts);
+            let back = if route == "bicycle" { [600, 80] } else { [200, 480] };
+            assert_eq!(turn(&graph, [0, 1, 0]), back, "{route}");
         }
     }
 
