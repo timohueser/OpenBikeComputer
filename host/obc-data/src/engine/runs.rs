@@ -1010,9 +1010,9 @@ fn kind(receipt: &Receipt) -> Kind {
     (receipt.layer.clone(), receipt.format, receipt.revision, name.into())
 }
 
-/// Add the peak of `receipt` to what the measured runs of its step tell.
+/// Add the peak of `receipt` ([`super::plan::peak`]) to what the measured runs of its step tell.
 fn learn(measured: &mut HashMap<Kind, Measured>, receipt: &Receipt) {
-    let Some(peak) = receipt.peak_rss_bytes.filter(|_| receipt.own_process && receipt.bytes_in > 0) else {
+    let Some(peak) = super::plan::peak(receipt).filter(|_| receipt.bytes_in > 0) else {
         return;
     };
     let read = (receipt.bytes_in, peak);
@@ -2188,6 +2188,17 @@ open(os.path.join(request['output'], 'out.txt'), 'w').write(f'{start} {time.time
         assert_eq!(reservation(of(true), Some(&measured), 50), 500, "a guess: 50 bytes at 10 per byte");
         assert_eq!(reservation(of(true), Some(&measured), 1), 200, "a guess: no less than its peak");
         assert_eq!(reservation(of(true), None, 50), UNMEASURED.0 + 50 * UNMEASURED.1);
+    }
+
+    #[test]
+    fn a_run_that_ended_before_the_first_sample_measures_its_step() {
+        let fixture = fixture("runs-learn-short");
+        let a = step("test/a", vec![snapshot("head", "1", &[])], "out.txt", StepRun::Rust(&NAMED));
+        let receipt = fixture.build(std::slice::from_ref(&a)).unwrap().remove(0).receipt;
+        let short = Receipt { own_process: true, peak_rss_bytes: None, wall_ms: 25, ..receipt };
+        let mut measured = HashMap::new();
+        learn(&mut measured, &short);
+        assert_eq!(reservation(None, measured.get(&kind(&short)), short.bytes_in), UNMEASURED.0);
     }
 
     #[test]

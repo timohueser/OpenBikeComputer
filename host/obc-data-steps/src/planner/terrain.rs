@@ -18,7 +18,7 @@ use crate::{functions, python};
 /// The terrain of the maps and of TrailView: its format is that of the terrain tiles of
 /// `specs/planner-release.md`.
 pub static PLANNER_TERRAIN: Layer = Layer {
-    revision: 5,
+    revision: 6,
     ..whole(
         "planner/terrain",
         3,
