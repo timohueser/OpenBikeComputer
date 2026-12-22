@@ -1,4 +1,4 @@
-//! Format 10 of the route package: read views over the bytes of the cell directory and of the parts
+//! The format [`FORMAT`] of the route package: read views over the bytes of the cell directory and of the parts
 //! of a cell, the block layouts that the writer shares, and the geometry record of a road.
 //!
 //! Each read checks its offsets against the slice and gives `InvalidData` outside it, so a view
