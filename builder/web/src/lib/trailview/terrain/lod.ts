@@ -60,17 +60,12 @@ export interface Rule {
     lod(s: [number, number]): number;
 }
 
-/** The eye in units. */
-const eyeUnits = ({ whole, part }: Anchor) => [whole[0] + part[0], whole[1] + part[1]];
-
 /** The nearest and farthest LOD-space distance from the eye to a node, with the eye's height above the ground. */
-export function distances(eye: Eye, { level, x, y }: Node): [number, number] {
-    const [ex, ey] = eyeUnits(eye.anchor), s = size(level), unit = eye.anchor.unit;
-    const near = (lo: number, e: number) => Math.max(lo - e, 0, e - lo - s), far = (lo: number, e: number) => Math.max(Math.abs(lo - e), Math.abs(lo + s - e));
-    return [
-        Math.hypot(near(x * s, ex) * unit, near(y * s, ey) * unit, eye.above),
-        Math.hypot(far(x * s, ex) * unit, far(y * s, ey) * unit, eye.above),
-    ];
+export function distances({ anchor: { whole, part, unit }, above }: Eye, { level, x, y }: Node): [number, number] {
+    const s = size(level), left = x * s - (whole[0] + part[0]), top = y * s - (whole[1] + part[1]);
+    const nx = Math.max(left, 0, -left - s) * unit, ny = Math.max(top, 0, -top - s) * unit;
+    const fx = Math.max(Math.abs(left), Math.abs(left + s)) * unit, fy = Math.max(Math.abs(top), Math.abs(top + s)) * unit;
+    return [Math.sqrt(nx * nx + ny * ny + above * above), Math.sqrt(fx * fx + fy * fy + above * above)];
 }
 
 /**
