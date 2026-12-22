@@ -5,13 +5,14 @@ from array import array
 from contextlib import closing
 import functools
 import gzip
+from itertools import groupby
 import json
 import math
 from pathlib import Path
 import sqlite3
 import sys
 
-from . import planner_geo as geo, planner_mvt as mvt, step_request
+from . import planner_geo as geo, planner_mvt as mvt, step_pool, step_request
 
 LAYERS = ("cycling", "hiking", "mtb", "access", "routes")
 # The basemap's deepest zoom. The planner draws deeper zooms from these tiles.
@@ -240,48 +241,71 @@ def draw(lines, zoom, inside, routes, roads):
             for tile, content in layers.items()}
 
 
+def connect(index):
+    return closing(sqlite3.connect(f"{index.resolve().as_uri()}?mode=ro", uri=True))
+
+
+def unit_tiles(job):
+    """The tiles of `zoom` under the tile `unit` of `level`, from the features of its blocks, as (tile ID, bytes) in
+    tile-ID order. A tile's buffer reaches into the ring of blocks around those under it."""
+    from pmtiles.reader import MmapSource, Reader
+    from pmtiles.tile import zxy_to_tileid
+
+    index, basemap, zooms, zoom, level, (ux, uy) = job
+    shift, ring = BLOCK_ZOOM - level, int(level < BLOCK_ZOOM)
+    under = [x * 512 + y for x in range((ux << shift) - ring, (ux + 1 << shift) + ring)
+             for y in range((uy << shift) - ring, (uy + 1 << shift) + ring)]
+    inside = lambda x, y: (x >> zoom - level, y >> zoom - level) == (ux, uy)
+    with connect(index) as db, basemap.open("rb") as file:
+        reader = Reader(MmapSource(file))
+        roads = functools.lru_cache(maxsize=64)(lambda x, y: road_points(reader.get(MAX_ZOOM, x, y)))
+        routes = functools.lru_cache(maxsize=1 << 14)(
+            lambda identity: json.loads(db.execute("SELECT properties FROM routes WHERE id=?", (identity,)).fetchone()[0]))
+        made = draw(lines_of(db, under, zoom, routes, zooms), zoom, inside, routes, roads)
+    return sorted((zxy_to_tileid(zoom, *key), data) for key, data in made.items())
+
+
 def derive(index, basemap, destination, credit):
     """Write one vector tile pyramid with the `cycling`, `hiking`, `mtb`, `access` and `routes` layers of the overlay index.
-    Its deepest lines follow the roads of the `basemap` archive. `credit` is the attribution of the OSM data. The step holds
-    the features of a few blocks and their tiles at a time."""
-    from pmtiles.reader import MmapSource, Reader
+    Its deepest lines follow the roads of the `basemap` archive. `credit` is the attribution of the OSM data. The pool makes
+    the tiles of each unit, and they are written in tile-ID order."""
     from pmtiles.tile import Compression, TileType, zxy_to_tileid
     from pmtiles.writer import write
 
-    with basemap.open("rb") as file: reader = Reader(MmapSource(file))
-    roads = functools.lru_cache(maxsize=64)(lambda x, y: road_points(reader.get(MAX_ZOOM, x, y)))
     destination.parent.mkdir(parents=True, exist_ok=True)
     # An interrupted bake leaves no archive that looks complete.
     partial = destination.with_name(destination.name + ".partial")
-    tiles, size = 0, 0
-    with closing(sqlite3.connect(f"{index.resolve().as_uri()}?mode=ro", uri=True)) as db, write(partial) as writer:
+    with connect(index) as db:
         if db.execute("PRAGMA user_version").fetchone()[0] != 4: raise ValueError("overlays.sqlite is not format 4")
         package, coverage = db.execute("SELECT package, coverage FROM metadata").fetchone()
-        routes = functools.lru_cache(maxsize=1 << 14)(
-            lambda identity: json.loads(db.execute("SELECT properties FROM routes WHERE id=?", (identity,)).fetchone()[0]))
         # The overlay index chooses the zoom of each rank: a route line appears with its highest ranked route.
         zooms = {rank: min(MAX_ZOOM, math.floor(z)) for rank, z in db.execute(
             f"""SELECT json_extract(a.properties, '$.rank'), min({MINIMUM}) FROM features f JOIN attributes a ON a.id=f.attributes
                 WHERE f.kind!='access' GROUP BY 1""")}
         min_zoom = min(MAX_ZOOM, math.floor(db.execute(f"SELECT min({MINIMUM}) FROM features f").fetchone()[0]))
         blocks = [divmod(block, 512) for (block,) in db.execute("SELECT DISTINCT block FROM features")]
-        for zoom in range(min_zoom, MAX_ZOOM + 1):
-            # The work of a zoom goes one block at a time, and below the block zoom one tile at a time. A tile's buffer
-            # reaches into the ring of blocks around those under it.
-            level = min(zoom, BLOCK_ZOOM)
-            shift, ring = BLOCK_ZOOM - level, int(level < BLOCK_ZOOM)
-            near = range(-ring, ring + 1)
-            clamp = lambda v: min(max(v, 0), 511)
-            units = {(clamp(x + dx) >> shift, clamp(y + dy) >> shift) for x, y in blocks for dx in near for dy in near}
+    # One stream of jobs, so that the pool goes on to the next zoom while it ends one. A job is a block, and below the
+    # block zoom a tile, also one that only the ring of its blocks reaches.
+    jobs = []
+    for zoom in range(min_zoom, MAX_ZOOM + 1):
+        level = min(zoom, BLOCK_ZOOM)
+        shift, ring = BLOCK_ZOOM - level, int(level < BLOCK_ZOOM)
+        near = range(-ring, ring + 1)
+        clamp = lambda v: min(max(v, 0), 511)
+        units = {(clamp(x + dx) >> shift, clamp(y + dy) >> shift) for x, y in blocks for dx in near for dy in near}
+        jobs += [(index, basemap, zooms, zoom, level, unit)
+                 for unit in sorted(units, key=lambda unit: zxy_to_tileid(level, *unit))]
+    tiles, size = 0, 0
+    workers = step_pool.worker_count(512 << 20)
+    with step_pool.pool(workers) as pool, write(partial) as writer:
+        # At most 4 results per worker wait to be written, so a slow block does not hold all those after it.
+        results = zip(jobs, pool.map(unit_tiles, jobs, buffersize=4 * workers))
+        for zoom, units in groupby(results, key=lambda result: result[0][3]):
             count = 0
-            for ux, uy in sorted(units, key=lambda unit: zxy_to_tileid(level, *unit)):
-                under = [x * 512 + y for x in range((ux << shift) - ring, (ux + 1 << shift) + ring)
-                         for y in range((uy << shift) - ring, (uy + 1 << shift) + ring)]
-                inside = lambda x, y: (x >> zoom - level, y >> zoom - level) == (ux, uy)
-                made = draw(lines_of(db, under, zoom, routes, zooms), zoom, inside, routes, roads)
-                for tile, key in sorted((zxy_to_tileid(zoom, *key), key) for key in made):
-                    writer.write_tile(tile, made[key])
-                    count, size = count + 1, size + len(made[key])
+            for _, made in units:
+                for tile, data in made:
+                    writer.write_tile(tile, data)
+                    count, size = count + 1, size + len(data)
             tiles += count
             print(f"Overlay zoom {zoom}: {count} tiles", flush=True)
         west, south, east, north = json.loads(coverage)

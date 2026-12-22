@@ -28,7 +28,7 @@ FINE_ZOOM = 13
 def recoded(tiles):
     """Terrain tiles encoded again by libwebp: the same pixels in fewer bytes than `planner-dem` writes. Pillow holds
     the GIL while it encodes, so the tiles go to processes."""
-    workers = step_pool.worker_count()
+    workers = step_pool.worker_count(128 << 20)
     with step_pool.pool(workers) as pool:
         while batch := list(islice(tiles, 4 * workers)):
             yield from zip((zxy for zxy, _ in batch), pool.map(smaller, (data for _, data in batch)))
