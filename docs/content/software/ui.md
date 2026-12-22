@@ -19,7 +19,7 @@ and capabilities. Shared behavior reads those capabilities rather than matching 
 | --- | --- |
 | `kind` | `Base`, `Overlay` or `Settings`. The overlay and settings behaviors hang off it. |
 | `base` | `Map`, `LiveRiding` or `Chrome`. It gates map reads, live-data repaint, and the Bluetooth indicator. |
-| `reader` | When the screen needs the streamed map at draw: never, always, or for articles, a photo, or POI data. |
+| `reader` | When the screen needs the streamed map at draw: never, always, or for articles, help, a photo, or POI data. |
 | `render_key` | Which set of facts a repaint of this screen depends on. |
 | `recess` | A drawer draws this screen again one shade down, instead of leaving it standing. |
 | `idle` | What the idle-return timeout does with the screen: `Way`, `Place` or `Stays`. |
@@ -128,10 +128,11 @@ handles input and drawing from a static row table. Without a table, no sheet ope
 Riding views list Ride Assistant, Detour, and Routes in that order. Map also offers Map display. Unavailable rows
 are recessed and inactive. An action replaces the sheet; Back returns to the riding view.
 
-A **value** row opens an editor with a notch per choice and a committed-value tick.
+A **value** row opens an editor. It marks the committed value on a track of notches, or with a check
+in a short list of named choices.
 Bike type has four choices. A **switch** row flips in place.
 
-Screen-specific settings belong in that screen's drawer. A build check rejects
+Screen-specific settings belong in that screen's drawer. A test rejects
 duplicate settings bindings, except brightness, Bluetooth, and bike type.
 
 The screen under a drawer is frozen. Only the drawer's facts trigger repaint.
@@ -378,22 +379,8 @@ for the ride views.
 
 ## Visual vocabulary
 
-Each shared mechanism has one owner, one module per concept under `screen/vocab/`:
-
-| Module | What it owns |
-| --- | --- |
-| `chrome` | The framed page header (a title in capitals, or a name that the rider owns as it is), the card glyphs, the Recalculating banner, and the shared text and stroke helpers. |
-| `list` | The scrolling list: the wrapping cursor, the window math, the row cursor, the separators, and the scrollbar. |
-| `rows` | The row grammar the settings pages and the drawers share (door, value, switch, action, info), the stat-ledger row, the raised button with its hold dial, and the guarded action rows. |
-| `card` | Selection, input, and drawing for the action rows of full-screen cards. |
-| `foot` | The line at the bottom of a screen that names the physical keys. |
-| `tiles` | The stat cards of the riding grid and the Fields editor, and the waypoint panel. |
-| `band` | The elevation band: the filled silhouette, the connected top stroke, and the peak label. |
-| `fmt` | One formatter per printed quantity and output style. |
-| `marquee` | The one long name a frame scrolls, by whole characters. |
-| `pager` | The two-page auto-flip the detail compositions share. |
-| `sheet` | The drawer sheets' shared motion and marks. |
-| `spinner` | The compass needle a working screen waits behind. |
+Each shared mechanism has one owner: one module per concept under
+[`screen/vocab/`](src:firmware/obc-app/src/screen/vocab).
 
 Long names end in two dots. One selected name per frame can scroll: a list row,
 detail title, or Peak View peak. Monospace fonts scroll by substring.

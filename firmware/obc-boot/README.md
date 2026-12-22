@@ -97,15 +97,8 @@ last frame, and `src/com.rs` keeps the memory-in-pixel glass alive with a softwa
 
 ## RRAM layout
 
-[`memory.x`](memory.x) must agree with `../obc-fw-nrf54l/build.rs`.
-
-| Address | Region | Size |
-| --- | --- | ---: |
-| `0x0000_0000` | `obc-boot` (this crate) | 32 KB |
-| `0x0000_8000` | app slot (`obc-fw-nrf54l`) | 1976 KB |
-| `0x001F_6000` | `SEMMC_STAGE` (the staged sEMMC blob) | 20 KB |
-| `0x001F_B000` | `BOOT_STATE` page | 4 KB |
-| `0x001F_C000` | `SETTINGS` page (the app's) | 4 KB |
+[`memory.x`](memory.x) draws the map of the device. `obc_dfu::layout` defines the regions, and the
+`layout` test of `obc-dfu` holds `memory.x` to it.
 
 ## Pitfalls
 
@@ -116,4 +109,4 @@ last frame, and `src/com.rs` keeps the memory-in-pixel glass alive with a softwa
 - Every wait must end. The card retries are counted; the park ends when the unfed watchdog
   resets. A fault or a panic resets through `reset()`, and the next entry counts it.
 - RAM links from `0x2000_0010`: the first 16 bytes are the failed-boot word, which no image may
-  link. The `obc-dfu` layout test pins `memory.x` to it.
+  link.

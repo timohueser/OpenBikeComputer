@@ -1,7 +1,7 @@
 # obc-ports
 
 Dependency-light `#![no_std]` semantic boundaries shared by the application, the platform
-adapters and the hosts: fixes, GPS/calendar time, input events, recorded-track points and errors,
+adapters and the hosts: fixes, GPS/calendar time, input events, recorded-track points,
 the capability polling traits, the `Sensors` bundle, and the `SettingsStore` contract. It owns no
 drivers, buses, executor primitives, UI or render policy, and no allocation.
 

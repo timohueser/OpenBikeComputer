@@ -73,9 +73,8 @@ Cloudflare can stand in front of the planner server: [the shield](../tools/vps/R
 - A merge to develop that touches `builder/` or `search/place-kinds.json` deploys the site at
   once. A service change that the new client needs lands in its own pull request and deploys
   first ([#4889](https://github.com/timohueser/OpenBikeComputer/pull/4889)).
-- On the free plan, the Cloudflare rate rule can name only the path, so it counts every proxied
-  host of the zone. Its block lasts 10 s and carries no `Retry-After` and no CORS headers. The
-  web and iPhone clients wait 1, 2, 4 and 8 s to outlast it; keep the two rules alike.
+- A block of the Cloudflare [rate limit rule](#rate-limit-rule) carries no `Retry-After`. The web
+  and iPhone clients wait 1, 2, 4 and 8 s to outlast it; keep the two rules alike.
 - The routing service drops a request when its client leaves; search and downloads work on. So
   the gate of the follower holds their slot until they answer, or an abort-and-resend loop gets
   past it.
@@ -125,8 +124,6 @@ Cloudflare can stand in front of the planner server: [the shield](../tools/vps/R
   `data/sources.toml`, `MODEL_SHA` in `search/setup.py` and the file hashes in
   `search/query/interpretation.py`. A new pin reaches riders through the step `planner/model`
   of the next data release, after the services deploy.
-- After you copy a model by hand into `search/data/model/`, do not run `setup.py`: it restores
-  the pinned model.
 - `open`, `install` and `compare` of the router do not exist on `wasm32`; a wasm host lends
   the parts of an install through `host::Host` (`host::Memory`).
 - `releases.openbikecomputer.com` is also the origin of the planner API and of the iOS offline

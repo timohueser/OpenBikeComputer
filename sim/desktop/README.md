@@ -2,7 +2,7 @@
 
 `obc-sim` runs the device's `obc-app` and `obc-render` code in a desktop window or as a
 deterministic headless PNG, both in the panel's RGB222 64-colour gamut. The window's control panel
-sets location, sensors, BLE, housing colorway and display calibration; these controls have no
+sets location, sensors, BLE, housing colorway and display calibration; the last two have no
 startup flags.
 
 ## Run
@@ -84,7 +84,7 @@ input:
 
 ```sh
 target/release/obc-sim sim/desktop/assets/grimsel-demo.obcm --peak-view scheidegg \
-  --script "B d d d d p f d" --expect-screen PeakView --png peak-view.png
+  --script "B d d d p f d" --expect-screen PeakView --png peak-view.png
 ```
 
 To reach Mönch through the normal installed-map path instead of a preset:
@@ -97,19 +97,19 @@ target/release/obc-sim sim/desktop/assets/grimsel-demo.obcm \
 
 Add `u f` for its photo, or `u f b b f` to come back to Browse. Fixture presets use synthetic
 summit identities and have no articles. The log separates generation time from the final frame's
-drawing time. Both are host times, not device times; the
-[board README](../../firmware/obc-fw-nrf54l/README.md) covers device timing.
+drawing time. Both are host times, not device times;
+[`m33-profile`](../m33-profile/README.md) counts the device's instructions.
 
 ## Ride Assistant
 
 Hold Up + Select for 500 ms to open Assistant, then pick **Find a place**, **What's next**,
 **Easier route** or **Landmarks**. The map context drawer has the same menu. Assistant needs an
-installed OBCM v17 or later map and either an explicit position or a played GPS track.
+installed map and either an explicit position or a played GPS track.
 
 ```sh
 cargo build -p obc-sim --bin obc-sim --locked
 target/debug/obc-sim --card west-cork.obc --center -9829419,51482665 --heading 0 \
-  --script 'A d d d d d p f p f' --expect-screen Landmarks --png landmark-text.png
+  --script 'A d d d p f p f' --expect-screen Landmarks --png landmark-text.png
 ```
 
 A map without landmark content, or a route without coverage, shows its unavailable state.
@@ -163,20 +163,15 @@ when its capability was intentionally removed.
 
 ## Reference
 
+`--help` lists every flag and token. This table holds what it leaves out.
+
 | Flag or token | Effect |
 | --- | --- |
-| `--help` | Lists every flag and the script tokens |
 | `--create-card PATH` | Builds a card; refuses an existing path; leaves a partial card for inspection if an import fails |
-| `--card PATH` | Opens a kept card |
-| `--peak-view gornergrat\|scheidegg\|glockner` | Replaces the map's terrain with a geographic test fixture |
-| `--center LON,LAT --heading DEG` | Supplies a position fix and a heading |
+| `--peak-view PLACE` | Replaces the map's terrain with a geographic test fixture |
 | `--lang en\|de\|fr\|es` | Sets the UI copy; article language comes from the installed source; the Units setting selects metric or imperial |
 | `--gpx FILE` | Loads a track, paused at its first point |
-| `--at SECONDS` | Sets the playback endpoint for a headless frame |
-| `--script-at SECONDS` | Sets the position during `--script`; replay then advances from there to `--at` |
-| `--script TOKENS` | Applies device input before a headless render |
 | `--script-after TOKENS` | Applies device input after GPX replay; keeps the final position and ride clock |
-| `--expect-screen NAME` | Refuses the render if the script lands on another screen |
 | `--diagnostics PATH` | Writes a JSONL trace of a headless `--png` run; the file must be new and different from the PNG |
 | token `f` | Draws one preparation frame; lets background work finish |
 | token `T` | One route-aware tick; with `--gpx` it samples the real track position through the normal location input and active-route matcher |

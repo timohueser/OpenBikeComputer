@@ -18,7 +18,7 @@ works: <https://openbikecomputer.com/>.
 | Platform | `obc-display` (draw targets, the LS021 row diff and wire bits), `obc-platform` (board adapters, sound), `obc-sensors` (chip decoders), `obc-storage` (the flat store on the raw card) |
 | App | `obc-app`: the device core. `build.rs` generates the texts from `i18n/*.toml`. |
 | Standalone roots | [`obc-fw-nrf54l`](obc-fw-nrf54l/README.md) (the board image), [`obc-boot`](obc-boot/README.md), [`obc-sensor-sim`](obc-sensor-sim/README.md) |
-| Fuzzing | [`fuzz`](fuzz/README.md): one target for each parser of outside bytes. A standalone root on nightly that `obc fmt`, `obc check` and CI leave out. |
+| Fuzzing | [`fuzz`](fuzz/README.md): one target for each parser of outside bytes. A standalone root on nightly that `obc fmt`, `obc check` and pull request CI leave out. |
 
 `obc-app/src` is one crate with several subsystems. The file names do not show the grouping:
 
@@ -32,10 +32,10 @@ works: <https://openbikecomputer.com/>.
 | Discovery | `landmarks`, `photo`, `settlements`, `peak_view`, `find_place` |
 | Edges | `sensors`, `ble`, `dfu` |
 
-The tests of `obc-app` are one integration binary (`obc-app/tests/main.rs` and its `cases/`) and
-`obc-app/src/harness/`, which reaches crate-private state. Both share one helper file,
-`obc-app/src/harness/support.rs`, which `obc-app/tests/common/mod.rs` includes by path; take a
-helper from it before writing one. It compiles twice and so has `#[allow(dead_code)]`: only a
+The tests of `obc-app` are `obc-app/tests/main.rs` with its `cases/`, the fixture test
+`peak_view_photos.rs`, and `obc-app/src/harness/`, which reaches crate-private state. The first and
+the last share `obc-app/src/harness/support.rs`, which `obc-app/tests/common/mod.rs` includes by
+path; take a helper from it before writing one. It compiles twice and so has `#[allow(dead_code)]`: only a
 search of `firmware/` and `sim/` finds a dead helper.
 A screen's own tests call `handle` with a `Ctx` and hold what the stack hides: the kind of a
 transition, a guard, a clamp. They do not repeat a rule that a test through `App` walks.
@@ -82,10 +82,11 @@ After an intended change of a screen: `obc shot --all`, look at the changed fram
 `obc shot --accept`.
 
 `tools/resource_guard.py` holds a release image to `tools/resource_baseline.json`: RAM, frames,
-the boot chain and the flash size. It runs in CI. A build with
-`--features resource-report` is for diagnosis: never flash or package it. Its
-`compile_time_allocations` pin `size_of::<App>()` and the arena arms exactly, so removing a field
-that nothing read needs a re-pin too. A probe gives a size without a board build:
+the boot chain and the flash size. It runs in CI. Take figures from one build of your head and
+compare them with that file; never rebuild the base. A build with `--features resource-report` is
+for diagnosis: never flash or package it. Its `compile_time_allocations` pin `size_of::<App>()` and
+the arena arms exactly, so removing a field that nothing read needs a re-pin too. A probe gives a
+size without a board build:
 `const _: [(); 1] = [(); core::mem::size_of::<T>()];` makes `cargo check --target
 thumbv8m.main-none-eabihf` fail with the size. Remove it before the commit.
 
@@ -131,15 +132,15 @@ Back held at start. Spec §4 holds the table and every writer of the word.
   host and fails. `obc-sensor-sim` is the exception: its device build names the target.
 - Never commit a `memory.x` in the board crate. `build.rs` writes the linker map; a file in the crate
   root shadows it, and the stack then grows into the coprocessor image. `obc-boot/memory.x` is
-  committed and is kept equal to `obc_dfu::layout` by hand.
+  committed, and the `layout` test of `obc-dfu` holds it to `obc_dfu::layout`.
 - Keep `+strict-align`. OBCM navigation records hold multi-byte fields at odd offsets, and an
   unaligned load faults. A job-wide `RUSTFLAGS` shadows the flag.
 - A large part of `App` uses the placement constructors (`init_in_place`). An `App` by value is
   larger than the device stack.
 - The shared RAM block (`arena.rs`) is one union of users that are never active together (render,
-  navigation, USB, Peak View, photos): the board pays for the largest arm, and growth below it is
-  free. `const` asserts hold that each arm fits. A guard is never held across an `.await`. Map and
-  route caches are never arms. Peak View gives the block back on Back.
+  navigation, USB, Peak View, photos, place search): the board pays for the largest arm, and
+  growth below it is free. `const` asserts hold that each arm fits. A guard is never held across an
+  `.await`. Map and route caches are never arms. Peak View gives the block back on Back.
 - The display coprocessor (FLPR) is shared in time between the panel scan and the card host.
   Never stop it in the middle of a scan or switch it in the middle of a transfer.
 - Never call `SCB::sys_reset()` directly: a soft reset needs constant-latency mode first
@@ -199,8 +200,9 @@ Back held at start. Spec §4 holds the table and every writer of the word.
   Write whole lines, and skip a write that changes nothing.
 - The Bluetooth host (`trouble-host`) gets no logging feature: its logs would hold bond keys.
   cargo-deny holds this (`tools/licenses/board-features.toml`).
-- The vendored crates of the board take only backports of merged upstream commits, listed in each
-  `VENDORING.md` (`obc-fw-nrf54l/vendor/trouble-host/VENDORING.md`); a fix goes upstream first.
+- The vendored `trouble-host` takes only backports of merged upstream commits; a fix goes upstream
+  first. The vendored USB driver also holds a local change. The `VENDORING.md` of each lists its
+  changes.
 - Check the flash size after every commit. A `const` of a large non-zero value is a `.rodata` copy
   plus a `memcpy`, a branch in a helper inlined at many sites (`fill_solid`) is paid at each, and
   a per-package `opt-level` can grow the image.

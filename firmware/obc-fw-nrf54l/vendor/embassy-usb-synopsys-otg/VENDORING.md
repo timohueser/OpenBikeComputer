@@ -7,8 +7,8 @@ where the OUT-endpoint transfer arming lives, and therefore where the upload thr
 sits.
 
 The board crate redirects `embassy-nrf`'s dependency here with a `[patch.crates-io]` entry in
-`firmware/obc-fw-nrf54l/Cargo.toml`. Nothing else in the repo resolves it: the workspace root and
-`obc-boot` have no USB at all.
+`firmware/obc-fw-nrf54l/Cargo.toml`. Nothing else in the repo uses this copy: `obc-boot` and
+`obc-sensor-sim` resolve the crates.io release through `embassy-nrf` and use no USB.
 
 ## Provenance
 
@@ -31,7 +31,7 @@ terms have to travel with it like every other third-party crate in the image.
 
 ## Regenerating the pristine copy
 
-The vendored tree is byte-identical to the crates.io `.crate` for 0.4.0 apart from the `Cargo.toml`
+The pristine copy is byte-identical to the crates.io `.crate` for 0.4.0 apart from the `Cargo.toml`
 edits above and the two license files, which crates.io does not package. To re-derive it:
 
 ```sh

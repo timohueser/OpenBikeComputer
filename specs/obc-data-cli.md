@@ -177,7 +177,7 @@ Rules:
 - `delete --prefix P` resolves `P` to its keys first. Then explicit keys and a prefix have the
   same rules: a key that the bucket does not hold is refused, `removed.jsonl` is refused, a key
   under `cell-catalog/`, `planner/` or `reference/` is refused without `--legacy`, and then nothing
-  is deleted. Legacy keys go only after the cutover, from the list that the owner approved.
+  is deleted. Legacy keys go only from the list that the owner approved.
 - `legacy` lists each key under `cell-catalog/` and `planner/`, or under the one `--prefix`, that
   `obc data` does not write. It refuses while the target serves no release. It refuses
   `reference/v1` while `reference/v1/index.json` is missing or does not parse, and while the

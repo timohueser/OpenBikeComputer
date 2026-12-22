@@ -1,13 +1,6 @@
 # Builder core
 
-Build from `builder/web`. Install `wasm-pack` first.
-
-```sh
-npm ci
-npm run build:wasm
-npm run check
-npm test
-```
+Install `wasm-pack`, then run `npm run build:wasm` in [`builder/web`](../web/README.md).
 
 | Output | Use |
 | --- | --- |
@@ -21,7 +14,7 @@ Run native checks from the repository root:
 
 ```sh
 obc test -p obc-builder-bridge
-cargo clippy -p obc-builder-bridge --all-targets --all-features -- -D warnings
+obc exec cargo clippy -p obc-builder-bridge --all-targets --all-features -- -D warnings
 python3 builder/wasm/wasm_size_guard.py
 ```
 

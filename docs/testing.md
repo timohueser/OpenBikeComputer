@@ -116,13 +116,9 @@ Every job uploads its native results after success or failure; a skipped step up
 and a missing expected file fails the upload. Download with
 `gh run download RUN_ID --pattern '<prefix>*' --dir test-results`.
 
-| Artifact | Holds |
-| --- | --- |
-| `rust-test-ATTEMPT`, `rust-fixtures-ATTEMPT` | nextest JUnit XML for the fast and fixture tiers; the fast artifact also holds `doctests.log` and `formats-default.log` |
-| `python-repository-tools-ATTEMPT`, `python-firmware-tools-ATTEMPT`, `python-packer-ATTEMPT` | unittest and pytest XML |
-| `web-builder-ATTEMPT` | Vitest JUnit XML |
-| `web-builder-browser-ATTEMPT`, `web-demo-browser-ATTEMPT` | the Chromium journeys of the web app and of the landing page, with a screenshot and trace on failure |
-| `ios-tests-coverage-ATTEMPT`, `ios-screenshots-ATTEMPT`, `ios-application-ATTEMPT` | `.xcresult` bundles; restore the suffix and open in Xcode |
+The name of an artifact is its job or suite and the run attempt. `rust-test-ATTEMPT` also holds
+`doctests.log` and `formats-default.log`. A browser artifact holds a screenshot and trace on
+failure. The `ios-*` artifacts hold `.xcresult` bundles; restore the suffix and open in Xcode.
 
 The exit status and the CI log stay authoritative; an artifact does not prove a passing run.
 
