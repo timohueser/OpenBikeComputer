@@ -319,10 +319,6 @@ pub fn bake(
             }
         }
         galleries::roofs(&mut ways, &galleries, terrain);
-        // The roads read the levels at the map's vertices, the tiles and the census the vertices that the levels
-        // add: this road solver's active set moves places far from any changed input. The cost: at a crossing a
-        // road reads the straight level between two vertices of the map, which on a long span can lie metres off
-        // the water of the tiles.
         for ((e, tags, parts), drawn) in waters.iter().zip(&drawn) {
             let parts: Vec<Part> =
                 (parts.iter().zip(drawn)).map(|(p, k)| k.as_ref().map_or_else(|| p.clone(), river_part)).collect();
@@ -706,10 +702,10 @@ fn solve(
         *parts = feature.parts.into_iter().zip(z).map(|(p, z)| Part { z, ..p }).collect();
     }
     eprintln!("water: {:.1} s", started.elapsed().as_secs_f64());
-    around.rivers = waters
-        .iter()
-        .flat_map(|water| rivers(water, kinds).map(move |p| (kinds[water.0].kind.as_str(), &water.1, p)))
-        .filter_map(|(kind, tags, p)| Some(River { levels: p.z.clone()?, ..river(kind, tags, &p.points, options) }))
+    // The roads clear the water that the tiles draw, not the straight line between the vertices of the map.
+    around.rivers = (waters.iter().zip(&drawn))
+        .flat_map(|((e, tags, _), lines)| lines.iter().flatten().map(move |p| (kinds[*e].kind.as_str(), tags, p)))
+        .map(|(kind, tags, (points, z))| River { levels: z.clone(), ..river(kind, tags, points, options) })
         .collect();
     let lakes = waters.iter().filter(|water| LAKES.contains(&kinds[water.0].kind.as_str()));
     around.lakes = lakes
@@ -770,12 +766,6 @@ fn solve(
 /// The profile shared by tile placement and the drawn clearance in the crossing report.
 fn river_part((points, z): &water::Line) -> Part {
     Part { points: points.clone(), z: Some(z.clone()), ..Part::default() }
-}
-
-/// The parts of a water that the road solver takes as its rivers.
-fn rivers<'a>((e, _, parts): &'a (usize, Tags, Vec<Part>), kinds: &[Entry]) -> impl Iterator<Item = &'a Part> {
-    let river = RIVERS.contains(&kinds[*e].kind.as_str());
-    parts.iter().filter(move |p| river && p.z.is_some())
 }
 
 /// The curves of the `ways`, (outer half-width, part), whose boxes meet a segment of `lines` grown by REACH_M.
@@ -1160,7 +1150,7 @@ mod tests {
     }
 
     #[test]
-    fn a_streams_retained_sample_changes_the_drawn_room_but_not_the_solve() {
+    fn the_drawn_room_over_a_stream_reads_its_retained_samples() {
         let place = [0.53, 0.3218];
         let d = 10.0 / metres(place[1]);
         let stream = (vec![[0.53 - d, place[1]], place, [0.53 + d, place[1]]], vec![510.0, 509.0, 500.0]);
