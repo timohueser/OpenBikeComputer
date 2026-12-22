@@ -10,7 +10,7 @@ mod store;
 mod unpack;
 
 use crate::{
-    cells::{invalid, values, Group, GroupCell, MAX_LEVELS},
+    cells::{invalid, Column, MAX_LEVELS, TABLE_MAX},
     host::Host,
     region::{Closed, Home, Installed, Junction, Place, Shared},
     Error, Result,
@@ -143,36 +143,46 @@ fn reserved<T: Clone>(count: usize, value: T) -> Result<Vec<T>> {
     Ok(vec)
 }
 
-/// The costs of the level-1 cell of `place` for the profile `installed`.
-fn costs<'a, H: Host>(shared: &'a Shared<H>, installed: &Installed, place: &Place<'a>) -> Result<Costs<'a>> {
-    let (group, cell) = shared.group(&place.cell, place.index, &place.level1, installed.group)?;
-    Ok(Costs { group, cell, profile: installed.place })
+/// The turns of one level-1 cell, and its costs for one profile.
+struct Turns<'a> {
+    /// The first turn of each road, and the end of the last.
+    first: Column<'a>,
+    heads: Column<'a>,
+    costs: Column<'a>,
+    /// The total costs of the roads.
+    roads: Column<'a>,
 }
 
-/// The costs of one level-1 cell for one profile.
-struct Costs<'a> {
-    group: Group<'a>,
-    cell: GroupCell<'a>,
-    profile: u32,
+impl<'a> Turns<'a> {
+    fn new<H: Host>(shared: &'a Shared<H>, installed: &Installed, place: &Place<'a>) -> Result<Self> {
+        let (group, cell) = shared.group(&place.cell, place.index, &place.level1, installed.group)?;
+        let [first, heads] = place.topology.columns(&place.level1)?;
+        Ok(Self { first, heads, costs: group.turns(&cell)?, roads: group.costs(&cell, installed.place)? })
+    }
+}
+
+/// The total cost of the road of `place` for the profile `installed`.
+fn cost<H: Host>(shared: &Shared<H>, installed: &Installed, place: &Place<'_>) -> Result<Option<u32>> {
+    let (group, cell) = shared.group(&place.cell, place.index, &place.level1, installed.group)?;
+    group.costs(&cell, installed.place)?.finite(place.road)
 }
 
 /// Adds the arcs of the turns of the road of `place` to `arcs`, each with its weight: the cost of
-/// its target road plus the turn cost. `costs` are those of the level-1 cell of the road.
+/// its target road plus the turn cost. `cell` has the turns of the level-1 cell of the road.
 /// `leaving` gives the ID and the cost of a leaving road of the cell by its place in the list, or
 /// `None` for a road that the caller leaves out.
 fn turns(
     place: &Place<'_>,
-    costs: &Costs<'_>,
+    cell: &Turns<'_>,
     mut leaving: impl FnMut(u32) -> Result<Option<(u32, Option<u32>)>>,
     arcs: &mut Vec<(u32, u64)>,
 ) -> Result<()> {
-    let (topology, level1) = (place.topology, place.level1);
-    let Costs { group, cell, profile } = costs;
-    for turn in topology.turns(&level1, place.road)? {
-        let Some(penalty) = group.turn(cell, turn)? else { continue };
-        let head = topology.head(&level1, turn)?;
+    let level1 = place.level1;
+    for turn in cell.first.get(place.road)?..cell.first.get(place.road + 1)? {
+        let Some(penalty) = cell.costs.finite(turn)? else { continue };
+        let head = cell.heads.get(turn)?;
         let (to, cost) = if head < level1.roads {
-            (place.cell.first_road + level1.first_road + head, group.cost(cell, *profile, head)?)
+            (place.cell.first_road + level1.first_road + head, cell.roads.finite(head)?)
         } else {
             let Some(found) = leaving(head - level1.roads)? else { continue };
             found
@@ -185,10 +195,9 @@ fn turns(
 }
 
 /// The ID and the cost of road `to` for the profile `installed`.
-fn target<H: Host>(shared: &Shared<H>, installed: &Installed, to: u32) -> Result<(u32, Option<u32>)> {
+pub(crate) fn target<H: Host>(shared: &Shared<H>, installed: &Installed, to: u32) -> Result<(u32, Option<u32>)> {
     let place = shared.place(to)?;
-    let Costs { group, cell, profile } = costs(shared, installed, &place)?;
-    Ok((to, group.cost(&cell, profile, place.road)?))
+    Ok((to, cost(shared, installed, &place)?))
 }
 
 struct Search<'a, H> {
@@ -221,7 +230,7 @@ pub(crate) fn search<H: Host>(
         return Ok(None);
     }
     let clock = clock();
-    work.queues = Default::default();
+    work.queues.iter_mut().for_each(Queue::clear);
     work.entered = HashMap::new();
     work.entered_bytes = 0;
     for labels in &mut work.labels {
@@ -395,7 +404,7 @@ impl<'a, H: Host> Search<'a, H> {
     fn expand(&mut self, side: usize, entry: Entry) -> Result<()> {
         let mut arcs = std::mem::take(&mut self.work.arcs);
         arcs.clear();
-        let result = self.arcs(side, entry.road, &mut arcs).and_then(|level| {
+        let result = self.arcs(side, entry, &mut arcs).and_then(|level| {
             self.levels[usize::from(level)] += 1;
             for &(road, weight) in &arcs {
                 let next = entry.cost.checked_add(weight).filter(|&n| n != u64::MAX).ok_or(Error::Limit)?;
@@ -418,10 +427,11 @@ impl<'a, H: Host> Search<'a, H> {
     /// cost of the target road of the arc plus the turn cost. A higher level: the finite values of
     /// the table of the highest closed cell of the junction, forward the row of the road to the
     /// leaving roads, backward its column to the entering roads. A road in a download cell that is
-    /// not installed has no arc.
-    fn arcs(&mut self, side: usize, road: u32, arcs: &mut Vec<(u32, u64)>) -> Result<u8> {
+    /// not installed has no arc. The arcs of a table leave out those that pass the best path.
+    fn arcs(&mut self, side: usize, entry: Entry, arcs: &mut Vec<(u32, u64)>) -> Result<u8> {
         let (shared, installed) = (self.shared, self.installed);
-        let place = shared.place(road)?;
+        let place = shared.place(entry.road)?;
+        let most = (self.best - entry.cost).min(TABLE_MAX);
         let mut ids = shared.ids();
         if side == 0 {
             let Some((level, cell)) = self.closed(&place.home())? else {
@@ -429,11 +439,11 @@ impl<'a, H: Host> Search<'a, H> {
                     Some(to) => target(shared, installed, to).map(Some),
                     None => Ok(None),
                 };
-                turns(&place, &costs(shared, installed, &place)?, leaving, arcs)?;
+                turns(&place, &Turns::new(shared, installed, &place)?, leaving, arcs)?;
                 return Ok(0);
             };
             let row = cell.row(place.reference())?;
-            for (column, value) in (0..).zip(cell.table.row(row)).filter(|&(_, value)| value != u64::MAX) {
+            for (column, value) in (0..).zip(cell.table.row(row)).filter(|&(_, value)| value <= most) {
                 if let Some(to) = ids.get(cell.leaving(column)?) {
                     arcs.push((to, value));
                 }
@@ -444,7 +454,7 @@ impl<'a, H: Host> Search<'a, H> {
         let Some(junction) = shared.junction(&place)? else { return Ok(0) };
         if let Some((level, cell)) = self.closed(&junction.home())? {
             let column = cell.column(place.reference())?;
-            for (row, value) in (0..).zip(cell.table.column(column)).filter(|&(_, value)| value != u64::MAX) {
+            for (row, value) in (0..).zip(cell.table.column(column)).filter(|&(_, value)| value <= most) {
                 if let Some(from) = ids.get(cell.entering(row)?) {
                     arcs.push((from, value));
                 }
@@ -452,9 +462,7 @@ impl<'a, H: Host> Search<'a, H> {
             self.values += cell.table.rows as usize;
             return Ok(level);
         }
-        let (group, profile) = (installed.group, installed.place);
-        let (costs, cell) = shared.group(&place.cell, place.index, &place.level1, group)?;
-        let Some(cost) = costs.cost(&cell, profile, place.road)? else { return Ok(0) };
+        let Some(cost) = cost(shared, installed, &place)? else { return Ok(0) };
         let Junction { cell: download, topology, index, level1, target } = junction;
         let key = (download.record, index);
         if !self.work.entered.contains_key(&key) {
@@ -465,10 +473,11 @@ impl<'a, H: Host> Search<'a, H> {
             self.peak = self.peak.max(self.work.bytes());
         }
         let reverse = &self.work.entered[&key];
-        let (costs, cell) = shared.group(&download, index, &level1, group)?;
+        let (group, cell) = shared.group(&download, index, &level1, installed.group)?;
+        let turn_costs = group.turns(&cell)?;
         let (low, high) = (reverse.first[target as usize] as usize, reverse.first[target as usize + 1] as usize);
         for &(source, turn) in &reverse.pairs[low..high] {
-            if let Some(penalty) = costs.turn(&cell, turn)? {
+            if let Some(penalty) = turn_costs.finite(turn)? {
                 arcs.push((download.first_road + level1.first_road + source, u64::from(cost) + u64::from(penalty)));
             }
         }
@@ -484,10 +493,10 @@ impl<'a, H: Host> Search<'a, H> {
         if bytes > self.room(0) {
             return Err(Error::Limit);
         }
-        let (first_column, head_column) = topology.columns(level1)?;
+        let [first_column, head_column] = topology.columns(level1)?;
         let mut heads = Vec::new();
         heads.try_reserve_exact(turns).map_err(|_| Error::Memory)?;
-        heads.extend(values(head_column, level1.head_width));
+        heads.extend(head_column.values());
         if heads.len() != turns {
             return Err(invalid("a head column that is not the turn count"));
         }
@@ -503,7 +512,7 @@ impl<'a, H: Host> Search<'a, H> {
         }
         let mut cursor = first.clone();
         let mut pairs = reserved(turns, (0u32, 0u32))?;
-        let mut ends = values(first_column, level1.first_width);
+        let mut ends = first_column.values();
         let mut low =
             ends.next().filter(|&value| value == 0).ok_or_else(|| invalid("a turn column that does not start at 0"))?;
         for (source, high) in (0u32..).zip(ends) {

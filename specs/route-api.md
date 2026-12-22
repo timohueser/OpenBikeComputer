@@ -127,7 +127,8 @@ engine value. Elapsed and total seconds are within 0.5 s.
 
 ## Compression
 
-The service compresses with brotli or gzip, as `Accept-Encoding` permits. It prefers brotli.
+The service compresses with zstd, brotli or gzip, as `Accept-Encoding` permits, and prefers them in
+this order.
 
 ## Shape
 

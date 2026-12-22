@@ -77,8 +77,8 @@ pub fn app(install: &std::path::Path, workers: usize) -> Result<axum::Router, Er
         .route("/v1/region", get(region))
         .route("/v1/{call}", post(call))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
-        // At brotli's default quality 4, a route answer is larger than with gzip. Quality 6 costs about as much as gzip 6.
-        .layer(CompressionLayer::new().quality(CompressionLevel::Precise(6)))
+        // Above level 4, each encoding costs much more CPU for an answer that is a few percent smaller.
+        .layer(CompressionLayer::new().quality(CompressionLevel::Precise(4)))
         .with_state(state))
 }
 

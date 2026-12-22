@@ -27,10 +27,11 @@ http = ["dep:axum", "dep:tokio", "dep:tower-http"]
 
 [dependencies]
 planner-router = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 axum = { version = "0.8", optional = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"], optional = true }
-tower-http = { version = "0.6", features = ["compression-br", "compression-gzip", "cors"], optional = true }
+tower-http = { version = "0.6", features = ["compression-br", "compression-gzip", "compression-zstd", "cors"], optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["process"] }

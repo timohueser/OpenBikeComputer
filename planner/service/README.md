@@ -90,6 +90,10 @@ standard error. A worker that panicked gets a new router.
 ## Pitfalls
 
 - Put a public service behind TLS and an OS memory and CPU limit.
+- The install does not have to fit in RAM: the system keeps the parts in use in its page cache and
+  reads the others from the disk. When the install is much larger than the RAM, use a local SSD and
+  set `read_ahead_kb` of its block device to 16: requests read small, scattered ranges, and the
+  usual 128 pushes useful pages out of the cache.
 - The default worker count is the number of CPUs of the process, which includes a systemd
   `CPUQuota`.
 - Keep the install read-only while the service runs. To replace it, start a new service instance on

@@ -34,6 +34,7 @@ pub const REFERENCE: usize = 8;
 pub const LONG_RECORD: usize = 20;
 pub const CLASS_ENTRY: usize = 24;
 
+#[cold]
 pub(crate) fn invalid(what: impl std::fmt::Display) -> Error {
     Error::InvalidData(format!("Invalid route cell data: {what}"))
 }
@@ -77,11 +78,44 @@ fn slice(bytes: &[u8], at: u64, len: u64) -> Result<&[u8]> {
     range.and_then(|(at, end)| bytes.get(at..end)).ok_or_else(|| invalid("an offset outside the part"))
 }
 
-/// The unsigned integers of `width` bytes of a column.
-pub fn values(column: &[u8], width: u8) -> impl Iterator<Item = u32> + '_ {
-    column
-        .chunks_exact(width.into())
-        .map(|value| value.iter().rev().fold(0, |value, &byte| value << 8 | u32::from(byte)))
+/// A column of `width`-byte unsigned integers. A search reads many values of the columns of one
+/// cell, so it finds each column once.
+#[derive(Clone, Copy, Debug)]
+pub struct Column<'a> {
+    pub bytes: &'a [u8],
+    pub width: u8,
+}
+
+impl<'a> Column<'a> {
+    pub fn values(self) -> impl Iterator<Item = u32> + 'a {
+        self.bytes
+            .chunks_exact(self.width.into())
+            .map(|value| value.iter().rev().fold(0, |value, &byte| value << 8 | u32::from(byte)))
+    }
+
+    /// Value `index`; `InvalidData` outside the column.
+    #[inline]
+    pub fn get(&self, index: u32) -> Result<u32> {
+        let index = index as usize;
+        let value = match self.width {
+            1 => self.bytes.get(index).map(|&value| value.into()),
+            2 => self.bytes.as_chunks::<2>().0.get(index).map(|&value| u16::from_le_bytes(value).into()),
+            _ => self.bytes.as_chunks::<4>().0.get(index).map(|&value| u32::from_le_bytes(value)),
+        };
+        value.ok_or_else(|| invalid("a value outside its column"))
+    }
+
+    /// Value `index`, or `None` for all-ones.
+    #[inline]
+    pub fn finite(&self, index: u32) -> Result<Option<u32>> {
+        let value = self.get(index)?;
+        Ok((value != all_ones(self.width)).then_some(value))
+    }
+}
+
+/// The column of `count` values of `width` bytes at `at`.
+fn column(bytes: &[u8], at: u64, count: u64, width: u8) -> Result<Column<'_>> {
+    Ok(Column { bytes: slice(bytes, at, offset(0, count, width.into())?)?, width })
 }
 
 /// The unsigned integer of `width` bytes at `at`.
@@ -537,10 +571,11 @@ impl<'a> Topology<'a> {
     }
 
     /// The columns `first` and `head` of `cell`.
-    pub fn columns(&self, cell: &Level1) -> Result<(&'a [u8], &'a [u8])> {
-        let first = offset(0, u64::from(cell.roads) + 1, cell.first_width.into())?;
-        let head = offset(0, cell.turns.into(), cell.head_width.into())?;
-        Ok((slice(self.bytes, cell.block.into(), first)?, slice(self.bytes, cell.columns()?[0], head)?))
+    pub fn columns(&self, cell: &Level1) -> Result<[Column<'a>; 2]> {
+        Ok([
+            column(self.bytes, cell.block.into(), u64::from(cell.roads) + 1, cell.first_width)?,
+            column(self.bytes, cell.columns()?[0], cell.turns.into(), cell.head_width)?,
+        ])
     }
 
     /// The offset and the size of the block of `cell`.
@@ -734,13 +769,16 @@ impl<'a> Group<'a> {
         Ok(group)
     }
 
-    /// The cost of turn `turn` of `cell`; `None` where the profiles of the group cannot use it.
-    pub fn turn(&self, cell: &GroupCell, turn: u32) -> Result<Option<u32>> {
-        if turn >= cell.turns {
-            return Err(invalid("a turn outside its cell"));
-        }
-        let raw = int(self.bytes, offset(cell.block.into(), turn.into(), cell.turn_width.into())?, cell.turn_width)?;
-        Ok((raw != all_ones(cell.turn_width)).then_some(raw))
+    /// The costs of the turns of `cell`; all-ones where the profiles of the group cannot use a turn.
+    pub fn turns(&self, cell: &GroupCell) -> Result<Column<'a>> {
+        column(self.bytes, cell.block.into(), cell.turns.into(), cell.turn_width)
+    }
+
+    /// The total costs of the roads of `cell` for profile `profile` of the group; all-ones where
+    /// the profile excludes a road.
+    pub fn costs(&self, cell: &GroupCell, profile: u32) -> Result<Column<'a>> {
+        let width = *cell.cost_widths.get(profile as usize).ok_or_else(|| invalid("a profile outside the group"))?;
+        column(self.bytes, cell.costs(profile as usize)?, cell.roads.into(), width)
     }
 
     /// The cost class of road `road` of `cell`.
@@ -753,17 +791,6 @@ impl<'a> Group<'a> {
             return Err(invalid("a bad cost class"));
         }
         Ok(class)
-    }
-
-    /// The total cost of road `road` of `cell` for profile `profile` of the group; `None` where the
-    /// profile excludes it.
-    pub fn cost(&self, cell: &GroupCell, profile: u32, road: u32) -> Result<Option<u32>> {
-        let width = *cell.cost_widths.get(profile as usize).ok_or_else(|| invalid("a profile outside the group"))?;
-        if road >= cell.roads {
-            return Err(invalid("a road outside its cell"));
-        }
-        let raw = int(self.bytes, offset(cell.costs(profile as usize)?, road.into(), width.into())?, width)?;
-        Ok((raw != all_ones(width)).then_some(raw))
     }
 
     /// The snap bit of road `road` of `cell` for profile `profile`.
@@ -857,39 +884,35 @@ impl<'a> Table<'a> {
         Ok(Self { bytes, rows, columns, width, layout })
     }
 
-    /// Value `index` of the values by row, or of the copy by column after them.
-    fn value(&self, index: usize) -> u64 {
-        let width = usize::from(self.width);
-        let field = &self.bytes[TABLE_HEADER + index * width..][..width];
-        let raw = field.iter().rev().fold(0, |value, &byte| value << 8 | u32::from(byte));
-        if raw == all_ones(self.width) {
-            u64::MAX
-        } else {
-            raw.into()
-        }
+    /// `count` values from value `start`, each `step` after the one before, of the values by row and
+    /// the copy by column after them.
+    fn values(&self, start: usize, step: usize, count: u32) -> impl Iterator<Item = u64> + 'a {
+        let column = Column { bytes: &self.bytes[TABLE_HEADER..], width: self.width };
+        (0..count as usize).map(move |k| match column.finite((start + k * step) as u32) {
+            Ok(Some(value)) => value.into(),
+            _ => u64::MAX,
+        })
     }
 
     /// The value at (`row`, `column`); `u64::MAX` for no path. Panics outside the table.
     pub fn get(&self, row: u32, column: u32) -> u64 {
         assert!(row < self.rows && column < self.columns, "a place outside the cost table");
-        self.value(row as usize * self.columns as usize + column as usize)
+        self.values(row as usize * self.columns as usize + column as usize, 1, 1).next().unwrap_or(u64::MAX)
     }
 
-    pub fn row(&self, row: u32) -> impl Iterator<Item = u64> + '_ {
+    pub fn row(&self, row: u32) -> impl Iterator<Item = u64> + 'a {
         assert!(row < self.rows, "a row outside the cost table");
-        let start = row as usize * self.columns as usize;
-        (start..start + self.columns as usize).map(|index| self.value(index))
+        self.values(row as usize * self.columns as usize, 1, self.columns)
     }
 
     /// The values of `column`, from the copy by column when the table has one.
-    pub fn column(&self, column: u32) -> impl Iterator<Item = u64> + '_ {
+    pub fn column(&self, column: u32) -> impl Iterator<Item = u64> + 'a {
         assert!(column < self.columns, "a column outside the cost table");
         let (rows, columns, column) = (self.rows as usize, self.columns as usize, column as usize);
-        let copy = self.layout == 1;
-        (0..rows).map(move |row| match copy {
-            true => self.value(rows * columns + column * rows + row),
-            false => self.value(row * columns + column),
-        })
+        match self.layout {
+            1 => self.values(rows * columns + column * rows, 1, self.rows),
+            _ => self.values(column, columns, self.rows),
+        }
     }
 }
 
@@ -1016,9 +1039,8 @@ impl<'a> Geometry<'a> {
         Ok(cell)
     }
 
-    /// Fills `road` with road `index` of `cell`. Returns its closure field: 0, or 1 plus the index
-    /// of its closure set.
-    pub fn road(&self, cell: &GeometryCell, index: u32, road: &mut Road) -> Result<u32> {
+    /// The record of road `index` of `cell`.
+    fn record(&self, cell: &GeometryCell, index: u32) -> Result<&'a [u8]> {
         if index >= cell.roads {
             return Err(invalid("a road outside its cell"));
         }
@@ -1028,12 +1050,22 @@ impl<'a> Geometry<'a> {
         if start > end || end > cell.bytes {
             return Err(invalid("a bad record offset"));
         }
-        let record = slice(self.bytes, cell.records()? + u64::from(start), u64::from(end - start))?;
-        let closure = decode_road(record, cell.bounds, road)?;
-        if closure > self.sets {
-            return Err(invalid("a closure set outside the table"));
-        }
-        Ok(closure)
+        slice(self.bytes, cell.records()? + u64::from(start), u64::from(end - start))
+    }
+
+    /// Fills `road` with road `index` of `cell`. Returns its closure field, as `closure` does.
+    pub fn road(&self, cell: &GeometryCell, index: u32, road: &mut Road) -> Result<u32> {
+        self.checked(decode_road(self.record(cell, index)?, cell.bounds, road)?)
+    }
+
+    /// The closure field of road `index` of `cell`, without its shape: 0, or 1 plus the index of its
+    /// closure set.
+    pub fn closure(&self, cell: &GeometryCell, index: u32) -> Result<u32> {
+        self.checked(decode_head(self.record(cell, index)?)?.1)
+    }
+
+    fn checked(&self, closure: u32) -> Result<u32> {
+        (closure <= self.sets).then_some(closure).ok_or_else(|| invalid("a closure set outside the table"))
     }
 
     /// Entry `k` of the long list: the road as an index in the download cell, and its box.
@@ -1072,7 +1104,19 @@ fn put_signed(out: &mut Vec<u8>, value: i64) {
     put_varint(out, (value << 1 ^ value >> 63) as u64);
 }
 
+#[inline]
 fn varint(bytes: &[u8], at: &mut usize) -> Result<u64> {
+    // Most values of a shape take one byte.
+    match bytes.get(*at) {
+        Some(&byte) if byte < 0x80 => {
+            *at += 1;
+            Ok(byte.into())
+        }
+        _ => long_varint(bytes, at),
+    }
+}
+
+fn long_varint(bytes: &[u8], at: &mut usize) -> Result<u64> {
     let mut value = 0u64;
     for shift in (0..64).step_by(7) {
         let byte = get(bytes, *at)?;
@@ -1085,6 +1129,7 @@ fn varint(bytes: &[u8], at: &mut usize) -> Result<u64> {
     Err(invalid("a varint above 64 bits"))
 }
 
+#[inline]
 fn signed(bytes: &[u8], at: &mut usize) -> Result<i64> {
     let value = varint(bytes, at)?;
     Ok((value >> 1) as i64 ^ -((value & 1) as i64))
@@ -1140,9 +1185,9 @@ pub fn encode_road(road: &Road, closure: u32, bounds: [i32; 4], out: &mut Vec<u8
     Ok(())
 }
 
-/// Fills `road` from its geometry record `bytes`, with the box `bounds` of its level-1 cell. The
-/// fields that the record does not have get their default. Returns the closure field.
-pub fn decode_road(bytes: &[u8], bounds: [i32; 4], road: &mut Road) -> Result<u32> {
+/// The fields of the geometry record `bytes` before its points: a road without a shape, its closure
+/// field, and the offset of the point count.
+fn decode_head(bytes: &[u8]) -> Result<(Road, u32, usize)> {
     let mut at = 0;
     let way = i64::try_from(varint(bytes, &mut at)?).map_err(|_| invalid("a way ID above 63 bits"))?;
     let (use_, scales) = (get(bytes, at)?, get(bytes, at + 1)?);
@@ -1165,6 +1210,14 @@ pub fn decode_road(bytes: &[u8], bounds: [i32; 4], road: &mut Road) -> Result<u3
     };
     let length_m = small(varint(bytes, &mut at)?)?;
     let closure = small(varint(bytes, &mut at)?)?;
+    let access = use_ >> 3 & 7;
+    Ok((Road { way, length_m, surface, access, difficulty, hiking_difficulty, ..Road::default() }, closure, at))
+}
+
+/// Fills `road` from its geometry record `bytes`, with the box `bounds` of its level-1 cell. The
+/// fields that the record does not have get their default. Returns the closure field.
+pub fn decode_road(bytes: &[u8], bounds: [i32; 4], road: &mut Road) -> Result<u32> {
+    let (head, closure, mut at) = decode_head(bytes)?;
     let points = varint(bytes, &mut at)?;
     // Each point takes at least three bytes, so the count is bounded by the record.
     if points < 2 || points > bytes.len() as u64 {
@@ -1182,8 +1235,8 @@ pub fn decode_road(bytes: &[u8], bounds: [i32; 4], road: &mut Road) -> Result<u3
             here[axis] = previous[axis].checked_add(delta).ok_or_else(|| invalid("a point outside 64 bits"))?;
             step[axis] = delta;
         }
-        let [lat, lon] = here.map(|value| i32::try_from(value).map_err(|_| invalid("a point outside 32 bits")));
-        shape.push(Point { lat: lat?, lon: lon?, elevation: 0.0 });
+        let [Ok(lat), Ok(lon)] = here.map(i32::try_from) else { return Err(invalid("a point outside 32 bits")) };
+        shape.push(Point { lat, lon, elevation: 0.0 });
         previous = here;
     }
     let mut bits = 0u32;
@@ -1194,8 +1247,7 @@ pub fn decode_road(bytes: &[u8], bounds: [i32; 4], road: &mut Road) -> Result<u3
     if at != bytes.len() {
         return Err(invalid("trailing bytes in a road record"));
     }
-    *road =
-        Road { way, length_m, surface, access: use_ >> 3 & 7, difficulty, hiking_difficulty, shape, ..Road::default() };
+    *road = Road { shape, ..head };
     Ok(closure)
 }
 

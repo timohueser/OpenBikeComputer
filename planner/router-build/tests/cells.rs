@@ -297,10 +297,13 @@ fn an_install_gives_back_each_road() {
                     let cell = view.level1(i, &level1).unwrap();
                     for (&(_, t), &(_, arc)) in targets.iter().zip(&turns) {
                         let turn = costs.turns(*profile)[arc as usize];
-                        assert_eq!(view.turn(&cell, t).unwrap(), (turn != u32::MAX).then_some(turn));
+                        assert_eq!(view.turns(&cell).unwrap().finite(t).unwrap(), (turn != u32::MAX).then_some(turn));
                     }
                     let total = costs.total(*profile, id);
-                    assert_eq!(view.cost(&cell, place, j).unwrap(), (total != u32::MAX).then_some(total));
+                    assert_eq!(
+                        view.costs(&cell, place).unwrap().finite(j).unwrap(),
+                        (total != u32::MAX).then_some(total)
+                    );
                     let class = view.class(&cell, j).unwrap();
                     let basis = |b: Option<planner_router::cost::CostBasis>| {
                         b.map(|b| (b.factor.to_bits(), b.fall.to_bits(), b.ferry))

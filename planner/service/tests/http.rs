@@ -176,18 +176,20 @@ async fn http_contract_uses_a_closed_package_and_returns_typed_failures() {
             None => assert_eq!(value, serde_json::json!({"points": [[0.001, 0.0], [0.009, 0.0]], "turnarounds": []})),
         }
     }
-    let response = app
-        .clone()
-        .oneshot(
-            Request::post("/v1/route")
-                .header("content-type", "application/json")
-                .header("accept-encoding", "gzip, br")
-                .body(Body::from(serde_json::to_string(&request).unwrap()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.headers()["content-encoding"], "br");
+    for (accepted, encoding) in [("gzip, br, zstd", "zstd"), ("gzip, br", "br")] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post("/v1/route")
+                    .header("content-type", "application/json")
+                    .header("accept-encoding", accepted)
+                    .body(Body::from(serde_json::to_string(&request).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.headers()["content-encoding"], encoding);
+    }
     // Every failure, also a body over the limit or an unknown call, has the error contract.
     for (path, body, status, code) in [
         ("/v1/shape", "x".repeat(65 * 1024), StatusCode::BAD_REQUEST, "invalid_request"),

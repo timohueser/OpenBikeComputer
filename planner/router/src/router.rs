@@ -153,12 +153,14 @@ impl<H: Host> Router<H> {
         let mut cost = 0u64;
         for leg in &route.legs {
             for piece in &leg.pieces {
-                let endpoint = self.package.endpoint(metric, piece.road)?;
-                let Some(curve) = endpoint.cost.as_ref() else {
-                    return Ok(None);
+                let part = if (piece.from, piece.to) == (0.0, 1.0) {
+                    self.package.total(metric, piece.road)?
+                } else {
+                    let curve = self.package.curve(metric, piece.road)?;
+                    let part = curve.map(|curve| Ok(curve.prefix(piece.to)? - curve.prefix(piece.from)?));
+                    part.transpose().map_err(Error::InvalidData)?
                 };
-                let part = curve.prefix(piece.to).map_err(Error::InvalidData)?
-                    - curve.prefix(piece.from).map_err(Error::InvalidData)?;
+                let Some(part) = part else { return Ok(None) };
                 cost = cost.checked_add(part).ok_or(Error::Limit)?;
             }
             // A leg turns off its start road and onto its end road only at a node. Where its line
@@ -173,11 +175,8 @@ impl<H: Host> Router<H> {
                 .collect();
             roads.dedup();
             for pair in roads.windows(2) {
-                let endpoint = self.package.endpoint(metric, pair[1])?;
-                let Some(turn) = endpoint.departures.iter().find(|d| d.state == pair[0]) else {
-                    return Ok(None);
-                };
-                cost = cost.checked_add(turn.penalty).ok_or(Error::Limit)?;
+                let Some(turn) = self.package.turn(metric, pair[0], pair[1])? else { return Ok(None) };
+                cost = cost.checked_add(turn).ok_or(Error::Limit)?;
             }
         }
         Ok(Some(cost))
@@ -492,8 +491,8 @@ impl<H: Host> Router<H> {
         let mut starts = Vec::new();
         let mut source_prefixes = Vec::new();
         for &(index, from, prior) in sources {
-            let e = self.package.endpoint(metric, from.position.road)?;
-            let cost = e.cost.ok_or_else(|| Error::InvalidData("Excluded source attachment".into()))?;
+            let cost = self.package.curve(metric, from.position.road)?;
+            let cost = cost.ok_or_else(|| Error::InvalidData("Excluded source attachment".into()))?;
             let prefix = cost.prefix(from.position.fraction).map_err(Error::InvalidData)?;
             let remaining =
                 cost.total().checked_sub(prefix).ok_or_else(|| Error::InvalidData("Invalid source cost".into()))?;

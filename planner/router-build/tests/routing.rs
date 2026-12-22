@@ -45,7 +45,7 @@ fn upper(router: &Router<Memory>) -> usize {
 }
 /// One value for each edge of the route, from the runs of one edge channel of its answer.
 fn edges(route: &Route, channel: &str) -> Value {
-    let answer = answer(route);
+    let answer = json!(answer(route));
     let runs = answer["routes"][0]["edges"][channel].as_array().unwrap().clone();
     runs.iter().flat_map(|run| vec![run[0].clone(); run[1].as_u64().unwrap() as usize]).collect()
 }
