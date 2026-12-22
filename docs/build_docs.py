@@ -751,8 +751,7 @@ def check_links(rendered):
     `#fragment`) a real heading id on that page. `rendered` maps each page's
     site-root-relative URL ('docs/' for the docs index, 'blog/…' for posts) to its
     content HTML, so cross-tree links (docs <-> blog) validate too. Returns the number
-    of broken links — the cross-page `../page/#anchor` check AGENTS.md otherwise asks
-    me to do by hand."""
+    of broken links."""
     pages = set(rendered)
     slugs = {url: set(HEADING_ID_RE.findall(content)) for url, content in rendered.items()}
     # The landing page is authored HTML, outside this renderer's output.

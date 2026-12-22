@@ -389,7 +389,7 @@ bake *args:
         # Only a catalog that is JSON without `release` passes: one that does not parse can be live.
         if ! python3 -c 'import json, sys; sys.exit("release" in json.load(open(sys.argv[1])))' "$pointer" 2>/dev/null; then
           rm -f "$pointer"
-          _err "$prefix/catalog.json names a release of obc data apply live, or is not JSON; apply live instead"
+          _err "$prefix/catalog.json names a release of obc data, or is not JSON; use obc data publish instead"
           exit 1
         fi
         rm -f "$pointer"
@@ -663,7 +663,7 @@ ready *args:
 # The agent's side of the TrailView tune hub: tune/README.md. A unit is region/ID, country/ID or task/ID.
 #   obc tune brief region/dinaric      obc tune shoot region/dinaric --bake DIR --spot dinaric-sedlo
 #   obc tune submit region/dinaric --notes notes.md
-[doc("The TrailView tune. Args: units | next [--wait] | brief UNIT | shoot UNIT --bake DIR [--spot ID,…] | submit UNIT --notes FILE [--images DIR] | block UNIT --reason TEXT | scope | land UNIT | catalog | dispatch [--slots N]")]
+[doc("The TrailView tune. Args: units | next [--wait] | brief UNIT | shoot UNIT --bake DIR [--spot ID,…] | submit UNIT --notes FILE [--images DIR] | verdict UNIT approved|changes|owner [--notes FILE] | block UNIT --reason TEXT | scope | land UNIT | open --title TEXT | catalog | dispatch [--slots N]")]
 [group('agent')]
 tune *args:
     #!/usr/bin/env bash
@@ -716,7 +716,7 @@ suites *args:
     _run uv run --locked --project "$OBC_ROOT" --group dev python "$OBC_TOOLS/test_plan.py" "$@"
 
 # --install fixes what it can: rustup targets, just, probe-rs, the venv, and GEOS / RISC-V
-# gcc via scripts/.
+# gcc via tools/install-*.sh.
 [doc("Check your toolchain and report what's missing. Args: [--install]")]
 [group('build')]
 doctor *args:

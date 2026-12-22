@@ -39,7 +39,6 @@ ui-snapshots/
 .artifacts/
 fixtures/build/
 /maps/
-user_config.json
 
 # Worktrees are real git worktrees: `git add -A` would record one as a submodule gitlink.
 .worktrees/
@@ -51,7 +50,7 @@ builder/web/.env.local
 .xcodebuildmcp/
 /.repowise/
 
-# Generated bindings and build output of the web app and the tile worker.
+# Generated bindings and build output of the web app.
 builder/web/src/lib/core/pkg/
 builder/web/test-support/flat-device/pkg/
 builder/web/src/lib/trailview/plan/pkg/
