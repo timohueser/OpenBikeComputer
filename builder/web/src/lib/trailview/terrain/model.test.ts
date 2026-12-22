@@ -204,11 +204,22 @@ describe('the records store', () => {
         expect(FakeWorker.all.flatMap(w => w.meshes)).toHaveLength(1);
     });
 
-    it('reads the inputs of the eye\'s cell and its eight neighbours at once on the desktop, before a build answers', async () => {
-        const { records, posted } = await store(undefined, undefined, undefined, BUDGETS.desktop);
-        records.update([{ node: at(3, 3), distance: 0 }], [{ node: at(3, 3), distance: 0 }]);
+    it('reads the inputs of the eye\'s cell and its eight neighbours at once on the desktop, and builds the cell that the eye moves to next', async () => {
+        let reads = 0;
+        const { records, posted } = await store(async () => (reads++, new ArrayBuffer(4)), undefined, undefined, BUDGETS.desktop);
+        const stand = (dx: number, dy: number) => {
+            const cell = { node: at(dx, dy), distance: 0 };
+            records.update([cell], [cell], false, undefined, cell.node);
+        };
+        stand(3, 3);
         await settle();
-        expect([posted().length, records.stats.building]).toEqual([2, 9]);
+        const first = posted();
+        expect([first.length, records.stats.building, reads]).toEqual([2, 9, 9]);
+        stand(4, 4);
+        await settle();
+        first[0].worker.answer(first[0].build, 1);
+        await settle();
+        expect(posted().map(({ build }) => is(build, at(4, 4)))).toEqual([true]);
     });
 
     it('does not build a cell that left before its build started, gives no rows to one that left while it ran, and builds the cells of a jump in their order', async () => {

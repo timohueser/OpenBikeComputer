@@ -665,6 +665,9 @@ export class Records {
                 this.cells.delete(name);
             }
         }
+        // The eye moves on while builds wait: the cell that it stands in now goes first.
+        const under = eye ? this.asked.findIndex(({ name }) => name === key(eye)) : -1;
+        if (under > 0) this.asked.unshift(...this.asked.splice(under, 1));
         this.wantedM = cells.length ? cells[cells.length - 1].distance : 0;
         this.decide();
         // A cell is asked for while no build of it is on its way or waits out a failure.
