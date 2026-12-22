@@ -65,4 +65,31 @@ describe('direct map reads', () => {
             expect(requests).toEqual([prefix + '0-0-0.json', '/objects/' + sha256, '/objects/' + sha256, prefix + '5-4-2.json', prefix + '7-16-8.json']);
         } finally { vi.unstubAllGlobals(); }
     });
+
+    it('reads a small pack once and whole, also when the tile that asked first is no longer wanted, and again after a failure', async () => {
+        const file = pack([{ z: 6, x: 8, y: 4, data: Uint8Array.of(42) }, { z: 6, x: 9, y: 4, data: Uint8Array.of(43) }]);
+        const ranges: (string | null)[] = [];
+        let answer = async () => new Response(new Uint8Array(file.subarray(1)));
+        vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+            if (url.endsWith('.json')) return Response.json({ '0-0-0.pmtiles': { sha256: 'c'.repeat(64), encoding: 'identity', bytes: file.length } });
+            ranges.push(new Headers(init?.headers).get('range'));
+            return answer();
+        });
+        try {
+            const read = packReader(), gone = new AbortController(), kept = new AbortController();
+            const tile = async (x: number, signal: AbortSignal) => (await read('https://maps.test/steps/digest/maps/basemap.json', 6, x, 4, signal))!.tile();
+            await expect(tile(8, kept.signal)).rejects.toThrow('Incomplete');
+            let arrive = () => {};
+            const arrived = new Promise<void>(resolve => arrive = resolve);
+            answer = async () => { await arrived; return new Response(new Uint8Array(file)); };
+            const first = tile(8, gone.signal), second = tile(9, kept.signal);
+            await vi.waitFor(() => expect(ranges).toHaveLength(2));
+            gone.abort();
+            await expect(first).rejects.toThrow();
+            arrive();
+            expect(new Uint8Array((await second)!)).toEqual(Uint8Array.of(43));
+            expect(new Uint8Array((await tile(8, kept.signal))!)).toEqual(Uint8Array.of(42));
+            expect(ranges).toEqual([null, null]);
+        } finally { vi.unstubAllGlobals(); }
+    });
 });

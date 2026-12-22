@@ -1,6 +1,6 @@
 import { PMTiles, type RangeResponse, type Source as RangeSource } from 'pmtiles';
 import { patientFetch } from '../../download';
-import { blockReader, objectUrl } from '../grid';
+import { blockReader, objectUrl, type Pointer } from '../grid';
 import { releaseFetch } from '../release';
 
 export type Bounds = [number, number, number, number];
@@ -9,15 +9,31 @@ const agent = globalThis.navigator?.userAgent ?? '';
 /** Chrome on Windows fails range requests that its cache holds; the pmtiles FetchSource does not cache there either. */
 const NO_STORE = agent.includes('Windows') && /Chrome|Chromium|Edg|OPR|Brave/.test(agent);
 
+/** A pack of at most this many bytes is read whole: one request in place of two or more, which every browser caches. */
+const WHOLE_BYTES = 256 * 1024;
+
 /** The range reads of a PMTiles archive, which wait out a refusal as `patientFetch` does. An abort of `stop` ends every read, also one that PMTiles makes without a signal, such as of the header. */
 class PatientSource implements RangeSource {
-    constructor(private readonly url: string, private readonly stop?: AbortSignal, private readonly read: (url: string, init?: RequestInit) => Promise<Response> = patientFetch) {}
+    private body?: Promise<ArrayBuffer>;
+
+    /** `size` is the length of the archive, when it is known. */
+    constructor(private readonly url: string, private readonly stop?: AbortSignal, private readonly read: (url: string, init?: RequestInit) => Promise<Response> = patientFetch, private readonly size = Infinity) {}
 
     getKey(): string {
         return this.url;
     }
 
+    /** No tile's signal ends this read: the other tiles of the pack wait for it too. */
+    private async whole(): Promise<ArrayBuffer> {
+        const response = await this.read(this.url, { signal: this.stop ? AbortSignal.any([requestSignal(), this.stop]) : requestSignal() });
+        if (!response.ok) throw new Error(`${this.url} answered ${response.status}.`);
+        const body = await response.arrayBuffer();
+        if (body.byteLength !== this.size) throw new Error(`Incomplete archive from ${this.url}.`);
+        return body;
+    }
+
     async getBytes(offset: number, length: number, own?: AbortSignal): Promise<RangeResponse> {
+        if (this.size <= WHOLE_BYTES) return { data: (await waiting(this.body ??= this.whole(), own)).slice(offset, offset + length) };
         const timeout = own ?? requestSignal();
         const signal = this.stop ? AbortSignal.any([timeout, this.stop]) : timeout;
         const read = (last: number, cache: RequestCache | undefined) => this.read(this.url, { signal, cache, headers: { range: `bytes=${offset}-${last}` } });
@@ -63,7 +79,7 @@ export function packReader(stop?: AbortSignal, optional = false) {
     const packs = new Map<string, PMTiles>();
     return async (url: string, z: number, x: number, y: number, signal: AbortSignal) => {
         signal.throwIfAborted();
-        let sha256 = '';
+        let pack: Pointer | undefined;
         if (url.endsWith('.json')) {
             const base = z >= 9 ? 9 : z >= 7 ? 7 : 0;
             const key = (level: number) => `${level}-${x >> (z - level)}-${y >> (z - level)}`;
@@ -76,12 +92,12 @@ export function packReader(stop?: AbortSignal, optional = false) {
                 if (!pointer) continue;
                 if (pointer.encoding !== 'identity') throw new Error(`Pack at ${index} must support ranges.`);
                 url = objectUrl(url, pointer);
-                sha256 = pointer.sha256;
+                pack = pointer;
                 break;
             }
-            if (!sha256) return undefined;
+            if (!pack) return undefined;
         }
-        const archive = packs.get(url) ?? new PMTiles(new PatientSource(url, stop, read));
+        const archive = packs.get(url) ?? new PMTiles(new PatientSource(url, stop, read, pack?.bytes));
         packs.delete(url);
         packs.set(url, archive);
         if (packs.size > 64) packs.delete(packs.keys().next().value!);
@@ -95,7 +111,7 @@ export function packReader(stop?: AbortSignal, optional = false) {
                 throw error;
             }
         };
-        return { archive, sha256, forget, tile };
+        return { archive, sha256: pack?.sha256 ?? '', forget, tile };
     };
 }
 
