@@ -19,9 +19,9 @@ const basemapSource = (config: BasemapConfig) => ({
 
 type Tier = "ground" | "zone" | "detail" | "structure";
 
-// Every land use kind of the planner tiles, in the colour a rider reads it by. Open ground is a
-// quiet family a shade under the paper, told apart by hue, so the relief above it keeps its
-// structure; forest, parks, water and built-up land carry the contrast. Overlaps resolve the same
+// Every land use kind of the planner tiles, in the colour a rider reads it by. Meadow, scrub,
+// forest, rock and ice differ in hue and in depth, so a rider tells them apart under the relief;
+// farmland and built-up land stay near the paper. Overlaps resolve the same
 // way whatever order the tile stores them in: within a tier a later row draws over an earlier
 // one (its row index is the fill sort key), zones draw over the ground, details over the zones,
 // and structures over the water. The row order follows what the tiles nest inside what: industry
@@ -36,23 +36,23 @@ const land: { tier: Tier; kinds: string[]; light: string; dark: string }[] = [
     { tier: "ground", kinds: ["military"], light: "#eae1e1", dark: "#2d2525" },
     { tier: "ground", kinds: ["aerodrome", "airfield"], light: "#e6e6ea", dark: "#28282f" },
     { tier: "ground", kinds: ["other"], light: "#e8e8df", dark: "#2a2a25" },
-    { tier: "ground", kinds: ["meadow", "grass", "grassland"], light: "#ecf3e2", dark: "#22261d" },
-    { tier: "ground", kinds: ["farmland"], light: "#f5efe0", dark: "#25231d" },
-    { tier: "ground", kinds: ["sand", "beach"], light: "#f4edd7", dark: "#2c2920" },
-    { tier: "ground", kinds: ["glacier"], light: "#e5eef0", dark: "#3c5558" },
-    { tier: "ground", kinds: ["bare_rock"], light: "#e3e1de", dark: "#282725" },
-    { tier: "ground", kinds: ["wetland"], light: "#e1efea", dark: "#1f2925" },
-    { tier: "ground", kinds: ["scrub"], light: "#e4eedd", dark: "#23291e" },
-    { tier: "ground", kinds: ["wood", "forest"], light: "#d2dfc5", dark: "#23392e" },
-    { tier: "zone", kinds: ["allotments"], light: "#e7ebd1", dark: "#343725" },
-    { tier: "zone", kinds: ["cemetery"], light: "#dee4d8", dark: "#2e3328" },
+    { tier: "ground", kinds: ["meadow", "grass", "grassland"], light: "#e2edcf", dark: "#22261d" },
+    { tier: "ground", kinds: ["farmland"], light: "#f6ebcb", dark: "#25231d" },
+    { tier: "ground", kinds: ["sand", "beach"], light: "#f2e3b6", dark: "#2c2920" },
+    { tier: "ground", kinds: ["glacier"], light: "#d5ebf5", dark: "#3c5558" },
+    { tier: "ground", kinds: ["bare_rock"], light: "#d6cfc8", dark: "#282725" },
+    { tier: "ground", kinds: ["wetland"], light: "#cbe6dc", dark: "#1f2925" },
+    { tier: "ground", kinds: ["scrub"], light: "#ccdeb6", dark: "#23291e" },
+    { tier: "ground", kinds: ["wood", "forest"], light: "#b4cea1", dark: "#23392e" },
+    { tier: "zone", kinds: ["allotments"], light: "#dde5b6", dark: "#343725" },
+    { tier: "zone", kinds: ["cemetery"], light: "#d0dcc4", dark: "#2e3328" },
     { tier: "zone", kinds: ["school", "university", "college"], light: "#f0eadb", dark: "#353127" },
     { tier: "zone", kinds: ["hospital"], light: "#f3e5e2", dark: "#392b28" },
     { tier: "zone", kinds: ["runway", "taxiway"], light: "#d6d6dc", dark: "#383842" },
-    { tier: "zone", kinds: ["park", "garden", "village_green", "recreation_ground", "golf_course", "zoo", "dog_park"], light: "#d7eacd", dark: "#2f3e28" },
+    { tier: "zone", kinds: ["park", "garden", "village_green", "recreation_ground", "golf_course", "zoo", "dog_park"], light: "#cae6b8", dark: "#2f3e28" },
     { tier: "zone", kinds: ["pedestrian"], light: "#e9e6dd", dark: "#32302a" },
     { tier: "detail", kinds: ["kindergarten"], light: "#f0eadb", dark: "#353127" },
-    { tier: "detail", kinds: ["pitch", "playground"], light: "#c6dfb9", dark: "#384d2d" },
+    { tier: "detail", kinds: ["pitch", "playground"], light: "#b2d9a0", dark: "#384d2d" },
     { tier: "structure", kinds: ["platform", "pier", "dam"], light: "#dcdad6", dark: "#3b3935" },
 ];
 // Protected areas lie over other land, so a boundary shows them and a fill would hide it.
@@ -121,6 +121,10 @@ function cableCarLayers(dark: boolean): LayerSpecification[] {
     ];
 }
 
+/** A trail is wider than a contour line from its first zoom, 12 for a track and 13 for a path. The footways of a town stay thin, so its streets stay clear. */
+const byPath = (trail: number, other: number) => ["match", ["get", "kind_detail"], ["path", "track", "bridleway", "cycleway"], trail, other];
+const pathWidth = ["interpolate", ["exponential", 1.6], ["zoom"], 12, byPath(1.1, 0.5), 14, byPath(1.8, 0.8), 16, byPath(2.8, 1.8), 20, 12] as unknown as ExpressionSpecification;
+
 /** The theme's layers with its land use layers replaced by the planner's, which draw every kind, and with cliffs, ferries and cable cars. */
 function baseLayers(dark: boolean): LayerSpecification[] {
     const theme = layers("basemap", flavor(dark), { lang: "en" }) as LayerSpecification[];
@@ -132,6 +136,11 @@ function baseLayers(dark: boolean): LayerSpecification[] {
     base.splice(base.findIndex((layer) => layer.id === "water") + 1, 0, structure, outline);
     base.splice(base.findIndex((layer) => layer.id === "water_river") + 1, 0, ...cliffAndFerryLayers(dark));
     base.splice(base.findIndex((layer) => layer.id === "roads_bridges_highway") + 1, 0, ...cableCarLayers(dark));
+    // The theme draws a path as a hairline below zoom 14 and its bridges with no width at all.
+    for (const id of ["roads_tunnels_other", "roads_other", "roads_bridges_other"]) {
+        const paths = base.find((layer) => layer.id === id);
+        if (paths?.type === "line") paths.paint = { ...paths.paint, "line-width": pathWidth };
+    }
     const river = base.find((layer) => layer.id === "water_river");
     if (river?.type === "line") river.filter = ["in", ["get", "kind"], ["literal", ["river", "canal"]]];
     const waterwayLabel = base.find((layer) => layer.id === "water_waterway_label");
