@@ -140,6 +140,8 @@ function baseLayers(dark: boolean): LayerSpecification[] {
     for (const id of ["roads_tunnels_other", "roads_other", "roads_bridges_other"]) {
         const paths = base.find((layer) => layer.id === id);
         if (paths?.type === "line") paths.paint = { ...paths.paint, "line-width": pathWidth };
+        const casing = base.find((layer) => layer.id === `${id}_casing`);
+        if (casing?.type === "line") casing.paint = { ...casing.paint, "line-gap-width": pathWidth };
     }
     const river = base.find((layer) => layer.id === "water_river");
     if (river?.type === "line") river.filter = ["in", ["get", "kind"], ["literal", ["river", "canal"]]];
