@@ -830,7 +830,7 @@ def join(files, bounds, seasons, output, credit, work=None):
                 for block in sorted(blocks)]
         tiles, tops, opened, hr = {archive: {} for archive in ARCHIVES}, {}, [], False
         try:
-            with step_pool.pool() as pool:
+            with step_pool.pool(memory=256 << 20) as pool:
                 for job, (made, top, deep) in zip(jobs, pool.map(join_block, jobs)):
                     opened.append(stream := open(job[3], "rb"))
                     for archive, placed in made.items():

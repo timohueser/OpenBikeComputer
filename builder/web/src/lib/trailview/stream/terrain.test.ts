@@ -4,7 +4,8 @@ import { FakeCaches } from '../../../../test-support/fake-caches';
 import { DeviceCache } from '../terrain/device-cache';
 import { FORMAT } from './features';
 import { zxyToTileId } from 'pmtiles';
-import { featureTiles, fineTerrain, releaseTiles } from './terrain';
+import { BUDGETS } from '../budget';
+import { eyeTiles, featureTiles, fineTerrain, releaseTiles } from './terrain';
 
 const gets = vi.hoisted(() => ({ tile: vi.fn<Source['get']>(async () => new Uint8Array([1, 2, 3]).buffer), format: 0 }));
 vi.mock('../../planner/layers/archive', async original => ({
@@ -153,6 +154,20 @@ describe('the stored terrain of a release', () => {
         // One read of the header with the root directory and one of the second leaf directory: no tile.
         expect(fetched).toEqual(['7-66-45.json', 'ddddddddddddd 0-16383', `ddddddddddddd ${pack.leaves[1]}-${pack.leaves[2] - 1}`, '7-65-45.json']);
         expect(await fineTerrain({ ...config, terrain: 'https://maps.test/terrain.pmtiles' })([5.2, 46.98])).toBe(true);
+    });
+
+    it('starts the terrain tiles of the two deepest zooms under the eye at once, and hands each body to its first reader', async () => {
+        const fetched: string[] = [];
+        vi.stubGlobal('fetch', async (url: URL | string) => {
+            fetched.push(String(url).slice(RELEASE.length));
+            return new Response(null, { status: 404 });
+        });
+        const stop = new AbortController(), { terrain, arrived } = eyeTiles({ ...config, layers: {} } as typeof config, [8.4, 46.8], BUDGETS.desktop.caps, stop.signal);
+        await arrived;
+        const early = [...fetched];
+        expect(early).toEqual(['/maps/tiles/terrain/13/7-66-45.json', '/maps/tiles/terrain/7-66-45.json']);
+        expect([await terrain(13, 4287, 2889), await terrain(12, 2143, 1444)]).toEqual([undefined, undefined]);
+        expect(fetched).toEqual(early);
     });
 
     it('ends a request when its stop aborts', async () => {

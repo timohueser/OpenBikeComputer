@@ -18,6 +18,9 @@ pub static PLANNER_INDEX: Layer =
 /// producers of their layers. A step that reads a grid runs again: the TrailView features and materials
 /// read the terrain grid.
 pub(super) const PACKING: u32 = 2;
+/// How `lossless` of `tools/planner_map_archive.py` encodes the terrain tiles of the packs, as an option of
+/// the terrain grids. A change of it raises it, so the packs bake again without the heights under them.
+const TERRAIN_CODING: u32 = 2;
 
 /// A grid step of a Python tool, which writes with `write_index` of `tools/planner_offline.py`: its
 /// transport objects and its small index ship, and below `named/` the files that a client finds by name.
@@ -32,6 +35,9 @@ pub(super) fn grid(
     let mut options = options;
     if matches!(tool.0, "tools.planner_grid_maps" | "tools.planner_grid_pack") {
         options["packing"] = PACKING.into();
+        if options["kind"] == "terrain" {
+            options["coding"] = TERRAIN_CODING.into();
+        }
     }
     Step {
         client: Client::Paths(OUTPUTS.map(String::from).into()),

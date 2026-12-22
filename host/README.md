@@ -75,7 +75,8 @@ Before you add a step or a product:
   options needs none: the layer is already stale ("options changed"). A change of how
   `tools/planner_grid_maps.py` or `tools/planner_grid_pack.py` packs or names its files raises
   `PACKING` of `obc-data-steps/src/planner/grids.rs`, an option of the steps that they run: the
-  grids pack again without the producers of their layers.
+  grids pack again without the producers of their layers. `TERRAIN_CODING` there is the same for the
+  encoding of the terrain tiles alone.
   A step that reads a grid runs again, as the TrailView features and materials read the terrain
   grid.
 - A test binary that runs a Rust step needs a `#[test] fn obc_data_step()` that calls

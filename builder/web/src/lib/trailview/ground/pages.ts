@@ -162,39 +162,45 @@ export class GroundPages {
         const anchor = anchorAt(...eye), ex = anchor.whole[0] + anchor.part[0], ey = anchor.whole[1] + anchor.part[1];
         // A resident page counts as nearer, so a page at the edge of a full pool does not leave and come back as the eye moves.
         const far = (node: Node) => Math.hypot((node.x + 0.5) * size(node.level) - ex, (node.y + 0.5) * size(node.level) - ey) * (this.pages.has(key(node)) ? STAY : 1);
-        const keys = new Set(wanted.map(key));
-        const near = drawn.flatMap(node => {
+        const nearest = (nodes: Node[]) => nodes.map(node => ({ node, far: far(node) })).sort((a, b) => a.far - b.far).map(({ node }) => node);
+        const keys = new Set(wanted.map(key)), level = { anchor, above: 0 };
+        const near = nearest(drawn.flatMap(node => {
             const parent = { level: node.level - 1, x: node.x >> 1, y: node.y >> 1 };
             return keys.has(key(parent)) ? [node, parent] : [node];
-        }).map(this.ground).sort((a, b) => far(a) - far(b));
+        }).map(this.ground));
         const coloured = this.source.coloured ?? COARSEST;
-        const cover = drawn.map(this.ground).map(node => {
+        const grounds = drawn.map(this.ground);
+        const cover = nearest(grounds.map(node => {
             const shift = node.level - Math.max(node.level - COVER, Math.min(coloured, node.level));
             return { level: node.level - shift, x: node.x >> shift, y: node.y >> shift };
-        }).sort((a, b) => far(a) - far(b));
+        }));
         const order = new Map<string, Node>();
-        const eyeField = near.filter(node => distances({ anchor, above: 0 }, node)[0] <= EYE_M);
+        const eyeField = near.filter(node => distances(level, node)[0] <= EYE_M);
         for (const node of [...wanted.filter(n => n.level <= COARSE).map(this.ground), ...read, ...eyeField, ...cover, ...near, ...wanted.map(this.ground)]) {
-            if (!order.has(key(node)) && !this.absent.has(key(node))) order.set(key(node), node);
+            const name = key(node);
+            if (!order.has(name) && !this.absent.has(name)) order.set(name, node);
         }
-        const kept = [...order.values()].slice(0, this.capacity);
+        const kept = [...order].slice(0, this.capacity);
         this.wanted = order.size;
         this.shortage = order.size - kept.length;
         this.missing = this.nearMissing = this.eyeMissing = 0;
-        const within = (metres: number) => new Set(drawn.map(this.ground).filter(node => distances({ anchor, above: 0 }, node)[0] <= metres).map(key));
+        const field = grounds.map(node => ({ name: key(node), metres: distances(level, node)[0] }));
+        const within = (reach: number) => new Set(field.filter(({ metres }) => metres <= reach).map(({ name }) => name));
         const nearDrawn = this.nearDrawn = within(NEAR_M), eyeDrawn = this.eyeDrawn = within(EYE_M);
         // Every kept page is used before the first allocation, so none leaves for a later one of this frame.
-        this.kept = new Set(kept.map(key));
-        this.reads = [...new Map(kept.flatMap(node => reliefReads(node, this.finest)).map(node => [key(node), node])).values()];
-        for (const node of kept) {
-            const page = this.pages.get(key(node));
+        if (kept.length !== this.kept.size || kept.some(([name]) => !this.kept.has(name))) {
+            this.kept = new Set(kept.map(([name]) => name));
+            this.reads = [...new Map(kept.flatMap(([, node]) => reliefReads(node, this.finest)).map(node => [key(node), node])).values()];
+        }
+        for (const [name, node] of kept) {
+            const page = this.pages.get(name);
             if (page) page.used = this.frame;
             // A tile that waits after a failure is not missing: its timer wakes the next load.
             if (this.failures.waits(tileOf(node))) continue;
             if (page?.date !== this.date || page.partial) {
                 this.missing++;
-                if (nearDrawn.has(key(node))) this.nearMissing++;
-                if (eyeDrawn.has(key(node))) this.eyeMissing++;
+                if (nearDrawn.has(name)) this.nearMissing++;
+                if (eyeDrawn.has(name)) this.eyeMissing++;
                 this.load(node);
             }
         }

@@ -256,7 +256,8 @@ fn past(x: f64, lo: f64, hi: f64) -> f64 {
 /// there. A round solves the quadratic model of the cost at z, in which each limit past its band pulls to the
 /// bound that it passed, and each piece of the network that the solve moves steps along it as far as its cost
 /// falls. With fixed bands the cost is convex with a continuous slope, so it falls in every round; a lower
-/// bound that follows other heights (`Limits::lo`) changes between rounds. The first round of a scale solves
+/// bound that follows other heights (`Limits::lo`) changes between rounds, and holds still in the second half of
+/// them, or the two could chase each other to the end. The first round of a scale solves
 /// all of `moved`; the next ones only within `reach` in `graph` of the limits that changed side and of the
 /// pieces that did not take a full step, and all of `moved` again where none is left. A scale ends after a round
 /// on all of `moved`, each variable once, whose model moves no variable of a piece that steps by SETTLE_M and
@@ -288,12 +289,12 @@ pub(crate) fn settle(
         let mut region = moved.to_vec();
         let mut step: f64 = 0.0;
         let cap = if k + 1 == scales.len() { FINAL_ROUNDS } else { ROUNDS };
-        for _ in 0..cap {
+        let mut lo = (limits.lo)(z);
+        for round in 0..cap {
             if region.is_empty() {
                 break;
             }
             let held = holders.of(&region);
-            let lo = (limits.lo)(z);
             // The limits that hold a variable of the region, their values, and those past their band.
             let near: Vec<usize> =
                 held.iter().filter(|r| r.0 == last).map(|r| r.1 as usize).filter(|&i| limits.cost[i] > 0.0).collect();
@@ -324,7 +325,7 @@ pub(crate) fn settle(
             rounds += 1;
             // The limits that changed side, by more than a tenth of PRECISION_M in or out, and the pieces that
             // stopped short start the next region. A lower bound that follows other heights may change too.
-            let lo_now = (limits.lo)(z);
+            let lo_now = if 2 * round < cap { (limits.lo)(z) } else { lo.clone() };
             let crossed: Vec<(usize, f64)> = (0..near.len())
                 .filter_map(|j| {
                     let (was, is) =
@@ -344,6 +345,7 @@ pub(crate) fn settle(
                 region.clear();
                 break;
             }
+            lo = lo_now;
             let mut sources: Vec<usize> = changed.iter().flat_map(|&i| limits.rows.row(i).map(|(v, _)| v)).collect();
             // A piece where the model's step does not fall at all is settled within the solve's precision.
             sources.extend(
@@ -834,6 +836,20 @@ mod tests {
         // The clearance acts: the minimum is 2 m under the start.
         assert!((ends[0][n / 2] - 3.0).abs() < 0.02, "{}", ends[0][n / 2]);
     }
+
+    /// A height pulled to 0 over a bound that jumps down when the height meets it, and up again when it falls.
+    #[test]
+    fn settle_ends_where_a_bound_and_the_height_that_it_follows_chase_each_other() {
+        let mut one = Rows::default();
+        one.push([(0, 1.0)]);
+        let terms = [Term { block: Block::Rows(&one), w: &[1.0], c: &[0.0] }];
+        let lows = |z: &[f64]| vec![if z[0] > 0.5 { 0.0 } else { 1.0 }];
+        let limits = Limits { rows: &one, lo: &lows, hi: &[f64::INFINITY], cost: &[1e6] };
+        let mut z = vec![0.0];
+        let settled = settle(&terms, &limits, &mut z, &[0], (&Graph::new(1, &[]), 300.0), &[1.0]);
+        assert!(settled.capped.iter().all(Option::is_none), "{} rounds, at {}", settled.rounds, z[0]);
+    }
+
     /// A deck of 201 vertices, stiff in bending and pulled weakly to 4 m, with a clearance of 3 m at its middle. It
     /// starts just under the clearance: the first round holds the limit at its bound, moves the deck by at most a
     /// millimetre and takes the limit back inside its band. The minimum, at 4 m, lies a metre away, and the rounds
