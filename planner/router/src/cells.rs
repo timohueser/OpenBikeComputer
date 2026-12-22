@@ -9,7 +9,7 @@ use crate::cost::CostBasis;
 use crate::model::{Point, Road, Surface};
 use crate::{Error, Result};
 
-pub const FORMAT: u32 = 10;
+pub const FORMAT: u32 = 11;
 pub const MAGIC: [u8; 8] = *b"OBCROUTE";
 /// The magic of the install marker `install.bin`.
 pub const INSTALL_MAGIC: [u8; 8] = *b"OBCRINST";

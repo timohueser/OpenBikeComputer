@@ -45,11 +45,11 @@ export function paceFactor(trip: { bike?: BikeType; pace?: string }): number {
 
 /** The preset title of each profile ID suffix: `touring/less-climbing` is the Less climbing preset of the touring bike. The
  * routing region says which profiles it serves (`GET /v1/region`). Technical (MTB) and Alpine (hiking) allow harder trails. */
-const presetTitles: Record<string, string> = { '': 'Balanced', 'less-climbing': 'Less climbing', technical: 'Technical', alpine: 'Alpine' };
+const presetTitles: Record<string, string> = { '': 'Balanced', 'less-climbing': 'Less climbing', 'more-gravel': 'More gravel', technical: 'Technical', alpine: 'Alpine' };
 /** The presets of each activity, Balanced first (`specs/planner-plan.md`). */
 const activityPresets: Record<BikeType, string[]> = {
     road: ['Balanced', 'Less climbing'],
-    gravel: ['Balanced', 'Less climbing'],
+    gravel: ['Balanced', 'Less climbing', 'More gravel'],
     touring: ['Balanced', 'Less climbing'],
     mtb: ['Balanced', 'Technical'],
     hiking: ['Balanced', 'Alpine'],

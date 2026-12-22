@@ -178,7 +178,8 @@ A profile ID is an activity, such as `touring`, or an activity, `/` and a varian
 `touring/less-climbing`, `road/less-climbing`, `gravel/less-climbing`, `gravel/more-gravel`,
 `mtb/technical` and `hiking/alpine`. Two variants are skill choices. `mtb/technical` permits every MTB
 grade; `mtb` permits S2 at most. `hiking/alpine` permits each grade up to T6; `hiking` permits T2
-at most, and T3 on a signed trail. Cycling profiles never use steps. The clients offer the presets of the profiles that the region serves.
+at most, and T3 on a signed trail. Cycling profiles never use steps. The clients offer the presets of
+the profiles that the region serves.
 
 ## Errors
 

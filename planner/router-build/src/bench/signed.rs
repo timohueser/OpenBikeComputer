@@ -226,36 +226,3 @@ pub fn signed_share(net: &Net, step_m: f64) -> Result<Signed, String> {
     }
     Ok(result)
 }
-
-/// The legs of `signed_share` as (relation, network, roads), without a route.
-pub fn signed_legs(net: &Net, step_m: f64) -> Vec<(i64, String, Vec<u32>)> {
-    let graph = net.graph;
-    let (mut points, mut lines, mut rows) = (HashMap::new(), Vec::new(), BTreeSet::new());
-    for relation in graph.osm.relations.iter().filter(|relation| signed(net.profile, &relation.tags)) {
-        let Some(runs) = line(graph, &relation, &mut points) else { continue };
-        let steps = runs.iter().flat_map(|run| run.windows(2));
-        if steps.map(|w| shape::distance(points[&w[0]], points[&w[1]])).sum::<f64>() < MIN_LINE_M {
-            continue;
-        }
-        rows.extend(relation.members().filter_map(|(member, _)| Some(graph.osm.ways.index(member.way()?)? as u32)));
-        lines.push((relation, runs));
-    }
-    let pairs = node_pairs(graph, &rows);
-    let mut result = Vec::new();
-    for (relation, runs) in lines {
-        for piece in pieces(net, &runs, &pairs) {
-            let lengths: Vec<f64> = piece.iter().map(|&road| net.length(road)).collect();
-            if lengths.iter().sum::<f64>() < MIN_PIECE_M {
-                continue;
-            }
-            for leg in legs(&lengths, step_m).windows(2) {
-                let roads = &piece[leg[0]..leg[1]];
-                if net.from(roads[0]) != net.to(roads[roads.len() - 1]) {
-                    let network = relation.tags.get("network").unwrap_or("").to_string();
-                    result.push((relation.id, network, roads.to_vec()));
-                }
-            }
-        }
-    }
-    result
-}

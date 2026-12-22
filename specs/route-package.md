@@ -1,12 +1,12 @@
 # Regional routing package
 
-The routing package of one region, format 10: a binary cell directory, a JSON description, and one
+The routing package of one region, format 11: a binary cell directory, a JSON description, and one
 compressed object for each part of each cell. An installer writes the parts of a set of cells as
 files, and the route engine reads those files.
 
 ## Version and readers
 
-- Version: `format` 10 in `package.json` and in `directory.bin`; directory magic `OBCROUTE`;
+- Version: `format` 11 in `package.json` and in `directory.bin`; directory magic `OBCROUTE`;
   install marker magic `OBCRINST`. A change of a byte layout needs a new format value.
 - Writer: [`planner/router-build`](../planner/router-build/README.md), `cells::write`, in the step
   `planner/routing` of `obc data`. The step `planner/routing/cells/grid` publishes the files.
@@ -34,7 +34,7 @@ each integer with no alignment need. A digest is SHA-256 as 64 lower-case hexade
 
 | Key | Value |
 | --- | --- |
-| `format` | 10 |
+| `format` | 11 |
 | `region`, `bounds`, `source_sha256`, `attribution`, `warnings` | The region ID, its bounds `[west, south, east, north]` in degrees, the SHA-256 of each OSM file followed by the terrain input digests, the credit of the data, and the warnings of the bake |
 | `profiles` | Sorted by name. Each is `{"group", "profile"}`: the profile group number and the `Profile` of the engine |
 | `levels` | The size limit of each level of the package, level 1 first: the `routing.cell_sizes` that partitioned its roads, one for each level of the partition |
@@ -42,7 +42,7 @@ each integer with no alignment need. A digest is SHA-256 as 64 lower-case hexade
 | `counts` | Exactly `cells` (the cell count of each level, level 1 first), `long_roads`, `roads` and `turns` |
 
 `routing/directory.bin` is the cell directory. `routing/objects/SHA256` is an object, named by the
-digest of its bytes. A release that has `routing/directory.bin` holds a package of format 10.
+digest of its bytes. A release that has `routing/directory.bin` holds a package of format 11.
 
 The identity of the package is the digest of `directory.bin`. The directory holds the digest of
 `package.json`, and the digests of each object and each part. A route answer names the identity
@@ -84,7 +84,7 @@ The header has 64 bytes, then come `cells` cell records.
 | Header field | Type | Meaning |
 | --- | --- | --- |
 | `magic` | 8 bytes | `OBCROUTE` |
-| `format` | u32 | 10 |
+| `format` | u32 | 11 |
 | `levels`, `download_level`, `groups`, zero | 4 × u8 | The number of levels (at most 8), the download level, the number of profile groups (at most 32) |
 | `level_bits` | 8 × u8 | The bit count of the ID field of each level, level 1 first |
 | `cells`, `roads` | 2 × u32 | The number of cell records; the roads of the package |
@@ -214,9 +214,8 @@ A legal transition costs the turn cost plus the cost of the destination road. Th
 the path cost use checked `u64` arithmetic. The departures of an end point are the finite turns
 into the road.
 
-A `CostBasis` holds an exact `f64` factor, an `f64` fall coefficient, the cost
-of a metre that the road falls beyond a slope of 15 %, and a ferry flag. The distance
-cost is the road length in metres as `f64`, times the factor. The shared cost code of the engine
+A `CostBasis` holds an exact `f64` factor, an `f64` fall coefficient, which is the cost of a metre
+that the road falls beyond a slope of 15 %, and a ferry flag. The distance cost is the road length in metres as `f64`, times the factor. The shared cost code of the engine
 makes the `RoadCost` curve from the basis, the road geometry and the profile. The bake and the
 queries use the same order of operations and the same rounding. The fractions of a curve and its
 penalties do not decrease. Equal fractions are a step. The last fraction is `1`, unless the curve

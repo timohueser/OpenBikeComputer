@@ -49,7 +49,7 @@ The columns take, without the tags and the closure sets:
 
 | Layer | Bytes |
 | --- | --- |
-| `planner/routing-source` | 48 for each way, 24 for each node reference |
+| `planner/routing-source` | 52 for each way, 24 for each node reference |
 | `planner/routing-roads` | 56 for each road, 12 for each shape point, 4 for each turn, 27 for each junction, 4 for each leaving border road of each level |
 | `planner/routing-costs` | For each profile, 8.125 for each road and 4 for each turn; and for each cell of each level, a cost table: 16, and 1, 2 or 4 for each pair of an entering and a leaving road, twice with the copy by column |
 
