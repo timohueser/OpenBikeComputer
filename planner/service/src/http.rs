@@ -77,8 +77,8 @@ pub fn app(install: &std::path::Path, workers: usize) -> Result<axum::Router, Er
         .route("/v1/region", get(region))
         .route("/v1/{call}", post(call))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
-        // Above level 4, each encoding costs much more CPU for an answer that is a few percent smaller.
-        .layer(CompressionLayer::new().quality(CompressionLevel::Precise(4)))
+        // A higher level costs each encoding more CPU for an answer that is at most a few percent smaller.
+        .layer(CompressionLayer::new().quality(CompressionLevel::Precise(3)))
         .with_state(state))
 }
 
