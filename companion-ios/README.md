@@ -4,7 +4,7 @@ The iPhone app. A rider plans or imports a route, sends it to the device over Bl
 recorded rides back, keeps offline maps for the planner and hears about new firmware.
 
 The app does not define the wire format: [`specs/ble-interface.md`](../specs/ble-interface.md)
-does, and [`OBCProtocol.md`](OBCProtocol.md) records the iOS-side mappings. The same Xcode
+does, and [`OBCProtocol.md`](OBCProtocol.md) records the iOS-side choices. The same Xcode
 project also holds `OBCDevice`, a development shell that runs the firmware on a phone; its
 sources are in [`sim/phone/app`](../sim/phone/app/README.md) and it links nothing from OBCKit.
 
@@ -50,7 +50,7 @@ swift test --disable-keychain --disable-netrc
 
 CI runs the package tests with `xcodebuild` (suite `swift.obckit-host`), the Debug simulator
 build and the `OBCDevice` build on each pull request. Each Monday, `test-weekly.yml` runs the
-Release simulator build and the screenshot check (`scripts/capture-website-screenshots.sh --check`).
+app tests (`scripts/test-application.sh`), the Release simulator build and the screenshot check (`scripts/capture-website-screenshots.sh --check`).
 `tools/testing/suites.toml` has the exact commands. All iOS suites run on macOS only.
 
 ## Mock, captures and local planner data

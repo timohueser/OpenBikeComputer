@@ -162,8 +162,8 @@ It gives only the planner API, on `127.0.0.1`.
   the three services. Any web page can read them (CORS `*`).
 - The download bundles name the network address that the machine has at start. After a change
   of network, start `obc data serve` again.
-- The services read their files from `<store>/serve/local/`. Serve removes it when it starts and
-  when it stops; `obc data clean` does not touch it.
+- The services read their files from `<store>/serve/local/`. An install stays across restarts, and
+  serve deletes it when the target no longer names its release; `obc data clean` does not touch it.
 
 ## Test
 
@@ -173,16 +173,11 @@ in a throwaway folder `test/<time>-<pid>/`; it skips without them. A plain test 
 ## Pitfalls
 
 - A raise of the release manifest `FORMAT` (`src/release.rs`) needs the follower of its commit
-  first: a publish to `prod` refuses while the follower answers another format. Deploy it with
-  `obc data deploy services`; a follower reads its format and the one before.
-- A changed producer does not rebuild its layer. Raise the `revision` of the layer in the change
-  that changes its output; a reader that needs new data raises its `format`.
-- Each step runs in a process of its own. A Rust step shows as `obc-data obc_data_step FUNCTION`
-  in `ps`. Add the function of a new Rust step to `host/obc-data-steps/src/functions.rs`: a
-  function that is not there fails its step.
-- A test binary that runs a Rust step needs a test `obc_data_step` that calls
-  `obc_data::engine::child` with its functions. Without that test, the step fails because it did
-  not write its output.
+  first: a publish to `prod` refuses while the follower answers an older format. Deploy it with
+  `obc data deploy services`; a follower reads its format and each one before.
+- [Before you add a step or a product](../README.md#how-obc-data-is-divided) has the rules of a
+  step, its `revision` and its `format`.
+- A Rust step shows as `obc-data obc_data_step FUNCTION` in `ps`.
 - The engine samples the memory of a step, over its process group, and the size of its `TMPDIR`
   once a second. A step that ends within the first second has no `peak_rss_bytes`, and its
   estimate takes 512 MiB. A program that leaves the group (`setsid`) is not counted. A test that

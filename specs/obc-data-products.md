@@ -361,8 +361,7 @@ The pointer names routing, search and downloads under
 `<api_origin>/planner-api/releases/<id>/SERVICE`, and the release document at
 `<objects_origin>/releases/<id>/release.json`. Its `device_catalog` names
 `<objects_origin>/cell-catalog/catalog.json`. [`obc data serve`](obc-data-serve.md#serve) runs the services for a
-`dir` target. [`obc data deploy`](obc-data-serve.md#deploy) puts the follower of `prod` on its server and the tile
-Worker on Cloudflare.
+`dir` target. [`obc data deploy`](obc-data-serve.md#deploy) puts the follower of `prod` on its server.
 
 The [download service](planner-offline.md#download-service) returns a ready quote with an
 absolute pinned `source` URL. The client reads the bundle and the release through that source,

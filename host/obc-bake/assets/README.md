@@ -4,19 +4,19 @@
 `obc-bake` embeds it, stamps each current skin onto its style table, and renders the fixed
 Teningen camera through the production map renderer. The file is never published itself.
 
-`teningen-preview.obcd` is the OBCT terrain sidecar for the same square. `obc-bake` does not use
-it yet.
+`teningen-preview.obcd` is the OBCT terrain sidecar for the same square. The fixture tests of
+`obc-dem` read it; `obc-bake` does not.
 
 ## Build
 
-`fixtures/build-map-package.sh` is the only supported way, as it is for every built fixture here.
-The map is packed from a Geofabrik `europe/germany/baden-wuerttemberg/freiburg-regbez` extract
-with `builder/presets/schema.json`, on this canonical crop, with `--no-land` and no terrain:
+The map is packed by hand from a Geofabrik
+`europe/germany/baden-wuerttemberg/freiburg-regbez` extract with
+`builder/presets/schema.json`, on this canonical crop, with `--no-land` and no terrain:
 
 ```text
 obc pack freiburg-regbez.osm.pbf builder/presets/schema.json \
   /tmp/teningen-preview.obcm -- \
-  --bbox 7.798,48.119,7.830,48.141
+  --bbox 7.798,48.119,7.830,48.141 --no-land
 ```
 
 The terrain sidecar comes from Copernicus DEM GLO-30 tile `N48_00_E007_00`, over the same crop

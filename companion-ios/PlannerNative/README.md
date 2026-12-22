@@ -20,8 +20,8 @@ bash companion-ios/PlannerNative/test-tiles.sh
 Use a planner release of `obc data`. Each planner release has
 its own download service beside its routing and search services: `obc data serve`
 starts them. The app calls `downloads` of the active release in the planner pointer.
-A pointer without it names the legacy service at `/planner-offline/`: the unit
-`obc-planner-downloads` on port 8790.
+Without it, the app calls `/planner-offline/`, which `obc data serve` answers with the
+downloads service of the current release.
 
 The VPS holds selection metadata; published payloads stream from R2. On the VPS,
 `journalctl -u obc-data-serve` shows failures. The service evicts old

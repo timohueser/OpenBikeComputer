@@ -23,11 +23,9 @@ workspace.
 In `obc-data`, open `src/product.rs` (the `Product` trait) and `src/engine.rs` (`Layer`, `Step`,
 `Run`, `Function`). In `obc-data-steps`, open `src/device.rs`, `src/planner.rs` and
 `src/functions.rs`. `src/planner.rs` assembles the planner graph: the sources, the optional parts
-and the order. The layers and steps of each part are modules of `src/planner/` (`routing.rs`,
-`search.rs`, `terrain.rs`, `relief.rs`, `climate.rs`, `snow.rs`, `trailview.rs`, `grids.rs`,
-`catalog.rs`, `survey_dates.rs`), with their own tests; the tests of the whole graph are in
-`src/planner/tests.rs`. `src/planner/bake.rs` holds the test-area bakes of `obc data bake`. The
-contracts are the `specs/obc-data-*.md` files.
+and the order. The layers and steps of each part are modules of `src/planner/` with their own
+tests; the tests of the whole graph are in `src/planner/tests.rs`. `src/planner/bake.rs` holds the
+test-area bakes of `obc data bake`. The contracts are the `specs/obc-data-*.md` files.
 
 ## Run and test
 
@@ -124,8 +122,8 @@ foreground check, the detached run and the page all read it.
   `firmware/tools/dependency_rules.json`, or `firmware/tools/check_dependencies.py` fails. A
   new crate here goes in the group `host`. Device crates must not depend on that group: this is
   what keeps host code off the device.
-- `obc-file-source` lives here but is a foundation crate: it depends only on `heapless`, `libm`
-  and other foundation crates.
+- `obc-file-source` is in the group `host`, but it may depend only on `heapless`, `libm` and the
+  crates of `closed_dependencies` in the same file.
 - `obc-data` must not depend on a GPL crate (`tools/check_obc_data_licence.py`). The operator
   page is in `obc-data-steps` for that reason.
 - `obcm-assemble`, `obc-dem`, `obc-ground-plan` and `obc-trailview-parts` also compile to
@@ -147,8 +145,8 @@ foreground check, the detached run and the page all read it.
   ingest (`obc-places/src/links.rs`). A change of what a link holds changes that file, so raise
   the `revision` of `device/map`.
 - The coast and summit shapes of `obc-dem` (`Terrain::shaped`) are applied only by the planner's
-  terrain step (`obc-dem/src/step.rs`). The router opens the terrain without them, so a shape rule
-  moves no route slope.
+  terrain step (`obc-dem/src/step.rs`) and by `planner-dem --osm`. The router opens the terrain
+  without them, so a shape rule moves no route slope.
 - `GOLDEN` in `obc-data-steps/tests/cells_fixture.rs` holds Linux digests; macOS bakes some cells
   differently, so take the values from `obc ci --pr N`. A presentation value in
   `builder/presets/schema.json` is in every cell's bake key: an edit re-bakes every cell.

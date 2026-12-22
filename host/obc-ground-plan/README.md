@@ -5,18 +5,7 @@ The ground plan of one zoom-16 cell: from the zoom-13 feature tiles about it
 `data/trailview` to integer geometry, terrain heights and cross-sections. It is a pure function of
 its inputs: integers, `libm` and ordered collections, no I/O and no threads.
 
-| Module | What it holds |
-| --- | --- |
-| `frame` | `GlobalPoint` (`i64`, 2^-34 of the Mercator square), `CellKey`, the input margin |
-| `tile` | The reader of format 6, the owner of each element of a cell's tiles, `TileCache` |
-| `terrain` | `StoredPage`, `Terrain::wanted` and `Terrain::height`, the Catmull-Rom of the viewer |
-| `areas` | The water areas (lakes, rivers' areas) and whether a point lies in one: a guard rail stands at one, and line water in one draws only its slope layer |
-| `sections` | `Sections::way` and `Sections::water` from `roads.json`, `finishes.json`, `waterways.json`; the paint tag groups that `build.rs` writes from `road-paint.json` as static slices; `WidthRules`, the width rule that the feature bake shares; the reach table |
-| `graph` | `graph::build`: the way graph of a cell (parts, ways, samples, junctions, joints, ends, crossings, decks); `graph::check`; `graph::levels`, which the feature bake runs, and `graph::level_tags`, the tags that carry the levels in the tiles and their reader |
-| `cell` | `build_cell`: a cell from its request bytes, stage by stage (`STAGES`), with the time of each; `build_storeys`: the same with the storeys over the ground (decks); `far_request`: a cell's far block alone |
-| `transport` | `Request` (the canonical request bytes), `Flat` (the plan as flat integer arrays, its stats and digest), `vocabulary()` |
-| `debug` | The palette that the debug tool and the viewer's debug draw share |
-| `probe` | Per thread, the caps that a build and the CPU height function hit, for the census; the WASM build counts nothing |
+The doc comment at the top of each module in `src/` says what the module holds.
 
 The census of every cell of a release is the binary `census` of
 [`obc-trailview-features`](../obc-trailview-features/README.md#census), beside the release readers.

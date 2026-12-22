@@ -17,8 +17,8 @@ The map host serves `basemap`, `places`, `overlays`, `ways`, `terrain`, `glyphs`
 After a deliberate change, set each limit by the rule in `basis`.
 
 `places` counts the places TileJSON and the indexes and ranges for zoom 11 place tiles that the place marks read for
-the view. The marks read tiles only from zoom 16, or from zoom 12 with a highlighted kind, so this
-session reads none. `places.test.js` counts the place tiles that the marks read while the map pans. `overlays` counts the route network and access TileJSON, indexes and ranges.
+the view. The marks read tiles only from zoom 16, or from zoom 12 with a highlighted kind. The
+visit of this session reads the place tile it is on for its name. `places.test.js` counts the place tiles that the marks read while the map pans. `overlays` counts the route network and access TileJSON, indexes and ranges.
 
 ## Tile pictures
 

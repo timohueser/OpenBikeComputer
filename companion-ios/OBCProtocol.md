@@ -61,19 +61,7 @@ Rides stay on the device until the user deletes them.
 - **The phone accepts GPX and TCX.** Either decodes into `ImportedRoute`, which is encoded as OBCR
   before upload. `RouteSource` and the import UI expose the same two-format boundary.
 
-## Swift type map
-
-| Type | Contract role |
-| --- | --- |
-| `OBCProtocol` | Pinned version and feature-bit constants |
-| `DeviceInfo` | DIS plus the v4 StoreId learned through `LIST` |
-| `DeviceConfig` | Append-only Config blob: device name and units |
-| `RouteBlob` / `RouteDetail` | Opaque OBCR upload and decoded route-object detail |
-| `Ride` / `RidePoint` | Canonical decoded ride and export input |
-| `ImportedRoute` / `RoutePoint` | Canonical GPX and TCX import model |
-| `TransferProgress` / `TransferOutcome` | Whole-object transfer lifecycle |
-| `DeviceError` | Typed protocol, radio, CRC and storage failures |
-| `OBCUHeader` / `StagedFirmware` | Validated firmware-update container |
+## Swift targets
 
 `OBCDomain` holds transport-free values. `OBCTransport` holds the interface and the codecs, and
 `OBCTransport/BLE` is the real radio. Tests should normally exercise codecs and semantic behavior

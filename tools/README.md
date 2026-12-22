@@ -150,8 +150,8 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 - The repository keeps no release machinery (no release workflow, verification console or
   requirement links) until a release is near ([#3881](https://github.com/timohueser/OpenBikeComputer/pull/3881)).
   Do not add a `Requirements:` line.
-- Slow checks that guard no pull request run in `test-weekly.yml`: the iOS Release build with
-  its mock-marker grep, the website screenshot check, and the fuzz targets.
+- Slow checks that guard no pull request run in `test-weekly.yml`;
+  [`docs/testing.md`](../docs/testing.md) lists them.
 - State that a weekly job keeps from run to run, such as the fuzz corpus, goes in an artifact:
   GitHub drops a cache entry after seven days without a read, and scheduled runs start late.
 - A selection of the whole graph is CI's work: it does not say that one machine should compile

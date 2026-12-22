@@ -10,7 +10,7 @@ npm run check
 npm test
 ```
 
-`obc site` does these steps, builds the planner and serves it on port 4173.
+`obc site` does the first three steps, builds the planner and serves it on port 4173.
 
 To look at the planner with a route of two days, open `http://localhost:4173/planner.html?cover=none`, run this in the
 browser console, then open `http://localhost:4173/planner.html#/planner`. The page loads the planner's catalogue and
