@@ -143,6 +143,8 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 
 ## Decisions
 
+- A rule is a check, or it is one sentence in a page. A number in a gate says where it came from:
+  measured on a named build, or chosen by the owner for a stated reason.
 - Cargo's graph is the truth about Rust; `suites.toml` holds only what Cargo cannot see.
 - One selector for the local run and for CI, so the two cannot disagree.
 - The test job runs `--workspace`, not the packages of the plan: a trigger claims only its own
