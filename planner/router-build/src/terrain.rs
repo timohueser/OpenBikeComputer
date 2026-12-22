@@ -1,5 +1,5 @@
 use obc_dem::planner::{Recent, Terrain};
-use planner_router::model::{Point, NO_ELEVATION};
+use planner_router::model::{self, Point, NO_ELEVATION};
 
 /// The side of a fine cell, in microdegrees: the terrain visits the roads by cell, so that it keeps
 /// few squares decoded.
@@ -28,7 +28,8 @@ pub fn heights<'a>(terrain: &'a Terrain) -> impl Fn() -> Height<'a> + Sync {
 pub const WARNING: &str = "Terrain estimates use samples at most 20 m apart and a 20 m filter radius. Bridge and tunnel heights interpolate their endpoints.";
 
 /// Resamples one road `shape` to points at most 20 m apart and writes them with their heights into
-/// `out`, which has `resampled_len(shape)` points. A missing sample stays unknown. Returns the
+/// `out`, which has `resampled_len(shape)` points. A height is a whole number of decimetres. A
+/// missing sample stays unknown. Returns the
 /// ascent and the descent in metres. It samples the smaller of `shape` and its reverse, by
 /// (latitude, longitude): the reverse of a shape gets the same points in reverse order and the
 /// ascent and descent swapped, also where the rounding of the interpolation depends on its
@@ -120,6 +121,9 @@ fn sample_along(
             }
             point.elevation = (sum / count as f64) as f32;
         }
+    }
+    for point in dense.iter_mut().filter(|point| point.elevation != NO_ELEVATION) {
+        point.elevation = model::height(model::decimetres(point.elevation.into()));
     }
     let mut ascent = 0.0f64;
     let mut descent = 0.0f64;
