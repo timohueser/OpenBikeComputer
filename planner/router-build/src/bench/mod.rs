@@ -1,5 +1,6 @@
 //! The route bench: the route-quality measures of a region with the cost code of this checkout,
 //! and the pairs of routes for a blind comparison of two checkouts.
+mod export;
 mod measures;
 mod net;
 mod pairs;
@@ -23,7 +24,8 @@ use std::time::Instant;
 const USAGE: &str = "Usage: route_bench run --pbf FILE --dem DIR --bounds W,S,E,N --out DIR [--town W,S,E,N] \
                      [--profiles NAME,…] [--pairs FILE [--pairs-box W,S,E,N]]\n       \
                      route_bench compare A/routes.json B/routes.json --names X,Y --out FILE.html";
-const OPTIONS: [&str; 9] = ["pbf", "dem", "bounds", "out", "town", "profiles", "pairs", "pairs-box", "names"];
+const OPTIONS: [&str; 10] =
+    ["export", "pbf", "dem", "bounds", "out", "town", "profiles", "pairs", "pairs-box", "names"];
 /// The distance between the points on a signed route.
 const STEP_M: f64 = 5_000.0;
 /// The set of the pairs file with the pairs of the blind comparison. Each other set is a panel.
@@ -150,6 +152,9 @@ fn run(options: &HashMap<&str, &str>) -> Result<(), String> {
     let costs = crate::costs(&graph, &topology, &profiles)?;
     let junctions = Junctions::new(&graph);
     eprintln!("Import and costs: {:.0} s", clock.elapsed().as_secs_f64());
+    if let Some(dir) = options.get("export") {
+        return export::export(Path::new(dir), &graph, &topology, &junctions, &costs, STEP_M);
+    }
 
     let prices: Vec<Row> = prices::price_list(&profiles)
         .into_iter()

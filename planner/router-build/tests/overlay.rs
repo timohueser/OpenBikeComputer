@@ -67,7 +67,7 @@ fn graph(state: &mut u64, sizes: &[u32]) -> Option<Graph> {
         node_ids: (0..junctions as i64).collect(),
         node_access: std::iter::repeat_n(BIKE | FOOT | PUSH, junctions).collect(),
         signals: std::iter::repeat_n(0, junctions).collect(),
-        node_doubts: std::iter::repeat_n(0, junctions).collect(),
+        node_risks: std::iter::repeat_n(0, junctions).collect(),
         node_closures: std::iter::repeat_n(u32::MAX, junctions).collect(),
         roads: roads.into_iter().collect(),
         ..Graph::default()

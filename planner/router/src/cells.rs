@@ -798,7 +798,7 @@ impl<'a> Group<'a> {
             Ok(u64::from(u32_at(self.bytes, at + 8 * k)?) | u64::from(u32_at(self.bytes, at + 8 * k + 4)?) << 32)
         };
         let basis =
-            CostBasis { factor: f64::from_bits(word(0)?), turn: f64::from_bits(word(1)?), ferry: word(2)? != 0 };
+            CostBasis { factor: f64::from_bits(word(0)?), fall: f64::from_bits(word(1)?), ferry: word(2)? != 0 };
         if basis.factor == 0.0 {
             return Ok(None);
         }
@@ -942,7 +942,7 @@ pub fn class_entry(basis: Option<CostBasis>) -> [u8; CLASS_ENTRY] {
     let mut entry = [0; CLASS_ENTRY];
     if let Some(basis) = basis {
         entry[..8].copy_from_slice(&basis.factor.to_bits().to_le_bytes());
-        entry[8..16].copy_from_slice(&basis.turn.to_bits().to_le_bytes());
+        entry[8..16].copy_from_slice(&basis.fall.to_bits().to_le_bytes());
         entry[16..].copy_from_slice(&u64::from(basis.ferry).to_le_bytes());
     }
     entry

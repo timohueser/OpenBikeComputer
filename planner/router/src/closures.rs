@@ -23,6 +23,10 @@ pub enum Kind {
     Conditional,
     /// An access value or a barrier that the router does not know, or a reversible one-way.
     Unclear,
+    /// A gate with `locked=yes`.
+    Locked,
+    /// A mapper wrote in a note that the way is shut; the condition is the note.
+    Reported,
 }
 
 impl Kind {

@@ -26,6 +26,14 @@ const plan = { id: 'two', name: 'Two days', updatedAt: 0, summary: null, trip: {
 await coverTest.library.saveRoute(plan); await coverTest.library.setState('active', plan.id);
 ```
 
+## The Arena
+
+`npm run dev`, then `http://localhost:5173/planner.html#/arena`: two routes between the same places, by engines that the
+page names after your answer. A click on a letter on the map opens TrailView there. It reads `pairs.json` from the folder that `OBC_ARENA` names (default
+`~/obc-route-arena`) and adds each answer to `votes.jsonl` there; the last answer on a pair counts.
+`src/lib/planner/arena.ts` has the format of both. The routes must lie in the area of the planner's release. No build has
+the page.
+
 ## Commands
 
 | Command | Result |

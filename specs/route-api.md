@@ -89,7 +89,9 @@ distance cost factor. Passing a node with such a closure adds the cost of 300 m 
 | `limited` | Access value for another group: `customers`, `delivery`, `residents`, `military`, or a motor group such as `psv` | The value |
 | `seasonal` | A conditional restriction that names only months, days or seasons | The OSM condition, such as `Nov-May` |
 | `conditional` | Any other conditional restriction | The OSM condition, such as `wet` |
-| `unclear` | An access value or a barrier that the router does not know, or a reversible one-way | The value, `barrier=VALUE`, or `oneway=reversible` |
+| `unclear` | An access value or a barrier that the router does not know, a reversible one-way, or a cycleway that nothing opens to walkers | The value, `barrier=VALUE`, `oneway=reversible` or `cycleway` |
+| `locked` | A gate with `locked=yes` that has no open tag for the mode | `locked=yes` |
+| `reported` | A mapper wrote in a note that the way is shut | The note |
 
 ### Legs and totals
 
@@ -172,11 +174,11 @@ route request. The deadline is 30 s.
 | `attribution` | Data credits |
 | `warnings` | Strings that name known limits of the package data |
 
-A profile ID is an activity, such as `touring`, or an activity, `/` and a variant. Each activity
-has one variant: `touring/less-climbing`, `road/less-climbing`, `gravel/less-climbing`,
-`mtb/technical` and `hiking/alpine`. Two variants are skill choices. `mtb/technical` permits every MTB grade;
-`mtb` permits S2 at most. `hiking/alpine` permits each grade up to T6; `hiking` permits T2 at most. Cycling profiles
-never use steps. The clients offer the presets of the profiles that the region serves.
+A profile ID is an activity, such as `touring`, or an activity, `/` and a variant. The variants are
+`touring/less-climbing`, `road/less-climbing`, `gravel/less-climbing`, `gravel/more-gravel`,
+`mtb/technical` and `hiking/alpine`. Two variants are skill choices. `mtb/technical` permits every MTB
+grade; `mtb` permits S2 at most. `hiking/alpine` permits each grade up to T6; `hiking` permits T2
+at most, and T3 on a signed trail. Cycling profiles never use steps. The clients offer the presets of the profiles that the region serves.
 
 ## Errors
 

@@ -158,7 +158,7 @@ profile (u8 each), and zero bytes to a multiple of 4. The block:
 | `costs`, for each profile | `roads` | The total cost of each road. All-ones: the profile excludes it |
 | `allowed`, for each profile | `roads` bits | The snap bit: road `i` is bit `i % 8` of byte `i / 8`. The bits of the last byte above the last road are zero |
 
-The class table has, for each class and each profile, 24 bytes: `factor` (f64), `turn` (f64) and
+The class table has, for each class and each profile, 24 bytes: `factor` (f64), `fall` (f64) and
 `ferry` (u64, 0 or 1). A **cost class** is the list of the cost bases of a road for the profiles of
 the group. Factor 0 means that the profile excludes the road, and its entry is all zero. The
 classes are in ascending order of their bytes. Each download cell has its own classes.
@@ -214,7 +214,8 @@ A legal transition costs the turn cost plus the cost of the destination road. Th
 the path cost use checked `u64` arithmetic. The departures of an end point are the finite turns
 into the road.
 
-A `CostBasis` holds an exact `f64` factor, an `f64` bend coefficient and a ferry flag. The distance
+A `CostBasis` holds an exact `f64` factor, an `f64` fall coefficient, the cost
+of a metre that the road falls beyond a slope of 15 %, and a ferry flag. The distance
 cost is the road length in metres as `f64`, times the factor. The shared cost code of the engine
 makes the `RoadCost` curve from the basis, the road geometry and the profile. The bake and the
 queries use the same order of operations and the same rounding. The fractions of a curve and its

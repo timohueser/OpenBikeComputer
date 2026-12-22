@@ -14,6 +14,7 @@ pub mod layout;
 pub mod osm;
 pub mod overlays;
 pub mod partition;
+mod risk;
 mod road_bike;
 pub use obc_bake_work::sort;
 pub mod source;
@@ -21,7 +22,9 @@ pub mod step;
 mod suitability;
 pub mod tables;
 pub mod terrain;
+mod town;
 mod traffic;
+mod walking;
 pub mod ways;
 use obc_bake_work::work;
 
@@ -56,8 +59,8 @@ pub struct Graph {
     pub signals: Column<u8>,
     /// The `sets` ID of the closures of the junction's node, or `u32::MAX`.
     pub node_closures: Column<u32>,
-    /// The doubtful modes of those closures (`cost::doubts`).
-    pub node_doubts: Column<u8>,
+    /// The `Risk` of those closures.
+    pub node_risks: Column<u8>,
     pub sets: source::Sets,
     pub osm: source::Data,
     pub roads: Roads,
@@ -92,7 +95,7 @@ impl Graph {
         layout.save("node_access", self.node_access)?;
         layout.save("signals", self.signals)?;
         layout.save("node_closures", self.node_closures)?;
-        layout.save("node_doubts", self.node_doubts)?;
+        layout.save("node_risks", self.node_risks)?;
         self.roads.save(layout)?;
         layout.save("forbidden", self.forbidden)?;
         layout.save("forbidden_foot", self.forbidden_foot)?;
@@ -109,7 +112,7 @@ impl Graph {
             node_access: layout.open("node_access")?,
             signals: layout.open("signals")?,
             node_closures: layout.open("node_closures")?,
-            node_doubts: layout.open("node_doubts")?,
+            node_risks: layout.open("node_risks")?,
             sets: source::Sets::from_bytes(&sets)?,
             osm,
             roads: Roads::open(layout)?,
@@ -136,7 +139,7 @@ impl Graph {
         permute(&mut self.node_access, order)?;
         permute(&mut self.signals, order)?;
         permute(&mut self.node_closures, order)?;
-        permute(&mut self.node_doubts, order)
+        permute(&mut self.node_risks, order)
     }
 
     /// For a graph that a test builds by hand; the import does this itself. Gives each road the
@@ -151,12 +154,12 @@ impl Graph {
         if self.node_closures.is_empty() {
             self.node_closures = Column::filled(points, u32::MAX);
         }
-        if self.node_doubts.is_empty() {
-            self.node_doubts = Column::filled(points, 0);
+        if self.node_risks.is_empty() {
+            self.node_risks = Column::filled(points, 0);
         }
         let mut facts: Vec<_> = self.osm.ways.iter().map(|way| way.facts).collect();
         for (way, facts) in self.osm.ways.iter().zip(&mut facts) {
-            (facts.closures, facts.doubts) = osm::way_closures(&way.tags, &mut self.sets);
+            (facts.closures, facts.doubts, facts.risks) = osm::way_closures(&way.tags, facts, &mut self.sets);
         }
         let mut sources = Vec::with_capacity(self.roads.len());
         for id in 0..self.roads.len() {
@@ -575,7 +578,7 @@ impl Costs {
                 turns: turns.into_iter().collect(),
             });
         }
-        Self { profiles, roads, snap, dictionary: vec![CostBasis { factor: 1.0, turn: 0.0, ferry: false }] }
+        Self { profiles, roads, snap, dictionary: vec![CostBasis { factor: 1.0, fall: 0.0, ferry: false }] }
     }
 
     /// The cost basis of road `road` for profile `profile`; `None` where the profile excludes it.
@@ -682,7 +685,7 @@ pub fn costs(graph: &Graph, topology: &Topology, profiles: &[Profile]) -> Result
     let roads = &graph.roads;
     let budget = work::page_budget()?.0;
     obc_data::engine::stage("way-bases");
-    let bases = cost::way_bases(&graph.osm, profiles)?;
+    let bases = cost::way_bases(graph, profiles)?;
     obc_data::engine::stage("road-pass");
     let junctions = junction::Junctions::new(graph);
     // The random reads of a road group go to the way bases of its profiles: they take a quarter
@@ -787,11 +790,11 @@ mod tests {
         let graph = ladder();
         let profiles: Vec<_> = Profile::presets().into_iter().take(3).collect();
         let topology = Topology::new(&graph.roads, graph.points.len()).unwrap();
-        let bases = cost::way_bases(&graph.osm, &profiles).unwrap();
+        let bases = cost::way_bases(&graph, &profiles).unwrap();
         assert!(graph.osm.ways.len() > 2 * CHUNK, "the ways fill several chunks");
         let junctions = junction::Junctions::new(&graph);
         let costs = cost::road_pass(&graph, &topology, &profiles, &bases, &junctions, 2).unwrap();
-        let bits = |basis: Option<CostBasis>| basis.map(|b| (b.factor.to_bits(), b.turn.to_bits(), b.ferry));
+        let bits = |basis: Option<CostBasis>| basis.map(|b| (b.factor.to_bits(), b.fall.to_bits(), b.ferry));
         for (profile, costs) in profiles.iter().zip(&costs) {
             let alone = |road: u32| {
                 let way = graph.osm.ways.row(graph.roads.way_row(road as usize) as usize);
@@ -807,8 +810,8 @@ mod tests {
             }
             assert!(distinct.len() > 3, "{}: the ways have different bases", profile.name);
             for (arc, (before, after)) in topology.edges().enumerate() {
-                let junction = junctions.cost(&graph, before, after, junction::onward(&graph, &topology, before));
-                let turn = cost::transition(&graph, profile, (alone(before), alone(after)), before, after, junction);
+                let passage = junctions.passage(&graph, before, after, junction::onward(&graph, &topology, before));
+                let turn = cost::transition(&graph, profile, (alone(before), alone(after)), before, after, &passage);
                 assert_eq!(costs.turns.values()[arc], base::narrow(turn).unwrap(), "{}", profile.name);
             }
         }

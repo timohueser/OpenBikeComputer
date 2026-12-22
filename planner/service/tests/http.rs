@@ -53,7 +53,7 @@ fn one_road() -> Graph {
     ways.push(1, &[0, 1], &Tags::default());
     let mut graph = Graph {
         signals: [0; 2].into_iter().collect(),
-        node_doubts: [0; 2].into_iter().collect(),
+        node_risks: [0; 2].into_iter().collect(),
         node_closures: [u32::MAX; 2].into_iter().collect(),
         node_ids: [0, 1].into_iter().collect(),
         node_access: [BIKE | FOOT; 2].into_iter().collect(),
