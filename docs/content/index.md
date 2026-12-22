@@ -62,7 +62,7 @@ computer, before the ride.
 
 | Layer | Crate / file | What it does |
 | :-- | :-- | :-- |
-| Map packer | [`obc-pack`](src:host/obc-pack) | Converts OSM PBF data to OBCM cells. |
+| Map packer | [`obc-pack`](src:host/obc-bake) | Converts OSM PBF data to OBCM cells. |
 | DEM baker | [`obc-dem`](src:host/obc-dem) | Converts Copernicus GLO-30 data to OBCD terrain cells. |
 | Cell assembler | [`obcm-assemble`](src:host/obcm-assemble) | Combines OBCM and OBCD cells into one verified OBCM map. |
 | Elevation | [`obc-elevation`](src:firmware/obc-elevation) | Reads OBCT data and supplies shared elevation calculations. |
