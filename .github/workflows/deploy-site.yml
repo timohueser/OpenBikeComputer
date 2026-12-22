@@ -39,13 +39,18 @@ on:
   push:
     branches: [develop]
     paths:
+      # Whole folders: the wasm crates and the web app read files all over them, and a
+      # list of single files went out of date without a sign.
       - "docs/**"
       - "data/sources.toml"
+      - "data/trailview/**"
       - "firmware/**"
       - "builder/**"
+      - "host/**"
+      - "planner/search/query/**"
+      - "planner/search/web/**"
       - "planner/search/place-kinds.json"
-      - "sim/web-demo/**"
-      - "host/obcm-assemble/**"
+      - "sim/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/workflows/deploy-site.yml"
