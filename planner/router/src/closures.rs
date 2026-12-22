@@ -21,16 +21,30 @@ pub enum Kind {
     Seasonal,
     /// Any other conditional restriction, such as `wet` or `Mo-Fr 07:00-19:00`.
     Conditional,
-    /// An access value or a barrier that the router does not know, or a reversible one-way.
+    /// An access value or a barrier that the router does not know, a reversible one-way, or a way that
+    /// is open to walkers by its `foot` tag alone.
     Unclear,
+    /// A gate with `locked=yes`.
+    Locked,
+    /// A mapper wrote in a note that the way is shut; the condition is the note.
+    Reported,
 }
 
 impl Kind {
-    /// An access value, not a condition: the router avoids such roads where it can. A condition
-    /// depends on the date or the weather of the ride, so it costs nothing.
-    pub fn avoided(self) -> bool {
-        !matches!(self, Kind::Seasonal | Kind::Conditional)
-    }
+    /// Every kind in the order of the enum: a route package stores the place in this list.
+    pub const ALL: [Kind; 11] = [
+        Kind::Permit,
+        Kind::Private,
+        Kind::Farm,
+        Kind::Sidepath,
+        Kind::Discouraged,
+        Kind::Limited,
+        Kind::Seasonal,
+        Kind::Conditional,
+        Kind::Unclear,
+        Kind::Locked,
+        Kind::Reported,
+    ];
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

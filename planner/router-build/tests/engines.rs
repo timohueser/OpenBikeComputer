@@ -125,7 +125,7 @@ fn town(sizes: &[u32]) -> Graph {
         node_ids: (0..junctions as i64).collect(),
         node_access: std::iter::repeat_n(BIKE | FOOT | PUSH, junctions).collect(),
         signals: std::iter::repeat_n(0, junctions).collect(),
-        node_doubts: std::iter::repeat_n(0, junctions).collect(),
+        node_risks: std::iter::repeat_n(0, junctions).collect(),
         node_closures: std::iter::repeat_n(u32::MAX, junctions).collect(),
         roads: roads.into_iter().collect(),
         forbidden: forbidden.into_iter().collect(),
@@ -165,7 +165,7 @@ fn bake(name: &str) -> Bake {
 fn bake_with(name: &str, sizes: &[u32]) -> Bake {
     let graph = town(sizes);
     let profiles = Profile::presets();
-    assert_eq!(profiles.len(), 10);
+    assert_eq!(profiles.len(), 11);
     let bounds = [7.4, 46.4, 7.7, 46.6];
     let topology = base::Topology::new(&graph.roads, graph.points.len()).unwrap();
     let costs = planner_router_build::costs(&graph, &topology, &profiles).unwrap();
@@ -433,7 +433,7 @@ fn tables_give_the_costs_and_candidates_of_open_cells() {
             }
         }
     }
-    assert_eq!(requests, 420);
+    assert_eq!(requests, 462);
     assert!(routed > 300, "{routed} of {requests} requests give a route");
     assert!(ties * 20 <= requests, "{ties} ties in {requests} requests");
     assert!(tables[2] > 0 && tables[3] > 0 && tables[4] > 0, "requests with a label of a table, by kind: {tables:?}");

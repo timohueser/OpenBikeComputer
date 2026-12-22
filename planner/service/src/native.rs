@@ -376,7 +376,7 @@ mod tests {
             .into();
         let mut graph = Graph {
             signals: [0; 4].into_iter().collect(),
-            node_doubts: [0; 4].into_iter().collect(),
+            node_risks: [0; 4].into_iter().collect(),
             node_closures: [u32::MAX; 4].into_iter().collect(),
             node_ids: (0..4).collect(),
             node_access: [BIKE | FOOT; 4].into_iter().collect(),

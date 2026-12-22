@@ -42,7 +42,8 @@ pub fn protection(tags: &Tags, reversed: bool, country: Country) -> Protection {
 pub fn stress(tags: &Tags, reversed: bool, country: Country) -> f64 {
     let get = |key: &str| tags.get(key).unwrap_or("");
     let highway = get("highway");
-    let (default_speed, context) = match highway.strip_suffix("_link").unwrap_or(highway) {
+    let highway = highway.strip_suffix("_link").unwrap_or(highway);
+    let (default_speed, context) = match highway {
         "motorway" | "trunk" => (90.0, 0.2),
         "primary" => (70.0, 0.15),
         "secondary" => (60.0, 0.1),
@@ -56,10 +57,14 @@ pub fn stress(tags: &Tags, reversed: bool, country: Country) -> f64 {
     if get("route") == "ferry" {
         return 0.0;
     }
-    let (speed_key, lanes_key) =
-        if reversed { ("maxspeed:backward", "lanes:backward") } else { ("maxspeed:forward", "lanes:forward") };
-    let speed = speed(get(speed_key)).or_else(|| speed(get("maxspeed"))).unwrap_or(default_speed);
-    let lanes = match get(lanes_key).parse::<u8>() {
+    // On a small road a high limit says that the road is free, not that many cars use it.
+    let most = match highway {
+        "motorway" | "trunk" | "primary" | "secondary" => f64::INFINITY,
+        "tertiary" => 50.0,
+        _ => 30.0,
+    };
+    let speed = limit(tags, reversed).unwrap_or(default_speed).min(most);
+    let lanes = match get(if reversed { "lanes:backward" } else { "lanes:forward" }).parse::<u8>() {
         Ok(3..) => 0.2,
         Ok(2) => 0.15,
         Ok(_) => 0.0,
@@ -76,6 +81,29 @@ pub fn stress(tags: &Tags, reversed: bool, country: Country) -> f64 {
             Protection::Lane => 0.7,
             Protection::Track => 0.25,
         }
+}
+
+/// The tagged speed limit in the travel direction.
+pub fn limit(tags: &Tags, reversed: bool) -> Option<f64> {
+    let get = |key: &str| tags.get(key).and_then(speed);
+    get(if reversed { "maxspeed:backward" } else { "maxspeed:forward" }).or_else(|| get("maxspeed"))
+}
+
+/// From 0 to 1, how much fast traffic passes a rider with no lane of their own. The class says how
+/// many cars use a road; its limit only whether they are fast.
+pub fn exposure(tags: &Tags, reversed: bool, country: Country) -> f64 {
+    let highway = tags.get("highway").unwrap_or("");
+    let (volume, default) = match highway.strip_suffix("_link").unwrap_or(highway) {
+        "trunk" => (1.0, 80.0),
+        "primary" => (0.75, 80.0),
+        "secondary" => (0.375, 80.0),
+        "tertiary" => (0.05, 60.0),
+        _ => return 0.0,
+    };
+    if protection(tags, reversed, country) != Protection::None {
+        return 0.0;
+    }
+    volume * ((limit(tags, reversed).unwrap_or(default) - 50.0) / 20.0).clamp(0.0, 1.0)
 }
 
 /// A numeric limit in km/h or mph; a zone code such as `DE:urban` is unknown.
@@ -95,6 +123,25 @@ mod tests {
 
     fn tags(pairs: &[(&str, &str)]) -> Tags<'static> {
         Tags::from_pairs(pairs.iter().copied())
+    }
+
+    #[test]
+    fn a_big_road_is_busy_and_a_small_one_is_not_whatever_its_limit() {
+        let world = Country::default();
+        let at = |highway, limit| tags(&[("highway", highway), ("maxspeed", limit)]);
+        for (highway, most) in [("unclassified", "30"), ("residential", "30"), ("tertiary", "50")] {
+            assert_eq!(
+                stress(&at(highway, "100"), false, world),
+                stress(&at(highway, most), false, world),
+                "{highway}"
+            );
+        }
+        let busy = |highway| exposure(&at(highway, "100"), false, world);
+        assert_eq!(busy("unclassified"), 0.0);
+        assert!(busy("tertiary") < 0.1 && busy("secondary") > 0.3 && busy("primary") > busy("secondary"));
+        assert_eq!(exposure(&at("primary", "50"), false, world), 0.0);
+        let lane = tags(&[("highway", "primary"), ("maxspeed", "100"), ("cycleway", "lane")]);
+        assert_eq!(exposure(&lane, false, world), 0.0);
     }
 
     #[test]

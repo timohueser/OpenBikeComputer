@@ -71,7 +71,7 @@ fn graph() -> Graph {
         node_ids: (0..junctions as i64).collect(),
         node_access: std::iter::repeat_n(BIKE | FOOT | PUSH, junctions).collect(),
         signals: std::iter::repeat_n(0, junctions).collect(),
-        node_doubts: std::iter::repeat_n(0, junctions).collect(),
+        node_risks: std::iter::repeat_n(0, junctions).collect(),
         node_closures: std::iter::repeat_n(u32::MAX, junctions).collect(),
         roads: roads.into_iter().collect(),
         ..Graph::default()
@@ -303,7 +303,7 @@ fn an_install_gives_back_each_road() {
                     assert_eq!(view.cost(&cell, place, j).unwrap(), (total != u32::MAX).then_some(total));
                     let class = view.class(&cell, j).unwrap();
                     let basis = |b: Option<planner_router::cost::CostBasis>| {
-                        b.map(|b| (b.factor.to_bits(), b.turn.to_bits(), b.ferry))
+                        b.map(|b| (b.factor.to_bits(), b.fall.to_bits(), b.ferry))
                     };
                     assert_eq!(basis(view.basis(class, place).unwrap()), basis(costs.basis(*profile, id)));
                     assert_eq!(view.allowed(&cell, place, j).unwrap(), costs.snappable(*profile, id));

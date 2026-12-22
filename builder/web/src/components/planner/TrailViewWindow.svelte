@@ -2,8 +2,9 @@
     import type { Coordinate } from '../../lib/planner/geo';
     import type { Profile } from '../../lib/trailview/route/profile';
 
-    /** A route of the routes mode, with the heights along it and the credit of its source. */
-    export type TrailViewRoute = { id: string; line: Coordinate[]; profile?: Profile; colour: string; credit?: string };
+    /** A route of the routes mode, with the heights along it and the credit of its source. `colours` has a colour for each
+     * edge in place of `colour`. */
+    export type TrailViewRoute = { id: string; line: Coordinate[]; profile?: Profile; colour: string; colours?: readonly string[]; credit?: string };
 
     const GROW_MS = 420;
 </script>
@@ -70,7 +71,7 @@
     const line = [...near?.route ?? []];
     let routeShown = $state(true), look = $state<RouteLook>('day'), position = $state<number | null>(null);
     const nightPins = near?.overlay.nights.map(night => ({ coordinate: night.coordinate, colour: night.color, badge: nightBadge(night) })) ?? [];
-    const miniRoutes = $derived(routes ?? (near && hasRoute && routeShown ? [{ line, colours: near.overlay.colours[look] }] : []));
+    const miniRoutes = $derived(routes?.map(({ line, colour, colours }) => colours ? { line, colours } : { line, colour }) ?? (near && hasRoute && routeShown ? [{ line, colours: near.overlay.colours[look] }] : []));
     // The route under the pointer is bold; with none, the selected route.
     let hovered: number | null = null, bolded: number | null | undefined;
     const bold = () => {
@@ -97,7 +98,7 @@
     };
     const drawRoute = () => {
         if (routes) {
-            engine?.showRoutes(routes.map(route => ({ line: route.line, profile: route.profile, colours: route.line.slice(1).map(() => route.colour) })));
+            engine?.showRoutes(routes.map(route => ({ line: route.line, profile: route.profile, colours: route.colours ?? route.line.slice(1).map(() => route.colour) })));
             bolded = undefined;
             bold();
             return;

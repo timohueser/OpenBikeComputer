@@ -1,6 +1,6 @@
 //! Routes one request set on two routing folders and prints a line for each request:
 //! `compare OLD NEW COUNT SEED [options]`, `compare NEW COUNT SEED --new-only [options]`, or
-//! `compare --areas INSTALL`. OLD and NEW are installs of format 10 (`cells install`) with the same
+//! `compare --areas INSTALL`. OLD and NEW are installs of format 11 (`cells install`) with the same
 //! road IDs; with `--layouts`, installs of two layouts of one bake. COUNT is the requests of each
 //! profile. Exits with 1 on a difference, with 2 when the folders have other
 //! profiles.

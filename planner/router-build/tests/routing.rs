@@ -26,7 +26,7 @@ fn region_with_profiles(graph: &mut Graph, profiles: &[Profile]) -> Region<Memor
         let junctions = graph.points.len();
         if graph.signals.values().is_empty() {
             graph.signals = std::iter::repeat_n(0, junctions).collect();
-            graph.node_doubts = std::iter::repeat_n(0, junctions).collect();
+            graph.node_risks = std::iter::repeat_n(0, junctions).collect();
             graph.node_closures = std::iter::repeat_n(u32::MAX, junctions).collect();
         }
         planner_router_build::layout::order(graph, &SIZES, None).unwrap();
@@ -149,7 +149,7 @@ fn with_sources(mut graph: Graph) -> Graph {
     graph
 }
 fn costing<'a>(graph: &'a Graph, profile: &'a Profile, dictionary: &'a mut Dictionary) -> Costing<'a> {
-    let bases = way_bases(&graph.osm, std::slice::from_ref(profile)).unwrap();
+    let bases = way_bases(graph, std::slice::from_ref(profile)).unwrap();
     Costing::new(graph, profile, &bases, dictionary).unwrap()
 }
 // Independent arrival-road Dijkstra. The target is a partial transition, not a compact state.
@@ -583,7 +583,7 @@ fn order_with_terrain(
     graph.node_ids = (0..junctions as i64).collect();
     graph.node_access = std::iter::repeat_n(0, junctions).collect();
     graph.signals = std::iter::repeat_n(0, junctions).collect();
-    graph.node_doubts = std::iter::repeat_n(0, junctions).collect();
+    graph.node_risks = std::iter::repeat_n(0, junctions).collect();
     graph.node_closures = std::iter::repeat_n(u32::MAX, junctions).collect();
     let heights = || Box::new(height) as planner_router_build::terrain::Height;
     planner_router_build::layout::order(graph, &[4096], Some(&heights)).unwrap().values().to_vec()

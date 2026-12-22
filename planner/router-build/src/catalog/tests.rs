@@ -103,7 +103,7 @@ fn memory(graph: &mut Graph, bounds: [f64; 4]) -> Region<Memory> {
     graph.link_ways();
     let junctions = graph.points.len();
     graph.signals = std::iter::repeat_n(0, junctions).collect();
-    graph.node_doubts = std::iter::repeat_n(0, junctions).collect();
+    graph.node_risks = std::iter::repeat_n(0, junctions).collect();
     graph.node_closures = std::iter::repeat_n(u32::MAX, junctions).collect();
     crate::layout::order(graph, &[4, 16], None).unwrap();
     let profiles: Vec<_> = Profile::presets().into_iter().filter(|p| PROFILES.contains(&p.name.as_str())).collect();

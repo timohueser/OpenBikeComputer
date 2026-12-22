@@ -18,8 +18,9 @@ use crate::{functions, python};
 /// The work layers of the routing bake, each of the step of its name: the source, the roads and the
 /// costs of `planner_router_build::step`. A change of their bytes changes their format (`work`), a
 /// change of their content their revision: of the import rules the source, of the split, the order
-/// or the terrain the roads, of the cost code the costs. `cost::doubts` gives the source the doubts
-/// of its ways and the roads those of their junctions, so a change of it raises both.
+/// or the terrain the roads, of the cost code the costs. `Risk::of` gives the source the risks of
+/// its ways and the roads those of their junctions, so a change of it raises both; a change of
+/// `cost::doubts` raises the source.
 pub static PLANNER_ROUTING_SOURCE: Layer = Layer { revision: 3, ..work(step::SOURCE) };
 pub static PLANNER_ROUTING_ROADS: Layer = Layer { revision: 3, ..work(step::ROADS) };
 pub static PLANNER_ROUTING_COSTS: Layer = Layer { revision: 5, ..work(step::COSTS) };
@@ -43,7 +44,7 @@ pub static PLANNER_WAYS: Layer = whole("planner/ways", 1, &[&WEB_PLANNER]);
 /// `FORMAT`: raise it by hand when the files of a work layer change. The three work layers share
 /// this format, so a change of the files of one bakes all three again.
 const fn work(name: &'static str) -> Layer {
-    Layer { name, shape: Shape::Whole, format: 13, revision: 1, readers: &[], cache: true }
+    Layer { name, shape: Shape::Whole, format: 14, revision: 1, readers: &[], cache: true }
 }
 
 pub(super) fn validate(routing: &Routing, id: &str) -> Result<(), Unplanned> {

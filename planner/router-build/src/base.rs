@@ -19,7 +19,7 @@ impl Dictionary {
 
     /// `insert` without the check of the value.
     pub(crate) fn intern(&mut self, value: CostBasis) -> Result<u32, String> {
-        let key = (value.factor.to_bits(), value.turn.to_bits(), value.ferry);
+        let key = (value.factor.to_bits(), value.fall.to_bits(), value.ferry);
         if let Some(&id) = self.ids.get(&key) {
             return Ok(id);
         }
@@ -110,8 +110,8 @@ mod tests {
     use super::*;
     #[test]
     fn dictionary_preserves_float_bits_and_rejects_invalid_costs() {
-        let a = CostBasis { factor: f64::from_bits(0x3ff8a3d70a3d70a5), turn: 0.0, ferry: false };
-        let b = CostBasis { turn: -0.0, ..a };
+        let a = CostBasis { factor: f64::from_bits(0x3ff8a3d70a3d70a5), fall: 0.0, ferry: false };
+        let b = CostBasis { fall: -0.0, ..a };
         let mut dictionary = Dictionary::default();
         assert_eq!(dictionary.insert(a).unwrap(), 1);
         assert_eq!(dictionary.insert(a).unwrap(), 1);
@@ -119,6 +119,6 @@ mod tests {
         assert!(dictionary.insert(CostBasis { factor: f64::NAN, ..a }).is_err());
         let values = dictionary.into_values();
         assert_eq!(values[0].factor.to_bits(), a.factor.to_bits());
-        assert_eq!(values[1].turn.to_bits(), b.turn.to_bits());
+        assert_eq!(values[1].fall.to_bits(), b.fall.to_bits());
     }
 }
