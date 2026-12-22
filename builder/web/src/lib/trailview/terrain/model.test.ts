@@ -42,8 +42,8 @@ class FakeWorker {
 }
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
-/** The tests count rows of a 32 MiB texture: 2,047 rows after the table. */
-const BUDGET = { ...BUDGETS.desktop, recordsMb: 32 };
+/** The tests count rows of a 32 MiB texture, 2,047 rows after the table, and four builds: two run and two wait. */
+const BUDGET = { ...BUDGETS.desktop, recordsMb: 32, planAsks: 4 };
 // Two cells of the fixture's zoom-13 tile 4286/2888.
 const A = { level: CELL_LEVEL, x: 4286 * 8, y: 2888 * 8 }, B = { level: CELL_LEVEL, x: 4286 * 8 + 1, y: 2888 * 8 };
 
@@ -54,11 +54,11 @@ describe('the records store', () => {
     });
 
     /** A records store with its two workers ready; `features` gives a feature tile's body. */
-    async function store(features: FeatureTiles = async () => new ArrayBuffer(4), meshed = () => {}, unmeshed = () => {}) {
+    async function store(features: FeatureTiles = async () => new ArrayBuffer(4), meshed = () => {}, unmeshed = () => {}, budget = BUDGET) {
         FakeWorker.all = [];
         vi.stubGlobal('Worker', FakeWorker);
         vi.stubGlobal('fetch', async () => new Response(readFileSync(new URL('../plan/pkg/obc_ground_plan_bridge_bg.wasm', import.meta.url))));
-        const records = new Records(features, async () => undefined, () => {}, new AbortController().signal, meshed, unmeshed, undefined, BUDGET);
+        const records = new Records(features, async () => undefined, () => {}, new AbortController().signal, meshed, unmeshed, undefined, budget);
         for (let i = 0; i < 20 && FakeWorker.all.length < 2; i++) await settle();
         await settle();
         /** The builds that the workers hold, taken from them. */
@@ -202,6 +202,13 @@ describe('the records store', () => {
         // A worker stays free for the eye's cell while the nearest neighbour, whose inputs came first, starts.
         expect(order).toEqual([[0, -1], [0, 0], [1, 0], [1, -1], [0, 1], [1, 1], [-1, 0], [-1, -1], [-1, 1], [3, 0]]);
         expect(FakeWorker.all.flatMap(w => w.meshes)).toHaveLength(1);
+    });
+
+    it('reads the inputs of the eye\'s cell and its eight neighbours at once on the desktop, before a build answers', async () => {
+        const { records, posted } = await store(undefined, undefined, undefined, BUDGETS.desktop);
+        records.update([{ node: at(3, 3), distance: 0 }], [{ node: at(3, 3), distance: 0 }]);
+        await settle();
+        expect([posted().length, records.stats.building]).toEqual([2, 9]);
     });
 
     it('does not build a cell that left before its build started, gives no rows to one that left while it ran, and builds the cells of a jump in their order', async () => {

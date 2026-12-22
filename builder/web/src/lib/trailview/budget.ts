@@ -31,6 +31,11 @@ export interface Budget {
     };
     /** The plan workers of the ground plan. */
     planWorkers: number;
+    /**
+     * The cells whose builds run or wait with their inputs (terrain/model.ts). The desktop's are the eye's cell and its eight
+     * neighbours: the eye view waits for them, so their inputs load at once and not one by one behind the builds.
+     */
+    planAsks: number;
     /** The stamp workers (terrain/stamps.ts), each with feature tiles of its own. */
     stampWorkers: number;
     /** The pages per frame that draw their ways as strokes (terrain/strokes.ts): the tiles of the stroke atlas, a square number. */
@@ -70,14 +75,14 @@ export const BUDGETS: Record<Tier, Budget> = {
         outputPixels: 2560 * 1600,
         frameRate: 60, terrainShare: 1, groundPages: 192, loads: { terrain: 6, ground: 4, houses: 6, stamps: 8, canopy: 9, models: 6 },
         caps: { groundDecode: 96, stamp: 48, house: 32, planHeap: 55, nodes: 64, debugRecords: 32, terrainBodies: 64, featureBodies: 32, groundBodies: 16 },
-        planWorkers: 2, stampWorkers: 3, strokeTiles: 16, recordsMb: 64,
+        planWorkers: 2, planAsks: 9, stampWorkers: 3, strokeTiles: 16, recordsMb: 64,
         lod: { least: 4.6, most: 8, morph: 0.3 },
     },
     phone: {
         outputPixels: 780 * 1688,
         frameRate: 30, terrainShare: 0.5, groundPages: 64, loads: { terrain: 3, ground: 2, houses: 3, stamps: 4, canopy: 5, models: 3 },
         caps: { groundDecode: 16, stamp: 24, house: 16, planHeap: 40, nodes: 24, debugRecords: 16, terrainBodies: 16, featureBodies: 8, groundBodies: 2 },
-        planWorkers: 1, stampWorkers: 1, strokeTiles: 4, recordsMb: 34,
+        planWorkers: 1, planAsks: 2, stampWorkers: 1, strokeTiles: 4, recordsMb: 34,
         lod: { least: 3.7, most: 3.7, morph: 0.15 },
     },
 };

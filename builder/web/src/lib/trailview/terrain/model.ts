@@ -27,8 +27,6 @@ export const CELL_LEVEL = 16;
 /** The table's first word, as M_TABLE of model.wgsl, and its cells per side about the eye. */
 const TABLE_MAGIC = 0x4f42540a;
 const TABLE = 48;
-/** The builds asked for per plan worker: one runs, and one waits with its inputs for the next free worker. */
-const JOBS = 2;
 /**
  * The rows that a near block not built yet counts: free for it, after the blocks before it in the rank.
  * A larger block (`large`), and a block that is tried with fewer free rows, can find no rows.
@@ -710,11 +708,11 @@ export class Records {
 
     /**
      * Asks for a cell's build, in full with its mesh input kept when the mesh wants it, or its far block alone; false when
-     * the workers have their builds. The cell comes from the device cache, or its build waits for its inputs and then for
+     * `planAsks` builds run or wait. The cell comes from the device cache, or its build waits for its inputs and then for
      * a free worker.
      */
     private ask(node: Node, distance: number, full: boolean): boolean {
-        if (!this.module || this.asked.length + this.pool.filter(slot => slot.build !== undefined).length >= this.budget.planWorkers * JOBS) return false;
+        if (!this.module || this.asked.length + this.pool.filter(slot => slot.build !== undefined).length >= this.budget.planAsks) return false;
         const name = key(node), id = this.next++, keep = full && this.meshWanted.has(name);
         // A built cell keeps its blocks and its rim while it builds again; a cell whose inputs failed keeps its tries.
         const cell: Cell = this.cells.get(name) ?? { node, distance: this.rank.get(name)?.distance ?? distance, state: 'asked' };
