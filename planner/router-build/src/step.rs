@@ -3,7 +3,7 @@
 //! (the OSM objects with their facts), `planner/routing-roads` (the roads with their terrain and
 //! their topology) and `planner/routing-costs` (the costs of each profile). `planner/routing-ways`
 //! writes the stretches of the ways with their steepness and trail grades. `planner/routing`
-//! writes the package of format 10, its overlay index, its route catalog and the routes of each
+//! writes the package of format 11, its overlay index, its route catalog and the routes of each
 //! grid cell. `planner/routing/cells/grid` publishes the files of the package.
 //! `planner/route-facts` writes the facts of the routes of each grid cell.
 

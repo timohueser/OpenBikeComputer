@@ -1,4 +1,4 @@
-//! The request data of an install of format 10: snapping, the roads, their costs, the turns into
+//! The request data of an install of format 11: snapping, the roads, their costs, the turns into
 //! them, their closures, and the cells with a cost table. It reads the parts through a `Host` and
 //! decodes nothing at open. A `Region` keeps the decoded shapes of the last level-1 cells that it
 //! snapped in.

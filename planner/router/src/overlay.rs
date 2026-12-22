@@ -1,4 +1,4 @@
-//! The search on an install of format 10: a search from both ends that gives the least (cost, end
+//! The search on an install of format 11: a search from both ends that gives the least (cost, end
 //! choice, start choice) path.
 //!
 //! The seed cells of a search are the level-1 cells of the roads of its seeds. A cell is closed

@@ -75,7 +75,7 @@ impl Drop for Cleanup {
     }
 }
 
-/// The package of format 10 of `one_road()` for `touring` in `scratch/objects`, and its install of
+/// The package of format 11 of `one_road()` for `touring` in `scratch/objects`, and its install of
 /// all cells in `scratch/install`. Returns the install folder and `directory.bin`.
 fn install(scratch: &Path) -> (PathBuf, Vec<u8>) {
     let mut graph = one_road();
@@ -258,5 +258,5 @@ async fn the_service_opens_an_install_of_format_10() {
 fn the_program_prints_the_format_of_each_package_that_it_reads() {
     let output = Command::new(env!("CARGO_BIN_EXE_planner-service")).arg("--formats").output().unwrap();
     assert!(output.status.success());
-    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), r#"{"planner/routing":10}"#);
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), r#"{"planner/routing":11}"#);
 }

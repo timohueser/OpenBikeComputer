@@ -45,7 +45,7 @@ const SEARCH_CELLS: &str = "search/tiles/";
 /// The largest size of the prepared downloads of one planner release.
 const DOWNLOADS_CACHE: u64 = 256 << 20;
 
-/// The folder of an install that holds the routing package of format 10, which the installer of
+/// The folder of an install that holds the routing package of format 11, which the installer of
 /// the routing program writes.
 const CELLS: &str = "route-cells";
 
@@ -53,7 +53,7 @@ const CELLS: &str = "route-cells";
 /// the CPUs.
 const CELLS_THREADS: usize = 2;
 
-/// Whether the file `name` of a planner release belongs to its routing package of format 10. The
+/// Whether the file `name` of a planner release belongs to its routing package of format 11. The
 /// installer reads these files from the store; they are not linked into `routing/`.
 fn cells(name: &str) -> bool {
     name == "routing/directory.bin" || name == "routing/package.json" || name.starts_with("routing/objects/")
@@ -196,7 +196,7 @@ pub fn disk(_: &Path) -> Result<Disk, String> {
 /// Check that the services read the layers of `served` in their formats, then install its files in
 /// `dir`, `<store>/serve/<target>/<planner id>/`. An install with a marker stays as it is. Else the
 /// folder loses its content except [`CELLS`], `store` gets the document of the planner release, its
-/// step indexes and the directory and `package.json` of a routing package of format 10 from
+/// step indexes and the directory and `package.json` of a routing package of format 11 from
 /// `target`, the disk check compares the bytes that the install needs with `disk` of `store`, and
 /// the missing objects download before [`install`]. It stops between two files when `wanted` is
 /// false or serve stops.
@@ -305,7 +305,7 @@ fn objects(store: &Store, served: &Served) -> Result<Vec<(String, String)>, Stri
 
 /// Delete from `store`, the store of a follower of `target`, each object and each unfinished
 /// download that the services of none of `wanted` read. A `gzip` object and a file of the routing
-/// package of format 10 of a release with an install in `work` go too: its install holds the
+/// package of format 11 of a release with an install in `work` go too: its install holds the
 /// decoded file. Any other `identity` object is a link that takes no space, and the next release can
 /// need it.
 pub fn prune(store: &Store, target: &Target, work: &Path, wanted: &[&Served]) -> Result<(), String> {
@@ -450,7 +450,7 @@ fn limit(command: &mut Command, service: &str, workers: u64) {
 
 /// Install the files `runtime` of the planner release of `served` in `dir` from the objects that
 /// [`fetch`] gave `store`: each file, then with the installer of the routing program the routing
-/// package of format 10 in [`CELLS`], then the document as `release.json`, then the marker, after
+/// package of format 11 in [`CELLS`], then the document as `release.json`, then the marker, after
 /// the data of the file system is on the disk. It stops between two files when `go` fails.
 fn install(
     store: &Store,
@@ -732,7 +732,7 @@ fn runtime(store: &Store, document: &Value) -> Result<Vec<(String, Entry)>, Stri
 
 /// Install each file of `runtime`, the files under [`RUNTIME`] of a planner release, in `dir`, from
 /// the objects of `store`, while `go` passes. A gzip object is decoded; each file must have the
-/// SHA-256 of the release. The files of the routing package of format 10 are left to its installer.
+/// SHA-256 of the release. The files of the routing package of format 11 are left to its installer.
 fn materialize(
     store: &Store,
     runtime: &[(String, Entry)],
@@ -772,7 +772,7 @@ fn decode(object: &Path, path: &Path, bytes: u64) -> std::io::Result<()> {
     renamed
 }
 
-/// The routing package of format 10 of a planner release: the objects of its `directory.bin` and
+/// The routing package of format 11 of a planner release: the objects of its `directory.bin` and
 /// `package.json`.
 struct Package {
     directory: String,
@@ -1036,7 +1036,7 @@ mod tests {
         assert!(refused.contains("does not name"), "{refused}");
     }
 
-    /// The routing program installs the routing package of format 10. Here a script stands in for
+    /// The routing program installs the routing package of format 11. Here a script stands in for
     /// it: `directory.bin` lists the objects, and each object installs as one file of `cells/`.
     #[cfg(unix)]
     #[test]

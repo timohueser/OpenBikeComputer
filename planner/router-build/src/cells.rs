@@ -1,4 +1,4 @@
-//! Writes the route package of format 10: one zstd object for each part of each download cell and
+//! Writes the route package of format 11: one zstd object for each part of each download cell and
 //! of each upper cell, `package.json`, and the cell directory `directory.bin`.
 
 use crate::base::Topology;
@@ -158,7 +158,7 @@ fn groups(costs: &Costs) -> Result<(Vec<usize>, Vec<Vec<usize>>), String> {
         }
     }
     if groups.len() > format::MAX_GROUPS {
-        return Err(format!("the profiles make {} groups; format 10 allows {}", groups.len(), format::MAX_GROUPS));
+        return Err(format!("the profiles make {} groups; format 11 allows {}", groups.len(), format::MAX_GROUPS));
     }
     Ok((order, groups))
 }

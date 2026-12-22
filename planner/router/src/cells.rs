@@ -238,7 +238,7 @@ impl<'a> Directory<'a> {
     /// by level.
     pub fn new(bytes: &'a [u8]) -> Result<Self> {
         if bytes.len() < HEADER || bytes[..8] != MAGIC || u32_at(bytes, 8)? != FORMAT {
-            return Err(invalid("not a directory of format 10"));
+            return Err(invalid("not a directory of format 11"));
         }
         let level_bits: [u8; MAX_LEVELS] = bytes[16..24].try_into().unwrap();
         let header = Header {
