@@ -102,7 +102,7 @@ The iOS suites are scoped. They follow their source, tests, build inputs and lin
 Rust tests, examples, binaries and Markdown do not select a linked library build. A changed suite
 entry selects that suite; an unrelated entry does not select iOS. Changes to the selector, aggregate
 or CI workflow select scoped suites too.
-Within `ios-unit`, only selected camera, OBCKit and PMTiles suites execute.
+Within `ios-unit`, only selected OBCKit and PMTiles suites execute.
 
 ## Real time in tests
 
