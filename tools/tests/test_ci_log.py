@@ -73,12 +73,17 @@ class NoRunnerTests(unittest.TestCase):
         jobs = [job("ios-app", "cancelled"), job("ios-unit", "cancelled"), job("test", "cancelled", "runner 1")]
         self.assertEqual(self.lost(jobs), ["ios-app"])
 
-    def test_a_real_failure_beside_a_missing_runner_is_not_hidden(self):
-        jobs = [job("ios-app", "cancelled"), job("fmt", "success"), job("ci", "failure", "runner 1")]
-        self.assertTrue(ci_log.only_no_runner(jobs, ["ios-app"]))
-        for conclusion in ("failure", "cancelled", "timed_out", None):
-            self.assertFalse(ci_log.only_no_runner([*jobs, job("test", conclusion, "runner 1")], ["ios-app"]))
-        self.assertFalse(ci_log.only_no_runner(jobs[1:], []))
+    def test_the_gate_decides_whether_a_missing_runner_is_accepted(self):
+        run = {"databaseId": 1, "status": "completed", "conclusion": "failure", "url": "", "displayTitle": ""}
+        for gate, status in (("success", 0), ("failure", 1)):
+            jobs = [job("ios-app", "cancelled"), job("ci", gate, "runner 1")]
+            with patch.object(ci_log, "run_by_id", return_value=run), patch.object(
+                ci_log, "run_jobs", return_value=jobs
+            ), patch.object(ci_log, "no_runner", return_value=["ios-app"]), patch.object(
+                ci_log, "job_log", return_value=""
+            ), patch("builtins.print") as out:
+                self.assertEqual(ci_log.main(["1"]), status)
+            self.assertEqual(any("accepts" in call.args[0] for call in out.call_args_list), gate == "success")
 
 
 if __name__ == "__main__":

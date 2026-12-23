@@ -90,11 +90,24 @@ class AggregateTests(unittest.TestCase):
                     self.assertEqual(json.loads((temp / "ci-needs-results.json").read_text()), job_results)
                     self.assertFalse((temp / "injected").exists())
 
-    def test_a_missing_runner_does_not_hide_a_real_failure(self):
-        for web, state in (("failure", "fail"), ("skipped", "no runner"), ("success", "no runner")):
-            result = evaluate(plan(suite("ios", True, ("test", "web"))), needs(test="abandoned", web=web))
-            self.assertEqual(result.suites[0].state, state)
-            self.assertFalse(result.passed)
+    def test_only_an_ios_job_without_a_runner_is_accepted(self):
+        for app, unit, state, passed in (
+            ("abandoned", "success", "no runner", True),
+            ("abandoned", "abandoned", "no runner", True),
+            ("abandoned", "failure", "fail", False),
+            ("abandoned", "skipped", "fail", False),
+            ("failure", "success", "fail", False),
+            ("cancelled", "success", "fail", False),
+        ):
+            with self.subTest(app=app, unit=unit):
+                result = evaluate(
+                    plan(suite("ios", True, ("ios-app", "ios-unit"))), needs(ios_app=app, ios_unit=unit)
+                )
+                self.assertEqual((result.suites[0].state, result.passed), (state, passed))
+        summary = aggregate.markdown_summary(
+            evaluate(plan(suite("ios", True, ("ios-app",))), needs(ios_app="abandoned"))
+        )
+        self.assertIn("Run on a Mac: ios", summary)
 
     def test_json_file_errors_fail_closed(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -111,7 +124,7 @@ class AggregateTests(unittest.TestCase):
         cases = [
             ("selected success", suite("rust.ok", True), needs(), "pass", True),
             ("selected failure", suite("rust.fail", True), needs(test="failure"), "fail", False),
-            ("selected abandoned", suite("rust.abandoned", True), needs(test="abandoned"), "no runner", False),
+            ("selected abandoned", suite("rust.abandoned", True), needs(test="abandoned"), "fail", False),
             ("selected skipped", suite("rust.skip", True), needs(test="skipped"), "selected but not run", False),
             ("selected missing route", suite("missing", True, ()), needs(), "selected but not run", False),
             ("not selected skipped", suite("web.no", False, ("web",)), needs(web="skipped"), "not selected", True),

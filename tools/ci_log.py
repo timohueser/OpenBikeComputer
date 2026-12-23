@@ -6,8 +6,8 @@ progress, runner timestamps and colour codes. A reader needs the failed step's n
 lines just before its `##[error]` marker. That is what this prints, per failed job, from the
 latest `ci.yml` run of the current branch unless a run id, a pull request or a branch is named.
 
-Exit status: 0 the run passed, 1 it failed, 3 it is not finished, 4 its only failures are jobs
-that got no runner. `rerun-no-runner.yml` re-runs on 4.
+Exit status: 0 the run passed, 1 it failed, 3 it is not finished. A run passes when its gate does,
+also where GitHub marks it red because an iOS job got no runner.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ ERROR = "##[error]"
 #: The annotation on a job that GitHub cancels because no hosted runner took it. The conclusion
 #: is `cancelled`, as for a superseded run, so only this text tells the two apart.
 NOT_ACQUIRED = "was not acquired by Runner"
-#: The final gate of `ci.yml`. It fails because another job did.
+#: The final gate of `ci.yml`.
 GATE = "ci"
 
 
@@ -105,11 +105,8 @@ def no_runner(jobs: Iterable[Mapping]) -> list[str]:
     return names
 
 
-def only_no_runner(jobs: Iterable[Mapping], lost: Sequence[str]) -> bool:
-    """Whether every job that did not succeed is a lost one, or the gate that reports it."""
-    return bool(lost) and all(
-        job["conclusion"] in {"success", "skipped"} or job["name"] in {GATE, *lost} for job in jobs
-    )
+def gate_passed(jobs: Iterable[Mapping]) -> bool:
+    return any(job["name"] == GATE and job["conclusion"] == "success" for job in jobs)
 
 
 def job_log(job_id: int) -> str:
@@ -123,9 +120,9 @@ def render(run: dict, jobs: Sequence[dict], lost: Sequence[str], lines: int) -> 
     yield run["url"]
     if lost:
         yield f"no runner: {', '.join(lost)} — GitHub had no free runner, so no step ran"
-    if only_no_runner(jobs, lost):
-        yield "no test failed; the run needs a re-run of its failed jobs"
-        return
+        if gate_passed(jobs):
+            yield "the gate accepts this; run the suites of these jobs on a Mac"
+            return
     jobs = [job for job in jobs if job["conclusion"] == "failure"]
     if not jobs:
         yield "no failed job"
@@ -167,9 +164,7 @@ def report(argv: Sequence[str] | None = None) -> int:
         print(line)
     if run["status"] != "completed":
         return 3
-    if run["conclusion"] == "success":
-        return 0
-    return 4 if only_no_runner(jobs, lost) else 1
+    return 0 if run["conclusion"] == "success" or gate_passed(jobs) else 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:
