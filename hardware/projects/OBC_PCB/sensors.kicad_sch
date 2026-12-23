@@ -3826,7 +3826,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "4.7k"
+		(property "Value" "2.2k"
 			(at 85.82 44.45 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -3861,7 +3861,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "Thick-film resistor, 4.7kOhm, 1%, 62.5mW, 50V, 0402"
+		(property "Description" "Thick-film resistor, 2.2kOhm, 1%, 62.5mW, 50V, 0402"
 			(at 35.56 69.85 0)
 			(hide yes)
 			(show_name no)
@@ -3935,32 +3935,12 @@
 				)
 			)
 		)
-		(property "MPN" "RC0402FR-074K7L"
+		(property "MPN" "RC0402FR-072K2L"
 			(at 83.82 43.18 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
 		(property "Manufacturer" "YAGEO"
-			(at 83.82 43.18 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Mouser" "https://eu.mouser.com/en/ProductDetail/YAGEO/RC0402FR-074K7L?qs=V1yeUXFNrkn%2FmCXC8N8TTA%3D%3D"
-			(at 83.82 43.18 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price source" "https://eu.mouser.com/en/ProductDetail/YAGEO/RC0402FR-074K7L?qs=V1yeUXFNrkn%2FmCXC8N8TTA%3D%3D"
-			(at 83.82 43.18 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price breaks EUR" "1:0.086;10:0.008;100:0.006;1000:0.005;2500:0.003"
-			(at 83.82 43.18 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price checked" "2026-10-02"
 			(at 83.82 43.18 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -6242,7 +6222,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "4.7k"
+		(property "Value" "2.2k"
 			(at 62.96 44.45 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -6277,7 +6257,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "Thick-film resistor, 4.7kOhm, 1%, 62.5mW, 50V, 0402"
+		(property "Description" "Thick-film resistor, 2.2kOhm, 1%, 62.5mW, 50V, 0402"
 			(at 25.4 69.85 0)
 			(hide yes)
 			(show_name no)
@@ -6351,32 +6331,12 @@
 				)
 			)
 		)
-		(property "MPN" "RC0402FR-074K7L"
+		(property "MPN" "RC0402FR-072K2L"
 			(at 60.96 43.18 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
 		(property "Manufacturer" "YAGEO"
-			(at 60.96 43.18 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Mouser" "https://eu.mouser.com/en/ProductDetail/YAGEO/RC0402FR-074K7L?qs=V1yeUXFNrkn%2FmCXC8N8TTA%3D%3D"
-			(at 60.96 43.18 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price source" "https://eu.mouser.com/en/ProductDetail/YAGEO/RC0402FR-074K7L?qs=V1yeUXFNrkn%2FmCXC8N8TTA%3D%3D"
-			(at 60.96 43.18 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price breaks EUR" "1:0.086;10:0.008;100:0.006;1000:0.005;2500:0.003"
-			(at 60.96 43.18 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price checked" "2026-10-02"
 			(at 60.96 43.18 0)
 			(hide yes)
 			(effects (font (size 1 1)))

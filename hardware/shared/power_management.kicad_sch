@@ -957,6 +957,321 @@
 			)
 			(embedded_fonts no)
 		)
+		(symbol "Transistor_FET:BSS138"
+			(pin_names
+				(offset 0)
+				(hide yes)
+			)
+			(exclude_from_sim no)
+			(in_bom yes)
+			(on_board yes)
+			(in_pos_files yes)
+			(duplicate_pin_numbers_are_jumpers no)
+			(property "Reference" "Q"
+				(at 5.08 1.905 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left)
+				)
+			)
+			(property "Value" "BSS138"
+				(at 5.08 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left)
+				)
+			)
+			(property "Footprint" "Package_TO_SOT_SMD:SOT-23"
+				(at 5.08 -1.905 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+						(italic yes)
+					)
+					(justify left)
+				)
+			)
+			(property "Datasheet" "https://www.onsemi.com/pub/Collateral/BSS138-D.PDF"
+				(at 5.08 -3.81 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+					(justify left)
+				)
+			)
+			(property "Description" "50V Vds, 0.22A Id, N-Channel MOSFET, SOT-23"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_keywords" "N-Channel MOSFET"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(property "ki_fp_filters" "SOT?23*"
+				(at 0 0 0)
+				(show_name no)
+				(do_not_autoplace no)
+				(hide yes)
+				(effects
+					(font
+						(size 1.27 1.27)
+					)
+				)
+			)
+			(symbol "BSS138_0_1"
+				(polyline
+					(pts
+						(xy 0.254 1.905) (xy 0.254 -1.905)
+					)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 0.254 0) (xy -2.54 0)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 0.762 2.286) (xy 0.762 1.27)
+					)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 0.762 0.508) (xy 0.762 -0.508)
+					)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 0.762 -1.27) (xy 0.762 -2.286)
+					)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 0.762 -1.778) (xy 3.302 -1.778) (xy 3.302 1.778) (xy 0.762 1.778)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 1.016 0) (xy 2.032 0.381) (xy 2.032 -0.381) (xy 1.016 0)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type outline)
+					)
+				)
+				(circle
+					(center 1.651 0)
+					(radius 2.794)
+					(stroke
+						(width 0.254)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 2.54 2.54) (xy 2.54 1.778)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(circle
+					(center 2.54 1.778)
+					(radius 0.254)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type outline)
+					)
+				)
+				(circle
+					(center 2.54 -1.778)
+					(radius 0.254)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type outline)
+					)
+				)
+				(polyline
+					(pts
+						(xy 2.54 -2.54) (xy 2.54 0) (xy 0.762 0)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 2.921 0.381) (xy 3.683 0.381)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+				(polyline
+					(pts
+						(xy 3.302 0.381) (xy 2.921 -0.254) (xy 3.683 -0.254) (xy 3.302 0.381)
+					)
+					(stroke
+						(width 0)
+						(type default)
+					)
+					(fill
+						(type none)
+					)
+				)
+			)
+			(symbol "BSS138_1_1"
+				(pin input line
+					(at -5.08 0 0)
+					(length 2.54)
+					(name "G"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "1"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 2.54 -5.08 90)
+					(length 2.54)
+					(name "S"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "2"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+				(pin passive line
+					(at 2.54 5.08 270)
+					(length 2.54)
+					(name "D"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+					(number "3"
+						(effects
+							(font
+								(size 1.27 1.27)
+							)
+						)
+					)
+				)
+			)
+			(embedded_fonts no)
+		)
 		(symbol "obc:+3V2"
 			(power global)
 			(pin_numbers
@@ -3950,7 +4265,7 @@
 		)
 		(uuid "243cf4e4-b809-56d3-95ab-72c3b8b97c05")
 	)
-	(text "BUCK1: off at boot; set 3.2V for SD after BUCK2 is at 3.2V.\nBUCK2: 3.0V at boot; set 3.2V before LCD enable.\nLS1 unused: both pins grounded, keep disabled.\nLS2 drives U11 ON only. Enable active discharge.\nStart GNSS after BUCK2 settles at 3.2V."
+	(text "BUCK1: off at boot; set 3.2V for SD after BUCK2 is at 3.2V.\nBUCK2: 2.2V at boot (R2); set 3.2V before LCD enable.\nLS1 unused: both pins grounded, keep disabled.\nLS2 drives U11 ON only. Enable active discharge.\nStart GNSS after BUCK2 settles at 3.2V."
 		(exclude_from_sim no)
 		(at 198.12 137.16 0)
 		(effects
@@ -3961,9 +4276,9 @@
 		)
 		(uuid "486ddae2-01ac-5e1c-8779-77f9a655274b")
 	)
-	(text "COMMANDED VDD2 DISCHARGE"
+	(text "VDD2 DISCHARGE WHILE U7 IS OFF"
 		(exclude_from_sim no)
-		(at 205.74 200.66 0)
+		(at 205.74 198.12 0)
 		(effects
 			(font
 				(size 1.8 1.8)
@@ -4008,7 +4323,7 @@
 		)
 		(uuid "c27fad5b-80b1-570a-835e-b4ef439b90cd")
 	)
-	(text "GPIO4 high discharges VDD2 after U7 is disabled.\nVerify VDD2 fall before removing VDD1.\nAn abrupt PMIC reset or power loss bypasses this\nsoftware sequence and needs bench qualification."
+	(text "Q1 discharges VDD2 whenever DISP_5V_EN is low, also\nafter a PMIC reset or a power loss. Q2 holds Q1 off\nwhile U7 runs. R67 takes 5uA from VDD2 then.\nIt stops near 1.5V, the gate threshold of Q1.\nVerify on the bench that VDD2 falls before VDD1."
 		(exclude_from_sim no)
 		(at 285.75 204.47 0)
 		(effects
@@ -4388,7 +4703,7 @@
 	)
 	(wire
 		(pts
-			(xy 222.25 234.95) (xy 222.25 242.57)
+			(xy 222.25 234.95) (xy 222.25 240.03)
 		)
 		(stroke
 			(width 0)
@@ -4838,7 +5153,7 @@
 	)
 	(wire
 		(pts
-			(xy 222.25 247.65) (xy 222.25 251.46)
+			(xy 222.25 250.19) (xy 222.25 251.46)
 		)
 		(stroke
 			(width 0)
@@ -5095,16 +5410,6 @@
 			(type default)
 		)
 		(uuid "bf740963-41e9-5022-96e9-42abb9872898")
-	)
-	(wire
-		(pts
-			(xy 119.38 92.71) (xy 111.76 92.71)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "bfd0816f-1150-527a-9ed4-25685f277dec")
 	)
 	(wire
 		(pts
@@ -5447,18 +5752,8 @@
 		)
 		(uuid "bf08e441-fb6d-52d6-a0b2-b8906fae7175")
 	)
-	(label "DISP_DISCHARGE"
-		(at 111.76 92.71 180)
-		(effects
-			(font
-				(size 1 1)
-			)
-			(justify right bottom)
-		)
-		(uuid "e2404735-7dbe-5972-b6e0-f703062e1d95")
-	)
-	(label "DISP_DISCHARGE"
-		(at 222.25 234.95 180)
+	(label "DISP_5V_EN"
+		(at 210.82 245.11 180)
 		(effects
 			(font
 				(size 1 1)
@@ -12611,7 +12906,7 @@
 	)
 	(symbol
 		(lib_id "Device:R_Small")
-		(at 222.25 245.11 0)
+		(at 222.25 213.36 0)
 		(unit 1)
 		(body_style 1)
 		(exclude_from_sim no)
@@ -12621,7 +12916,7 @@
 		(dnp no)
 		(uuid "b3bb0283-b07c-519f-a4af-82b8b4f4c609")
 		(property "Reference" "R67"
-			(at 224.25 243.84 0)
+			(at 224.25 212.09 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -12631,8 +12926,8 @@
 				(justify left)
 			)
 		)
-		(property "Value" "100k"
-			(at 224.25 246.38 0)
+		(property "Value" "1M"
+			(at 224.25 214.63 0)
 			(show_name no)
 			(do_not_autoplace no)
 			(effects
@@ -12666,7 +12961,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "100k resistor, 1%, 0402"
+		(property "Description" "1M resistor, 1%, 0402"
 			(at 0 0 0)
 			(hide yes)
 			(show_name no)
@@ -12702,7 +12997,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "RC0402FR-07100KL"
+		(property "MPN" "RC0402FR-071ML"
 			(at 0 0 0)
 			(hide yes)
 			(show_name no)
@@ -12755,17 +13050,17 @@
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Mouser" "https://www.mouser.fr/en/ProductDetail/YAGEO/RC0402FR-07100KL?qs=mnq%2FyloZIXzTlUn7JAHSWg%3D%3D"
+		(property "Mouser" "https://eu.mouser.com/en/ProductDetail/YAGEO/RC0402FR-071ML?qs=V1yeUXFNrknfoI4987wfBQ%3D%3D"
 			(at 222.25 245.11 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price source" "https://www.mouser.fr/en/ProductDetail/YAGEO/RC0402FR-07100KL?qs=mnq%2FyloZIXzTlUn7JAHSWg%3D%3D"
+		(property "Price source" "https://eu.mouser.com/en/ProductDetail/YAGEO/RC0402FR-071ML?qs=V1yeUXFNrknfoI4987wfBQ%3D%3D"
 			(at 222.25 245.11 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price breaks EUR" "1:0.086;10:0.009;100:0.006;1000:0.005;2500:0.003"
+		(property "Price breaks EUR" "1:0.086;10:0.008;100:0.006;1000:0.005;2500:0.003"
 			(at 222.25 245.11 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -14424,7 +14719,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "150k"
+		(property "Value" "22k"
 			(at 103.6 127 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -14459,7 +14754,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "150k resistor, 1%, 0402"
+		(property "Description" "22k resistor, 1%, 0402"
 			(at 152.4 119.38 0)
 			(hide yes)
 			(show_name no)
@@ -14519,7 +14814,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "RC0402FR-07150KL"
+		(property "MPN" "RC0402FR-0722KL"
 			(at 20.32 0 0)
 			(hide yes)
 			(show_name no)
@@ -14556,26 +14851,6 @@
 					(unit 1)
 				)
 			)
-		)
-		(property "Mouser" "https://eu.mouser.com/de/ProductDetail/YAGEO/RC0402FR-07150KL?qs=sGAEpiMZZMtlubZbdhIBIM2VF1SoZtZz5JHePSDbMC4%3D"
-			(at 101.6 125.73 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price source" "https://eu.mouser.com/de/ProductDetail/YAGEO/RC0402FR-07150KL?qs=sGAEpiMZZMtlubZbdhIBIM2VF1SoZtZz5JHePSDbMC4%3D"
-			(at 101.6 125.73 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price breaks EUR" "1:0.086;10:0.008;100:0.006;1000:0.005;2500:0.003"
-			(at 101.6 125.73 0)
-			(hide yes)
-			(effects (font (size 1 1)))
-		)
-		(property "Price checked" "2026-10-02"
-			(at 101.6 125.73 0)
-			(hide yes)
-			(effects (font (size 1 1)))
 		)
 	)
 	(symbol
@@ -16953,6 +17228,255 @@
 			(at 40.64 66.04 0)
 			(hide yes)
 			(effects (font (size 1 1)))
+		)
+	)
+	(wire
+		(pts
+			(xy 222.25 207.01) (xy 222.25 210.82)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "c11714de-28ff-5a83-ac0b-77278b735e30")
+	)
+	(wire
+		(pts
+			(xy 222.25 215.9) (xy 222.25 234.95)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "1ce7cc69-0013-5c56-99f9-5b32f165658f")
+	)
+	(wire
+		(pts
+			(xy 210.82 245.11) (xy 214.63 245.11)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "38b93b83-4ed5-51d6-8358-b92379de8129")
+	)
+	(junction
+		(at 222.25 234.95)
+		(diameter 0)
+		(color 0 0 0 0)
+		(uuid "795eee2e-9631-53b2-9097-3ccdca26936b")
+	)
+	(no_connect
+		(at 119.38 92.71)
+		(uuid "48b72567-0bee-56d3-8325-241d8e259faf")
+	)
+	(symbol
+		(lib_id "Transistor_FET:BSS138")
+		(at 219.71 245.11 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "466d6635-03e5-51b6-b08c-f2987ada27ac")
+		(property "Reference" "Q2"
+			(at 226.06 243.84 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "BSS138"
+			(at 226.06 246.38 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "Package_TO_SOT_SMD:SOT-23"
+			(at 0 0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Datasheet" "https://www.onsemi.com/pub/Collateral/BSS138-D.PDF"
+			(at 0 0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Description" "50V N-channel MOSFET, logic level, Vgs(th) 0.5 to 1.5V; SOT-23; G=1 S=2 D=3"
+			(at 0 0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "MPN" "BSS138LT1G"
+			(at 0 0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Manufacturer" "onsemi"
+			(at 0 0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(pin "1"
+			(uuid "3fb3edea-b083-55e0-a72f-88f307308fc3")
+		)
+		(pin "2"
+			(uuid "263ede93-3769-5ec8-a2fa-49df651ea453")
+		)
+		(pin "3"
+			(uuid "d7312860-2747-5faf-a520-7a02c1c5c2bb")
+		)
+		(instances
+			(project "OBC_PCB"
+				(path "/57e91c39-b072-457b-b097-52c5b44e61c8/2eba0217-2e02-4060-a7fa-1e06910a24da"
+					(reference "Q2")
+					(unit 1)
+				)
+			)
+		)
+		(property "Selection notes" "A substitute needs Vgs(th) of 1.5V or less, and leakage below 0.1uA at 5V: R67 is 1M."
+			(at 219.71 245.11 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+	)
+	(symbol
+		(lib_id "obc:+5V_DISP")
+		(at 222.25 207.01 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board no)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "e6369ba2-b797-50e3-a22b-8aad139ccfb9")
+		(property "Reference" "#PWR9900121"
+			(at 217.17 196.85 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "+5V_DISP"
+			(at 222.25 203.2 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+			)
+		)
+		(property "Footprint" ""
+			(at 0 0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Datasheet" ""
+			(at 0 0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "Description" "Power symbol creates a global label with name \"+5V_DISP\""
+			(at 0 0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(property "ki_keywords" "global power"
+			(at 0 0 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1 1)
+				)
+				(justify left)
+			)
+		)
+		(pin "1"
+			(uuid "5e4819d1-5f42-5574-a63a-0b12a31bbd24")
+		)
+		(instances
+			(project "OBC_PCB"
+				(path "/57e91c39-b072-457b-b097-52c5b44e61c8/2eba0217-2e02-4060-a7fa-1e06910a24da"
+					(reference "#PWR9900121")
+					(unit 1)
+				)
+			)
 		)
 	)
 )

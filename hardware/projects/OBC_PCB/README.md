@@ -53,6 +53,12 @@ overrides. A bulk footprint refresh can discard these changes.
   mapping is checked but the footprint remains provisional. Confirm J6 tail pitch,
   exposed length, polarity, attachment method, LED current and forward voltage
   against the actual backlight. Check J1 contact orientation with the panel fitted.
+- The [MAX-F10S](https://content.u-blox.com/sites/default/files/documents/MAX-F10S_DataSheet_UBXDOC-963802114-12732.pdf)
+  is the L1/L5 fallback for U1. Package, pins and supply ranges agree; leave pins 16 and 17
+  open (I²C). U1's copper matches figure 25 of its
+  [integration manual](https://content.u-blox.com/sites/default/files/documents/MAX-F10S_IntegrationManual_UBXDOC-963802114-12892.pdf).
+  Its paste pattern differs: a T-shape that reaches 0.6 mm past the copper, against 1:1 here.
+  The receiver ignores GPS L5 until the firmware overrides its health status (section 2.1.4).
 - The [MAX-M10S-00B](https://content.u-blox.com/sites/default/files/MAX-M10S_DataSheet_UBX-20035208.pdf)
   is an L1-only fallback for U1. UART, supply and RF pins agree. Leave pins 16 and 17
   open (I²C on the M10S, NC on the F11N). Verify the lands, supply ramps, backup
@@ -106,6 +112,11 @@ overrides. A bulk footprint refresh can discard these changes.
   Scope TP5, TP7, U1 pins 7 and 8 and input current on cold start and wake, with
   the display active and at the lowest operating battery voltage. Verify 25–3500 µs/V
   on V_IO and at least 25 µs/V on pin 6 at cold start.
+- R2 starts BUCK2 at 2.2 V. A start voltage near the battery voltage can
+  [lock the regulator](https://devzone.nordicsemi.com/f/nordic-q-a/129789/) at that voltage.
+  The firmware must set 3.2 V before it enables the display, the SD supply or GNSS.
+- Q1 discharges VDD2 whenever DISP_5V_EN is low, also after a PMIC reset. It stops near
+  1.5 V, its gate threshold. Scope TP10 against VDD1 at a normal shutdown and at an abrupt reset.
 - BUCK2 at 3.2 V ±5% spans 3.04–3.36 V. The panel requires 3.1–3.3 V at J1.
   This tolerance is accepted for the prototype. Check VDD1 during GNSS startup
   and VDD2 (4.85–5.15 V) during backlight changes. A retained
@@ -127,7 +138,8 @@ Protect GNSS in every section. Compare the same sources and loads before and aft
 - Prioritize ride loads. Check U2 and U7 switching loops, U6 DC/DC, SD activity,
   display refresh, backlight and BLE transmit. Include shields and return paths.
   Check charging and cable currents separately from desktop USB data traffic.
-  Check U4 for fields from load and charging currents.
+  Keep tracks with more than 100 mA at least 8 mm from U4. The steel shield cans turn
+  the field at U4, so the compass needs a soft-iron correction and not only an offset.
 - Screen long parallel runs with the actual stack and copper gaps. For close calls,
   compare transfer to U1 pin 11 across L5 and L1 separately, then to the BLE feed.
   Use the routed layers, vias, real shield openings and fixed matching parts. The
@@ -179,10 +191,11 @@ describes the development kit. Port the firmware pin assignments before running 
 | U2 | 8 | GPIO1 | PMIC_INT |  |
 | U2 | 9 | GPIO2 | COM_EN |  |
 | U2 | 10 | GPIO3 | LOUD |  |
-| U2 | 11 | GPIO4 | DISP_DISCHARGE |  |
 
 Use standard drive for the LCD outputs. Disable NFC through `NFCT.PADCONFIG` before
-using GSP and GEN. Keep both low during reset. Set SCL and SDA on the same port.
+using GSP and GEN. Keep both low during reset. Set SCL and SDA on the same port, with
+high drive for the low level: the 2.2 kΩ pull-ups need 1.3 mA and standard drive guarantees 1 mA.
+Hold SD_CLK low while the display uses the port; R82 covers a reset of U6.
 Configure the crystal load capacitors and the internal DC/DC converter before use.
 Program the bootloader through J5 before fitting the display.
 
