@@ -52,12 +52,6 @@ public struct PlannerRelease: Decodable, Equatable, Sendable {
 /// Technical (MTB) and Alpine (hiking) are skill choices that allow harder trails.
 public enum RoutePreference: String, CaseIterable, Sendable {
     case balanced, lessClimbing = "less-climbing", technical, alpine
-    public var title: String {
-        switch self {
-        case .balanced: "Balanced"; case .lessClimbing: "Less climbing"
-        case .technical: "Technical"; case .alpine: "Alpine"
-        }
-    }
     public func profile(for activity: RouteActivity) -> String {
         activity.rawValue + (self == .balanced ? "" : "/" + rawValue)
     }
@@ -137,14 +131,6 @@ public protocol RoutePlanning: Sendable {
                release: PlannerRelease) async throws -> PlannedPath
 }
 
-/// The plan points of a route that follows a line: a route request through `points` with `turnarounds`
-/// follows it. The first and last points are the line ends.
-public struct PlannedShape: Equatable, Sendable {
-    public let points: [Coordinate]
-    public let turnarounds: [Int]
-    public init(points: [Coordinate], turnarounds: [Int]) { self.points = points; self.turnarounds = turnarounds }
-}
-
 /// A search for a name, for one known place, or for all places of some kinds in a part of the map.
 public struct PlannerSearchQuery: Sendable {
     public var text: String
@@ -163,15 +149,12 @@ public protocol PlannerDataSource: RoutePlanning {
     func ask(_ question: PlannerQuestion, release: PlannerRelease) async throws -> PlannerAnswer
     /// The routing profiles of the release, or nil when the source does not know them.
     func profiles(release: PlannerRelease) async throws -> [String]?
-    /// The plan points of a route with `profile` that follows `line`.
-    func shape(line: [Coordinate], profile: String) async throws -> PlannedShape
 }
 
 extension PlannerDataSource {
     public var supportsOffline: Bool { false }
     public func ask(_ question: PlannerQuestion, release: PlannerRelease) async throws -> PlannerAnswer { throw PlannerFailure.unavailable }
     public func profiles(release: PlannerRelease) async throws -> [String]? { nil }
-    public func shape(line: [Coordinate], profile: String) async throws -> PlannedShape { throw PlannerFailure.unavailable }
     public func mapRelease(bounds: [Double]?, allowNetwork: Bool = true) async throws -> PlannerRelease {
         guard allowNetwork else { throw PlannerFailure.offlineUnavailable }
         return try await release()
@@ -415,38 +398,6 @@ public actor PlannerService: PlannerDataSource {
                        surfaces: Array(route.surfaces[leg.from_index..<leg.to_index]),
                        totals: leg.totals, start: leg.start, end: leg.end)
         }
-    }
-
-    /// The service's caps on a shape line, after the simplification.
-    static let shapeMaxPoints = 2_000, shapeMaxMeters = 200_000.0
-
-    /// One request. The line is simplified within 10 m and sent with 6 decimals, so a 200 km line fits the body limit.
-    /// A line over the service's caps fails without a request.
-    public func shape(line: [Coordinate], profile: String) async throws -> PlannedShape {
-        let simplified = RideMapLine(id: RideID("planner-shape"), pieces: [line]).simplified(toleranceMeters: 10).pieces.first ?? []
-        guard simplified.count > 1 else { throw PlannerFailure.invalidData }
-        guard simplified.count <= Self.shapeMaxPoints,
-              zip(simplified, simplified.dropFirst()).reduce(0, { $0 + $1.0.distance(to: $1.1) }) <= Self.shapeMaxMeters
-        else { throw PlannerFailure.lineTooLong }
-        struct Query: Encodable { let line: [[Double]]; let profile: String }
-        func rounded(_ value: Double) -> Double { (value * 1e6).rounded() / 1e6 }
-        let body = try JSONEncoder().encode(Query(line: simplified.map { [rounded($0.longitude), rounded($0.latitude)] }, profile: profile))
-        struct Answer: Decodable { let points: [[Double]]; let turnarounds: [Int] }
-        let answer = try await onActive(try await release()) { release in
-            var request = URLRequest(url: release.routing.appending(path: "v1/shape"))
-            request.httpMethod = "POST"
-            // The service stops a shape after 30 s.
-            request.timeoutInterval = 40
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = body
-            return try Self.decode(Answer.self, data: await Self.send(request, transport: self.transport))
-        }
-        guard (2...64).contains(answer.points.count),
-              answer.points.allSatisfy({ $0.count == 2 && (-180...180).contains($0[0]) && (-90...90).contains($0[1]) }),
-              answer.turnarounds.allSatisfy({ (1..<answer.points.count - 1).contains($0) })
-        else { throw PlannerFailure.invalidData }
-        try Task.checkCancellation()
-        return PlannedShape(points: answer.points.map { Coordinate(latitude: $0[1], longitude: $0[0]) }, turnarounds: answer.turnarounds)
     }
 
     public func search(_ query: PlannerSearchQuery, release: PlannerRelease) async throws -> [PlannerPlace] {

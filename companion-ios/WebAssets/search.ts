@@ -42,7 +42,7 @@ export function bar({ slots: held, days }: { slots: string; days: number }) {
     const words = slotWords(slots), request = requestOf(slots), named = request?.type === 'place';
     const packed = (choices: Choice[]) => choices.map(choice => ({ ...choice, slots: text(choice.slots) }));
     return {
-        request: request && text(request), isEmpty: !find && !slots.act && !slots.where && !slots.open && !slots.radius,
+        request: request && text(request),
         usesView: named ? !request.near : (slots.where ?? { scope: 'view' }).scope === 'view', usesRoute: !named && !!slots.where && !['view', 'here'].includes(slots.where.scope ?? ''),
         find: words.find.join(' · '), where: named ? '' : words.where.join(' · '), when: words.when.join(' · '), act: slots.act,
         // A name is looked for on the map, and a fact of the route has no opening hours.

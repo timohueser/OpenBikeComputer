@@ -231,44 +231,7 @@ struct FirmwareUpdateModelTests {
         #expect(!activity.isActive)
     }
 
-    @Test func firmwareStopReleasesTheClaim() async {
-        let activity = TransferActivity()
-        let stub = StubTransport()
-        let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead", activity: activity)
-        model.start()
-        _ = model.stage(container(version: "0.5.0"))
-        model.send()
-        #expect(activity.isActive)
-
-        // A `@MainActor` deinit cannot reach the actor-isolated ledger, so `stop()` must release
-        // the claim. The phase settles back to `.staged`: still validated, ready to re-send.
-        model.stop()
-        #expect(!activity.isActive)
-        #expect(model.phase == .staged)
-    }
-
     // MARK: stop()/start() re-entrancy
-
-    @Test func startAfterStopResubscribesTheLinkState() async throws {
-        let stub = StubTransport()
-        let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
-        model.start()
-        try await waitFor(interval: .milliseconds(5)) { model.connection == .connected }
-
-        // An onDisappear/onAppear cycle on a persisting model: the pair must be re-entrant, or
-        // the model comes back with a dead subscription and `connection`/`canSend` freeze.
-        model.stop()
-        model.start()
-
-        stub.push(.outOfRange)
-        try await waitFor(interval: .milliseconds(5)) { model.connection == .outOfRange }
-        #expect(model.connection == .outOfRange)
-
-        stub.push(.connected)
-        try await waitFor(interval: .milliseconds(5)) { model.connection == .connected }
-        _ = model.stage(container(version: "0.5.0"))
-        #expect(model.canSend, "a restarted model is fully live again")
-    }
 
     @Test func startIsIdempotentWhileRunning() async throws {
         let activity = TransferActivity()

@@ -140,7 +140,7 @@ public struct Ride: Identifiable, Equatable, Sendable {
     /// A route is one line, so it joins the ride's segments with a straight leg at each break.
     /// The device does not count a break's jump as ridden, but the route counts it and navigates
     /// it. Nil when those legs would add more than 1 % to the ridden distance.
-    public func plannedRoute() -> ImportedRoute? {
+    public func plannedRoute() -> RouteGeometry? {
         var ridden = 0.0
         var bridged = 0.0
         for (from, to) in zip(points, points.dropFirst()) {
@@ -148,7 +148,7 @@ public struct Ride: Identifiable, Equatable, Sendable {
             if to.segmentStart { bridged += leg } else { ridden += leg }
         }
         guard bridged <= ridden * 0.01 else { return nil }
-        return ImportedRoute(
+        return RouteGeometry(
             name: summary.name,
             points: points.map { RoutePoint(coordinate: $0.coordinate, elevationMeters: $0.elevationMeters) }
         )

@@ -73,7 +73,6 @@ public struct CatalogFlags: OptionSet, Hashable, Sendable {
     public static let recording = Self(rawValue: 1 << 0)
     public static let retained = Self(rawValue: 1 << 1)
     public static let reserved = Self(rawValue: 1 << 2)
-    public static let assistantAccepted = Self(rawValue: 1 << 3)
 }
 
 public struct CatalogEntry: Hashable, Sendable {
@@ -116,11 +115,6 @@ public struct PutResult: Hashable, Sendable {
 public struct RemoveResult: Hashable, Sendable {
     /// `nil` when a lost response was reconciled as an absent object with STATUS.
     public let commitSequence: UInt64?
-}
-
-public struct ArmResult: Hashable, Sendable {
-    public let rollbackObjectID: ObjectID
-    public let commitSequence: UInt64
 }
 
 public struct ArchiveRideResult: Hashable, Sendable {

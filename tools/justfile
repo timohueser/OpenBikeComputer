@@ -130,7 +130,7 @@ flash *args:
         start="$(python3 -c 'from datetime import datetime, timezone; print(int(datetime(datetime.now(timezone.utc).year, 1, 1, 9, tzinfo=timezone.utc).timestamp()))')"
         cd "$OBC_ROOT"
         _run cargo run --release -p obc-replay --example gpx_to_ride -- \
-          "$OBC_ROOT/companion-ios/Packages/OBCKit/Sources/OBCFormats/Resources/grimsel-pass.gpx" \
+          "$OBC_ROOT/fixtures/sources/sim-grimsel/tracks/grimsel-climb.gpx" \
           "$OBC_DEMO_RIDE_FILE" "$start" "Grimsel Pass" --demo
       fi
     fi

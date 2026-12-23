@@ -133,15 +133,11 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         }
     }
 
-    public var catalogChanges: AsyncStream<CatalogChange> {
-        AsyncStream { $0.finish() }
-    }
-
     public func connect() async throws {
         // The two phases back to back. A bonded reconnect raises no sheet, because iOS
         // re-encrypts from the stored keys; a fresh pair does, which is why the launch flow
         // calls the phases separately.
-        try await discover()
+        try await discover(selecting: nil)
         try await authenticate()
     }
 
@@ -170,10 +166,6 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
 
     public func discover(_ candidate: PairingDevice) async throws {
         try await discover(selecting: candidate.id)
-    }
-
-    public func discover() async throws {
-        try await discover(selecting: nil)
     }
 
     private func discover(selecting candidateID: UUID?) async throws {
@@ -379,20 +371,6 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         return RideCatalog(rides: rides)
     }
 
-    public func listTrips() async throws -> [TripCatalogEntry] {
-        // Badge and reconcile input, like routes. Stage details are fetched only by a download.
-        try await headEntries(kind: .trip).map { entry in
-            TripCatalogEntry(
-                id: DeviceObjectID(entry.objectID.rawValue), name: entry.displayName,
-                distanceMeters: 0, elevationGainMeters: 0,
-                stageCount: 0, crc32: entry.payloadCRC32)
-        }
-    }
-
-    public func deleteTrip(_ id: DeviceObjectID) async throws {
-        try await remove(id)
-    }
-
     private func headEntries(kind: ObjectKind) async throws -> [CatalogEntry] {
         do {
             return try await transferClient.list(kind: kind).filter {
@@ -494,7 +472,7 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
 
     // MARK: DeviceTransport — data plane
 
-    /// The shared upload service for route, trip, and firmware objects. It borrows this
+    /// The shared upload service for route and firmware objects. It borrows this
     /// transport's queue-confined connection/channel engine; it does not own another manager,
     /// queue, or channel.
     private enum UploadService {
@@ -530,15 +508,6 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         UploadService.start(
             over: self, payload: route.payload, kind: .route,
             objectID: route.targetObjectID, displayName: route.summary.name,
-            reportsAssignedID: true
-        )
-    }
-
-    public func uploadTrip(_ trip: TripBlob) -> TransferHandle {
-        // The trip sibling of `uploadRoute`. A whole-trip push sends it last, after the stages.
-        UploadService.start(
-            over: self, payload: trip.payload, kind: .trip,
-            objectID: trip.targetObjectID, displayName: trip.name,
             reportsAssignedID: true
         )
     }

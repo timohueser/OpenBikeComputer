@@ -27,22 +27,6 @@ struct RouteGradeTests {
         for grade in [2.94, 2.96, 6, 9.99999, 15, 19.96, 50] {
             #expect(RouteGrade.band(-grade) + RouteGrade.band(grade) == 10)
         }
-        #expect(RouteGrade.label(-10.25) == "−10.2%")
-        #expect(RouteGrade.label(-0.01) == "0.0%")
-    }
-
-    @Test func viewportCropKeepsAbsoluteDistanceAndInterpolatedElevations() throws {
-        let profile = RouteGrade(samples: [
-            .init(distance: 0, elevation: 0), .init(distance: 100, elevation: 10), .init(distance: 400, elevation: 40),
-        ])
-        let segments = profile.segments(in: 0.125...0.75)
-        #expect(segments.count == 2)
-        let first = try #require(segments.first), last = try #require(segments.last)
-        #expect(first.from == 0.125 && first.start == 5)
-        #expect(last.to == 0.75 && last.end == 30)
-        #expect(profile.reading(at: 0.5).elevation == 20)
-        #expect(profile.reading(at: 0.5).grade == 10)
-        #expect(profile.segments(in: 0.3...0.3).isEmpty)
     }
 }
 #endif

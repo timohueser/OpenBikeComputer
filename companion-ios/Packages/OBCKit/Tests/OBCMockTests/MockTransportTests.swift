@@ -26,13 +26,6 @@ final class MockTransportTests: XCTestCase {
         XCTAssertEqual(info.libraryScope?.storeID, FixtureSet.defaultStoreID)
     }
 
-    func testControlOverridesDeviceInfo() async throws {
-        let custom = DeviceInfo(name: "OBC #42", firmwareVersion: "1.2.3")
-        let transport = MockTransport(control: MockControl(deviceInfo: custom))
-        let info = try await transport.deviceInfo()
-        XCTAssertEqual(info, custom)
-    }
-
     func testListsTheDeviceHeldRoutesUnderDeviceNamespaceIDs() async throws {
         // `listRoutes` is the device's catalog: exactly the fixture routes that have a
         // `deviceObjectID`, listed under that id, never the whole library.

@@ -16,22 +16,22 @@ private extension PlannerModel {
         self.init(service: service)
         restore(plan, as: RouteID("plan"), saved: false)
     }
-    /// From Freiburg to Titisee, without an undo step.
-    static func sample(_ service: any PlannerDataSource) -> PlannerModel {
-        PlannerModel(plan: PlannerPlan(points: [
-            PlanPoint(id: freiburg.id, label: freiburg.name, coordinate: freiburg.coordinate, kind: .start),
-            PlanPoint(id: titisee.id, label: titisee.name, coordinate: titisee.coordinate, kind: .finish),
-        ], routeOrder: []), service: service)
+    /// From Freiburg to Titisee over `stops`, without an undo step. A campsite ends the first day.
+    static func sample(_ service: any PlannerDataSource, over stops: [MapPlace] = []) -> PlannerModel {
+        func point(_ place: MapPlace, _ kind: PlanPoint.Kind) -> PlanPoint {
+            PlanPoint(id: place.id, label: place.name, coordinate: place.coordinate, kind: kind, night: kind == .night ? 1 : nil)
+        }
+        return PlannerModel(plan: PlannerPlan(
+            points: [point(freiburg, .start)] + stops.map { point($0, $0.kind == .camping ? .night : .waypoint) } + [point(titisee, .finish)],
+            routeOrder: stops.map(\.id)), service: service)
     }
 }
 
 @MainActor
 struct PlannerModelTests {
     @Test func aNewRouteIsOneUndoStep() async {
-        let model = PlannerModel.sample(PlannerTestSource())
+        let model = PlannerModel.sample(PlannerTestSource(), over: [cafe, camping])
         #expect(!model.canSave && model.geometry.isEmpty)
-        model.addPoint(cafe)
-        model.endDay(at: camping)
         await model.calculateRoute()
         let geometry = model.geometry, points = model.points, export = model.exportRoute(name: "Black Forest")
         #expect(model.canSave && export.name == "Black Forest" && export.points.map(\.coordinate) == geometry && export.waypoints.count == 2)
@@ -91,7 +91,7 @@ struct PlannerModelTests {
         #expect(PlannerModel(plan: plan(.waypoint), service: PlannerTestSource()).exportPlan().routePoints.map(\.leg) == [nil, nil, nil])
         let model = PlannerModel(plan: plan(.night), service: PlannerTestSource())
         #expect(model.exportPlan().routePoints.map(\.leg) == [nil, nil, .transfer])
-        model.setNight(id: "night-1", false)
+        model.setPointKind(id: "night-1", kind: .shape)
         #expect(model.exportPlan().routePoints.map(\.leg) == [nil, nil, nil], "the night goes, and its transfer with it")
     }
 
@@ -114,26 +114,18 @@ struct PlannerModelTests {
         }
         #expect(NativePlaceKind.source(for: "n123") == "n123")
     }
-    @Test func daySplitSumsTotalsAndReverseKeepsPointOrder() async {
-        let model = PlannerModel.sample(PlannerTestSource())
-        model.addPoint(cafe)
-        model.addPoint(water)
-        model.endDay(at: camping)
+
+    @Test func reverseKeepsPointOrderAndTheNight() async {
+        let model = PlannerModel.sample(PlannerTestSource(), over: [cafe, water, camping])
         await model.calculateRoute()
-        let distance = model.stats.distanceMeters
-        #expect(model.dayStats.count == 2)
-        #expect(abs(model.dayStats.reduce(0) { $0 + $1.distanceMeters } - distance) < 0.01)
-        #expect(model.dayStats.allSatisfy { $0.distanceMeters > 0 })
         let points = model.points
         model.reverse()
         await model.calculateRoute()
         #expect(model.start?.id == "titisee" && model.finish?.id == "freiburg")
-        #expect(model.points == Array(points.reversed()))
+        #expect(model.points == Array(points.reversed()) && model.dayCount == 2)
         #expect(model.canSave && model.stats.distanceMeters > 0)
         model.undo()
         #expect(model.start?.id == "freiburg" && model.dayCount == 2 && model.points == points)
-        model.clearNights()
-        #expect(model.dayCount == 1)
     }
 
     @Test func markersLeaveTheLineAloneAndShapesDoNotExportStops() async {
@@ -164,16 +156,12 @@ struct PlannerModelTests {
     }
 
     @Test func overnightMovesWithItsPointAndEndpointMovesClearItAtomically() async throws {
-        let model = PlannerModel.sample(PlannerTestSource())
-        model.addPoint(cafe)
-        model.addPoint(water)
-        model.endDay(at: camping)
+        let model = PlannerModel.sample(PlannerTestSource(), over: [cafe, water, camping])
         await model.calculateRoute()
         let id = try #require(model.nights.first?.id)
         model.movePoint(fromOffsets: IndexSet(integer: 3), toOffset: 1)
         await model.calculateRoute()
         #expect(model.nights.first?.id == id && model.points[1].id == id && model.dayCount == 2)
-        #expect(abs(model.dayStats[0].distanceMeters - model.pointDistances[id]!) < 0.01)
         model.movePoint(fromOffsets: IndexSet(integer: 1), toOffset: model.points.count)
         #expect(model.points.last?.id == id && model.nights.first?.id == nil && model.dayCount == 1)
         model.undo()
@@ -387,50 +375,6 @@ struct PlannerModelTests {
         await model.calculateRoute()
         await model.loadActivities()
         #expect(model.activities == [.road, .gravel, .mtb, .touring])
-    }
-
-    @Test func nightsEndDaysAtAnyPointUpToTheDayLimit() async throws {
-        let at = { (lon: Double) in Coordinate(latitude: 47.9, longitude: lon) }
-        let limit = PlannerPlan.maxDays
-        let vias = (1...limit).map { PlanPoint(id: "v\($0)", label: "Shaping point", coordinate: at(7.8 + 0.01 * Double($0)), kind: .via) }
-        let plan = PlannerPlan(points: [PlanPoint(id: "start", label: "A", coordinate: at(7.8), kind: .start)] + vias
-            + [PlanPoint(id: "finish", label: "B", coordinate: at(7.86 + 0.01 * Double(limit)), kind: .finish)], routeOrder: vias.map(\.id))
-        let model = PlannerModel(plan: plan, service: PlannerTestSource())
-        for via in vias.prefix(limit - 1) { model.setNight(id: via.id, true, name: "Camp \(via.id)") }
-        #expect(model.dayCount == limit && !model.canAddDay)
-        model.setNight(id: "v\(limit)", true)
-        #expect(!model.isNight("v\(limit)"), "a plan holds at most the day limit")
-        #expect(model.nights.first?.place.name == "Camp v1" && model.nights.allSatisfy { $0.kind == .visit })
-        await model.calculateRoute()
-        #expect(model.dayStats.count == limit && model.exportPlan().days == limit && model.exportPlan().mode == .trip)
-
-        model.movePoint(id: "v1", to: at(7.815))
-        #expect(model.isNight("v1") && model.points[1].place.coordinate == at(7.815))
-        model.setNight(id: "v1", false)
-        #expect(model.dayCount == limit - 1 && model.canAddDay)
-        // A new night lands in ride order, not before the finish.
-        await model.calculateRoute()
-        model.endDay(at: .init(id: "camp", name: "Camp", coordinate: Coordinate(latitude: 47.9005, longitude: 7.8455)))
-        #expect(model.points.firstIndex { $0.id == "camp" } == 5 && model.isNight("camp") && model.dayCount == limit)
-        model.clearNights()
-        #expect(model.dayCount == 1)
-    }
-
-    @Test func aTransferLegCountsNoDistanceTimeOrClimbAndDrawsApart() async throws {
-        let at = { (lon: Double) in RoutePoint(coordinate: Coordinate(latitude: 47.9, longitude: lon), elevationMeters: 400) }
-        let file = { (from: Double, to: Double) in stride(from: from, through: to, by: 0.01).map(at) }
-        let trip = Trip.joining([file(7.80, 7.84), file(7.90, 7.94)], id: TripID("t"), name: "T", bikeType: .road,
-                                now: Date(timeIntervalSince1970: 0))
-        let model = PlannerModel(plan: try #require(PlannerPlan.keptLine(trip)), service: PlannerTestSource())
-        await model.calculateRoute()
-        let ridden = 2 * MeasuredLine(routePoints: file(7.80, 7.84)).length
-        #expect(abs(model.stats.distanceMeters - ridden) < 1 && model.stats.ascentMeters == 0)
-        #expect(abs(model.routeLine.length - ridden) < 1 && model.profile.distance == model.routeLine.length,
-                "the profile has a gap for the transfer")
-        #expect(model.dayStats.count == 2 && abs(model.dayStats.reduce(0) { $0 + $1.distanceMeters } - ridden) < 1)
-        #expect(abs(model.dayStats[1].seconds - model.dayStats[0].seconds) < 1, "the transfer adds no time")
-        // Day 2 starts where the transfer reaches, not at the night.
-        #expect(model.dayPlaces.map(\.from.coordinate) == [7.80, 7.90].map { at($0).coordinate })
     }
 
     @Test func aDraggedPointPlansOnlyItsTwoLegsAndATransferStaysOne() async throws {

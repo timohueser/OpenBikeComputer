@@ -141,15 +141,14 @@ struct RecordProgressTests {
     }
 
     @Test func aRouteIsRiddenAsItWasPlanned() {
-        let planned = { PlannedRouteRecord(route: ImportedRoute(name: "", points: []), bikeType: .touring, sourceFileName: "", sourceFileData: Data(), plan: $0) }
+        let planned = { PlannedRouteRecord(points: [], bikeType: .touring, plan: $0) }
         #expect(planned(PlannerPlan(points: [], bike: "hiking", routeOrder: [])).activity == .hiking)
-        // A file has no plan.
         #expect(planned(nil).activity == .touring)
     }
     @Test func theRouteWithTheNearestStartIsFirst() {
         func route(_ name: String, _ north: Double) -> PlannedRouteRecord {
             let points = [at(north), at(north + 500)].map { RoutePoint(coordinate: $0) }
-            return PlannedRouteRecord(route: ImportedRoute(name: name, points: points), sourceFileName: "", sourceFileData: Data())
+            return PlannedRouteRecord(name, name: name, points: points)
         }
         let routes = [route("far", 9000), route("near", 300), route("middle", 2000)]
         #expect(routes.nearest(to: at(0)).map(\.summary.name) == ["near", "middle", "far"])

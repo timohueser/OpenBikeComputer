@@ -16,8 +16,8 @@ public struct DeviceInfo: Equatable, Sendable {
     public let hardwareVersion: String
     /// Serial number string (DIS 0x2A25).
     public let serial: String
-    /// Wire `protocol_version` the device reports. A mismatch with `OBCProtocol.version`
-    /// surfaces as `DeviceError.protocolMismatch`, never a crash.
+    /// Wire `protocol_version` the device reports. On a mismatch with `OBCProtocol.version` the
+    /// device page says which side needs an update.
     public let protocolVersion: UInt16
     /// The full StoreId learned from the first v4 LIST, as 32 lowercase hex digits.
     public let storeID: String?

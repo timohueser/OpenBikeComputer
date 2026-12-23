@@ -28,22 +28,12 @@ public struct FirmwareRelease: Equatable, Sendable, Codable {
     public let sha256: String
     /// Where the container is fetched from; https only.
     public let url: URL
-    /// Release notes, if the manifest points at any. Kept as the manifest's own string, so a
-    /// non-URL value round-trips instead of being silently dropped.
-    public let notes: String?
 
-    public init(version: String, bytes: Int, sha256: String, url: URL, notes: String? = nil) {
+    public init(version: String, bytes: Int, sha256: String, url: URL) {
         self.version = version
         self.bytes = bytes
         self.sha256 = sha256
         self.url = url
-        self.notes = notes
-    }
-
-    /// The notes link, when the manifest's `notes` is one the app can open.
-    public var notesURL: URL? {
-        guard let notes, notes.hasPrefix("https://") else { return nil }
-        return URL(string: notes)
     }
 }
 
@@ -97,8 +87,7 @@ public func parseFirmwareManifest(_ body: Data) throws -> FirmwareRelease {
     guard urlText.hasPrefix("https://"), let url = URL(string: urlText) else {
         throw FirmwareManifestError.insecureURL
     }
-    let notes = (raw["notes"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-    return FirmwareRelease(version: version, bytes: bytes, sha256: sha256, url: url, notes: notes)
+    return FirmwareRelease(version: version, bytes: bytes, sha256: sha256, url: url)
 }
 
 private func string(_ raw: [String: Any], _ key: String) throws -> String {

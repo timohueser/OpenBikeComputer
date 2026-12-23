@@ -44,7 +44,7 @@ struct OBCUHeaderTests {
         let container = try fixture("update-container.bin")
         let staged = try StagedFirmware.validate(container)
         #expect(staged.version == "1.2.0+abc1234")
-        #expect(staged.imageByteCount == 128)
+        #expect(staged.header.imageLength == 128)
         #expect(staged.byteCount == 256, "the staged container includes the signature trailer")
         #expect(staged.container == container)
     }
@@ -113,7 +113,7 @@ struct OBCUHeaderTests {
 
         let staged = try StagedFirmware.validate(padded)
         // The transfer never streams the 512 slack bytes.
-        #expect(staged.imageByteCount == 128)
+        #expect(staged.header.imageLength == 128)
         #expect(staged.byteCount == 256)
         #expect(staged.container == container)
     }

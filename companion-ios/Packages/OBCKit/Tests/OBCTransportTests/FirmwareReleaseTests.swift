@@ -38,8 +38,6 @@ struct FirmwareReleaseTests {
         #expect(release.bytes == 812_345)
         #expect(release.sha256 == String(repeating: "a", count: 64))
         #expect(release.url.absoluteString.hasSuffix("/UPDATE.BIN"))
-        #expect(release.notes?.contains("releases/tag/v1.4.0") == true)
-        #expect(release.notesURL != nil)
     }
 
     /// The builder's parser takes either spelling; a manifest that satisfies one parser must satisfy both.

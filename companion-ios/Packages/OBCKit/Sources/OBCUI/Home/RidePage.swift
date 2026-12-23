@@ -11,13 +11,13 @@ struct RidePage: View {
     let stills: RouteStills
     let height: CGFloat
     let mark: (RouteActivity) -> Void
-    let again: (ImportedRoute) -> Void
+    let again: (RouteGeometry) -> Void
     let close: () -> Void
     @Environment(\.openTrailView) private var openTrailView
     @Environment(\.isOnline) private var isOnline
     @State private var heights: MeasuredLine?
     /// The ride as a route. Nil when the recording has a gap that a route would cross.
-    @State private var route: ImportedRoute?
+    @State private var route: RouteGeometry?
 
     var body: some View {
         CoverPage(height: height) {

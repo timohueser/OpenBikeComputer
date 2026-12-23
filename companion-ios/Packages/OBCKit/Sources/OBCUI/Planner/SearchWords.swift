@@ -20,7 +20,6 @@ struct SearchBar: Decodable, Equatable, Sendable {
 
     /// Nil while there is nothing to find.
     var request: String?
-    var isEmpty = true
     var usesView = true
     var usesRoute = false
     var find = "", `where` = "", when = ""

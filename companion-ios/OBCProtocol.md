@@ -37,7 +37,7 @@ request and stream record at the link.
 
 - Routes are OBCR v5 files. The device stores the OBCR bytes verbatim and never parses XML.
 - Ride bytes are recorded samples plus an OBRF footer. The phone decodes them to `Ride` before
-  archiving or exporting GPX.
+  archiving.
 - Route, ride and trip catalogs are v4 `LIST` entries. Catalog flag bit 3 (`assistantAccepted`)
   marks an accepted Assistant route; the decoder accepts it and rejects undefined flag bits.
 - Trips reference route objects (`ble-interface.md` §7.7). Upload the stages first and the trip
@@ -45,7 +45,7 @@ request and stream record at the link.
 - Firmware images are signed OBCU containers carried as update objects. A completed upload carries
   its store, object and revision into `REQUEST_INSTALL`. The rider confirms on the device.
 
-The wire codecs are under `OBCTransport/Codecs/`; interchange-file parsing is in `OBCFormats`.
+The wire codecs are under `OBCTransport/Codecs/`.
 
 ## Ride archives
 
@@ -53,13 +53,11 @@ The wire codecs are under `OBCTransport/Codecs/`; interchange-file parsing is in
 The coordinator sends ARCHIVE_RIDE; **only the matching ARCHIVE_RIDE response confirms proof**.
 Rides stay on the device until the user deletes them.
 
-## Names and imports
+## Names
 
-- **The device name lives in Config.** Renaming is a `Config` object write; there is no rename
-  command (`ble-interface.md` §7.3). The app truncates the UTF-8 name to the 48-byte cap only at a
-  Character boundary.
-- **The phone accepts GPX and TCX.** Either decodes into `ImportedRoute`, which is encoded as OBCR
-  before upload. `RouteSource` and the import UI expose the same two-format boundary.
+**The device name lives in Config.** Renaming is a `Config` object write; there is no rename
+command (`ble-interface.md` §7.3). The app truncates the UTF-8 name to the 48-byte cap only at a
+Character boundary.
 
 ## Swift type map
 
@@ -69,8 +67,8 @@ Rides stay on the device until the user deletes them.
 | `DeviceInfo` | DIS plus the v4 StoreId learned through `LIST` |
 | `DeviceConfig` | Append-only Config blob: device name and units |
 | `RouteBlob` / `RouteDetail` | Opaque OBCR upload and decoded route-object detail |
-| `Ride` / `RidePoint` | Canonical decoded ride and export input |
-| `ImportedRoute` / `RoutePoint` | Canonical GPX and TCX import model |
+| `Ride` / `RidePoint` | Canonical decoded ride |
+| `RouteGeometry` / `RoutePoint` | A planned route on its way to OBCR |
 | `TransferProgress` / `TransferOutcome` | Whole-object transfer lifecycle |
 | `DeviceError` | Typed protocol, radio, CRC and storage failures |
 | `OBCUHeader` / `StagedFirmware` | Validated firmware-update container |

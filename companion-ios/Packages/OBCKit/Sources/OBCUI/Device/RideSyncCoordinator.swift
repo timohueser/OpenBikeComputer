@@ -144,7 +144,7 @@ public final class RideSyncCoordinator {
         do {
             let catalog = try await transport.listRides()
             try Task.checkCancellation()
-            let deleted = library.deletedRideIDs().union(library.trashedRideIDs().keys)
+            let deleted = library.deletedRideIDs()
             var fresh: [RideSummary] = []
             var receipts: [RideArchiveReceipt] = []
             for summary in catalog.rides where !deleted.contains(summary.id) {

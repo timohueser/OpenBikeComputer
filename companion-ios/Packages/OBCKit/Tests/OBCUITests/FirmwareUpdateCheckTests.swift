@@ -121,7 +121,6 @@ struct FirmwareUpdateCheckTests {
         let (model, transport, fetcher, _) = makeModel(cached: cached)
         transport.deviceInfoError = .notConnected
         model.start()
-        defer { model.stop() }
         try await waitFor("initial version read") { transport.deviceInfoReads == 1 }
         #expect(!model.hasUpdateAnswer)
 
@@ -349,15 +348,6 @@ struct FirmwareUpdateCheckTests {
         #expect(!model.canDownloadUpdate)
         model.checkForUpdate(manual: true)
         #expect(model.checkState == .idle)
-    }
-
-    @Test func poppingTheScreenStopsAnInFlightCheck() async {
-        let payload = container(version: "1.4.0")
-        let (model, _, _, _) = makeModel(published: ("1.4.0", payload))
-        model.start()
-        model.stop()
-        #expect(model.checkState == .idle)
-        #expect(model.downloadState == .idle)
     }
 }
 

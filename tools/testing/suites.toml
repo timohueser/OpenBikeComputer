@@ -25,7 +25,7 @@ triggers = ["specs/vectors/**", "data/sources.toml"]
 # climb test reads the shared climb vectors; no Cargo edge carries that.
 [[package]]
 name = "obc-route"
-triggers = ["companion-ios/Packages/OBCKit/Sources/OBCMock/Fixtures/sample-import.gpx", "specs/vectors/climbs.json"]
+triggers = ["specs/vectors/climbs.json"]
 
 [[package]]
 name = "obc-formats"
@@ -163,10 +163,10 @@ name = "obcm-assemble"
 fixtures = true
 triggers = ["builder/wasm/tests/fixture/**"]
 
-# The factory ride is built from the app's bundled route.
+# The factory ride is built from this track.
 [[package]]
 name = "obc-replay"
-triggers = ["companion-ios/Packages/OBCKit/Sources/OBCFormats/Resources/grimsel-pass.gpx"]
+triggers = ["fixtures/sources/sim-grimsel/tracks/grimsel-climb.gpx"]
 
 # The board runs the host crate's detour and ride logic; no Cargo edge carries that.
 [[package]]

@@ -155,30 +155,6 @@ struct PlannerServiceTests {
             try await service.route(points: [a, Coordinate(latitude: 0, longitude: 0)], activity: .road, release: release)
         }
     }
-    /// The line goes out simplified within 10 m with 6 decimals; the answer comes back as plan points.
-    @Test(arguments: [(200, nil), (422, PlannerFailure.lineNotReproducible), (422, .lineTooLong)])
-    func shapesALineInOneRequest(_ status: Int, _ failure: PlannerFailure?) async throws {
-        let host = URL(string: "https://planner.test")!
-        let release = PlannerRelease(id: String(repeating: "a", count: 64), region: "test", bounds: [7, 47, 9, 49], basemap: host, places: host,
-                                     glyphs: "", sprites: "", terrain: "", terrain_attribution: "", search: host, routing: host, manifest: host, overlays: host)
-        let sent = Bodies()
-        let service = PlannerService(release: release) { request in
-            #expect(request.url?.path == "/v1/shape" && request.timeoutInterval == 40)
-            await sent.append(request.httpBody!)
-            let body = status == 200 ? #"{"points": [[8, 48], [8.05, 48.05], [8.1, 48.1]], "turnarounds": [1]}"#
-                : #"{"code": "\#(failure == .lineTooLong ? "line_too_long" : "line_not_reproducible")", "message": ""}"#
-            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
-        }
-        let line = [a, Coordinate(latitude: 48.05, longitude: 8.05), Coordinate(latitude: 48.1000000004, longitude: 8.1000000004)]
-        if let failure {
-            await #expect(throws: failure) { try await service.shape(line: line, profile: "gravel") }
-            return
-        }
-        let shape = try await service.shape(line: line, profile: "gravel")
-        #expect(shape.points == [a, Coordinate(latitude: 48.05, longitude: 8.05), b] && shape.turnarounds == [1])
-        let query = try #require(try JSONSerialization.jsonObject(with: await sent.values[0]) as? [String: Any])
-        #expect(query["profile"] as? String == "gravel" && query["line"] as? [[Double]] == [[8, 48], [8.1, 48.1]])
-    }
     /// A 404 from a release object reads the catalogue again, once, and repeats the request with the new active release.
     @Test func aRemovedReleaseReadsTheCatalogueAgainAndRetries() async throws {
         let sent = Bodies()
@@ -219,44 +195,6 @@ struct PlannerServiceTests {
         #expect(PlannerService.launchCatalog(arguments: ["app", "-OBCPlannerCatalog", local + "/planner/catalog.json"], environment: [:])
                 == URL(string: local + "/planner/catalog.json"))
         #expect(PlannerService.launchCatalog(arguments: ["app"], environment: [:]) == nil)
-    }
-    /// Route catalog cells that answer 404 load from the new active release, after one catalogue read.
-    @Test func aRemovedReleaseLoadsItsRouteCellFromTheNewRelease() async throws {
-        func release(_ id: String) -> PlannerRelease {
-            let host = URL(string: "https://planner.test/\(id)")!
-            return PlannerRelease(id: String(repeating: id, count: 64), region: "test", bounds: [7, 47, 9, 49], basemap: host, places: host,
-                                  glyphs: "", sprites: "", terrain: "", terrain_attribution: "", search: host, routing: host,
-                                  manifest: host, overlays: host, routes: "https://planner.test/\(id)/{activity}/{cell}.json")
-        }
-        let next = release("b"), reads = Bodies()
-        let transport: RouteCatalog.Transport = { request in
-            let status = request.url!.absoluteString.hasPrefix("https://planner.test/a/") ? 404 : 200
-            return (Data(#"{"format": 1, "routes": []}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
-        }
-        let active: @Sendable () async throws -> PlannerRelease = { await reads.append(Data()); return next }
-        let made = RouteCatalog(release: release("a"), transport: transport, active: active)
-        let catalog = try #require(made)
-        async let first = catalog.loadCell("9-267-178", .hiking)
-        async let second = catalog.loadCell("9-268-178", .hiking)
-        let counts = try await [first?.count, second?.count]
-        let readCount = await reads.values.count
-        #expect(counts == [0, 0])
-        #expect(readCount == 1)
-    }
-    /// A line over the service's 200 km cap fails before any request.
-    @Test func aTooLongLineFailsWithoutARequest() async throws {
-        let host = URL(string: "https://planner.test")!
-        let release = PlannerRelease(id: String(repeating: "a", count: 64), region: "test", bounds: [7, 47, 9, 49], basemap: host, places: host,
-                                     glyphs: "", sprites: "", terrain: "", terrain_attribution: "", search: host, routing: host, manifest: host, overlays: host)
-        let sent = Bodies()
-        let service = PlannerService(release: release) { request in
-            await sent.append(request.httpBody ?? Data())
-            throw URLError(.badServerResponse)
-        }
-        await #expect(throws: PlannerFailure.lineTooLong) {
-            try await service.shape(line: [a, Coordinate(latitude: 50, longitude: 8)], profile: "gravel")
-        }
-        #expect(await sent.values.isEmpty)
     }
 }
 

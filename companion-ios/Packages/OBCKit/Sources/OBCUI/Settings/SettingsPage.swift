@@ -8,7 +8,6 @@ struct SettingsPage: View {
     private enum Inner { case device, licences }
 
     let planner: PlannerSession
-    let stills: RouteStills
     let open: (PlannedRouteRecord) -> Void
     let close: () -> Void
     @Environment(DeviceSession.self) private var device

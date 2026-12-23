@@ -381,38 +381,6 @@ public final class FirmwareUpdateModel {
         transferWatchers.removeAll()
     }
 
-    /// The screen went off screen. A still-unresolved send must not keep streaming headless
-    /// behind the pop, so cancel it, and release the ledger claim here, because a `@MainActor`
-    /// `deinit` cannot touch the actor-isolated `TransferActivity`. The counterpart of `start()`:
-    /// it re-arms `started`, so a later `start()` re-subscribes.
-    public func stop() {
-        started = false
-        stateTask?.cancel()
-        stateTask = nil
-        versionTask?.cancel()
-        versionTask = nil
-        // The check and the download are screen-scoped too: a popped screen has nobody to tell,
-        // and `start()` re-runs the check from the cache anyway. A killed download stages nothing.
-        checkTask?.cancel()
-        checkTask = nil
-        downloadTask?.cancel()
-        downloadTask = nil
-        if checkState == .checking { checkState = .idle }
-        if downloadState == .downloading { downloadState = .idle }
-        // Watchers first, then the handle: the cancel resolves the outcome to `.canceled`, and
-        // with its watcher already gone the phase settle below is authoritative.
-        cancelTransferWatchers()
-        if let handle, handle.currentOutcome == nil { handle.cancel() }
-        // Same landing as a watched cancel: back to the staged file, still validated and ready to
-        // re-send, not a frozen `.transferring` on a model that may reappear.
-        if phase == .transferring || phase == .interrupted { phase = .staged }
-        // Backstop; the `didSet` normally released already.
-        if let token = activityToken {
-            activityToken = nil
-            activity?.end(token)
-        }
-    }
-
     deinit {
         stateTask?.cancel()
         versionTask?.cancel()

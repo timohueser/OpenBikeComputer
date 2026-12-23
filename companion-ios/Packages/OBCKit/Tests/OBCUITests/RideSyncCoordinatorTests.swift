@@ -92,14 +92,14 @@ final class RideSyncCoordinatorTests: XCTestCase {
         coordinator.sync()
         try await waitFor("first sync") { coordinator.lastSyncCount == 4 }
 
-        control.emit(.rideAdded(RideSummary(
+        control.addRide(RideSummary(
             id: RideID("ride-new"),
             name: "Lunch Loop",
             date: Date(),
             distanceMeters: 18_000,
             movingTime: 2_800,
             averageSpeedMps: 6.4
-        )))
+        ))
 
         coordinator.sync()
         try await waitFor("one new ride") { coordinator.lastSyncCount == 1 }
@@ -264,7 +264,7 @@ final class RideSyncCoordinatorTests: XCTestCase {
         }
     }
 
-    func testExactSourceReplacesOldRevisionAndNeverUsesHistoryAsProof() async throws {
+    func testANewRevisionReplacesTheArchivedRide() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let library = FileLibraryStore(directory: directory)
@@ -282,7 +282,6 @@ final class RideSyncCoordinatorTests: XCTestCase {
                                     payloadLength: UInt64(payload.count), payloadCRC32: CRC32.checksum(payload))
             let catalogSummary = RideSummary(id: id, name: "Stale catalog display name",
                                              date: .distantPast, distanceMeters: 0, source: source)
-            library.markRideSynced(id)
             let transport = ScriptedDownloadTransport(
                 base: MockTransport(control: control),
                 yieldedRides: [DownloadedRide(id: id, payload: payload, source: source)], failure: nil,

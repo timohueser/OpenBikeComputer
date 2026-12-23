@@ -122,7 +122,7 @@ final class PlannerSession {
     }
 
     /// The line of a ride as a plan of its own, which is not saved yet.
-    func open(_ route: ImportedRoute, for activity: RouteActivity) {
+    func open(_ route: RouteGeometry, for activity: RouteActivity) {
         guard var plan = PlannerPlan.keptLine(route.points) else { return }
         plan.name = route.name
         plan.bike = activity.rawValue

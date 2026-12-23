@@ -101,8 +101,8 @@ struct RideWayTests {
         var ride = RideRecording(id: "ride", start: start, activity: .touring, route: "r1")
         _ = ride.add(RideFix(time: start + 1, latitude: 46.9, longitude: 8.2))
         ride.take(way.detours, along: 12)
-        var record = PlannedRouteRecord(route: ImportedRoute(points: [RoutePoint(coordinate: at(0), elevationMeters: 500), RoutePoint(coordinate: at(900))]), id: RouteID("own"),
-                                        sourceFileName: "", sourceFileData: Data(), plan: PlannerPlan(points: [], name: "Rest", routeOrder: []))
+        var record = PlannedRouteRecord("own", points: [RoutePoint(coordinate: at(0), elevationMeters: 500), RoutePoint(coordinate: at(900))],
+                                        plan: PlannerPlan(points: [], name: "Rest", routeOrder: []))
         record.summary.elevationGainMeters = 77
         let events: [RideEvent] = [.start(id: "ride", at: start, activity: .touring, route: "r1"), .fix(RideFix(time: start + 1, latitude: 46.9, longitude: 8.2)), .detours(way.detours, along: 12)]
         func read(_ events: [RideEvent]) throws -> RideRecording? { RideRecording(try JSONDecoder().decode([RideEvent].self, from: JSONEncoder().encode(events))) }
@@ -120,7 +120,7 @@ struct RideWayTests {
         PlanPoint(id: id, label: id, coordinate: at(north), kind: kind, leg: leg, drawn: leg == .drawn ? [RoutePoint(coordinate: at(north - 50))] : nil)
     }
     private func record(_ plan: PlannerPlan?) -> PlannedRouteRecord {
-        PlannedRouteRecord(route: ImportedRoute(name: "North", points: points(0, 10_000).map { RoutePoint(coordinate: $0) }), sourceFileName: "", sourceFileData: Data(), plan: plan)
+        PlannedRouteRecord(name: "North", points: points(0, 10_000).map { RoutePoint(coordinate: $0) }, plan: plan)
     }
 
     @Test func theRestOfAPlanHasThePointsAhead() throws {

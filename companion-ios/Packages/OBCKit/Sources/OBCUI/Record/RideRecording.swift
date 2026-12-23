@@ -44,7 +44,7 @@ struct RideRoute: Codable, Equatable, Sendable {
     }
     var record: PlannedRouteRecord {
         let summary = RouteSummary(id: RouteID(id), name: plan?.name ?? "", distanceMeters: distance, elevationGainMeters: climb)
-        return PlannedRouteRecord(summary: summary, route: ImportedRoute(points: line.points), sourceFileName: "", sourceFileData: Data(), plan: plan)
+        return PlannedRouteRecord(summary: summary, route: RouteGeometry(points: line.points), plan: plan)
     }
 }
 

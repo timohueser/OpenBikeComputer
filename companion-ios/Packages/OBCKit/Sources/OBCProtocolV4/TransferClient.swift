@@ -133,13 +133,6 @@ public actor TransferClient {
         _ = try await execute(request(11, id: objectID, revision: revision, store: storeID), timeout: confirmationTimeoutMS)
     }
 
-    public func arm(packageObjectID: ObjectID, expectedRevision: Revision) async throws -> ArmResult {
-        try await acquire()
-        defer { release() }
-        let value = try await execute(request(7, id: packageObjectID, revision: expectedRevision))
-        return ArmResult(rollbackObjectID: value.objectID, commitSequence: value.sequence)
-    }
-
     public func archiveRide(storeID: StoreID, objectID: ObjectID, revision: Revision,
                             payloadLength: UInt64, payloadCRC32: UInt32) async throws -> ArchiveRideResult {
         try await acquire()
@@ -406,10 +399,6 @@ public actor TransferClient {
     private func release() {
         if operationWaiters.isEmpty { busy = false } else { operationWaiters.removeFirst().resume() }
     }
-}
-
-public enum CRC32 {
-    public static func checksum(_ data: Data) -> UInt32 { RustStoreClient.checksum(data) }
 }
 
 /// Cancellation can release a read before its physical cleanup returns. Both lifetimes belong

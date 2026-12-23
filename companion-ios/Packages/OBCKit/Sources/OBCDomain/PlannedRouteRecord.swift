@@ -5,13 +5,9 @@ import Foundation
 public struct PlannedRouteRecord: Identifiable, Equatable, Sendable {
     /// The list-row summary. It carries the display name: renames land here, not in `route`.
     public var summary: RouteSummary
-    /// The canonical parsed model, exactly as the import decoder produced it.
-    public var route: ImportedRoute
-    /// Written into every upload of this route. The rider picks it in route detail.
+    public var route: RouteGeometry
+    /// Written into every upload of this route. It follows the activity of the plan.
     public var bikeType: BikeType
-    /// The original interchange file, byte-exact.
-    public var sourceFileName: String
-    public var sourceFileData: Data
     /// The durable `{serial, StoreId, id}` link to the copy on one device in one id era: a
     /// bare object id would match every device. `nil` until an upload commits; a device-side
     /// delete clears it at reconcile. Only meaningful when ``DeviceRouteLink/matches(_:)`` holds.
@@ -30,10 +26,8 @@ public struct PlannedRouteRecord: Identifiable, Equatable, Sendable {
 
     public init(
         summary: RouteSummary,
-        route: ImportedRoute,
+        route: RouteGeometry,
         bikeType: BikeType = .road,
-        sourceFileName: String,
-        sourceFileData: Data,
         deviceLink: DeviceRouteLink? = nil,
         uploadedCRC32: UInt32? = nil,
         goesToDevice: Bool = false,
@@ -43,23 +37,10 @@ public struct PlannedRouteRecord: Identifiable, Equatable, Sendable {
         self.summary = summary
         self.route = route
         self.bikeType = bikeType
-        self.sourceFileName = sourceFileName
-        self.sourceFileData = sourceFileData
         self.deviceLink = deviceLink
         self.uploadedCRC32 = uploadedCRC32
         self.goesToDevice = goesToDevice
         self.addedAt = addedAt
         self.plan = plan
-    }
-
-    /// The detail screen's data, derived from the canonical geometry.
-    public func detail() -> RouteDetail {
-        let stats = RouteStats.compute(from: route.points)
-        return RouteDetail(
-            summary: summary,
-            waypoints: route.waypoints,
-            elevationProfile: stats.elevationProfile,
-            maxGradePercent: stats.maxGradePercent
-        )
     }
 }

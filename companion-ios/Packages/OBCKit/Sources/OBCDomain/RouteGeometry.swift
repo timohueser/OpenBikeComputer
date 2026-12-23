@@ -17,25 +17,18 @@ public struct RoutePoint: Hashable, Sendable {
     }
 }
 
-/// A planned route as parsed from an interchange file: the canonical in-app model every import
-/// format decodes into. Everything downstream consumes only this, so a new import format
-/// touches exactly one `RouteFileDecoder` conformer.
-public struct ImportedRoute: Equatable, Sendable {
-    /// Route name carried by the file. `nil` when it had none; the UI then derives one.
+/// The line of a route and the places on it.
+public struct RouteGeometry: Equatable, Sendable {
     public var name: String?
-    /// The authoring tool the file names (GPX `creator`, TCX author). `nil` when it does not say.
-    public var creator: String?
     public var points: [RoutePoint]
     public var waypoints: [Waypoint]
 
     public init(
         name: String? = nil,
-        creator: String? = nil,
         points: [RoutePoint],
         waypoints: [Waypoint] = []
     ) {
         self.name = name
-        self.creator = creator
         self.points = points
         self.waypoints = waypoints
     }

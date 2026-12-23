@@ -25,9 +25,9 @@ struct DeviceRoutesTests {
     private static func save(_ id: String, _ name: String, to library: any LibraryStore) {
         let old = library.plannedRoutes().first { $0.id.rawValue == id }
         let points = (0..<20).map { RoutePoint(coordinate: .init(latitude: 46.5 + Double($0) * 0.001, longitude: 8.3), elevationMeters: 1000) }
-        library.savePlannedRoute(PlannedRouteRecord(
-            route: ImportedRoute(name: name, points: points), id: RouteID(id), sourceFileName: "a.gpx", sourceFileData: Data(),
-            deviceLink: old?.deviceLink, uploadedCRC32: old?.uploadedCRC32, goesToDevice: old?.goesToDevice ?? false))
+        var record = PlannedRouteRecord(id, name: name, points: points)
+        if let old { (record.deviceLink, record.uploadedCRC32, record.goesToDevice) = (old.deviceLink, old.uploadedCRC32, old.goesToDevice) }
+        library.savePlannedRoute(record)
     }
     private var scope: LibraryScope { control.deviceInfo.libraryScope! }
     private var record: PlannedRouteRecord { library.plannedRoutes().first { $0.id == id }! }
@@ -85,7 +85,7 @@ struct DeviceRoutesTests {
         routes.send(id)
         try await waitFor("the route") { routes.state(of: id) == .onDevice }
         routes.leave()
-        control.deviceDeletesRoute(try #require(record.deviceLink).objectID)
+        control.removeRoute(try #require(record.deviceLink).objectID)
         await routes.meet(scope)
         #expect(routes.state(of: id) == nil)
         #expect(!record.goesToDevice)
@@ -162,9 +162,7 @@ struct DeviceRoutesTests {
         await routes.meet(scope)
         routes.send(id)
         try await waitFor("the route") { routes.state(of: id) == .onDevice }
-        routes.leave()
-        library.deletePlannedRoute(id)
-        routes.libraryChanged()
+        let routes = DeviceRoutes(transport: MockTransport(control: control), library: InMemoryLibraryStore(), activity: activity)
         await routes.meet(scope)
         let row = try #require(routes.rows.first)
         #expect(row.route == nil && row.name == "Grimsel")

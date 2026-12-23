@@ -6,16 +6,8 @@ struct RouteGrade {
         let distance: Double
         let elevation: Double?
     }
-    struct Segment {
-        let from: Double
-        let to: Double
-        let start: Double
-        let end: Double
-        let grade: Double?
-    }
     let samples: [Sample]
     let grades: [Double?]
-    var distance: Double { samples.last?.distance ?? 0 }
 
     /// `line` measures `routePoints`, gaps included.
     init(routePoints: [RoutePoint], line: MeasuredLine? = nil) {
@@ -58,32 +50,5 @@ struct RouteGrade {
         let magnitude = (abs(grade) * 10).rounded() / 10
         let level = [3.0, 6, 10, 15, 20].filter { magnitude >= $0 }.count
         return 5 + (grade < 0 ? -level : level)
-    }
-
-    static func label(_ grade: Double?) -> String {
-        guard let grade, grade.isFinite else { return "Grade unknown" }
-        let rounded = floor(grade * 10 + 0.5) / 10
-        return String(format: "%@%.1f%%", rounded > 0 ? "+" : rounded < 0 ? "−" : "", abs(rounded))
-    }
-
-    func reading(at fraction: Double) -> (elevation: Double?, grade: Double?) {
-        guard samples.count > 1, distance > 0 else { return (nil, nil) }
-        let at = min(1, max(0, fraction)) * distance
-        let index = max(0, (samples.firstIndex { $0.distance >= at } ?? samples.count - 1) - 1)
-        let a = samples[index], b = samples[index + 1]
-        guard let start = a.elevation, let end = b.elevation else { return (nil, grades[index]) }
-        let amount = b.distance > a.distance ? (at - a.distance) / (b.distance - a.distance) : 0
-        return (start + (end - start) * amount, grades[index])
-    }
-
-    func segments(in range: ClosedRange<Double>) -> [Segment] {
-        guard distance > 0 else { return [] }
-        return grades.indices.compactMap { index in
-            let a = samples[index], b = samples[index + 1]
-            let from = max(a.distance, range.lowerBound * distance), to = min(b.distance, range.upperBound * distance)
-            guard to > from, let start = a.elevation, let end = b.elevation else { return nil }
-            func height(_ at: Double) -> Double { start + (end - start) * (at - a.distance) / (b.distance - a.distance) }
-            return Segment(from: from / distance, to: to / distance, start: height(from), end: height(to), grade: grades[index])
-        }
     }
 }

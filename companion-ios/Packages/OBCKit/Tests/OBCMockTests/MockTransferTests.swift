@@ -42,7 +42,7 @@ final class MockTransferTests: XCTestCase {
         let transport = MockTransport(control: fastControl())
         let blob = RouteBlob(
             summary: RouteSummary(id: RouteID("r"), name: "Edited", distanceMeters: 1_000, elevationGainMeters: 10),
-            payload: MockPayload.make(count: 40_000),
+            payload: Data(repeating: 7, count: 40_000),
             targetObjectID: DeviceObjectID(7)   // replacing device object 7
         )
         let handle = transport.uploadRoute(blob)

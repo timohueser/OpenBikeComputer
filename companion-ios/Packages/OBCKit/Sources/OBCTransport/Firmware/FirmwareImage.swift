@@ -22,8 +22,6 @@ public struct OBCUHeader: Equatable, Sendable {
     /// The only header layout this app reads. A different value is a hard reject, never a silent
     /// migration.
     public static let version: UInt16 = 1
-    /// The signature scheme: 0 unsigned, 1 Ed25519.
-    public static let sigSchemeNone: UInt16 = 0
     public static let sigSchemeEd25519: UInt16 = 1
     /// Bytes of the Ed25519 signature trailer.
     public static let sigLength = 64
@@ -91,8 +89,6 @@ public struct StagedFirmware: Equatable, Sendable {
     public var version: String { header.fwVersion }
     /// The container size in bytes, which is what streams over the link.
     public var byteCount: Int { container.count }
-    /// The raw application-image size in bytes (header excluded).
-    public var imageByteCount: Int { Int(header.imageLength) }
 
     /// Validate a picked file as a firmware update: a 64-byte header whose magic, version and CRC
     /// pass, an image length within the device's slot, a signature scheme the device verifies, a

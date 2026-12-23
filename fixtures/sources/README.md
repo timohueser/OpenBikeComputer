@@ -8,7 +8,7 @@ This is the only cross-component home for shared route, trip and replay sources.
 shipping payloads and test-owned protocol vectors stay with their owners.
 
 [Route import](route-import/README.md) holds the captured planner exports, each with its
-provenance, its licence and the duplicate a test holds identical to it.
+provenance and its licence.
 
 [TrailView ground](trailview-ground/README.md) holds one captured answer of the service of each
 national ground map, with its request and its licence.

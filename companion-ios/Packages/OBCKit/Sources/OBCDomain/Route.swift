@@ -47,14 +47,6 @@ public struct RouteCatalogEntry: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Where an imported route came from, as a wire format. The phone converts both supported XML
-/// formats to the compact binary route format before upload, because the device never parses XML.
-/// Any other file type is rejected at import.
-public enum RouteSource: Equatable, Sendable {
-    case gpx
-    case tcx
-}
-
 /// Lightweight route metadata for list rows and detail headers: no geometry payload beyond the
 /// normalized `trackPreview`. The full binary payload rides in `RouteBlob`.
 public struct RouteSummary: Identifiable, Equatable, Sendable {
@@ -68,8 +60,6 @@ public struct RouteSummary: Identifiable, Equatable, Sendable {
     public var estimatedDuration: TimeInterval?
     /// Number of geometry points in the full route; the preview may be downsampled.
     public var pointCount: Int
-    /// Import format lineage; nil for routes authored on the device.
-    public var source: RouteSource?
     /// Normalized polyline for the preview component. Nil until geometry is decoded, and `.empty`
     /// for a genuinely empty track.
     public var trackPreview: TrackPreview?
@@ -81,7 +71,6 @@ public struct RouteSummary: Identifiable, Equatable, Sendable {
         elevationGainMeters: Double,
         estimatedDuration: TimeInterval? = nil,
         pointCount: Int = 0,
-        source: RouteSource? = nil,
         trackPreview: TrackPreview? = nil
     ) {
         self.id = id
@@ -90,33 +79,7 @@ public struct RouteSummary: Identifiable, Equatable, Sendable {
         self.elevationGainMeters = elevationGainMeters
         self.estimatedDuration = estimatedDuration
         self.pointCount = pointCount
-        self.source = source
         self.trackPreview = trackPreview
-    }
-}
-
-/// Everything the route-detail screen renders beyond the list summary: the waypoints and the
-/// elevation-profile data.
-public struct RouteDetail: Equatable, Sendable {
-    public var summary: RouteSummary
-    /// Waypoints along the route, in ride order.
-    public var waypoints: [Waypoint]
-    /// Elevation samples along the route in metres, evenly spaced from start to end. Empty when
-    /// the source carried no elevation.
-    public var elevationProfile: [Double]
-    /// Steepest sustained climb grade in percent, when known.
-    public var maxGradePercent: Double?
-
-    public init(
-        summary: RouteSummary,
-        waypoints: [Waypoint] = [],
-        elevationProfile: [Double] = [],
-        maxGradePercent: Double? = nil
-    ) {
-        self.summary = summary
-        self.waypoints = waypoints
-        self.elevationProfile = elevationProfile
-        self.maxGradePercent = maxGradePercent
     }
 }
 

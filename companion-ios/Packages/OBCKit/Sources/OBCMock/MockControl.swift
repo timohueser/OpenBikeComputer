@@ -17,19 +17,7 @@ public enum PairingFail: Sendable, Equatable {
     case rejected
 }
 
-/// A mid-session push the device or the radio can originate. `emit(_:)` routes each onto the live
-/// streams or the fixture set; `rideAdded` mutates the enumerable set, because `DeviceObjects`
-/// has no rides stream.
-public enum DeviceEvent: Sendable {
-    case connected
-    case disconnected
-    case outOfRange
-    case batteryChanged(Int)
-    case rideAdded(RideSummary)
-}
-
-/// The single live fault-injection surface shared by the debug panel, the tests and
-/// `MockTransport`. A reference type on purpose: mutate it anywhere and every reader, including
+/// The single live fault-injection surface shared by the tests and `MockTransport`. A reference type on purpose: mutate it anywhere and every reader, including
 /// every open `state` and `battery` stream, sees the change at once.
 /// `@unchecked Sendable` with an `NSLock` around the plain knobs; the two live streams carry
 /// their own locks.
@@ -37,11 +25,8 @@ public final class MockControl: @unchecked Sendable {
     // Live streams — thread-safe on their own; `connection`/`battery` are views onto them.
     let stateMulticast: AsyncMulticast<ConnectionState>
     let batteryMulticast: AsyncMulticast<Int>
-    /// `nil` seed = no replay: a local catalog invalidation is an edge, not state.
-    let catalogChangedMulticast = AsyncMulticast<CatalogChange?>(nil)
 
     private let lock = NSLock()
-    private var _scenario: Scenario
     private var _latency: Duration
     private var _throughput: Int
     private var _radio: RadioState
@@ -51,26 +36,15 @@ public final class MockControl: @unchecked Sendable {
     private var _pairingFail: PairingFail?
     private var _pendingFailures: [DeviceError]
     private var _dropFraction: Double?
-    private var _tripCatalogFailure: DeviceError?
     private var _routeDeleteFailure: DeviceError?
     private var _fixtures: FixtureSet
     /// Starts above every fixture `deviceObjectID`, so a freshly assigned id cannot collide.
     private var _nextObjectID: UInt64 = 1000
-    /// Trips uploaded this session, keyed by the id the device assigned. Empty at boot.
-    private var _deviceTrips: [DeviceTrip] = []
-    /// The trip-id counter, its own namespace. Any base works; the app never assumes a value.
-    private var _nextTripID: UInt64 = 1
-    /// Device object ids the app asked the device to delete this session, in order.
-    private var _deletedRouteObjectIDs: [DeviceObjectID] = []
-    private var _deletedTripObjectIDs: [DeviceObjectID] = []
-    /// When set, `deviceRoutes()` pads its catalog to the 64-route resident-menu boundary.
     private var _routeRefusal: DeviceError?
     private var _configWrites = 0
     /// How many `forgetBond` commands the transport sent.
     private var _forgetBondCount = 0
 
-    /// Evidence that a catalog read was abandoned by its caller. A store-change burst must
-    /// coalesce behind a live read instead of cancelling it halfway.
     /// The firmware version the phone staged this session, which a modelled reboot reconnects on.
     private var stagedFirmware: [FirmwareReceipt: String] = [:]
     private var _supportsClockSync: Bool
@@ -82,7 +56,6 @@ public final class MockControl: @unchecked Sendable {
         let fixtures = FixtureSet.load(preset.fixtures)
         self.stateMulticast = AsyncMulticast(preset.connection)
         self.batteryMulticast = AsyncMulticast(fixtures.battery)
-        self._scenario = scenario
         self._latency = preset.latency
         self._throughput = preset.throughputBytesPerSec
         self._radio = preset.radio
@@ -94,19 +67,7 @@ public final class MockControl: @unchecked Sendable {
         self._fixtures = fixtures
     }
 
-    /// Start from `happyPath` but override the reported device identity.
-    public convenience init(deviceInfo: DeviceInfo) {
-        self.init(scenario: .happyPath)
-        self.deviceInfo = deviceInfo
-    }
-
     // MARK: Live knobs
-
-    /// Setting this re-applies the whole preset: fixtures and knobs.
-    public var scenario: Scenario {
-        get { lock.withLocked { _scenario } }
-        set { apply(newValue) }
-    }
 
     /// A view onto the live `state` stream. Setting it pushes to every subscriber.
     public var connection: ConnectionState {
@@ -167,38 +128,6 @@ public final class MockControl: @unchecked Sendable {
         set { lock.withLocked { _fixtures = newValue } }
     }
 
-    // MARK: Scenario / fixture control
-
-    /// Apply a scenario: reload its fixtures and reset every knob + live stream.
-    public func apply(_ scenario: Scenario) {
-        let preset = scenario.preset
-        let fixtures = FixtureSet.load(preset.fixtures)
-        lock.withLocked {
-            _scenario = scenario
-            _latency = preset.latency
-            _throughput = preset.throughputBytesPerSec
-            _radio = preset.radio
-            _bonded = preset.bonded
-            _bondedName = nil
-            _pairingDevices = nil
-            _pairingFail = preset.pairingFail
-            _pendingFailures = preset.pendingFailure.map { [$0] } ?? []
-            _dropFraction = preset.dropAtFraction
-            _supportsClockSync = preset.supportsClockSync
-            _setClockSamples = []
-            _fixtures = fixtures
-        }
-        stateMulticast.send(preset.connection)
-        batteryMulticast.send(fixtures.battery)
-    }
-
-    /// Swap the fixture set by bundled-JSON name, leaving the other knobs alone.
-    public func loadFixtures(_ named: String) {
-        let fixtures = FixtureSet.load(named)
-        lock.withLocked { _fixtures = fixtures }
-        batteryMulticast.send(fixtures.battery)
-    }
-
     // MARK: Fault injection
 
     /// Fail the next throwing op with this error. One-shot; a retry succeeds.
@@ -210,12 +139,6 @@ public final class MockControl: @unchecked Sendable {
     /// its stream open, and `TransferHandle.resume()` restores the link and finishes it.
     public func dropTransfer(atFraction fraction: Double) {
         lock.withLocked { _dropFraction = min(max(0, fraction), 1) }
-    }
-
-    /// Fail the next `listTrips()` read, one-shot. Targeted, unlike `failNextOp`, so a test can
-    /// fail `listTrips` while the same reload's `listRoutes` succeeds.
-    public func failNextTripCatalog(_ error: DeviceError = .readFailed) {
-        lock.withLocked { _tripCatalogFailure = error }
     }
 
     /// The device refuses the next route, as one without room does.
@@ -235,14 +158,6 @@ public final class MockControl: @unchecked Sendable {
         if let error { throw error }
     }
 
-    func takeTripCatalogFailure() throws {
-        let error: DeviceError? = lock.withLocked {
-            defer { _tripCatalogFailure = nil }
-            return _tripCatalogFailure
-        }
-        if let error { throw error }
-    }
-
     public func setRadio(_ state: RadioState) { radio = state }
 
     /// Arm the next `connect()` to fail pairing.
@@ -250,47 +165,9 @@ public final class MockControl: @unchecked Sendable {
         lock.withLocked { _pairingFail = mode }
     }
 
-    public func emit(_ event: DeviceEvent) {
-        switch event {
-        case .connected: connection = .connected
-        case .disconnected: connection = .disconnected
-        case .outOfRange: connection = .outOfRange
-        case .batteryChanged(let value): battery = value
-        case .rideAdded(let ride):
-            lock.withLocked { _fixtures.rides.insert(RideEntry(summary: ride), at: 0) }
-        }
-    }
-
-    // MARK: Library seeding
-
-    /// Write the fixture routes into `store` as library records: the Planned list is library-first,
-    /// so a scenario's routes exist as phone-side saves, with `deviceObjectID` marking the ones
-    /// the mock device also holds. Idempotent, so a relaunch over the same store does not
-    /// reshuffle what the user saved since.
-    public func seedLibrary(into store: any LibraryStore) {
-        let existing = Set(store.plannedRoutes().map(\.id))
-        let routes = lock.withLocked { _fixtures.routes }
-        let trips = lock.withLocked { _fixtures.trips }
-        let tripMembers = Set(trips.flatMap(\.routeIDs))
-        // Seeded device links carry the mock device's own serial and StoreId, the same link an
-        // upload against this mock would mint, so badges behave as on the real path.
-        let scope = deviceInfo.libraryScope
-        let base = Date()
-        for (index, entry) in routes.enumerated()
-        where !existing.contains(entry.summary.id) && !tripMembers.contains(entry.summary.id) {
-            var record = entry.record(addedAt: base.addingTimeInterval(-Double(index)), scope: scope)
-            // A fixture the mock device holds boots up to date: the seeded fingerprint matches
-            // what an upload of the record would send.
-            if record.deviceLink != nil {
-                record.uploadedCRC32 = RouteObjectCodec.payloadCRC(for: record)
-            }
-            store.savePlannedRoute(record)
-        }
-        // Idempotent over trip ids, like the routes.
-        let existingTrips = Set(store.trips().map(\.id))
-        for entry in trips where !existingTrips.contains(entry.id) {
-            store.saveTrip(entry.trip(routes: routes, base: base))
-        }
+    /// The device recorded a ride.
+    public func addRide(_ ride: RideSummary) {
+        lock.withLocked { _fixtures.rides.insert(RideEntry(summary: ride), at: 0) }
     }
 
     // MARK: Transport-facing helpers
@@ -328,7 +205,7 @@ public final class MockControl: @unchecked Sendable {
     }
 
     /// Pairing gate for the gated `authenticate()` phase: a declined or wrong passkey, mapped
-    /// onto `pairingFailed`. The UI keys the exact copy off `scenario`.
+    /// onto `pairingFailed`.
     func pairingGate() throws {
         if lock.withLocked({ _pairingFail }) == .rejected { throw DeviceError.pairingFailed }
     }
@@ -372,6 +249,7 @@ public final class MockControl: @unchecked Sendable {
             return _supportsClockSync ? .stamped : .unsupported
         }
     }
+
     /// Record a `forgetBond` request. The mock models no device-side bond slot, so the count is
     /// the observable effect the forget tests assert.
     func recordForgetBond() {
@@ -385,7 +263,7 @@ public final class MockControl: @unchecked Sendable {
 
     /// Delete a stored route by its device object id: the device forgets its copy. The library
     /// record, and its list row, are the app's own business.
-    func removeRoute(_ id: DeviceObjectID) {
+    public func removeRoute(_ id: DeviceObjectID) {
         lock.withLocked {
             for index in _fixtures.routes.indices where _fixtures.routes[index].deviceObjectID == id {
                 _fixtures.routes[index].deviceObjectID = nil
@@ -393,143 +271,9 @@ public final class MockControl: @unchecked Sendable {
         }
     }
 
-    /// Simulate an on-device route delete: the device forgets its copy and notifies a catalog
-    /// change, exactly the wire sequence the real firmware sends.
-    public func deviceDeletesRoute(_ id: DeviceObjectID) {
-        removeRoute(id)
-        catalogChangedMulticast.send(CatalogChange(kind: .route))
-    }
-
-    // MARK: Trips (the device-side trip object store)
-
-    public var supportsClockSync: Bool {
-        get { lock.withLocked { _supportsClockSync } }
-        set { lock.withLocked { _supportsClockSync = newValue } }
-    }
-
     /// Non-empty means the connect-time clock stamp reached the device.
     public var setClockSamples: [WallClockSample] {
         lock.withLocked { _setClockSamples }
-    }
-    /// One trip the mock device stores. `stageIDs` are device route object ids in ride order.
-    struct DeviceTrip: Sendable {
-        var id: DeviceObjectID
-        var name: String
-        var stageIDs: [DeviceObjectID]
-        var crc32: UInt32
-    }
-
-    /// The device's trip catalog, one entry per stored trip, with stats summed over resolvable
-    /// stages: a dangling stage counts in `stageCount` but not in the totals, as the firmware does.
-    func deviceTripCatalog() -> [TripCatalogEntry] {
-        lock.withLocked {
-            _deviceTrips.map { trip in
-                var distance = 0.0
-                var ascent = 0.0
-                for stageID in trip.stageIDs {
-                    guard let route = _fixtures.routes.first(where: { $0.deviceObjectID == stageID }) else { continue }
-                    distance += route.summary.distanceMeters
-                    ascent += route.summary.elevationGainMeters
-                }
-                return TripCatalogEntry(
-                    id: trip.id, name: trip.name,
-                    distanceMeters: distance, elevationGainMeters: ascent,
-                    stageCount: trip.stageIDs.count, crc32: trip.crc32
-                )
-            }
-        }
-    }
-
-    /// Begin a simulated trip upload. A new trip takes a fresh id from the trip counter. On commit
-    /// the device records the copy, so a later `listTrips()` keeps the badge lit.
-    func beginTripUpload(_ blob: TripBlob) -> TransferHandle {
-        if connection == .disconnected { return .immediatelyFinished(.failed(.notConnected)) }
-        if blob.payload.isEmpty { return .immediatelyFinished(.failed(.transferRejected)) }
-        let isNew = blob.targetObjectID == nil
-        // Fresh-upload dedup, mirroring the device's commit-time rule: identical content re-sent
-        // as a new object, a retry after a lost commit ack, converges on the stored copy.
-        let dedupID: DeviceObjectID? = !isNew ? nil : lock.withLocked {
-            let crc = CRC32.checksum(blob.payload)
-            return _deviceTrips.first { $0.crc32 == crc }?.id
-        }
-        let assignedID = AsyncPromise<DeviceObjectID?>()
-        // A trip object is tiny, so pace off a small minimum and the progress bar stays visible.
-        let pacingBytes = max(blob.payload.count, 4_000, 1)
-        let handle = startTransfer(total: pacingBytes, segments: [], rides: nil, assignedObjectID: assignedID)
-        let objectID = blob.targetObjectID ?? dedupID ?? lock.withLocked { () -> DeviceObjectID in
-            let id = _nextTripID
-            _nextTripID &+= 1
-            return DeviceObjectID(id)
-        }
-        Task { [weak self] in
-            guard await handle.outcome == .completed else {
-                assignedID.fulfill(nil)
-                return
-            }
-            self?.recordDeviceTripCopy(of: blob, objectID: objectID)
-            assignedID.fulfill(objectID)
-        }
-        return handle
-    }
-
-    /// A committed trip upload landed: store or replace the copy under `objectID`, CRCing exactly
-    /// the payload bytes received, so a re-list proves the badge against the committed fingerprint.
-    private func recordDeviceTripCopy(of blob: TripBlob, objectID: DeviceObjectID) {
-        let committedCRC = CRC32.checksum(blob.payload)
-        let stored = DeviceTrip(
-            id: objectID, name: blob.name, stageIDs: blob.deviceStageIDs, crc32: committedCRC)
-        lock.withLocked {
-            if let index = _deviceTrips.firstIndex(where: { $0.id == objectID }) {
-                _deviceTrips[index] = stored
-            } else {
-                _deviceTrips.append(stored)
-            }
-        }
-    }
-
-    /// Delete a stored trip by device id. Non-cascading: the trip metadata goes, member device
-    /// routes stay. The id is recorded, so the cascade tests can assert the command landed.
-    func removeTrip(_ id: DeviceObjectID) {
-        lock.withLocked {
-            _deviceTrips.removeAll { $0.id == id }
-            _deletedTripObjectIDs.append(id)
-        }
-    }
-
-    /// Record an app-issued route delete alongside the store mutation, so a test asserts both
-    /// commands landed. `removeRoute` handles the store side.
-    func recordRouteObjectDelete(_ id: DeviceObjectID) {
-        lock.withLocked { _deletedRouteObjectIDs.append(id) }
-    }
-
-    /// The device object ids the app deleted this session.
-    public var deletedRouteObjectIDs: [DeviceObjectID] { lock.withLocked { _deletedRouteObjectIDs } }
-    public var deletedTripObjectIDs: [DeviceObjectID] { lock.withLocked { _deletedTripObjectIDs } }
-    public var deviceTripCount: Int { lock.withLocked { _deviceTrips.count } }
-    /// Lets a test drive a device-side trip delete against a real assigned id.
-    public var deviceTripObjectIDs: [DeviceObjectID] { lock.withLocked { _deviceTrips.map(\.id) } }
-    public func deviceTripStageIDs(_ id: DeviceObjectID) -> [DeviceObjectID] {
-        lock.withLocked { _deviceTrips.first { $0.id == id }?.stageIDs ?? [] }
-    }
-
-    /// Simulate an on-device trip delete with cascade: the device forgets the trip and its member
-    /// routes and notifies both stores, the wire sequence the real firmware sends.
-    public func deviceDeletesTripCascade(_ id: DeviceObjectID) {
-        let stageIDs: [DeviceObjectID] = lock.withLocked {
-            let stages = _deviceTrips.first { $0.id == id }?.stageIDs ?? []
-            _deviceTrips.removeAll { $0.id == id }
-            return stages
-        }
-        for stageID in stageIDs { removeRoute(stageID) }
-        catalogChangedMulticast.send(CatalogChange(kind: .route))
-        catalogChangedMulticast.send(CatalogChange(kind: .trip))
-    }
-
-    /// Simulate a device-side trip-only delete: the app's trip link clears at reconcile while
-    /// the member routes stay.
-    public func deviceDeletesTrip(_ id: DeviceObjectID) {
-        lock.withLocked { _deviceTrips.removeAll { $0.id == id } }
-        catalogChangedMulticast.send(CatalogChange(kind: .trip))
     }
 
     /// Begin a simulated route upload. On commit it reports a device object id, fresh or the
@@ -541,7 +285,7 @@ public final class MockControl: @unchecked Sendable {
         if blob.payload.isEmpty { return .immediatelyFinished(.failed(.transferRejected)) }
         let refusal: DeviceError? = lock.withLocked { defer { _routeRefusal = nil }; return _routeRefusal }
         if let refusal { return .immediatelyFinished(.failed(refusal)) }
-        // Fresh-upload dedup, as in `beginTripUpload`: a re-sent new object whose payload CRC
+        // A re-sent new object whose payload CRC
         // matches an on-device copy answers with that copy's id instead of minting a twin. An
         // entry with no pinned CRC, a seeded fixture never uploaded, never matches.
         let dedupID: DeviceObjectID? = blob.targetObjectID != nil ? nil : lock.withLocked {
@@ -642,8 +386,7 @@ public final class MockControl: @unchecked Sendable {
             } else {
                 _fixtures.routes.append(RouteEntry(
                     summary: blob.summary, waypoints: blob.waypoints,
-                    payloadByteCount: max(1, blob.payload.count), deviceObjectID: objectID,
-                    crc32: committedCRC
+                    deviceObjectID: objectID, crc32: committedCRC
                 ))
             }
         }

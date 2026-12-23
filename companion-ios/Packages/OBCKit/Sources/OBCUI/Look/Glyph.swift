@@ -3,11 +3,11 @@ import SwiftUI
 /// An icon of the web's set, drawn as a 24 pt stroke path.
 enum Glyph: String, CaseIterable {
     case search, down, close, plus, undo, redo, fit, locate, layers, place, pencil, trash, flag, route, sync, loop, grip
-    case check, road, gravel, touring, mtb, hiking, mountain, arrow, warning, settlement, straight, back, chevron
+    case check, road, gravel, touring, mtb, hiking, arrow, warning, back, chevron
     case clock, globe, phone, info, gear, binoculars, eye, calendar, sun, weather, rain, lock
-    case turnaround = "repeat", up = "triangle-up", downhill = "triangle-down"
+    case up = "triangle-up", downhill = "triangle-down"
     // Only the app has these.
-    case play, pause, finish, points, eyeOff, skip, device, travel, map, plug, sound, heart
+    case play, pause, finish, points, eyeOff, skip, device, travel, map, sound, heart
 
     var own: String? {
         switch self {

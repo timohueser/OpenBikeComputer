@@ -48,7 +48,7 @@ actor OfflinePlanner {
         let response: (status: Int, body: Data)
         switch url.lastPathComponent {
         case "release.json": response = (200, try Data(contentsOf: directory.appending(path: "release.json")))
-        case "route", "shape":
+        case "route":
             if router == nil { router = try RouteProvider(directory: routing) }
             response = try await router!.call(url.lastPathComponent, request.httpBody ?? Data())
         case "query":

@@ -4,10 +4,6 @@ import OBCDomain
 
 /// A named bundle of `MockControl` knobs that reproduces design screens with no device and
 /// no firmware.
-///
-/// Some scenarios are UI-layer states the transport cannot originate: `unsupportedFile` is
-/// import validation and `syncUpToDate` means "no new rides". Their preset is a happy link and
-/// the UI branches on `scenario`. The rest are transport-driven.
 public enum Scenario: String, CaseIterable, Sendable {
     case happyPath
     case emptyLibrary
@@ -20,10 +16,8 @@ public enum Scenario: String, CaseIterable, Sendable {
     case pairingRejected
     case bluetoothOff
     case permissionDenied
-    case syncUpToDate
     case syncDrop
     case uploadDrop
-    case unsupportedFile
     case oldFirmware
 }
 
@@ -100,14 +94,10 @@ extension Scenario {
             return ScenarioPreset(connection: .disconnected, bonded: false, radio: .off)
         case .permissionDenied:
             return ScenarioPreset(connection: .disconnected, bonded: false, radio: .unauthorized)
-        case .syncUpToDate:
-            return ScenarioPreset()
         case .syncDrop:
             return ScenarioPreset(dropAtFraction: 0.42)
         case .uploadDrop:
             return ScenarioPreset(dropAtFraction: 0.62)
-        case .unsupportedFile:
-            return ScenarioPreset()
         case .oldFirmware:
             // A supported peer without clock sync; a happy link otherwise.
             return ScenarioPreset(supportsClockSync: false)

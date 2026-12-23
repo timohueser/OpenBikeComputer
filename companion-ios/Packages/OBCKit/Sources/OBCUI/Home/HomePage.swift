@@ -32,7 +32,7 @@ struct HomePage: View {
                         .transition(.opacity).zIndex(1)
                 }
             case .statistics(let onFoot): StatisticsPage(rides: rides, onFoot: onFoot, close: close).transition(.page).zIndex(1)
-            case .settings: SettingsPage(planner: planner, stills: stills, open: open, close: close).transition(.page).zIndex(1)
+            case .settings: SettingsPage(planner: planner, open: open, close: close).transition(.page).zIndex(1)
             case .device: DevicePage(planner: planner, open: open, close: close).transition(.page).zIndex(1)
             case nil: EmptyView()
             }

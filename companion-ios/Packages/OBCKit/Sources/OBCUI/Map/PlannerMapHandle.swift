@@ -58,10 +58,6 @@ import SwiftUI
         map?.showsUserLocation = true
         map?.setUserTrackingMode(.follow, animated: true, completionHandler: nil)
     }
-    /// West, south, east, north.
-    var bounds: [Double]? {
-        map.map { let view = $0.visibleCoordinateBounds; return [view.sw.longitude, view.sw.latitude, view.ne.longitude, view.ne.latitude] }
-    }
     /// The metres of a point of the screen at `coordinate`.
     func metersPerPoint(at coordinate: Coordinate) -> Double { map?.metersPerPoint(atLatitude: coordinate.latitude) ?? 1 }
     /// The part of the map over the drawer.

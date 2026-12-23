@@ -2,7 +2,6 @@
 import Foundation
 import OBCDomain
 import OBCTransport
-import OBCFormats
 
 /// A loaded fixture set: the domain objects the mock serves. A value type, so the live
 /// `MockControl` can copy-mutate it under its lock. Built by decoding editable JSON in
@@ -13,65 +12,19 @@ public struct FixtureSet: Sendable {
     public var battery: Int
     public var routes: [RouteEntry]
     public var rides: [RideEntry]
-    /// Trips grouping some of `routes`, seeded into the library as phone records. A trip is app
-    /// metadata; the device knows nothing of it until an upload.
-    public var trips: [TripEntry]
 
     public init(deviceInfo: DeviceInfo, config: DeviceSettings, battery: Int,
-                routes: [RouteEntry], rides: [RideEntry], trips: [TripEntry] = []) {
+                routes: [RouteEntry], rides: [RideEntry]) {
         self.deviceInfo = deviceInfo
         self.config = config
         self.battery = battery
         self.routes = routes
         self.rides = rides
-        self.trips = trips
-    }
-}
-
-/// A fixture trip: fixture routes joined into one line, one day per route, in ride order. The
-/// member routes seed only as the trip, never as loose routes, because a route added to a trip
-/// becomes part of its line. It carries no device link: a trip lands on the device only through a
-/// whole-trip upload. `order` fixes its `addedAt`, so it interleaves with the route cards
-/// deterministically.
-public struct TripEntry: Sendable {
-    public var id: TripID
-    public var name: String
-    public var routeIDs: [RouteID]
-    /// Seconds subtracted from the seed base date; bigger is older. It fixes the trip's slot in
-    /// the newest-first list.
-    public var order: Double
-    /// A fixed trip key, so fixture rides can name the trip; nil draws a fresh one.
-    public var key: UInt64?
-    /// The place name of each day end, in day order.
-    public var places: [String]
-
-    public init(
-        id: TripID, name: String, routeIDs: [RouteID], order: Double = 0, key: UInt64? = nil, places: [String] = []
-    ) {
-        self.id = id
-        self.name = name
-        self.routeIDs = routeIDs
-        self.order = order
-        self.key = key
-        self.places = places
-    }
-
-    /// The library trip this fixture seeds from the fixture routes' geometry.
-    public func trip(routes: [RouteEntry], base: Date) -> Trip {
-        let members = routeIDs.compactMap { id in routes.first { $0.summary.id == id } }
-        var trip = Trip.joining(
-            members.map(\.points), names: members.map(\.summary.name), waypoints: members.map(\.waypoints),
-            id: id, key: key ?? Trip.newKey(), name: name, bikeType: .road,
-            now: base.addingTimeInterval(-order))
-        for (day, place) in places.enumerated() { trip.namePlace(day, to: place) }
-        return trip
     }
 }
 
 /// A fixture route: a library-saved planned route, because the Planned list is library-first. It
-/// carries the list summary with a normalized preview, the parsed geometry, the detail-screen
-/// elevation data, and the declared upload payload size. Payload bytes are synthesized on demand,
-/// so a multi-MB library stays cheap to hold.
+/// carries the list summary with a normalized preview and the geometry.
 ///
 /// `deviceObjectID` marks the routes the device also holds a copy of: they show the "on device"
 /// badge, and `MockTransport.listRoutes()` serves exactly that subset, the way the real device's
@@ -80,9 +33,6 @@ public struct RouteEntry: Sendable {
     public var summary: RouteSummary
     public var points: [RoutePoint]
     public var waypoints: [Waypoint]
-    public var elevationProfile: [Double]
-    public var maxGradePercent: Double?
-    public var payloadByteCount: Int
     /// The device object id this route is stored under on the mock device, or nil when it lives
     /// only in the phone's library.
     public var deviceObjectID: DeviceObjectID?
@@ -96,33 +46,14 @@ public struct RouteEntry: Sendable {
         summary: RouteSummary,
         points: [RoutePoint] = [],
         waypoints: [Waypoint] = [],
-        elevationProfile: [Double] = [],
-        maxGradePercent: Double? = nil,
-        payloadByteCount: Int,
         deviceObjectID: DeviceObjectID? = nil,
-        crc32: UInt32? = nil,
+        crc32: UInt32? = nil
     ) {
         self.summary = summary
         self.points = points
         self.waypoints = waypoints
-        self.elevationProfile = elevationProfile
-        self.maxGradePercent = maxGradePercent
-        self.payloadByteCount = payloadByteCount
         self.deviceObjectID = deviceObjectID
         self.crc32 = crc32
-    }
-
-    /// The full uploadable route, with a deterministic synthesized payload.
-    public func blob() -> RouteBlob {
-        RouteBlob(summary: summary, waypoints: waypoints, payload: MockPayload.make(count: payloadByteCount))
-    }
-
-    /// The detail screen's data for this route.
-    public func detail() -> RouteDetail {
-        RouteDetail(
-            summary: summary, waypoints: waypoints,
-            elevationProfile: elevationProfile, maxGradePercent: maxGradePercent
-        )
     }
 
     /// The library record this fixture seeds: what the composition root writes into the mock run's
@@ -137,15 +68,13 @@ public struct RouteEntry: Sendable {
             } else {
                 nil
             }
-        // The library keeps the estimate for the record's type, as an import saves it.
+        // The library keeps the estimate for the record's type.
         var summary = summary
         summary.estimatedDuration = BikeType.road.estimatedDuration(
             distanceMeters: summary.distanceMeters, ascentMeters: summary.elevationGainMeters)
         return PlannedRouteRecord(
             summary: summary,
-            route: ImportedRoute(name: summary.name, points: points, waypoints: waypoints),
-            sourceFileName: "\(summary.id.rawValue).gpx",
-            sourceFileData: Data(),
+            route: RouteGeometry(name: summary.name, points: points, waypoints: waypoints),
             deviceLink: link,
             addedAt: addedAt
         )
@@ -212,21 +141,6 @@ extension FixtureSet {
     )
 }
 
-/// Deterministic opaque payload bytes: a stand-in for the compact-binary object the real path
-/// would stream. Cheap to make, and the exact bytes do not matter, because the mock never frames
-/// or checksums them.
-public enum MockPayload {
-    public static func make(count: Int) -> Data {
-        guard count > 0 else { return Data() }
-        var data = Data(count: count)
-        data.withUnsafeMutableBytes { raw in
-            let bytes = raw.bindMemory(to: UInt8.self)
-            for i in 0..<count { bytes[i] = UInt8((i &* 13 &+ 7) & 0xFF) }
-        }
-        return data
-    }
-}
-
 // MARK: - JSON DTOs
 
 /// Top-level fixture file. Kept separate from `FixtureSet`, so the on-disk shape can stay
@@ -237,9 +151,6 @@ private struct FixtureFile: Decodable {
     let battery: Int
     let routes: [RouteDTO]
     let rides: [RideDTO]
-    /// Optional, and carried only by the trip fixtures: it joins some of `routes` into trips
-    /// by their string ids.
-    let trips: [TripDTO]?
 
     var fixtureSet: FixtureSet {
         FixtureSet(
@@ -247,24 +158,8 @@ private struct FixtureFile: Decodable {
             config: config.domain,
             battery: battery,
             routes: routes.map(\.entry),
-            rides: rides.map(\.entry),
-            trips: (trips ?? []).map(\.entry)
+            rides: rides.map(\.entry)
         )
-    }
-}
-
-private struct TripDTO: Decodable {
-    let id: String
-    let name: String
-    let routes: [String]
-    let order: Double?
-    let key: UInt64?
-    let places: [String]?
-
-    var entry: TripEntry {
-        TripEntry(
-            id: TripID(id), name: name,
-            routeIDs: routes.map(RouteID.init), order: order ?? 0, key: key, places: places ?? [])
     }
 }
 
@@ -302,7 +197,7 @@ private struct ConfigDTO: Decodable {
 private struct GeoDTO: Decodable {
     let lat: Double
     let lon: Double
-    /// Elevation in metres, which feeds the detail screens' profile card.
+    /// Elevation in metres.
     let ele: Double?
     var coordinate: Coordinate { Coordinate(latitude: lat, longitude: lon) }
 }
@@ -321,9 +216,6 @@ private struct RouteDTO: Decodable {
     let distanceMeters: Double
     let elevationGainMeters: Double
     let estimatedDuration: TimeInterval?
-    let source: String?
-    let maxGradePercent: Double?
-    let payloadBytes: Int?
     /// The device object id when the mock device holds a copy: it lights the badge and puts the
     /// route in the device catalog. Absent means the route is phone-library only. A bare number in
     /// the JSON, wrapped into the domain type.
@@ -331,20 +223,12 @@ private struct RouteDTO: Decodable {
     let track: [GeoDTO]
     let waypoints: [WaypointDTO]?
 
-    var routeSource: RouteSource? {
-        switch source {
-        case "gpx": return .gpx
-        case "tcx": return .tcx
-        default: return nil
-        }
-    }
-
     var entry: RouteEntry {
         let summary = RouteSummary(
             id: RouteID(id), name: name,
             distanceMeters: distanceMeters, elevationGainMeters: elevationGainMeters,
             estimatedDuration: estimatedDuration, pointCount: track.count,
-            source: routeSource, trackPreview: TrackPreview.normalizing(track.map(\.coordinate))
+            trackPreview: TrackPreview.normalizing(track.map(\.coordinate))
         )
         let wps = (waypoints ?? []).enumerated().map { index, wp in
             Waypoint(index: index, name: wp.name, note: wp.note,
@@ -354,9 +238,6 @@ private struct RouteDTO: Decodable {
         return RouteEntry(summary: summary,
                           points: track.map { RoutePoint(coordinate: $0.coordinate, elevationMeters: $0.ele) },
                           waypoints: wps,
-                          elevationProfile: track.compactMap(\.ele),
-                          maxGradePercent: maxGradePercent,
-                          payloadByteCount: payloadBytes ?? max(1, Int(distanceMeters)),
                           deviceObjectID: deviceObjectID)
     }
 }

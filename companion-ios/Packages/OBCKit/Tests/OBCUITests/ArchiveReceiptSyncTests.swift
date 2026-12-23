@@ -130,8 +130,8 @@ struct ArchiveReceiptSyncTests {
         #expect(library.rideSummaries().isEmpty)
     }
 
-    @Test(arguments: ["missing", "corrupt", "deleted", "trash", "replaced", "other-card"])
-    func existingMarkersCannotAuthorizeWrongOrMissingArchive(kind: String) async throws {
+    @Test(arguments: ["missing", "corrupt", "deleted", "replaced", "other-card"])
+    func anArchiveThatIsWrongOrMissingIsNotConfirmed(kind: String) async throws {
         let dir = try directory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let library = FileLibraryStore(directory: dir)
@@ -141,11 +141,9 @@ struct ArchiveReceiptSyncTests {
         switch kind {
         case "missing":
             try FileManager.default.removeItem(at: dir.appendingPathComponent("rides"))
-            library.markRideSynced(original.id)
         case "corrupt":
             try corruptPoints(in: dir)
-        case "deleted": library.deleteRide(original.id); library.markRideDeleted(original.id)
-        case "trash": library.markRideTrashed(original.id, at: Date())
+        case "deleted": library.markRideDeleted(original.id)
         case "replaced": current = ride(revision: 2)
         default:
             let scope = LibraryScope(serial: "receipts", storeID: String(repeating: "b", count: 32))
@@ -157,7 +155,7 @@ struct ArchiveReceiptSyncTests {
         let (sync, peer, _) = setup([current], library: library)
         sync.sync()
         await wait { sync.syncState == .idle && (sync.isUpToDate || sync.syncInterruption != nil) }
-        let isGone = kind == "deleted" || kind == "trash", receipts = await peer.receipts
+        let isGone = kind == "deleted", receipts = await peer.receipts
         #expect(await peer.downloads == (isGone ? [] : [[current.id]]))
         #expect(!receipts.contains(original.summary.source!) || kind == "missing" || kind == "corrupt", "only a ride that came again is confirmed")
         if isGone { #expect(receipts.isEmpty) }

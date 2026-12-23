@@ -18,8 +18,6 @@ let package = Package(
         .library(name: "OBCDomain", targets: ["OBCDomain"]),
         .library(name: "OBCProtocolV4", targets: ["OBCProtocolV4"]),
         .library(name: "OBCTransport", targets: ["OBCTransport"]),
-
-        .library(name: "OBCFormats", targets: ["OBCFormats"]),
         .library(name: "OBCMock", targets: ["OBCMock"]),
         .library(name: "OBCUI", targets: ["OBCUI"]),
         .library(name: "OBCPlanner", targets: ["OBCPlanner"]),
@@ -49,16 +47,9 @@ let package = Package(
             dependencies: ["OBCDomain", "OBCProtocolV4", "OBCHost"],
             swiftSettings: languageMode
         ),
-
-        .target(
-            name: "OBCFormats",
-            dependencies: ["OBCDomain"],
-            resources: [.process("Resources")],
-            swiftSettings: languageMode
-        ),
         .target(
             name: "OBCMock",
-            dependencies: ["OBCTransport", "OBCDomain", "OBCFormats"],
+            dependencies: ["OBCTransport", "OBCDomain"],
             // Editable JSON fixture sets (routes/rides/config) the mock
             // serves. The Swift that loads them is `#if DEBUG`; these are inert data.
             resources: [.process("Fixtures")],
@@ -73,19 +64,13 @@ let package = Package(
         ),
         .testTarget(
             name: "OBCTransportTests",
-            dependencies: ["OBCTransport", "OBCFormats"],
+            dependencies: ["OBCTransport"],
             swiftSettings: languageMode
         ),
         // Fake links and the checked-in protocol-v4 vectors, resolved from `#filePath`.
         .testTarget(
             name: "OBCProtocolV4Tests",
             dependencies: ["OBCProtocolV4"],
-            swiftSettings: languageMode
-        ),
-
-        .testTarget(
-            name: "OBCFormatsTests",
-            dependencies: ["OBCFormats"],
             swiftSettings: languageMode
         ),
         .testTarget(

@@ -81,10 +81,6 @@ targets:
         product: OBCDomain
       - package: OBCKit
         product: OBCTransport
-      # The file-format edge (RouteImporter + decoders) — the composition root
-      # registers the concrete formats (GPX, TCX).
-      - package: OBCKit
-        product: OBCFormats
       - package: OBCKit
         product: OBCUI
       - package: OBCKit

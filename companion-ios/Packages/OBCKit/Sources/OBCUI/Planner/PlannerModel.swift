@@ -258,9 +258,6 @@ final class PlannerModel {
     var preset: PlannerPreset { state.preset }
     /// The points where a day ends, in ride order.
     var nights: [PlannerPoint] { points.filter { state.nights.contains($0.id) } }
-    func isNight(_ id: String) -> Bool { state.nights.contains(id) }
-    /// Another day fits in the plan.
-    var canAddDay: Bool { hasRoute && dayCount < PlannerPlan.maxDays }
     var hasRoute: Bool { points.count > 1 }
     var canUndo: Bool { !past.isEmpty }
     var canRedo: Bool { !future.isEmpty }
@@ -305,40 +302,7 @@ final class PlannerModel {
         }
     }
 
-    /// Each day's ridden figures: a day ends at a night, the last at the finish. A transfer is a gap
-    /// in ``routeLine``, so it adds none.
-    var dayStats: [PlannerStats] {
-        let legs = legRanges
-        guard let path, !state.nights.isEmpty, !legs.isEmpty else { return [stats] }
-        let vertices = routeLine.vertices
-        var days: [PlannerStats] = [], day = (distance: 0.0, ascent: 0.0, descent: 0.0, seconds: 0.0)
-        for (index, leg) in legs.enumerated() {
-            let a = vertices[leg.from].distance, b = vertices[leg.to].distance
-            day.distance += b - a; day.ascent += routeLine.climb(from: a, to: b); day.descent += routeLine.descent(from: a, to: b)
-            day.seconds += path.elapsed[leg.to] - path.elapsed[leg.from]
-            if index == legs.count - 1 || state.nights.contains(routed.route[index + 1].id) {
-                days.append(.init(distanceMeters: day.distance, ascentMeters: day.ascent, descentMeters: day.descent, seconds: max(0, day.seconds)))
-                day = (0, 0, 0, 0)
-            }
-        }
-        return days
-    }
-
-    /// Where each day starts and ends. A day that starts with a transfer starts where the
-    /// transfer reaches.
-    var dayPlaces: [(from: MapPlace, to: MapPlace)] {
-        let route = state.route, legs = state.legIDs
-        guard route.count > 1 else { return [] }
-        var days: [(from: MapPlace, to: MapPlace)] = [], from = 0
-        for index in 1..<route.count where index == route.count - 1 || state.nights.contains(route[index].id) {
-            let start = state.legs[legs[from]]?.mode == .transfer && from + 1 < index ? from + 1 : from
-            days.append((route[start].place, route[index].place))
-            from = index
-        }
-        return days
-    }
-
-    func exportRoute(name: String) -> ImportedRoute {
+    func exportRoute(name: String) -> RouteGeometry {
         // Stops and markers are the route's waypoints, placed along the line as an import places them.
         let places = (points.filter { !isEndpoint($0.id) && $0.kind == .visit } + markers).map(\.place)
         let waypoints = Waypoint.placed(places.map {
@@ -346,8 +310,8 @@ final class PlannerModel {
                      category: WaypointCategory(placeKind: $0.kind.rawValue))
         }, along: routePoints)
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return ImportedRoute(name: title.isEmpty ? routeTitle : title,
-                             creator: "OpenBikeComputer", points: routePoints, waypoints: waypoints)
+        return RouteGeometry(name: title.isEmpty ? routeTitle : title,
+                             points: routePoints, waypoints: waypoints)
     }
 
     /// The plan behind the line, in the `specs/planner-plan.md` shape. Nights take the IDs `night-N`.
@@ -424,38 +388,6 @@ final class PlannerModel {
         }
     }
     func setPreset(_ preset: PlannerPreset) { edit { $0.preset = preset } }
-    /// Ends a day at route point `id`, or takes its night away. A night is a stop; `name` names a
-    /// shaping point that becomes one.
-    func setNight(id: String, _ isNight: Bool, name: String? = nil) {
-        guard !isNight || canAddDay || state.nights.contains(id) else { return }
-        edit { next in
-            guard let index = next.points.firstIndex(where: { $0.id == id }) else { return }
-            guard isNight else { next.nights.remove(id); return }
-            if next.points[index].kind == .shape, let name {
-                let place = next.points[index].place
-                next.points[index].place = .init(id: place.id, name: name, coordinate: place.coordinate)
-            }
-            next.points[index].kind = .visit
-            next.nights.insert(id)
-        }
-    }
-
-    /// Ends a day at `place`: the route point there, or a new stop in its place in ride order.
-    func endDay(at place: MapPlace) {
-        guard canAddDay else { return }
-        if let point = points.first(where: { $0.place.id == place.id }) { setNight(id: point.id, true); return }
-        let end = legEnd(near: place.coordinate)
-        edit { next in
-            let marker = next.markers.first { $0.place.id == place.id }
-            let point = marker.map { PlannerPoint(place: place, id: $0.id) } ?? Self.newPoint(place, in: next)
-            next.markers.removeAll { $0.id == point.id }
-            next.points.insert(point, at: next.stopIndex(before: end))
-            next.nights.insert(point.id)
-        }
-    }
-
-    /// Makes the plan one day again.
-    func clearNights() { edit { $0.nights = [] } }
 
     /// The route point that ends the leg nearest `coordinate` on the planned line; nil without a line.
     private func legEnd(near coordinate: Coordinate) -> String? {

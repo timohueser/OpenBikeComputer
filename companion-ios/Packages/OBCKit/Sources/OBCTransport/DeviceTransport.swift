@@ -10,15 +10,11 @@ public protocol DeviceLink: Sendable {
     /// Link lifecycle. Replays the latest value to a late subscriber, then streams changes.
     var state: AsyncStream<ConnectionState> { get }
     /// Begin connecting: power-on wait, scan, connect, discover, open the CoC. Throws a
-    /// `DeviceError` on failure, never traps. The full link is `discover()` then `authenticate()`.
+    /// `DeviceError` on failure, never traps.
     func connect() async throws
-    /// First-time-pairing phase 1: scan, connect, and discover the services and only the un-gated
-    /// characteristics, enough for `deviceInfo()` and the device row. It touches no gated
-    /// characteristic, so iOS does not raise the passkey sheet yet.
-    func discover() async throws
     /// First-time-pairing phase 2: the gated operations that establish the encrypted,
     /// LESC-authenticated link. This is what raises the system passkey sheet, so the launch flow
-    /// calls it after selecting a nearby device. Requires a prior `discover()`.
+    /// calls it after selecting a nearby device. Requires a prior `discover(_:)`.
     func authenticate() async throws
     /// Tear the link down.
     func disconnect() async
@@ -63,27 +59,7 @@ public protocol DeviceClock: Sendable {
     func setClock(_ sample: WallClockSample) async throws -> ClockSyncOutcome
 }
 
-/// An in-process catalog invalidation cue used by mocks and preview transports. The real BLE
-/// transport reconciles catalog state through LIST and STATUS and the connected audit instead.
-public struct CatalogChange: Equatable, Sendable {
-    public enum Kind: Equatable, Sendable {
-        case route
-        case ride
-        case trip
-    }
-
-    public var kind: Kind
-
-    public init(kind: Kind) {
-        self.kind = kind
-    }
-}
-
 public protocol DeviceObjects: Sendable {
-    /// Optional local invalidation edges. The BLE implementation is a finished stream, and its
-    /// consumers reconcile on connect and audit while connected.
-    var catalogChanges: AsyncStream<CatalogChange> { get }
-
     // MARK: Data plane (bulk objects)
     //
     // Ids on this plane are device-namespace (`DeviceObjectID`), durable for the life of the
@@ -95,16 +71,6 @@ public protocol DeviceObjects: Sendable {
     /// Upload a route. `resume()` after a drop restarts the whole upload.
     func uploadRoute(_ route: RouteBlob) -> TransferHandle
     func deleteRoute(_ id: DeviceObjectID) async throws
-    /// Enumerate trips stored on the device. Reconcile input for the trip card's badge, where the
-    /// per-entry `crc32` is the fingerprint; never list rows.
-    func listTrips() async throws -> [TripCatalogEntry]
-    /// Upload a whole trip object, the trip sibling of `uploadRoute`. A fresh trip lets the device
-    /// mint an id; a re-push or an adoption sends the stored id to replace it in place. The queue
-    /// sends this last, after every member route.
-    func uploadTrip(_ trip: TripBlob) -> TransferHandle
-    /// Delete a trip object. Non-cascading: only the trip metadata goes, its member routes stay.
-    /// The caller composes the "Delete trip & routes" cascade from per-route deletes and this.
-    func deleteTrip(_ id: DeviceObjectID) async throws
     /// Enumerate tracked rides on the device, including the bounded-catalog truncation signal.
     func listRides() async throws -> RideCatalog
     /// Download tracked rides. `rides` yields each ride's payload as it lands; `handle` carries
@@ -144,9 +110,7 @@ public protocol DeviceTransport: DeviceLink, DevicePairing, DeviceBattery, Devic
     DeviceBonding, DeviceObjects, DeviceClock, DeviceUpdates {}
 
 extension DeviceLink {
-    /// Default single-phase behaviour for conformers that do not split pairing: `discover()` does
-    /// the whole connect and `authenticate()` is a no-op.
-    public func discover() async throws { try await connect() }
+    /// Default for conformers that do not split pairing.
     public func authenticate() async throws {}
 
     /// Default foreground-only lifecycle for conformers without their own reconnect machinery:
@@ -155,12 +119,6 @@ extension DeviceLink {
     /// intent latch, not a fresh `connect()` that would park new continuations.
     public func suspendLink() async { await disconnect() }
     public func resumeLink() async { try? await connect() }
-}
-
-extension DeviceObjects {
-    /// Default: no local catalog edge stream.
-    public var catalogChanges: AsyncStream<CatalogChange> { AsyncStream { $0.finish() } }
-
 }
 
 extension DeviceUpdates {
@@ -183,20 +141,6 @@ extension DeviceBonding {
 
 extension DeviceClock {
     public func setClock(_ sample: WallClockSample) async throws -> ClockSyncOutcome { .unsupported }
-}
-
-extension DeviceObjects {
-    // MARK: Trips
-    //
-    // Defaults for stand-ins that do not model trips: an empty trip catalog and no transfers.
-
-    public func listTrips() async throws -> [TripCatalogEntry] { [] }
-    /// Default: trip upload reads as "no link" rather than trapping.
-    public func uploadTrip(_ trip: TripBlob) -> TransferHandle {
-        .immediatelyFinished(.failed(.notConnected))
-    }
-    /// Default: nothing to delete, a best-effort no-op.
-    public func deleteTrip(_ id: DeviceObjectID) async throws {}
 }
 
 // Stand-in transports do not carry device source identities.
