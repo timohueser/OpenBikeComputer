@@ -745,8 +745,7 @@ jobs:
           retention-days: 1
 
   # Render the docs site (stdlib-only Python, no pip) and fail on error, plus the cross-page
-  # anchor audit AGENTS.md otherwise asks for by hand: every internal ../page/#anchor must
-  # resolve to a real heading id.
+  # anchor audit: every internal ../page/#anchor must resolve to a real heading id.
   docs:
     needs: selection
     if: contains(fromJSON(needs.selection.outputs.jobs), 'docs')
