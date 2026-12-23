@@ -133,8 +133,6 @@ On a device, accept the Local Network alert (Settings › Privacy & Security ›
 - An offline map reads its objects from the pool that `bundle.json` names (`objects_url`), and
   only the files of the download service from its job. The app reads one bundle format, so a new
   one ships with the follower.
-- Compare a Commons thumbnail by its canonical URL (`PlaceContent.swift`), never the raw
-  `thumburl`: Commons names either media host and adds a tracking query.
 
 ## Decisions
 
@@ -147,7 +145,7 @@ On a device, accept the Local Network alert (Settings › Privacy & Security ›
 - `OBCMock` is all inside `#if DEBUG`. The tests use it, and the Debug app with a pretend device.
 - A route that the rider sends stays wanted: it goes to the device at the next visit, and again after a change.
   Rides come at each visit. `DeviceSession` is one visit after another, and it owns both.
-- The device takes only its name and its units from a phone (`ble_writable` in the firmware settings).
+- The device takes the settings marked `ble_writable` in the firmware from a phone, all in one object.
 - `PlannerDataSource` supplies one release for maps, search, routes and viewport layers, and
   `Shell` gets it from the composition root. `OfflinePlanner` connects installed releases to
   native routing, search and map files.

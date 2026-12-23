@@ -38,10 +38,9 @@ request and stream record at the link.
 - Routes are OBCR v5 files. The device stores the OBCR bytes verbatim and never parses XML.
 - Ride bytes are recorded samples plus an OBRF footer. The phone decodes them to `Ride` before
   archiving.
-- Route, ride and trip catalogs are v4 `LIST` entries. Catalog flag bit 3 (`assistantAccepted`)
+- Route and ride catalogs are v4 `LIST` entries. Catalog flag bit 3 (`assistantAccepted`)
   marks an accepted Assistant route; the decoder accepts it and rejects undefined flag bits.
-- Trips reference route objects (`ble-interface.md` §7.7). Upload the stages first and the trip
-  last. Deleting a trip does not implicitly delete its routes.
+- The app sends no trips (`ble-interface.md` §7.7): a plan of several days goes as one route.
 - Firmware images are signed OBCU containers carried as update objects. A completed upload carries
   its store, object and revision into `REQUEST_INSTALL`. The rider confirms on the device.
 
