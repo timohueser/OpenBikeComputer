@@ -1,6 +1,6 @@
 use planner_router::cells::{self, Directory, Geometry, Group, Topology};
 use planner_router::install::{self, Plan};
-use planner_router::model::{Point, Profile, Road, Surface, BIKE, FOOT, NO_ELEVATION, PUSH};
+use planner_router::model::{height, Point, Profile, Road, Surface, BIKE, FOOT, NO_ELEVATION, PUSH};
 use planner_router::snap;
 use planner_router_build::cells::{write, Info, Input, Summary};
 use planner_router_build::source::{Builder, Tags, Ways};
@@ -19,7 +19,7 @@ fn graph() -> Graph {
         .map(|i| Point {
             lat: 46_000_000 + (i / side) as i32 * 10_000,
             lon: 7_000_000 + (i % side) as i32 * 10_000,
-            elevation: if i % 7 == 0 { NO_ELEVATION } else { 400.0 + i as f32 * 1.25 },
+            elevation: if i % 7 == 0 { NO_ELEVATION } else { height(4000 + i as i32 * 13) },
         })
         .collect();
     let mut pairs: Vec<(u32, u32)> = Vec::new();
@@ -71,7 +71,7 @@ fn graph() -> Graph {
         node_ids: (0..junctions as i64).collect(),
         node_access: std::iter::repeat_n(BIKE | FOOT | PUSH, junctions).collect(),
         signals: std::iter::repeat_n(0, junctions).collect(),
-        node_doubts: std::iter::repeat_n(0, junctions).collect(),
+        node_risks: std::iter::repeat_n(0, junctions).collect(),
         node_closures: std::iter::repeat_n(u32::MAX, junctions).collect(),
         roads: roads.into_iter().collect(),
         ..Graph::default()
@@ -159,6 +159,30 @@ fn road_id(directory: &Directory, reference: cells::Reference) -> u32 {
     directory.cell(record).unwrap().first_road + reference.index
 }
 
+/// Checks the record bytes of level-1 cell `index`, whose first road is `first`, against a search
+/// of each reverse over the roads before it. Returns the number of roads with the shape of another.
+fn mirrors(part: &[u8], index: u32, first: usize, graph: &Graph) -> usize {
+    let geometry = Geometry::new(part).unwrap();
+    let cell = geometry.level1(index).unwrap();
+    let roads = cell.roads as usize;
+    let (mut own, mut bytes, mut road) = (vec![true; roads], Vec::new(), Road::default());
+    for k in 0..roads {
+        graph.roads.get(first + k, &mut road);
+        cells::encode_road(&road, geometry.closure(&cell, k as u32).unwrap(), &mut bytes).unwrap();
+        let reverse: Vec<Point> = road.shape.iter().rev().copied().collect();
+        match (1..=k).find(|back| own[k - back] && graph.roads.shape(first + k - back) == reverse) {
+            Some(back) => {
+                own[k] = false;
+                cells::encode_reverse(back as u32, &mut bytes);
+            }
+            None => cells::encode_shape(&road.shape, cell.bounds, &mut bytes).unwrap(),
+        }
+    }
+    let at = cell.block as usize + (roads + 1) * usize::from(cell.offset_width);
+    assert!(part[at..at + cell.bytes as usize] == bytes, "the records of the cell from road {first}");
+    own.iter().filter(|own| !**own).count()
+}
+
 /// The level-`level` cell of each junction, numbered in its level.
 fn cell_of(graph: &Graph, level: usize, junction: u32) -> usize {
     graph.cells.ancestor(level, graph.cells.cell(junction))
@@ -234,7 +258,7 @@ fn an_install_gives_back_each_road() {
     };
     // The level-1 boxes of each download cell, by record.
     let mut level1_boxes = Vec::new();
-    let (mut seen, mut closures, mut copies) = (0, 0, 0);
+    let (mut seen, mut closures, mut copies, mut mirrored) = (0, 0, 0, 0);
     let (mut road, mut expected) = (Road::default(), Road::default());
     for record in 0..downloads {
         let cell = directory.cell(record).unwrap();
@@ -259,10 +283,22 @@ fn an_install_gives_back_each_road() {
                 assert!(inside(shape) && inside(cell.long_bounds));
             }
         }
+        // The turn cost indexes count the distinct cost lists of all groups in ascending order.
+        let turn_tables: Vec<Vec<u32>> = (group_views.iter().zip(&group_bytes))
+            .map(|(view, bytes)| {
+                let (at, size) = view.turn_table().unwrap();
+                let bytes = &bytes[at as usize..(at + size) as usize];
+                bytes.as_chunks::<4>().0.iter().map(|value| u32::from_le_bytes(*value)).collect()
+            })
+            .collect();
+        let lists: Vec<Vec<u32>> =
+            (0..turn_tables[0].len()).map(|k| turn_tables.iter().map(|table| table[k]).collect()).collect();
+        assert!(!lists.is_empty() && lists.is_sorted_by(|a, b| a < b));
         for i in 0..topology.cells {
             let level1 = topology.level1(i).unwrap();
             let shapes = geometry.level1(i).unwrap();
             let first_id = cell.first_road + level1.first_road;
+            mirrored += mirrors(&geometry_bytes, i, first_id as usize, graph);
             let entering = (0..u32::from(level1.entering)).map(|k| first_id + k).collect::<Vec<_>>();
             let leaving =
                 (0..u32::from(level1.leaving)).map(|k| road_id(&directory, topology.leaving(&level1, k).unwrap()));
@@ -297,13 +333,19 @@ fn an_install_gives_back_each_road() {
                     let cell = view.level1(i, &level1).unwrap();
                     for (&(_, t), &(_, arc)) in targets.iter().zip(&turns) {
                         let turn = costs.turns(*profile)[arc as usize];
-                        assert_eq!(view.turn(&cell, t).unwrap(), (turn != u32::MAX).then_some(turn));
+                        assert_eq!(
+                            view.turns(&topology, &level1).unwrap().finite(t).unwrap(),
+                            (turn != u32::MAX).then_some(turn)
+                        );
                     }
                     let total = costs.total(*profile, id);
-                    assert_eq!(view.cost(&cell, place, j).unwrap(), (total != u32::MAX).then_some(total));
-                    let class = view.class(&cell, j).unwrap();
+                    assert_eq!(
+                        view.costs(&cell, place).unwrap().finite(j).unwrap(),
+                        (total != u32::MAX).then_some(total)
+                    );
+                    let class = topology.class(&level1, j).unwrap();
                     let basis = |b: Option<planner_router::cost::CostBasis>| {
-                        b.map(|b| (b.factor.to_bits(), b.turn.to_bits(), b.ferry))
+                        b.map(|b| (b.factor.to_bits(), b.fall.to_bits(), b.ferry))
                     };
                     assert_eq!(basis(view.basis(class, place).unwrap()), basis(costs.basis(*profile, id)));
                     assert_eq!(view.allowed(&cell, place, j).unwrap(), costs.snappable(*profile, id));
@@ -312,7 +354,7 @@ fn an_install_gives_back_each_road() {
                 let closure = geometry.road(&shapes, j, &mut road).unwrap();
                 graph.roads.get(id, &mut expected);
                 assert_eq!(bits(&road), bits(&expected), "road {id}");
-                let fields = |r: &Road| (r.way, r.length_m, r.surface, r.access, r.difficulty, r.hiking_difficulty);
+                let fields = |r: &Road| (r.length_m, r.surface, r.access, r.difficulty, r.hiking_difficulty);
                 assert_eq!(fields(&road), fields(&expected));
                 let set = graph.roads.closures(id);
                 match closure {
@@ -402,6 +444,7 @@ fn an_install_gives_back_each_road() {
             (list(upper.entering_at, upper.entering), list(upper.leaving_at, upper.leaving)),
         );
     }
+    assert!(mirrored > 0, "a road has the shape of its other direction");
     assert!(copies > 0, "an installed table holds the copy by column");
     let expected = borders(graph);
     for (key, lists) in &expected {

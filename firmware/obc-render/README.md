@@ -53,22 +53,6 @@ A rider pans the map in a dense town. No hold gesture is active at first.
 
 Now the rider holds a button. The hold feedback, the bulge, lives on the input plane and is not in the frame. `composite_into_resident` saves the window's clean bytes, writes the composite into the frame, pushes those rows, and restores the bytes, also after a fault. A map redraw during the hold pushes every changed row except the bulge's rows, so the bulge does not flash off. The row store still records those rows as the new frame. When the bulge ends, the presenter pushes its rows from the frame with nothing composited, so the clear needs no map render.
 
-## Its parts
-
-| Part | Purpose |
-| --- | --- |
-| `obc-render` [`lib.rs`](src/lib.rs) | The render entry points, the buffer capacities, the shared scratch, the width ramp and the draw passes. |
-| [`collect.rs`](src/collect.rs) | Selects the frame's features: the direct walk, then the stub fallback. |
-| [`viewport.rs`](src/viewport.rs) | Projects microdegrees to screen pixels and tests whether geometry can be visible. |
-| [`stroke.rs`](src/stroke.rs), [`fill.rs`](src/fill.rs) | Rasterize lines and polygons. |
-| [`overlay.rs`](src/overlay.rs) | Draws the rider marker, the route with its chevrons, and the breadcrumb. |
-| [`canvas.rs`](src/canvas.rs), [`surface.rs`](src/surface.rs) | The drawing vocabulary of the screens. |
-| [`text.rs`](src/text.rs), [`font_data.rs`](src/font_data.rs), [`text_tap.rs`](src/text_tap.rs) | The font tiers, their bitmaps, the glyph blitter, and a host-only record of drawn text for the copy-fit test. |
-| `obc-display` [`framebuffer.rs`](../obc-display/src/framebuffer.rs) | The draw targets `FbDevice64` and `Framebuffer565`, with the colour conversions. |
-| [`display_contracts/`](../obc-display/src/display_contracts/mod.rs) | `Device64Frame`, `Presenter`, `OverlayPresenter` and the conformance suite. |
-| [`ls021/`](../obc-display/src/ls021/mod.rs) | The panel's geometry, `RowDiff`, the wire pack and the overlay engine. |
-| [`panel.rs`](../obc-display/src/panel.rs) | `Band`, a frame-absolute view of a window, and the composite that fills it from the frame. |
-
 ## Rules that must hold
 
 | Rule | Check |

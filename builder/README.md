@@ -219,8 +219,8 @@ own traps ([planner tests](web/tests/browser/planner/README.md)).
 - The shared web code (`lib/core`, `lib/ui`, `download.ts`, the theme, `routes.ts`) has no
   product rule and imports no feature directory, so each feature can use it with no cycle.
   No check holds this.
-- The planner, its basemap and TrailView read the indexed PMTiles packs of a release by range
-  (`web/src/lib/planner/layers/archive.ts`), with no tiles service in between
+- The planner, its basemap and TrailView read the indexed PMTiles packs of a release, small ones
+  whole and others by range (`web/src/lib/planner/layers/archive.ts`), with no tiles service in between
   ([#4832](https://github.com/timohueser/OpenBikeComputer/pull/4832)).
 - `download.ts` refuses bytes whose size or SHA-256 differs from the published values.
   One rule for a refused request: `patientFetch` of `download.ts`, and `PatientSource` of

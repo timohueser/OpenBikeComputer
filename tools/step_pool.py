@@ -27,7 +27,7 @@ def free_memory():
 
 def worker_count(memory=1 << 30):
     """One worker for each core that this process can use, and one at most for each `memory` bytes of `free_memory`.
-    The default is a GB: the steps that use it have not measured their workers. Their receipts hold `workers` beside
+    The default is a GB, for a step that has not measured its workers. Its receipt holds `workers` beside
     `peak_rss_bytes` for that."""
     free = free_memory()
     return cores() if free is None else max(1, min(cores(), free // memory))

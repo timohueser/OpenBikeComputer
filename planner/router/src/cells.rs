@@ -1,4 +1,4 @@
-//! Format 10 of the route package: read views over the bytes of the cell directory and of the parts
+//! The routing package, `specs/route-package.md`: read views over the bytes of the cell directory and of the parts
 //! of a cell, the block layouts that the writer shares, and the geometry record of a road.
 //!
 //! Each read checks its offsets against the slice and gives `InvalidData` outside it, so a view
@@ -6,10 +6,10 @@
 
 use crate::closures::{Closure, Kind, Set};
 use crate::cost::CostBasis;
-use crate::model::{Point, Road, Surface};
+use crate::model::{decimetres, height, Point, Road, Surface, NO_ELEVATION};
 use crate::{Error, Result};
 
-pub const FORMAT: u32 = 10;
+pub const FORMAT: u32 = 12;
 pub const MAGIC: [u8; 8] = *b"OBCROUTE";
 /// The magic of the install marker `install.bin`.
 pub const INSTALL_MAGIC: [u8; 8] = *b"OBCRINST";
@@ -24,27 +24,19 @@ pub const TOPOLOGY: usize = 0;
 pub const GEOMETRY: usize = 1;
 /// A road whose `length_m` is above this is a long road.
 pub const LONG_ROAD_M: u32 = 10_000;
-/// The bytes of a part header, of a level-1 record of the topology and of the geometry, of an
-/// upper record, of a road reference, of a long-list record and of a class entry.
+/// The bytes of the header of a topology or geometry part and of a group part, of a level-1 record
+/// of the topology and of the geometry, of an upper record, of a road reference, of a long-list
+/// record and of a class entry.
 pub const PART_HEADER: usize = 24;
+pub const GROUP_HEADER: usize = 32;
 pub const TOPOLOGY_RECORD: usize = 28;
 pub const GEOMETRY_RECORD: usize = 32;
 pub const UPPER_RECORD: usize = 24;
 pub const REFERENCE: usize = 8;
 pub const LONG_RECORD: usize = 20;
 pub const CLASS_ENTRY: usize = 24;
-const KINDS: [Kind; 9] = [
-    Kind::Permit,
-    Kind::Private,
-    Kind::Farm,
-    Kind::Sidepath,
-    Kind::Discouraged,
-    Kind::Limited,
-    Kind::Seasonal,
-    Kind::Conditional,
-    Kind::Unclear,
-];
 
+#[cold]
 pub(crate) fn invalid(what: impl std::fmt::Display) -> Error {
     Error::InvalidData(format!("Invalid route cell data: {what}"))
 }
@@ -88,11 +80,54 @@ fn slice(bytes: &[u8], at: u64, len: u64) -> Result<&[u8]> {
     range.and_then(|(at, end)| bytes.get(at..end)).ok_or_else(|| invalid("an offset outside the part"))
 }
 
-/// The unsigned integers of `width` bytes of a column.
-pub fn values(column: &[u8], width: u8) -> impl Iterator<Item = u32> + '_ {
-    column
-        .chunks_exact(width.into())
-        .map(|value| value.iter().rev().fold(0, |value, &byte| value << 8 | u32::from(byte)))
+/// A column of `width`-byte unsigned integers. A search reads many values of the columns of one
+/// cell, so it finds each column once.
+#[derive(Clone, Copy, Debug)]
+pub struct Column<'a> {
+    pub bytes: &'a [u8],
+    pub width: u8,
+}
+
+impl<'a> Column<'a> {
+    pub fn values(self) -> impl Iterator<Item = u32> + 'a {
+        self.bytes
+            .chunks_exact(self.width.into())
+            .map(|value| value.iter().rev().fold(0, |value, &byte| value << 8 | u32::from(byte)))
+    }
+
+    /// Value `index`; `InvalidData` outside the column.
+    #[inline]
+    pub fn get(&self, index: u32) -> Result<u32> {
+        let index = index as usize;
+        let value = match self.width {
+            1 => self.bytes.get(index).map(|&value| value.into()),
+            2 => self.bytes.as_chunks::<2>().0.get(index).map(|&value| u16::from_le_bytes(value).into()),
+            _ => self.bytes.as_chunks::<4>().0.get(index).map(|&value| u32::from_le_bytes(value)),
+        };
+        value.ok_or_else(|| invalid("a value outside its column"))
+    }
+
+    /// Value `index`, or `None` for all-ones.
+    #[inline]
+    pub fn finite(&self, index: u32) -> Result<Option<u32>> {
+        let value = self.get(index)?;
+        Ok((value != all_ones(self.width)).then_some(value))
+    }
+}
+
+/// The column of `count` values of `width` bytes at `at`.
+fn column(bytes: &[u8], at: u64, count: u64, width: u8) -> Result<Column<'_>> {
+    Ok(Column { bytes: slice(bytes, at, offset(0, count, width.into())?)?, width })
+}
+
+/// The turns of road `road` of a level-1 cell with `turns` turns and the column `first`.
+#[inline]
+pub(crate) fn turn_range(first: Column, turns: u32, road: u32) -> Result<std::ops::Range<u32>> {
+    let (start, end) = (first.get(road)?, first.get(road + 1)?);
+    if start > end || end > turns {
+        return Err(invalid("a bad turn range"));
+    }
+    Ok(start..end)
 }
 
 /// The unsigned integer of `width` bytes at `at`.
@@ -238,7 +273,7 @@ impl<'a> Directory<'a> {
     /// by level.
     pub fn new(bytes: &'a [u8]) -> Result<Self> {
         if bytes.len() < HEADER || bytes[..8] != MAGIC || u32_at(bytes, 8)? != FORMAT {
-            return Err(invalid("not a directory of format 10"));
+            return Err(invalid(format_args!("not a directory of format {FORMAT}")));
         }
         let level_bits: [u8; MAX_LEVELS] = bytes[16..24].try_into().unwrap();
         let header = Header {
@@ -446,6 +481,18 @@ pub struct Level1 {
     pub leaving: u16,
     pub first_width: u8,
     pub head_width: u8,
+    pub turn_width: u8,
+    pub class_width: u8,
+}
+
+/// The offsets of the columns of a topology block after `first`, and its end.
+struct Columns {
+    head: u64,
+    leaving: u64,
+    departure: u64,
+    turn_cost: u64,
+    class: u64,
+    end: u64,
 }
 
 impl Level1 {
@@ -455,17 +502,18 @@ impl Level1 {
         }
         out.extend(self.entering.to_le_bytes());
         out.extend(self.leaving.to_le_bytes());
-        out.extend([self.first_width, self.head_width, 0, 0]);
+        out.extend([self.first_width, self.head_width, self.turn_width, self.class_width]);
     }
 
-    /// The offsets of the columns `head`, `leaving` and `departure` in the part, and the end of
-    /// the block.
-    fn columns(&self) -> Result<[u64; 4]> {
+    fn columns(&self) -> Result<Columns> {
         let block = u64::from(self.block);
         let head = aligned(offset(block, u64::from(self.roads) + 1, self.first_width.into())?, self.head_width)?;
         let leaving = aligned(offset(head, self.turns.into(), self.head_width.into())?, 4)?;
         let departure = offset(leaving, self.leaving.into(), REFERENCE as u64)?;
-        Ok([head, leaving, departure, offset(departure, self.entering.into(), 4)?])
+        let turn_cost = offset(departure, self.entering.into(), 4)?;
+        let class = aligned(offset(turn_cost, self.turns.into(), self.turn_width.into())?, self.class_width)?;
+        let end = offset(class, self.roads.into(), self.class_width.into())?;
+        Ok(Columns { head, leaving, departure, turn_cost, class, end })
     }
 }
 
@@ -531,11 +579,14 @@ impl<'a> Topology<'a> {
             leaving: int(self.bytes, at + 22, 2)? as u16,
             first_width: byte(self.bytes, at + 24)?,
             head_width: byte(self.bytes, at + 25)?,
+            turn_width: byte(self.bytes, at + 26)?,
+            class_width: byte(self.bytes, at + 27)?,
         };
-        if ![cell.first_width, cell.head_width].iter().all(|w| [1, 2, 4].contains(w)) {
+        let widths = [cell.first_width, cell.head_width, cell.turn_width, cell.class_width];
+        if !widths.iter().all(|w| [1, 2, 4].contains(w)) {
             return Err(invalid("a bad column width"));
         }
-        within(self.bytes, cell.columns()?[3], 0, 0)?;
+        within(self.bytes, cell.columns()?.end, 0, 0)?;
         Ok(cell)
     }
 
@@ -548,37 +599,33 @@ impl<'a> Topology<'a> {
     }
 
     /// The columns `first` and `head` of `cell`.
-    pub fn columns(&self, cell: &Level1) -> Result<(&'a [u8], &'a [u8])> {
-        let first = offset(0, u64::from(cell.roads) + 1, cell.first_width.into())?;
-        let head = offset(0, cell.turns.into(), cell.head_width.into())?;
-        Ok((slice(self.bytes, cell.block.into(), first)?, slice(self.bytes, cell.columns()?[0], head)?))
+    pub fn columns(&self, cell: &Level1) -> Result<[Column<'a>; 2]> {
+        Ok([
+            column(self.bytes, cell.block.into(), u64::from(cell.roads) + 1, cell.first_width)?,
+            column(self.bytes, cell.columns()?.head, cell.turns.into(), cell.head_width)?,
+        ])
+    }
+
+    /// The cost class of road `road` of `cell`.
+    pub fn class(&self, cell: &Level1, road: u32) -> Result<u32> {
+        column(self.bytes, cell.columns()?.class, cell.roads.into(), cell.class_width)?.get(road)
     }
 
     /// The offset and the size of the block of `cell`.
     pub fn block(&self, cell: &Level1) -> Result<(u32, u32)> {
-        range(cell.block.into(), cell.columns()?[3])
+        range(cell.block.into(), cell.columns()?.end)
     }
 
     /// The offset and the size of the leaving list of `cell`.
     pub fn leaving_list(&self, cell: &Level1) -> Result<(u32, u32)> {
-        let [_, leaving, departure, _] = cell.columns()?;
+        let Columns { leaving, departure, .. } = cell.columns()?;
         range(leaving, departure)
     }
 
     /// The turns of road `road` of `cell`, counted from the first turn of the cell.
     pub fn turns(&self, cell: &Level1, road: u32) -> Result<std::ops::Range<u32>> {
-        if road >= cell.roads {
-            return Err(invalid("a road outside its cell"));
-        }
-        let at = offset(cell.block.into(), road.into(), cell.first_width.into())?;
-        let (start, end) = (
-            int(self.bytes, at, cell.first_width)?,
-            int(self.bytes, at + u64::from(cell.first_width), cell.first_width)?,
-        );
-        if start > end || end > cell.turns {
-            return Err(invalid("a bad turn range"));
-        }
-        Ok(start..end)
+        let first = column(self.bytes, cell.block.into(), u64::from(cell.roads) + 1, cell.first_width)?;
+        turn_range(first, cell.turns, road)
     }
 
     /// The target of turn `turn` of `cell`: a road of the cell below `roads`, else `roads` plus its
@@ -587,7 +634,8 @@ impl<'a> Topology<'a> {
         if turn >= cell.turns {
             return Err(invalid("a turn outside its cell"));
         }
-        let head = int(self.bytes, offset(cell.columns()?[0], turn.into(), cell.head_width.into())?, cell.head_width)?;
+        let head =
+            int(self.bytes, offset(cell.columns()?.head, turn.into(), cell.head_width.into())?, cell.head_width)?;
         if u64::from(head) >= u64::from(cell.roads) + u64::from(cell.leaving) {
             return Err(invalid("a turn target outside the cell"));
         }
@@ -599,7 +647,7 @@ impl<'a> Topology<'a> {
         if k >= u32::from(cell.leaving) {
             return Err(invalid("a leaving road outside the list"));
         }
-        self.reference(cell.columns()?[1], k)
+        self.reference(cell.columns()?.leaving, k)
     }
 
     /// The level-1 cell ID of the departure junction of entering road `k` of `cell`.
@@ -607,7 +655,7 @@ impl<'a> Topology<'a> {
         if k >= u32::from(cell.entering) {
             return Err(invalid("an entering road outside the list"));
         }
-        u32_at(self.bytes, offset(cell.columns()?[2], k.into(), 4)?)
+        u32_at(self.bytes, offset(cell.columns()?.departure, k.into(), 4)?)
     }
 
     pub fn upper(&self, index: u32) -> Result<Upper> {
@@ -638,30 +686,39 @@ impl<'a> Topology<'a> {
 
 /// Encodes a level-1 record of a group part: its block, its widths, and zero bytes to a multiple
 /// of 4.
-pub fn encode_group_cell(block: u32, turn_width: u8, class_width: u8, cost_widths: &[u8], out: &mut Vec<u8>) {
+pub fn encode_group_cell(block: u32, cost_widths: &[u8], out: &mut Vec<u8>) {
     let start = out.len();
     out.extend(block.to_le_bytes());
-    out.extend([turn_width, class_width]);
     out.extend(cost_widths);
     out.resize(start + group_record(cost_widths.len()), 0);
 }
 
 /// The bytes of a level-1 record of a group part of `profiles` profiles.
 pub fn group_record(profiles: usize) -> usize {
-    align(6 + profiles, 4)
+    align(4 + profiles, 4)
 }
 
-/// A level-1 record of a profile group part, with the counts of its topology record.
+/// The costs of the turns of a level-1 cell for one group.
+#[derive(Clone, Copy, Debug)]
+pub struct TurnCosts<'a> {
+    indexes: Column<'a>,
+    table: Column<'a>,
+}
+
+impl TurnCosts<'_> {
+    /// The cost of turn `turn` of the cell; `None` where the profiles of the group cannot use it.
+    #[inline]
+    pub fn finite(&self, turn: u32) -> Result<Option<u32>> {
+        self.table.finite(self.indexes.get(turn)?)
+    }
+}
+
+/// A level-1 record of a profile group part, with the road count of its topology record.
 #[derive(Clone, Copy, Debug)]
 pub struct GroupCell<'a> {
     pub roads: u32,
-    pub turns: u32,
     pub block: u32,
-    pub turn_width: u8,
-    pub class_width: u8,
     pub cost_widths: &'a [u8],
-    /// The offset of `classes` in the part.
-    classes: u64,
 }
 
 impl GroupCell<'_> {
@@ -673,7 +730,7 @@ impl GroupCell<'_> {
     /// The offset of `costs` of profile `profile` in the part, or of the first `allowed` column
     /// for the profile count.
     fn costs(&self, profile: usize) -> Result<u64> {
-        let mut at = offset(self.classes, self.roads.into(), self.class_width.into())?;
+        let mut at = self.block.into();
         for &width in &self.cost_widths[..profile] {
             at = offset(aligned(at, width)?, self.roads.into(), width.into())?;
         }
@@ -695,7 +752,9 @@ pub struct Group<'a> {
     pub cells: u32,
     pub upper: u32,
     pub profiles: u32,
+    pub turn_costs: u32,
     pub classes: u32,
+    turn_costs_at: u32,
     classes_at: u32,
     slots_at: u32,
 }
@@ -708,12 +767,15 @@ impl<'a> Group<'a> {
             cells: field(0)?,
             upper: field(1)?,
             profiles: field(2)?,
-            classes: field(3)?,
-            classes_at: field(4)?,
-            slots_at: field(5)?,
+            turn_costs: field(3)?,
+            classes: field(4)?,
+            turn_costs_at: field(5)?,
+            classes_at: field(6)?,
+            slots_at: field(7)?,
         };
         let profiles = u64::from(view.profiles);
-        within(bytes, PART_HEADER as u64, view.cells.into(), (profiles + 6).div_ceil(4) * 4)?;
+        within(bytes, GROUP_HEADER as u64, view.cells.into(), (profiles + 4).div_ceil(4) * 4)?;
+        within(bytes, view.turn_costs_at.into(), view.turn_costs.into(), 4)?;
         within(bytes, view.classes_at.into(), view.classes.into(), CLASS_ENTRY as u64 * profiles)?;
         let slots = offset(0, profiles, u64::from(view.cells) + u64::from(view.upper))?;
         within(bytes, view.slots_at.into(), slots, 8)?;
@@ -725,56 +787,35 @@ impl<'a> Group<'a> {
         if index >= self.cells {
             return Err(invalid("a level-1 cell outside the part"));
         }
-        let at = offset(PART_HEADER as u64, index.into(), group_record(self.profiles as usize) as u64)?;
-        let widths = slice(self.bytes, at + 4, u64::from(self.profiles) + 2)?;
-        if !widths.iter().all(|w| [1, 2, 4].contains(w)) {
+        let at = offset(GROUP_HEADER as u64, index.into(), group_record(self.profiles as usize) as u64)?;
+        let cost_widths = slice(self.bytes, at + 4, self.profiles.into())?;
+        if !cost_widths.iter().all(|w| [1, 2, 4].contains(w)) {
             return Err(invalid("a bad column width"));
         }
-        let block = u32_at(self.bytes, at)?;
-        let turns_end = offset(block.into(), cell.turns.into(), widths[0].into())?;
-        let group = GroupCell {
-            roads: cell.roads,
-            turns: cell.turns,
-            block,
-            turn_width: widths[0],
-            class_width: widths[1],
-            cost_widths: &widths[2..],
-            classes: aligned(turns_end, widths[1])?,
-        };
-        within(self.bytes, group.allowed(widths.len() - 2)?, 0, 0)?;
+        let group = GroupCell { roads: cell.roads, block: u32_at(self.bytes, at)?, cost_widths };
+        within(self.bytes, group.allowed(cost_widths.len())?, 0, 0)?;
         Ok(group)
     }
 
-    /// The cost of turn `turn` of `cell`; `None` where the profiles of the group cannot use it.
-    pub fn turn(&self, cell: &GroupCell, turn: u32) -> Result<Option<u32>> {
-        if turn >= cell.turns {
-            return Err(invalid("a turn outside its cell"));
-        }
-        let raw = int(self.bytes, offset(cell.block.into(), turn.into(), cell.turn_width.into())?, cell.turn_width)?;
-        Ok((raw != all_ones(cell.turn_width)).then_some(raw))
+    /// The costs of the turns of `cell`, a level-1 cell of the topology part `topology` of the same
+    /// download cell.
+    pub fn turns(&self, topology: &Topology<'a>, cell: &Level1) -> Result<TurnCosts<'a>> {
+        Ok(TurnCosts {
+            indexes: column(topology.bytes, cell.columns()?.turn_cost, cell.turns.into(), cell.turn_width)?,
+            table: column(self.bytes, self.turn_costs_at.into(), self.turn_costs.into(), 4)?,
+        })
     }
 
-    /// The cost class of road `road` of `cell`.
-    pub fn class(&self, cell: &GroupCell, road: u32) -> Result<u32> {
-        if road >= cell.roads {
-            return Err(invalid("a road outside its cell"));
-        }
-        let class = int(self.bytes, offset(cell.classes, road.into(), cell.class_width.into())?, cell.class_width)?;
-        if class >= self.classes {
-            return Err(invalid("a bad cost class"));
-        }
-        Ok(class)
+    /// The offset and the size of the turn cost table.
+    pub fn turn_table(&self) -> Result<(u32, u32)> {
+        range(self.turn_costs_at.into(), offset(self.turn_costs_at.into(), self.turn_costs.into(), 4)?)
     }
 
-    /// The total cost of road `road` of `cell` for profile `profile` of the group; `None` where the
-    /// profile excludes it.
-    pub fn cost(&self, cell: &GroupCell, profile: u32, road: u32) -> Result<Option<u32>> {
+    /// The total costs of the roads of `cell` for profile `profile` of the group; all-ones where
+    /// the profile excludes a road.
+    pub fn costs(&self, cell: &GroupCell, profile: u32) -> Result<Column<'a>> {
         let width = *cell.cost_widths.get(profile as usize).ok_or_else(|| invalid("a profile outside the group"))?;
-        if road >= cell.roads {
-            return Err(invalid("a road outside its cell"));
-        }
-        let raw = int(self.bytes, offset(cell.costs(profile as usize)?, road.into(), width.into())?, width)?;
-        Ok((raw != all_ones(width)).then_some(raw))
+        column(self.bytes, cell.costs(profile as usize)?, cell.roads.into(), width)
     }
 
     /// The snap bit of road `road` of `cell` for profile `profile`.
@@ -798,7 +839,7 @@ impl<'a> Group<'a> {
             Ok(u64::from(u32_at(self.bytes, at + 8 * k)?) | u64::from(u32_at(self.bytes, at + 8 * k + 4)?) << 32)
         };
         let basis =
-            CostBasis { factor: f64::from_bits(word(0)?), turn: f64::from_bits(word(1)?), ferry: word(2)? != 0 };
+            CostBasis { factor: f64::from_bits(word(0)?), fall: f64::from_bits(word(1)?), ferry: word(2)? != 0 };
         if basis.factor == 0.0 {
             return Ok(None);
         }
@@ -868,39 +909,35 @@ impl<'a> Table<'a> {
         Ok(Self { bytes, rows, columns, width, layout })
     }
 
-    /// Value `index` of the values by row, or of the copy by column after them.
-    fn value(&self, index: usize) -> u64 {
-        let width = usize::from(self.width);
-        let field = &self.bytes[TABLE_HEADER + index * width..][..width];
-        let raw = field.iter().rev().fold(0, |value, &byte| value << 8 | u32::from(byte));
-        if raw == all_ones(self.width) {
-            u64::MAX
-        } else {
-            raw.into()
-        }
+    /// `count` values from value `start`, each `step` after the one before, of the values by row and
+    /// the copy by column after them.
+    fn values(&self, start: usize, step: usize, count: u32) -> impl Iterator<Item = u64> + 'a {
+        let column = Column { bytes: &self.bytes[TABLE_HEADER..], width: self.width };
+        (0..count as usize).map(move |k| match column.finite((start + k * step) as u32) {
+            Ok(Some(value)) => value.into(),
+            _ => u64::MAX,
+        })
     }
 
     /// The value at (`row`, `column`); `u64::MAX` for no path. Panics outside the table.
     pub fn get(&self, row: u32, column: u32) -> u64 {
         assert!(row < self.rows && column < self.columns, "a place outside the cost table");
-        self.value(row as usize * self.columns as usize + column as usize)
+        self.values(row as usize * self.columns as usize + column as usize, 1, 1).next().unwrap_or(u64::MAX)
     }
 
-    pub fn row(&self, row: u32) -> impl Iterator<Item = u64> + '_ {
+    pub fn row(&self, row: u32) -> impl Iterator<Item = u64> + 'a {
         assert!(row < self.rows, "a row outside the cost table");
-        let start = row as usize * self.columns as usize;
-        (start..start + self.columns as usize).map(|index| self.value(index))
+        self.values(row as usize * self.columns as usize, 1, self.columns)
     }
 
     /// The values of `column`, from the copy by column when the table has one.
-    pub fn column(&self, column: u32) -> impl Iterator<Item = u64> + '_ {
+    pub fn column(&self, column: u32) -> impl Iterator<Item = u64> + 'a {
         assert!(column < self.columns, "a column outside the cost table");
         let (rows, columns, column) = (self.rows as usize, self.columns as usize, column as usize);
-        let copy = self.layout == 1;
-        (0..rows).map(move |row| match copy {
-            true => self.value(rows * columns + column * rows + row),
-            false => self.value(row * columns + column),
-        })
+        match self.layout {
+            1 => self.values(rows * columns + column * rows, 1, self.rows),
+            _ => self.values(column, columns, self.rows),
+        }
     }
 }
 
@@ -942,7 +979,7 @@ pub fn class_entry(basis: Option<CostBasis>) -> [u8; CLASS_ENTRY] {
     let mut entry = [0; CLASS_ENTRY];
     if let Some(basis) = basis {
         entry[..8].copy_from_slice(&basis.factor.to_bits().to_le_bytes());
-        entry[8..16].copy_from_slice(&basis.turn.to_bits().to_le_bytes());
+        entry[8..16].copy_from_slice(&basis.fall.to_bits().to_le_bytes());
         entry[16..].copy_from_slice(&u64::from(basis.ferry).to_le_bytes());
     }
     entry
@@ -1027,9 +1064,8 @@ impl<'a> Geometry<'a> {
         Ok(cell)
     }
 
-    /// Fills `road` with road `index` of `cell`. Returns its closure field: 0, or 1 plus the index
-    /// of its closure set.
-    pub fn road(&self, cell: &GeometryCell, index: u32, road: &mut Road) -> Result<u32> {
+    /// The record of road `index` of `cell`.
+    fn record(&self, cell: &GeometryCell, index: u32) -> Result<&'a [u8]> {
         if index >= cell.roads {
             return Err(invalid("a road outside its cell"));
         }
@@ -1039,12 +1075,37 @@ impl<'a> Geometry<'a> {
         if start > end || end > cell.bytes {
             return Err(invalid("a bad record offset"));
         }
-        let record = slice(self.bytes, cell.records()? + u64::from(start), u64::from(end - start))?;
-        let closure = decode_road(record, cell.bounds, road)?;
-        if closure > self.sets {
-            return Err(invalid("a closure set outside the table"));
+        slice(self.bytes, cell.records()? + u64::from(start), u64::from(end - start))
+    }
+
+    /// Fills `road` with road `index` of `cell`. The fields that the package does not have get their
+    /// default. Returns its closure field, as `closure` does.
+    pub fn road(&self, cell: &GeometryCell, index: u32, road: &mut Road) -> Result<u32> {
+        let bytes = self.record(cell, index)?;
+        let (head, closure, mut at) = decode_head(bytes)?;
+        let mut shape = std::mem::take(&mut road.shape);
+        if bytes.get(at) == Some(&0) {
+            at += 1;
+            let back = small(varint(bytes, &mut at)?)?;
+            let base = index.checked_sub(back).filter(|_| back > 0 && at == bytes.len());
+            let bytes = self.record(cell, base.ok_or_else(|| invalid("a bad reverse of a shape"))?)?;
+            decode_shape(bytes, decode_head(bytes)?.2, cell.bounds, &mut shape)?;
+            shape.reverse();
+        } else {
+            decode_shape(bytes, at, cell.bounds, &mut shape)?;
         }
-        Ok(closure)
+        *road = Road { shape, ..head };
+        self.checked(closure)
+    }
+
+    /// The closure field of road `index` of `cell`, without its shape: 0, or 1 plus the index of its
+    /// closure set.
+    pub fn closure(&self, cell: &GeometryCell, index: u32) -> Result<u32> {
+        self.checked(decode_head(self.record(cell, index)?)?.1)
+    }
+
+    fn checked(&self, closure: u32) -> Result<u32> {
+        (closure <= self.sets).then_some(closure).ok_or_else(|| invalid("a closure set outside the table"))
     }
 
     /// Entry `k` of the long list: the road as an index in the download cell, and its box.
@@ -1080,10 +1141,26 @@ pub fn put_varint(out: &mut Vec<u8>, mut value: u64) {
 }
 
 fn put_signed(out: &mut Vec<u8>, value: i64) {
-    put_varint(out, (value << 1 ^ value >> 63) as u64);
+    put_varint(out, zigzag(value));
 }
 
+fn zigzag(value: i64) -> u64 {
+    (value << 1 ^ value >> 63) as u64
+}
+
+#[inline]
 fn varint(bytes: &[u8], at: &mut usize) -> Result<u64> {
+    // Most values of a shape take one byte.
+    match bytes.get(*at) {
+        Some(&byte) if byte < 0x80 => {
+            *at += 1;
+            Ok(byte.into())
+        }
+        _ => long_varint(bytes, at),
+    }
+}
+
+fn long_varint(bytes: &[u8], at: &mut usize) -> Result<u64> {
     let mut value = 0u64;
     for shift in (0..64).step_by(7) {
         let byte = get(bytes, *at)?;
@@ -1096,9 +1173,13 @@ fn varint(bytes: &[u8], at: &mut usize) -> Result<u64> {
     Err(invalid("a varint above 64 bits"))
 }
 
+#[inline]
 fn signed(bytes: &[u8], at: &mut usize) -> Result<i64> {
-    let value = varint(bytes, at)?;
-    Ok((value >> 1) as i64 ^ -((value & 1) as i64))
+    varint(bytes, at).map(unzigzag)
+}
+
+fn unzigzag(value: u64) -> i64 {
+    (value >> 1) as i64 ^ -((value & 1) as i64)
 }
 
 fn get(bytes: &[u8], at: usize) -> Result<u8> {
@@ -1109,10 +1190,9 @@ fn small(value: u64) -> Result<u32> {
     u32::try_from(value).map_err(|_| invalid("a value above 32 bits"))
 }
 
-/// Appends the geometry record of `road` to `out`. `closure` is 0, or 1 plus the index of its
-/// closure set; `bounds` is the box of its level-1 cell.
-pub fn encode_road(road: &Road, closure: u32, bounds: [i32; 4], out: &mut Vec<u8>) -> std::result::Result<(), String> {
-    let way = u64::try_from(road.way).map_err(|_| format!("way {} has a negative ID", road.way))?;
+/// Appends the fields of the geometry record of `road` before its shape to `out`. `closure` is 0,
+/// or 1 plus the index of its closure set.
+pub fn encode_road(road: &Road, closure: u32, out: &mut Vec<u8>) -> std::result::Result<(), String> {
     let mtb = match road.difficulty {
         255 => 15,
         scale @ 0..=6 => scale,
@@ -1124,17 +1204,25 @@ pub fn encode_road(road: &Road, closure: u32, bounds: [i32; 4], out: &mut Vec<u8
         Some(scale @ 0..=6) => scale,
         Some(scale) => return Err(format!("way {}: SAC scale {scale} does not fit the record", road.way)),
     };
-    if road.access > 7 || road.shape.len() < 2 {
-        return Err(format!("way {}: bad access or fewer than two points", road.way));
+    if road.access > 7 {
+        return Err(format!("way {}: bad access", road.way));
     }
-    put_varint(out, way);
     out.push(road.surface as u8 | road.access << 3);
     out.push(mtb | sac << 4);
     put_varint(out, road.length_m.into());
     put_varint(out, closure.into());
-    put_varint(out, road.shape.len() as u64);
+    Ok(())
+}
+
+/// Appends `shape` to `out` as the end of a geometry record. `bounds` is the box of its level-1
+/// cell. Two shapes of one cell are equal exactly when these bytes are.
+pub fn encode_shape(shape: &[Point], bounds: [i32; 4], out: &mut Vec<u8>) -> std::result::Result<(), String> {
+    if shape.len() < 2 {
+        return Err("a road has fewer than two points".into());
+    }
+    put_varint(out, shape.len() as u64);
     let (mut previous, mut step) = ([i64::from(bounds[1]), i64::from(bounds[0])], [0i64; 2]);
-    for (k, point) in road.shape.iter().enumerate() {
+    for (k, point) in shape.iter().enumerate() {
         let here = [i64::from(point.lat), i64::from(point.lon)];
         for axis in 0..2 {
             let delta = here[axis] - previous[axis];
@@ -1143,21 +1231,33 @@ pub fn encode_road(road: &Road, closure: u32, bounds: [i32; 4], out: &mut Vec<u8
         }
         previous = here;
     }
-    let mut bits = 0u32;
-    for point in &road.shape {
-        put_varint(out, (point.elevation.to_bits() ^ bits).into());
-        bits = point.elevation.to_bits();
+    let mut known = 0;
+    for point in shape {
+        if point.elevation == NO_ELEVATION {
+            out.push(0);
+            continue;
+        }
+        let here = decimetres(point.elevation.into());
+        if height(here).to_bits() != point.elevation.to_bits() {
+            return Err(format!("a height of {} m is not a whole number of decimetres", point.elevation));
+        }
+        put_varint(out, 1 + zigzag(i64::from(here) - known));
+        known = here.into();
     }
     Ok(())
 }
 
-/// Fills `road` from its geometry record `bytes`, with the box `bounds` of its level-1 cell. The
-/// fields that the record does not have get their default. Returns the closure field.
-pub fn decode_road(bytes: &[u8], bounds: [i32; 4], road: &mut Road) -> Result<u32> {
-    let mut at = 0;
-    let way = i64::try_from(varint(bytes, &mut at)?).map_err(|_| invalid("a way ID above 63 bits"))?;
-    let (use_, scales) = (get(bytes, at)?, get(bytes, at + 1)?);
-    at += 2;
+/// Appends the end of the geometry record of a road whose shape is the reverse of the shape of the
+/// road `back` places before in its level-1 cell.
+pub fn encode_reverse(back: u32, out: &mut Vec<u8>) {
+    out.push(0);
+    put_varint(out, back.into());
+}
+
+/// The fields of the geometry record `bytes` before its shape: a road without a shape, its closure
+/// field, and the offset of the point count.
+fn decode_head(bytes: &[u8]) -> Result<(Road, u32, usize)> {
+    let (use_, scales, mut at) = (get(bytes, 0)?, get(bytes, 1)?, 2);
     let surface =
         [Surface::Unknown, Surface::Paved, Surface::Compacted, Surface::Gravel, Surface::Dirt, Surface::Rough]
             .get(usize::from(use_ & 7))
@@ -1176,12 +1276,18 @@ pub fn decode_road(bytes: &[u8], bounds: [i32; 4], road: &mut Road) -> Result<u3
     };
     let length_m = small(varint(bytes, &mut at)?)?;
     let closure = small(varint(bytes, &mut at)?)?;
+    let access = use_ >> 3 & 7;
+    Ok((Road { length_m, surface, access, difficulty, hiking_difficulty, ..Road::default() }, closure, at))
+}
+
+/// Fills `shape` from the end of the geometry record `bytes`, from the point count at `at`, with the
+/// box `bounds` of its level-1 cell.
+fn decode_shape(bytes: &[u8], mut at: usize, bounds: [i32; 4], shape: &mut Vec<Point>) -> Result<()> {
     let points = varint(bytes, &mut at)?;
     // Each point takes at least three bytes, so the count is bounded by the record.
     if points < 2 || points > bytes.len() as u64 {
         return Err(invalid("a bad point count"));
     }
-    let mut shape = std::mem::take(&mut road.shape);
     shape.clear();
     let (mut previous, mut step) = ([i64::from(bounds[1]), i64::from(bounds[0])], [0i64; 2]);
     for k in 0..points {
@@ -1193,21 +1299,21 @@ pub fn decode_road(bytes: &[u8], bounds: [i32; 4], road: &mut Road) -> Result<u3
             here[axis] = previous[axis].checked_add(delta).ok_or_else(|| invalid("a point outside 64 bits"))?;
             step[axis] = delta;
         }
-        let [lat, lon] = here.map(|value| i32::try_from(value).map_err(|_| invalid("a point outside 32 bits")));
-        shape.push(Point { lat: lat?, lon: lon?, elevation: 0.0 });
+        let [Ok(lat), Ok(lon)] = here.map(i32::try_from) else { return Err(invalid("a point outside 32 bits")) };
+        shape.push(Point { lat, lon, elevation: NO_ELEVATION });
         previous = here;
     }
-    let mut bits = 0u32;
-    for point in &mut shape {
-        bits ^= small(varint(bytes, &mut at)?)?;
-        point.elevation = f32::from_bits(bits);
+    let mut known = 0i32;
+    for point in shape {
+        let Some(step) = varint(bytes, &mut at)?.checked_sub(1) else { continue };
+        let here = i64::from(known).checked_add(unzigzag(step)).and_then(|here| i32::try_from(here).ok());
+        known = here.ok_or_else(|| invalid("a height outside 32 bits"))?;
+        point.elevation = height(known);
     }
     if at != bytes.len() {
         return Err(invalid("trailing bytes in a road record"));
     }
-    *road =
-        Road { way, length_m, surface, access: use_ >> 3 & 7, difficulty, hiking_difficulty, shape, ..Road::default() };
-    Ok(closure)
+    Ok(())
 }
 
 /// Appends closure set `set`: a count and its entries.
@@ -1215,7 +1321,7 @@ pub fn encode_set(set: &[(u8, Closure)], out: &mut Vec<u8>) -> std::result::Resu
     out.push(u8::try_from(set.len()).map_err(|_| "a closure set has more than 255 entries")?);
     for (modes, closure) in set {
         out.push(*modes);
-        out.push(KINDS.iter().position(|kind| *kind == closure.kind).expect("each kind is listed") as u8);
+        out.push(closure.kind as u8);
         put_varint(out, closure.condition.len() as u64);
         out.extend(closure.condition.as_bytes());
     }
@@ -1229,7 +1335,7 @@ pub fn decode_set(bytes: &[u8]) -> Result<Set> {
     for _ in 0..count {
         let (modes, kind) = (get(bytes, at)?, get(bytes, at + 1)?);
         at += 2;
-        let kind = *KINDS.get(usize::from(kind)).ok_or_else(|| invalid("a bad closure kind"))?;
+        let kind = *Kind::ALL.get(usize::from(kind)).ok_or_else(|| invalid("a bad closure kind"))?;
         let length =
             usize::try_from(varint(bytes, &mut at)?).map_err(|_| invalid("a closure condition above the target"))?;
         let text = bytes.get(at..at.saturating_add(length)).ok_or_else(|| invalid("a short closure condition"))?;
@@ -1249,9 +1355,51 @@ mod tests {
     use crate::model::NO_ELEVATION;
 
     #[test]
-    fn a_road_record_gives_back_each_field_and_bit() {
+    fn a_closure_set_gives_back_each_kind() {
+        let set: Set = (1u8..)
+            .zip(Kind::ALL)
+            .map(|(modes, kind)| (modes, Closure { kind, condition: format!("{kind:?}") }))
+            .collect();
+        let mut bytes = Vec::new();
+        encode_set(&set, &mut bytes).unwrap();
+        assert_eq!(decode_set(&bytes).unwrap(), set);
+        // The last kind of the enum is the last of the list.
+        assert_eq!(Kind::Reported as usize, Kind::ALL.len() - 1);
+    }
+
+    const BOUNDS: [i32; 4] = [7_999_000, 46_999_000, 8_100_000, 47_100_000];
+
+    /// A geometry part of one cell with these road records, and three empty closure sets.
+    fn geometry(records: &[Vec<u8>]) -> Vec<u8> {
+        let (roads, bytes) = (records.len() as u32, records.concat());
+        let block = (PART_HEADER + GEOMETRY_RECORD) as u32;
+        let end = block + 2 * (roads + 1) + bytes.len() as u32;
+        let mut part = Vec::new();
+        part_header([1, 0, end, 3, end], &mut part);
+        GeometryCell { bounds: BOUNDS, roads, block, bytes: bytes.len() as u32, offset_width: 2 }.encode(&mut part);
+        let mut at = 0u16;
+        part.extend(at.to_le_bytes());
+        for record in records {
+            at += record.len() as u16;
+            part.extend(at.to_le_bytes());
+        }
+        part.extend(bytes);
+        part.extend([0; 16]);
+        part
+    }
+
+    /// Road `index` of the part of `records`, and its closure field.
+    fn decoded(records: &[Vec<u8>], index: u32) -> Result<(Road, u32)> {
+        let part = geometry(records);
+        let view = Geometry::new(&part)?;
+        let mut road = Road { class: 4, structure: true, ..Road::default() };
+        let closure = view.road(&view.level1(0)?, index, &mut road)?;
+        Ok((road, closure))
+    }
+
+    fn sample() -> Road {
         let point = |lat, lon, elevation| Point { lat, lon, elevation };
-        let road = Road {
+        Road {
             way: 1 << 40,
             length_m: 12_345,
             surface: Surface::Rough,
@@ -1260,21 +1408,78 @@ mod tests {
             hiking_difficulty: Some(255),
             shape: vec![
                 point(47_000_000, 8_000_000, NO_ELEVATION),
-                point(46_999_990, 8_000_015, 412.25),
-                point(47_000_100, 7_999_000, -0.0),
+                point(46_999_990, 8_000_015, height(4123)),
+                point(47_000_100, 7_999_000, NO_ELEVATION),
+                point(47_000_200, 7_999_100, height(-7)),
             ],
             ..Road::default()
-        };
-        let bounds = [7_999_000, 46_999_000, 8_100_000, 47_100_000];
+        }
+    }
+
+    fn record(road: &Road, closure: u32) -> Vec<u8> {
         let mut bytes = Vec::new();
-        encode_road(&road, 3, bounds, &mut bytes).unwrap();
-        let mut decoded = Road { class: 4, structure: true, ..Road::default() };
-        assert_eq!(decode_road(&bytes, bounds, &mut decoded).unwrap(), 3);
-        let bits = |road: &Road| road.shape.iter().map(|p| (p.lat, p.lon, p.elevation.to_bits())).collect::<Vec<_>>();
-        assert_eq!(bits(&decoded), bits(&road));
-        assert_eq!((decoded.class, decoded.structure, decoded.hiking_difficulty), (0, false, Some(255)));
-        assert!(decode_road(&bytes[..bytes.len() - 1], bounds, &mut decoded).is_err());
-        assert!(encode_road(&Road { difficulty: 7, ..road }, 0, bounds, &mut bytes).is_err());
+        encode_road(road, closure, &mut bytes).unwrap();
+        encode_shape(&road.shape, BOUNDS, &mut bytes).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn a_road_record_gives_back_each_field_and_bit() {
+        let road = sample();
+        let own = record(&road, 3);
+        let (found, closure) = decoded(std::slice::from_ref(&own), 0).unwrap();
+        let bits = |shape: &[Point]| shape.iter().map(|p| (p.lat, p.lon, p.elevation.to_bits())).collect::<Vec<_>>();
+        assert_eq!(bits(&found.shape), bits(&road.shape));
+        assert_eq!((closure, found.length_m, found.surface, found.access), (3, 12_345, Surface::Rough, 5));
+        assert_eq!((found.class, found.structure, found.hiking_difficulty), (0, false, Some(255)));
+        assert!(decoded(&[own[..own.len() - 1].to_vec()], 0).is_err());
+        assert!(decoded(&[[&own[..], &[0]].concat()], 0).is_err());
+        assert!(encode_road(&Road { difficulty: 7, ..road }, 0, &mut Vec::new()).is_err());
+    }
+
+    #[test]
+    fn a_reversed_road_has_the_shape_of_its_base_and_its_own_fields() {
+        let road = sample();
+        let reverse = |back| {
+            let mut bytes = Vec::new();
+            encode_road(&Road { length_m: 7, ..road.clone() }, 1, &mut bytes).unwrap();
+            encode_reverse(back, &mut bytes);
+            bytes
+        };
+        let (own, other) = (record(&road, 3), record(&Road { shape: road.shape[..2].to_vec(), ..road.clone() }, 0));
+        let (found, closure) = decoded(&[own.clone(), other, reverse(2)], 2).unwrap();
+        let mut shape = found.shape;
+        shape.reverse();
+        assert_eq!((shape, found.length_m, closure), (road.shape.clone(), 7, 1));
+        // The road itself, a road before the cell, a base with no points of its own, trailing bytes.
+        for back in [0, 2, u32::MAX] {
+            assert!(decoded(&[own.clone(), reverse(back)], 1).is_err(), "{back}");
+        }
+        assert!(decoded(&[own.clone(), reverse(1), reverse(1)], 2).is_err());
+        assert!(decoded(&[own, [reverse(1), vec![0]].concat()], 1).is_err());
+    }
+
+    #[test]
+    fn a_height_is_a_whole_number_of_decimetres_in_32_bits() {
+        let encoded = |elevation| {
+            let shape = [Point::default(), Point { elevation, ..Point::default() }];
+            encode_shape(&shape, BOUNDS, &mut Vec::new())
+        };
+        for dm in [i32::MIN, -1, 0, 1, 4123, 88_487] {
+            assert_eq!(encoded(height(dm)), Ok(()), "{dm}");
+        }
+        for elevation in [-0.0, 412.25, f32::NAN, f32::INFINITY, height(4123).next_up()] {
+            assert!(encoded(elevation).is_err(), "{elevation}");
+        }
+        // Two steps that leave 32 bits together.
+        let mut bytes = Vec::new();
+        encode_road(&sample(), 0, &mut bytes).unwrap();
+        bytes.extend([2, 0, 0, 0, 0]);
+        let step = 1 + zigzag(i32::MAX.into());
+        put_varint(&mut bytes, step);
+        assert!(decoded(&[[&bytes[..], &[2]].concat()], 0).is_ok(), "a step of -1");
+        put_varint(&mut bytes, step);
+        assert!(decoded(&[bytes], 0).is_err());
     }
 
     #[test]
@@ -1284,6 +1489,7 @@ mod tests {
             let bytes = vec![0; len];
             assert!(Topology::new(&bytes).is_err() && Group::new(&bytes).is_err() && Geometry::new(&bytes).is_err());
         }
+        assert!(Group::new(&[0; GROUP_HEADER - 1]).is_err());
         assert!(Directory::new(&[0; HEADER - 1]).is_err());
         // Column sizes above 32 bits.
         let mut topology = fields(&[1, 0, 0, 0, 52, 0]);
@@ -1293,6 +1499,8 @@ mod tests {
             block: 52,
             first_width: 4,
             head_width: 4,
+            turn_width: 4,
+            class_width: 4,
             ..Level1::default()
         };
         cell.encode(&mut topology);
@@ -1303,17 +1511,57 @@ mod tests {
         geometry.extend([0; 4]);
         assert!(Geometry::new(&geometry).unwrap().level1(0).is_err());
         // One profile, so the count of the slots overflows only at `cells + upper`.
-        let mut group = fields(&[1, u32::MAX, 1, 0, 0, 24]);
+        let mut group = fields(&[1, u32::MAX, 1, 0, 0, 32, 32, 32]);
         group.extend([0; 8]);
         assert!(Group::new(&group).is_err());
         let mut table = fields(&[u32::MAX, u32::MAX]);
         table.extend([4, 1, 0, 0, 0, 0, 0, 0]);
         assert!(Table::parse(&table[..TABLE_HEADER - 1], u32::MAX, u32::MAX).is_err());
         assert!(Table::parse(&table, u32::MAX, u32::MAX).is_err());
-        // A position that passes 64 bits: way 1, no scales, 1 m, no closure, 2 points.
-        let mut record = vec![1, 0, 0xFF, 1, 0, 2];
+        // A position that passes 64 bits: no scales, 1 m, no closure, 2 points.
+        let mut record = vec![0, 0xFF, 1, 0, 2];
         put_varint(&mut record, u64::MAX - 1);
         record.extend([0, 0, 0, 0, 0]);
-        assert!(decode_road(&record, [0, 1, 0, 1], &mut Road::default()).is_err());
+        assert!(decoded(&[record], 0).is_err());
+    }
+
+    #[test]
+    fn a_turn_range_that_goes_down_or_leaves_the_cell_gives_an_error() {
+        let first = Column { bytes: &[0, 2, 2, 1, 4], width: 1 };
+        assert_eq!(turn_range(first, 3, 0).unwrap(), 0..2);
+        assert_eq!(turn_range(first, 3, 1).unwrap(), 2..2);
+        for road in [2, 3, 4, u32::MAX] {
+            assert!(turn_range(first, 3, road).is_err(), "{road}");
+        }
+    }
+
+    #[test]
+    fn a_turn_cost_or_a_class_outside_its_table_gives_an_error() {
+        let cell = Level1 {
+            roads: 1,
+            turns: 2,
+            block: (PART_HEADER + TOPOLOGY_RECORD) as u32,
+            first_width: 1,
+            head_width: 1,
+            turn_width: 1,
+            class_width: 1,
+            ..Level1::default()
+        };
+        let mut topology = Vec::new();
+        part_header([1, 1, 2, 0, 0], &mut topology);
+        cell.encode(&mut topology);
+        // `first`, `head`, then at a multiple of 4 the turn costs 1 and 2, and the class 1.
+        topology.extend([0, 2, 0, 0, 1, 2, 1]);
+        let mut group: Vec<u8> = [0u32, 0, 1, 2, 1, 32, 40, 64].iter().flat_map(|v| v.to_le_bytes()).collect();
+        group.extend(7u32.to_le_bytes());
+        group.extend(9u32.to_le_bytes());
+        group.extend([0; CLASS_ENTRY]);
+        let (topology, group) = (Topology::new(&topology).unwrap(), Group::new(&group).unwrap());
+        let cell = topology.level1(0).unwrap();
+        let costs = group.turns(&topology, &cell).unwrap();
+        assert_eq!(costs.finite(0).unwrap(), Some(9));
+        assert!(costs.finite(1).is_err() && costs.finite(2).is_err());
+        assert_eq!(topology.class(&cell, 0).unwrap(), 1);
+        assert!(group.basis(1, 0).is_err() && topology.class(&cell, 1).is_err());
     }
 }

@@ -353,7 +353,7 @@ The services run on the Python of `.python-version`. The shared pool is
 `<objects_origin>/releases/`.
 
 Each service prints the formats of the layers that it reads with `--formats`, as one JSON object
-of layer and format, and reads no data: `planner-service --formats` gives `planner/routing` 10, `node planner/search/server.mjs --formats` gives `planner/search`,
+of layer and format, and reads no data: `planner-service --formats` gives `planner/routing` 12, `node planner/search/server.mjs --formats` gives `planner/search`,
 and `python3 -m tools.planner_downloads --formats` gives `planner/index`. The format of
 `planner/index` is that of the offline catalog, which the downloads service checks.
 
@@ -361,8 +361,7 @@ The pointer names routing, search and downloads under
 `<api_origin>/planner-api/releases/<id>/SERVICE`, and the release document at
 `<objects_origin>/releases/<id>/release.json`. Its `device_catalog` names
 `<objects_origin>/cell-catalog/catalog.json`. [`obc data serve`](obc-data-serve.md#serve) runs the services for a
-`dir` target. [`obc data deploy`](obc-data-serve.md#deploy) puts the follower of `prod` on its server and the tile
-Worker on Cloudflare.
+`dir` target. [`obc data deploy`](obc-data-serve.md#deploy) puts the follower of `prod` on its server.
 
 The [download service](planner-offline.md#download-service) returns a ready quote with an
 absolute pinned `source` URL. The client reads the bundle and the release through that source,

@@ -3,19 +3,19 @@
 //! ```text
 //! obc-bake regions [--regions DIR]
 //! obc-bake bake --out TREE [REGION…] [--skin ID]… [flags]
-//! obc-bake publish TREE [--target dir:PATH|r2] [--dry-run]
+//! obc-bake publish TREE [--target dir:PATH] [--dry-run]
 //! obc-bake verify TREE [--sample N]
 //! obc-bake check-obcm-version [--catalog-url URL]
 //! ```
 //!
 //! `bake` and `publish` are separate commands on purpose: a bake is hours and may be resumed,
-//! re-run, or done on a different machine from the one holding the credentials. The tree in between
+//! re-run, or done on a different machine from the one that publishes. The tree in between
 //! is the interface, and it is exactly the tree `obc-pack catalog` walks.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use obc_bake::publish::{DirStore, ObjectStore, PublishOptions, R2Store};
+use obc_bake::publish::{DirStore, ObjectStore, PublishOptions};
 
 const USAGE: &str = "\
 usage:
@@ -104,7 +104,7 @@ usage:
   obc-bake publish TREE [flags]
       Regenerate and publish content first, then replace catalog.json last: pinned
       objects at objects/<sha256>, the root and its records under cell-catalog/.
-        --target TARGET      `dir:PATH` (default: dry run) or `r2`
+        --target TARGET      `dir:PATH` (default: dry run)
         --dry-run            generate + plan, upload nothing
         --verbose            report per-object upload and verification progress
 
@@ -544,20 +544,13 @@ fn run_publish(args: &[String]) -> Result<(), String> {
     let target = flags.get("target").unwrap_or("");
     let dry_run = flags.has("dry-run") || target.is_empty();
     let store: Box<dyn ObjectStore> = match target {
-        "r2" => {
-            // The R2 key lives in the credentials file of `obc data`; a variable of the environment wins.
-            obc_data::credentials::load_home();
-            Box::new(R2Store::from_env()?)
-        }
         t if t.starts_with("dir:") => Box::new(DirStore::new(&t["dir:".len()..])),
         "" => Box::new(DirStore::new(".")), // unused: dry_run is on
-        other => return Err(format!("unknown --target `{other}` (expected `r2` or `dir:PATH`)")),
+        other => return Err(format!("unknown --target `{other}` (expected `dir:PATH`)")),
     };
 
     println!("publishing {tree} → {}{}", store.describe(), if dry_run { " (dry run)" } else { "" });
-    // R2 publishes are long enough that silence looks like a hang. Local directory publishes stay
-    // quiet unless explicitly requested.
-    let publish_opts = PublishOptions { dry_run, verbose: flags.has("verbose") || target == "r2" };
+    let publish_opts = PublishOptions { dry_run, verbose: flags.has("verbose") };
     let report = obc_bake::publish::publish(Path::new(tree), store.as_ref(), publish_opts)?;
     for warning in &report.warnings {
         eprintln!("warning: {warning}");

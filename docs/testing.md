@@ -49,7 +49,7 @@ The Python suites need `uv sync --locked --group dev --group planner-snow --grou
 | --- | --- |
 | `ordinary` | the change selects it (the default for every Rust package) |
 | `required` | it runs whenever one of its CI jobs starts |
-| `manual` | its own command only: generators, probes, captured-source checks, iOS application tests |
+| `manual` | its own command only: generators, probes, captured-source checks |
 | `live` | it contacts a live service; its own command only |
 
 Selection is per suite, never per test function. A binary that mixes ordinary work with
@@ -115,13 +115,9 @@ Every job uploads its native results after success or failure; a skipped step up
 and a missing expected file fails the upload. Download with
 `gh run download RUN_ID --pattern '<prefix>*' --dir test-results`.
 
-| Artifact | Holds |
-| --- | --- |
-| `rust-test-ATTEMPT`, `rust-fixtures-ATTEMPT` | nextest JUnit XML for the fast and fixture tiers; the fast artifact also holds `doctests.log` and `formats-default.log` |
-| `python-repository-tools-ATTEMPT`, `python-firmware-tools-ATTEMPT`, `python-packer-ATTEMPT` | unittest and pytest XML |
-| `web-builder-ATTEMPT` | Vitest JUnit XML |
-| `web-builder-browser-ATTEMPT`, `web-demo-browser-ATTEMPT` | the Chromium journeys of the web app and of the landing page, with a screenshot and trace on failure |
-| `ios-tests-coverage-ATTEMPT` | an `.xcresult` bundle; restore the suffix and open in Xcode |
+The name of an artifact is its job or suite and the run attempt. `rust-test-ATTEMPT` also holds
+`doctests.log` and `formats-default.log`. A browser artifact holds a screenshot and trace on
+failure. The `ios-*` artifacts hold `.xcresult` bundles; restore the suffix and open in Xcode.
 
 The exit status and the CI log stay authoritative; an artifact does not prove a passing run.
 

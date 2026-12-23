@@ -265,7 +265,7 @@ triggers = [
   "data/trailview/roads.json",
   "data/trailview/road-paint.json",
   "data/trailview/finishes.json",
-  "builder/web/vite.config.ts", "builder/web/tsconfig.json",
+  "builder/web/vite.config.ts", "builder/web/vite/**", "builder/web/tsconfig.json",
   "specs/vectors/**",
   "sim/flat-device/**",
   "planner/search/query/contract.json",

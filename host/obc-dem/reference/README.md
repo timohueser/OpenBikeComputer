@@ -17,8 +17,12 @@ The steps need the uv group `terrain-reference` of the root `pyproject.toml`. On
 
 ```sh
 uv run --group terrain-reference python3 host/obc-dem/reference/ingest.py \
-    fetch --block 1203-1055 4812-4223=ch --work /tmp/ch-work --out /tmp/ch
+    fetch --block 1203-1055 4812-4223=ch --work /tmp/ch-work --out /tmp/ch \
+    --outline ch=switzerland.poly --outline ch=liechtenstein.poly --border ch=ch-border.poly
 ```
+
+A model whose `dtm-<key>` row has `areas` needs `--outline` and `--border`; `ingest.py border`
+writes the border file.
 
 ## The tile contract
 
@@ -28,15 +32,8 @@ uv run --group terrain-reference python3 host/obc-dem/reference/ingest.py \
 
 ## The code
 
-| module | what is in it |
-| --- | --- |
-| `lattice.py` | Integer microdegrees: the grid, `Window`, tile ids, and the refusals for a box the lattice cannot hold. |
-| `pool.py` | One source raster in, the lattice maximum and mean out: voids, the pooling rule and the fill of a coarse source. |
-| `archive.py` | Tiles, `PRIORITY`, the pooling of one tile, and the deliveries on disk. |
-| `outline.py` | The pixels of a tile that each model holds in the fold: inside its areas' polygons and its country's border. |
-| `border.py` | A country's OSM border from Geofabrik extracts, as rings. |
-| `sources/` | One module per country, one row per product. `base.py` is what an adapter is; `__init__.py` is the `SOURCES` registry. |
-| `cli.py` | The `border`, `fetch` and `index-terrain` steps. |
+Each module of `ingest/` says at its top what it holds. `sources/` has one module per country and
+one row per product; `sources/base.py` is what an adapter is.
 
 An adapter has one job: `fetch(bbox, workdir) -> list[Path]`, rasters in any CRS and dtype.
 The shared tail turns voids, the row's `void` and heights outside −500 m to 9 000 m into
@@ -107,11 +104,8 @@ lock in the shared folder. It leaves `DescribeCoverage` requests unpaced. A sour
 product, resolution, licence and vertical datum. Its credit and its box are `attribution` and
 `extent` of `dtm-<key>` in `data/sources.toml`.
 
-Open services, no key: `ch`, `fr`, `us`, `no`, `es`, `nl`, `gb-eng`, `gb-sct`, `gb-wls`, `at`,
-`ca`, `nz`, `pl`, `cz`, `sk`, `si`, `is`, `it`, `it-bz`, `it-tn`, `it-21`, `it-36`, `pt-30`, and
-the German states `de-nw`, `de-he`, `de-bw`, `de-mv`, `de-st`, `de-by`, `de-sn`, `de-th`, `de-ni`,
-`de-rp`. `de-*` is one row per German state. `it` and `is` are 10 m, coarser than the lattice;
-`fill_gaps` fills the pixels between their centres.
+A row without a `credential` is an open service. `de-*` is one row per German state. `it` and `is`
+are 10 m, coarser than the lattice; `fill_gaps` fills the pixels between their centres.
 
 Behind a free account: `dk`, `se`, `fi`, and `pt` and `pt-20`, which share one DGT account. The
 machine that prepares sets the credential; each module names where the account is made. `au` is

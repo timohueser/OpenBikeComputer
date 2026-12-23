@@ -7,5 +7,5 @@ Run these commands from the repository root:
 
 ```sh
 ./tools/obc test -p obc-network
-cargo clippy -p obc-network --all-targets -- -D warnings
+./tools/obc exec cargo clippy -p obc-network --all-targets -- -D warnings
 ```

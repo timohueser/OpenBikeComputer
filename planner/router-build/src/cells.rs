@@ -1,13 +1,14 @@
-//! Writes the route package of format 10: one zstd object for each part of each download cell and
-//! of each upper cell, `package.json`, and the cell directory `directory.bin`.
+//! Writes the routing package: one zstd object for each part of each download cell and of each
+//! upper cell, `package.json`, and the cell directory `directory.bin`.
 
 use crate::base::Topology;
 use crate::partition::Cells;
 use crate::tables::Tables;
 use crate::{Costs, Graph};
 use planner_router::cells::{
-    self as format, align, class_entry, encode_group_cell, encode_road, encode_set, width, Cell, GeometryCell, Header,
-    Level1, Part, Reference, Upper, GEOMETRY_RECORD, LONG_ROAD_M, PART_HEADER, TOPOLOGY_RECORD, UPPER_RECORD,
+    self as format, align, class_entry, encode_group_cell, encode_reverse, encode_road, encode_set, encode_shape,
+    width, Cell, GeometryCell, Header, Level1, Part, Reference, Upper, CLASS_ENTRY, GEOMETRY_RECORD, GROUP_HEADER,
+    LONG_ROAD_M, PART_HEADER, TOPOLOGY_RECORD, UPPER_RECORD,
 };
 use planner_router::host::{Memory, Part as Span};
 use planner_router::model::{Point, Profile, Road};
@@ -15,7 +16,8 @@ use planner_router::{install, region::Region};
 use rayon::prelude::*;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
+use std::hash::Hash;
 use std::path::{Path, PathBuf};
 
 pub const PACKAGE: &str = "package.json";
@@ -158,7 +160,7 @@ fn groups(costs: &Costs) -> Result<(Vec<usize>, Vec<Vec<usize>>), String> {
         }
     }
     if groups.len() > format::MAX_GROUPS {
-        return Err(format!("the profiles make {} groups; format 10 allows {}", groups.len(), format::MAX_GROUPS));
+        return Err(format!("the profiles make {} groups; the format allows {}", groups.len(), format::MAX_GROUPS));
     }
     Ok((order, groups))
 }
@@ -259,6 +261,29 @@ fn uppers(tree: &Tree, uppers: &[(usize, usize)], out: &mut Vec<u8>, stats: &mut
     offset(upper_at)
 }
 
+/// The distinct keys of `count` items in ascending order, and the index of the key of each item.
+/// `fill` writes the key of an item into an empty buffer.
+fn distinct<T: Clone + Hash + Ord>(count: usize, mut fill: impl FnMut(usize, &mut Vec<T>)) -> (Vec<Vec<T>>, Vec<u32>) {
+    let (mut found, mut key) = (HashMap::<Vec<T>, u32>::new(), Vec::new());
+    let mut indexes: Vec<u32> = (0..count)
+        .map(|item| {
+            key.clear();
+            fill(item, &mut key);
+            found.get(&key).copied().unwrap_or_else(|| {
+                let next = found.len() as u32;
+                found.insert(key.clone(), next);
+                next
+            })
+        })
+        .collect();
+    let mut keys: Vec<(Vec<T>, u32)> = found.into_iter().collect();
+    keys.sort_unstable();
+    let mut places = vec![0; keys.len()];
+    keys.iter().zip(0..).for_each(|(&(_, first), place)| places[first as usize] = place);
+    indexes.iter_mut().for_each(|index| *index = places[*index as usize]);
+    (keys.into_iter().map(|(key, _)| key).collect(), indexes)
+}
+
 /// The parts of one download cell, before compression.
 struct Parts {
     topology: Vec<u8>,
@@ -277,24 +302,36 @@ fn download(input: &Input, tree: &Tree, groups: &[Vec<usize>], d: usize) -> Resu
     let l1s = tree.cells.level1_cells(level, d);
     let first_road = tree.level1[l1s.start][1] as usize;
     let mut stats = Summary::default();
+    let road_count = tree.level1[l1s.end][1] as usize - first_road;
 
-    // The topology, and the order of the turns of each level-1 cell as topology arcs.
-    let mut topology = vec![0; PART_HEADER + TOPOLOGY_RECORD * l1s.len()];
-    let (mut records, mut arcs) = (Vec::new(), Vec::new());
+    // The turns of the cell as (target, topology arc), in the order of the package.
+    let mut order = Vec::with_capacity((first[first_road + road_count] - first[first_road]) as usize);
     for l1 in l1s.clone() {
-        let range = tree.cells.roads(l1);
-        let count = range.len() as u32;
-        let leaving = tree.cells.leaving_list(1, l1);
-        let mut order = Vec::with_capacity((first[range.end] - first[range.start]) as usize);
-        let mut firsts = vec![0u32];
-        for road in range.clone() {
+        for road in tree.cells.roads(l1) {
             let start = order.len();
             for arc in first[road]..first[road + 1] {
                 order.push((tree.cells.target(l1, head[arc as usize])?, arc));
             }
             order[start..].sort_unstable();
-            firsts.push(order.len() as u32);
         }
+    }
+    let (turn_costs, turn_indexes) = distinct(order.len(), |turn, key| {
+        key.extend(groups.iter().map(|group| costs.turns(group[0])[order[turn].1 as usize]));
+    });
+    let (classes, class_indexes) = distinct(road_count, |road, key| {
+        groups.iter().flatten().for_each(|&p| key.extend(class_entry(costs.basis(p, first_road + road))));
+    });
+
+    // The topology.
+    let mut topology = vec![0; PART_HEADER + TOPOLOGY_RECORD * l1s.len()];
+    let mut records = Vec::new();
+    for l1 in l1s.clone() {
+        let range = tree.cells.roads(l1);
+        let count = range.len() as u32;
+        let leaving = tree.cells.leaving_list(1, l1);
+        let turns = (first[range.start] - first[first_road]) as usize..(first[range.end] - first[first_road]) as usize;
+        let (order, turn_indexes) = (&order[turns.clone()], &turn_indexes[turns]);
+        let class_indexes = &class_indexes[range.start - first_road..range.end - first_road];
         let entering: Vec<u32> = tree.cells.entering(1, l1).collect();
         let too_many = |n: usize| u16::try_from(n).map_err(|_| format!("level-1 cell {l1} has {n} border roads"));
         let cell = Level1 {
@@ -307,10 +344,14 @@ fn download(input: &Input, tree: &Tree, groups: &[Vec<usize>], d: usize) -> Resu
             leaving: too_many(leaving.len())?,
             first_width: width(Some(order.len() as u32)),
             head_width: width(order.iter().map(|&(local, _)| local).max()),
+            turn_width: width(turn_indexes.iter().copied().max()),
+            class_width: width(class_indexes.iter().copied().max()),
         };
         pad(&mut topology, 4);
         let block = topology.len();
-        firsts.iter().for_each(|&value| put(&mut topology, value, cell.first_width));
+        first[range.start..=range.end]
+            .iter()
+            .for_each(|&value| put(&mut topology, value - first[range.start], cell.first_width));
         stats.column("topology", "first", topology.len() - block);
         pad(&mut topology, cell.head_width.into());
         let at = topology.len();
@@ -326,17 +367,21 @@ fn download(input: &Input, tree: &Tree, groups: &[Vec<usize>], d: usize) -> Resu
             topology.extend(departure.to_le_bytes());
         }
         stats.column("topology", "departure", topology.len() - at);
+        let at = topology.len();
+        turn_indexes.iter().for_each(|&index| put(&mut topology, index, cell.turn_width));
+        stats.column("topology", "turn costs", topology.len() - at);
+        pad(&mut topology, cell.class_width.into());
+        let at = topology.len();
+        class_indexes.iter().for_each(|&index| put(&mut topology, index, cell.class_width));
+        stats.column("topology", "classes", topology.len() - at);
         records.push(Level1 { block: offset(block)?, ..cell });
-        arcs.push(order.into_iter().map(|(_, arc)| arc).collect::<Vec<_>>());
     }
     let inside: Vec<(usize, usize)> =
         (2..=level).flat_map(|upper| tree.cells.within(upper, l1s.clone()).map(move |cell| (upper, cell))).collect();
     let upper_at = uppers(tree, &inside, &mut topology, &mut stats)?;
     let mut header = Vec::new();
-    let turns: usize = records.iter().map(|cell| cell.turns as usize).sum();
-    let road_count = tree.level1[l1s.end][1] as usize - first_road;
     format::part_header(
-        [l1s.len() as u32, road_count as u32, turns as u32, inside.len() as u32, upper_at],
+        [l1s.len() as u32, road_count as u32, order.len() as u32, inside.len() as u32, upper_at],
         &mut header,
     );
     records.iter().for_each(|cell| cell.encode(&mut header));
@@ -345,50 +390,20 @@ fn download(input: &Input, tree: &Tree, groups: &[Vec<usize>], d: usize) -> Resu
 
     // The groups.
     let mut parts = Vec::new();
-    for group in groups {
-        let profiles = group.len();
-        let class = |road: usize, key: &mut Vec<u8>| {
-            key.clear();
-            group.iter().for_each(|&p| key.extend(class_entry(costs.basis(p, road))));
-        };
-        let mut key = Vec::new();
-        let mut distinct = BTreeSet::new();
-        for road in first_road..first_road + road_count {
-            class(road, &mut key);
-            if !distinct.contains(&key) {
-                distinct.insert(key.clone());
-            }
-        }
-        let index: HashMap<Vec<u8>, u32> = distinct.iter().cloned().zip(0..).collect();
-        let mut part = vec![0; PART_HEADER + format::group_record(profiles) * l1s.len()];
+    // The place of the first class entry of the group in the key of a class.
+    let mut entries = 0;
+    for (g, group) in groups.iter().enumerate() {
+        let mut part = vec![0; GROUP_HEADER + format::group_record(group.len()) * l1s.len()];
         let mut cells = Vec::new();
-        for (l1, arcs) in l1s.clone().zip(&arcs) {
+        for l1 in l1s.clone() {
             let range = tree.cells.roads(l1);
             let finite = |value: u32| (value != u32::MAX).then_some(value);
-            let turns = costs.turns(group[0]);
-            let classes: Vec<u32> = range
-                .clone()
-                .map(|road| {
-                    class(road, &mut key);
-                    index[&key]
-                })
-                .collect();
-            let turn_width = width(arcs.iter().filter_map(|&arc| finite(turns[arc as usize])).max());
-            let class_width = width(classes.iter().copied().max());
             let cost_widths: Vec<u8> = group
                 .iter()
                 .map(|&p| width(range.clone().filter_map(|road| finite(costs.total(p, road))).max()))
                 .collect();
             pad(&mut part, 4);
             let block = part.len();
-            for &arc in arcs {
-                put(&mut part, finite(turns[arc as usize]).unwrap_or(format::all_ones(turn_width)), turn_width);
-            }
-            stats.column("group", "turns", part.len() - block);
-            pad(&mut part, class_width.into());
-            let at = part.len();
-            classes.iter().for_each(|&class| put(&mut part, class, class_width));
-            stats.column("group", "classes", part.len() - at);
             for (&p, &w) in group.iter().zip(&cost_widths) {
                 pad(&mut part, w.into());
                 let at = part.len();
@@ -405,21 +420,24 @@ fn download(input: &Input, tree: &Tree, groups: &[Vec<usize>], d: usize) -> Resu
                 }
                 stats.column("group", "allowed", part.len() - at);
             }
-            cells.push((offset(block)?, turn_width, class_width, cost_widths));
+            cells.push((offset(block)?, cost_widths));
         }
+        pad(&mut part, 4);
+        let turn_costs_at = part.len();
+        turn_costs.iter().for_each(|key| part.extend(key[g].to_le_bytes()));
+        stats.column("group", "turn cost table", part.len() - turn_costs_at);
         pad(&mut part, 8);
         let classes_at = part.len();
-        distinct.iter().for_each(|key| part.extend(key));
+        let own = CLASS_ENTRY * entries..CLASS_ENTRY * (entries + group.len());
+        entries += group.len();
+        classes.iter().for_each(|key| part.extend(&key[own.clone()]));
         stats.column("group", "class table", part.len() - classes_at);
         let tabled: Vec<(usize, usize)> = l1s.clone().map(|l1| (1, l1)).chain(inside.iter().copied()).collect();
         let slots_at = slots(input.tables, group, &tabled, &mut part, &mut stats)?;
-        let mut header = Vec::new();
-        let fields =
-            [l1s.len() as u32, inside.len() as u32, profiles as u32, distinct.len() as u32, offset(classes_at)?];
-        fields.iter().chain([&slots_at]).for_each(|value| header.extend(value.to_le_bytes()));
-        cells
-            .iter()
-            .for_each(|(block, turns, classes, costs)| encode_group_cell(*block, *turns, *classes, costs, &mut header));
+        let counts = [l1s.len(), inside.len(), group.len(), turn_costs.len(), classes.len()].map(|n| n as u32);
+        let offsets = [offset(turn_costs_at)?, offset(classes_at)?, slots_at];
+        let mut header = counts.into_iter().chain(offsets).flat_map(u32::to_le_bytes).collect::<Vec<u8>>();
+        cells.iter().for_each(|(block, costs)| encode_group_cell(*block, costs, &mut header));
         part[..header.len()].copy_from_slice(&header);
         stats.column("group", "records", header.len());
         parts.push(part);
@@ -430,7 +448,7 @@ fn download(input: &Input, tree: &Tree, groups: &[Vec<usize>], d: usize) -> Resu
     let (mut cells, mut bounds, mut long, mut long_bounds) = (Vec::new(), Vec::new(), Vec::new(), None);
     let (mut sets, mut set_ids) = (Vec::<u8>::new(), HashMap::new());
     let mut set_offsets = vec![0u32];
-    let (mut road, mut records) = (Road::default(), Vec::new());
+    let (mut road, mut records, mut shape) = (Road::default(), Vec::new(), Vec::new());
     for l1 in l1s.clone() {
         let range = tree.cells.roads(l1);
         let mut cell_bounds = None;
@@ -454,6 +472,8 @@ fn download(input: &Input, tree: &Tree, groups: &[Vec<usize>], d: usize) -> Resu
             });
         let mut offsets = vec![0u32];
         records.clear();
+        // The last road of each shape that a record of the cell has.
+        let mut shapes = HashMap::<Vec<u8>, usize>::new();
         for id in range.clone() {
             roads.get(id, &mut road);
             let set = roads.closures(id);
@@ -468,7 +488,20 @@ fn download(input: &Input, tree: &Tree, groups: &[Vec<usize>], d: usize) -> Resu
                 }
                 local + 1
             };
-            encode_road(&road, closure, cell_bounds, &mut records)?;
+            let failed = |e: String| format!("way {}: {e}", road.way);
+            encode_road(&road, closure, &mut records)?;
+            shape.clear();
+            road.shape.reverse();
+            encode_shape(&road.shape, cell_bounds, &mut shape).map_err(failed)?;
+            if let Some(base) = shapes.get(&shape) {
+                encode_reverse((id - base) as u32, &mut records);
+            } else {
+                shape.clear();
+                road.shape.reverse();
+                encode_shape(&road.shape, cell_bounds, &mut shape).map_err(failed)?;
+                records.extend(&shape);
+                shapes.insert(shape.clone(), id);
+            }
             offsets.push(offset(records.len())?);
         }
         let offset_width = GeometryCell::offset_width(records.len());
@@ -637,10 +670,11 @@ pub fn write(input: &Input, output: &Path) -> Result<Summary, String> {
                 part[..PART_HEADER].copy_from_slice(&header);
                 let mut parts = vec![publish(&part, "topology", compressor, output, &mut stats)?, Part::default()];
                 for group in &groups {
-                    let mut part = vec![0; PART_HEADER];
+                    let mut part = vec![0; GROUP_HEADER];
                     let slots_at = slots(input.tables, group, &[(level, c)], &mut part, &mut stats)?;
-                    let fields = [0, 1, group.len() as u32, 0, PART_HEADER as u32, slots_at];
-                    part[..PART_HEADER].copy_from_slice(&fields.map(u32::to_le_bytes).concat());
+                    let empty = GROUP_HEADER as u32;
+                    let fields = [0, 1, group.len() as u32, 0, 0, empty, empty, slots_at];
+                    part[..GROUP_HEADER].copy_from_slice(&fields.map(u32::to_le_bytes).concat());
                     parts.push(publish(&part, "group", compressor, output, &mut stats)?);
                 }
                 let range = tree.cells.level1_cells(level, c);

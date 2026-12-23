@@ -59,19 +59,7 @@ Rides stay on the device until the user deletes them.
 command (`ble-interface.md` §7.3). The app truncates the UTF-8 name to the 48-byte cap only at a
 Character boundary.
 
-## Swift type map
-
-| Type | Contract role |
-| --- | --- |
-| `OBCProtocol` | Pinned version and feature-bit constants |
-| `DeviceInfo` | DIS plus the v4 StoreId learned through `LIST` |
-| `DeviceConfig` | Append-only Config blob: device name and units |
-| `RouteBlob` / `RouteDetail` | Opaque OBCR upload and decoded route-object detail |
-| `Ride` / `RidePoint` | Canonical decoded ride |
-| `RouteGeometry` / `RoutePoint` | A planned route on its way to OBCR |
-| `TransferProgress` / `TransferOutcome` | Whole-object transfer lifecycle |
-| `DeviceError` | Typed protocol, radio, CRC and storage failures |
-| `OBCUHeader` / `StagedFirmware` | Validated firmware-update container |
+## Swift targets
 
 `OBCDomain` holds transport-free values. `OBCTransport` holds the interface and the codecs, and
 `OBCTransport/BLE` is the real radio. Tests should normally exercise codecs and semantic behavior

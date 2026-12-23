@@ -6,7 +6,7 @@ The gear on Home opens the settings, and the device has its page there: it pairs
 The pages for the list of rides and for signed routes are still to come.
 
 The app does not define the wire format: [`specs/ble-interface.md`](../specs/ble-interface.md)
-does, and [`OBCProtocol.md`](OBCProtocol.md) records the iOS-side mappings. The same Xcode
+does, and [`OBCProtocol.md`](OBCProtocol.md) records the iOS-side choices. The same Xcode
 project also holds `OBCDevice`, a development shell that runs the firmware on a phone; its
 sources are in [`sim/phone/app`](../sim/phone/app/README.md) and it links nothing from OBCKit.
 

@@ -1,11 +1,11 @@
-//! The request data of an install of format 10: snapping, the roads, their costs, the turns into
-//! them, their closures, and the cells with a cost table. It reads the parts through a `Host` and
+//! The request data of an install: snapping, the roads, their costs, the turns into them, their
+//! closures, and the cells with a cost table. It reads the parts through a `Host` and
 //! decodes nothing at open. A `Region` keeps the decoded shapes of the last level-1 cells that it
 //! snapped in.
 
 use crate::{
     cells::{
-        self, invalid, meets, values, Directory, Geometry, Group, GroupCell, Header, Level1, Reference, Table,
+        self, invalid, meets, Column, Directory, Geometry, Group, GroupCell, Header, Level1, Reference, Table,
         Topology, Upper, GEOMETRY, TOPOLOGY,
     },
     closures::Closure,
@@ -91,6 +91,11 @@ pub(crate) struct Shared<H> {
     uppers: Vec<Cell>,
     /// The size of each part of each installed cell, from the directory.
     sizes: Vec<u32>,
+    /// The box of each download cell of the directory, by record: a snap reads each of them, and a
+    /// record of the directory is far larger than its box.
+    boxes: Vec<[i32; 4]>,
+    /// The installed download cells with a long road, and the box of those roads.
+    long: Vec<(Cell, [i32; 4])>,
 }
 
 /// A level-1 cell in the topology part of its download cell.
@@ -257,8 +262,12 @@ impl<H: Host> Region<H> {
             list.push(Cell { record, level, id, first_road, roads, slot });
             sizes.extend(cell.parts.iter().map(|part| part.bytes));
         }
+        let boxes = (0..downloads).map(|record| Ok(view.boxes(record)?.0)).collect::<Result<_>>()?;
+        let long = cells.iter().map(|cell: &Cell| Ok((*cell, view.boxes(cell.record as usize)?.1)));
+        let long = long.filter(|entry| !matches!(entry, Ok((_, [0, 0, 0, 0])))).collect::<Result<_>>()?;
         let identity = digest(&directory);
-        let shared = Shared { host, directory, header, downloads, identity, info, profiles, cells, uppers, sizes };
+        let shared =
+            Shared { host, directory, header, downloads, identity, info, profiles, cells, uppers, sizes, boxes, long };
         let (road, shapes, workspace) = (RefCell::default(), RefCell::default(), Workspace::default());
         Ok(Self { shared: Arc::new(shared), road, shapes, workspace, limit: SEARCH_BYTES })
     }
@@ -311,14 +320,13 @@ impl<H: Host> Region<H> {
         let shared = &*self.shared;
         let installed = shared.installed(metric)?;
         let window = snap::window(point, policy.radius_m).map_err(Error::InvalidRequest)?;
-        let directory = shared.directory();
         // The level-1 cells that meet the window, in ascending road ID, and the long roads whose
         // box meets it that these cells do not hold.
         let (mut listed, mut long) = (Vec::new(), Vec::new());
         let mut roads = 0;
         let limit = |roads: u32| if roads > 100_000 { Err(Error::Limit) } else { Ok(()) };
-        for record in directory.meeting(window)? {
-            let found = shared.cells.binary_search_by_key(&(record as u32), |cell| cell.record);
+        for (record, _) in (0u32..).zip(&shared.boxes).filter(|(_, bounds)| meets(**bounds, window)) {
+            let found = shared.cells.binary_search_by_key(&record, |cell| cell.record);
             let cell = shared.cells[found.map_err(|_| {
                 Error::MissingRegion(format!("The roads near point {},{} are not installed", point.lat, point.lon))
             })?];
@@ -335,11 +343,7 @@ impl<H: Host> Region<H> {
             }
             limit(roads)?;
         }
-        for cell in &shared.cells {
-            let boxed = directory.boxes(cell.record as usize)?.1;
-            if boxed == [0; 4] || !meets(boxed, window) {
-                continue;
-            }
+        for (cell, _) in shared.long.iter().filter(|(_, bounds)| meets(*bounds, window)) {
             let geometry = Geometry::new(shared.part(cell, GEOMETRY)?)?;
             for k in 0..geometry.long {
                 let (index, bounds) = geometry.long(k)?;
@@ -420,7 +424,9 @@ impl<H: Host> Region<H> {
 
     /// The closures that concern `mode` on `road`, or `None`.
     pub fn closing(&self, road: u32, mode: u8) -> Result<Option<Vec<Closure>>> {
-        let (geometry, closure) = self.shared.road(&self.shared.place(road)?, &mut self.road.borrow_mut())?;
+        let place = self.shared.place(road)?;
+        let geometry = Geometry::new(self.shared.part(&place.cell, GEOMETRY)?)?;
+        let closure = geometry.closure(&geometry.level1(place.index)?, place.road)?;
         let Some(set) = closure.checked_sub(1) else { return Ok(None) };
         let closures: Vec<Closure> =
             geometry.set(set)?.into_iter().filter(|(modes, _)| modes & mode != 0).map(|(_, closure)| closure).collect();
@@ -430,22 +436,49 @@ impl<H: Host> Region<H> {
     /// The cost curve of `road` and the roads from which a turn enters it, with the turn cost, in
     /// ascending road ID. A turn from a cell that is not installed is not a turn.
     pub fn endpoint(&self, metric: &str, road: u32) -> Result<Endpoint> {
+        let Some(cost) = self.curve(metric, road)? else { return Ok(Endpoint::default()) };
+        let shared = &*self.shared;
+        let departures = shared.departures(&shared.place(road)?, shared.installed(metric)?.group)?;
+        Ok(Endpoint { cost: Some(cost), departures })
+    }
+
+    /// The cost curve of `road`; `None` where `metric` excludes it.
+    pub fn curve(&self, metric: &str, road: u32) -> Result<Option<RoadCost>> {
         let shared = &*self.shared;
         let installed = shared.installed(metric)?;
         let place = shared.place(road)?;
         let group = Group::new(shared.part(&place.cell, 2 + installed.group)?)?;
-        let group_cell = group.level1(place.index, &place.level1)?;
-        let class = group.class(&group_cell, place.road)?;
-        let Some(basis) = group.basis(class, installed.place)? else {
-            return Ok(Endpoint { cost: None, departures: Vec::new() });
-        };
-        let cost = {
-            let mut decoded = self.road.borrow_mut();
-            shared.road(&place, &mut decoded)?;
-            basis.compile(&decoded, &installed.profile).map_err(Error::InvalidData)?
-        };
-        let departures = shared.departures(&place, installed.group)?;
-        Ok(Endpoint { cost: Some(cost), departures })
+        let class = place.topology.class(&place.level1, place.road)?;
+        let Some(basis) = group.basis(class, installed.place)? else { return Ok(None) };
+        let mut decoded = self.road.borrow_mut();
+        shared.road(&place, &mut decoded)?;
+        basis.compile(&decoded, &installed.profile).map(Some).map_err(Error::InvalidData)
+    }
+
+    /// The total of the cost curve of `road`, without its shape; `None` where `metric` excludes it.
+    pub fn total(&self, metric: &str, road: u32) -> Result<Option<u64>> {
+        let (_, total) = overlay::target(&self.shared, self.shared.installed(metric)?, road)?;
+        Ok(total.map(u64::from))
+    }
+
+    /// The cost of the turn from road `from` into road `to`; `None` where `metric` has no such turn.
+    pub fn turn(&self, metric: &str, from: u32, to: u32) -> Result<Option<u64>> {
+        let shared = &*self.shared;
+        let installed = shared.installed(metric)?;
+        let (from, to) = (shared.place(from)?, shared.place(to)?.reference());
+        let (topology, level1) = (from.topology, from.level1);
+        let costs = Group::new(shared.part(&from.cell, 2 + installed.group)?)?.turns(&topology, &level1)?;
+        for turn in topology.turns(&level1, from.road)? {
+            let head = topology.head(&level1, turn)?;
+            let target = match head.checked_sub(level1.roads) {
+                Some(k) => topology.leaving(&level1, k)?,
+                None => Reference { cell: from.cell.id, index: level1.first_road + head },
+            };
+            if let (true, Some(cost)) = (target == to, costs.finite(turn)?) {
+                return Ok(Some(cost.into()));
+            }
+        }
+        Ok(None)
     }
 
     /// Tells the host that the engine reads the geometry blocks of these roads next.
@@ -588,8 +621,8 @@ impl<H: Host> Shared<H> {
     }
 
     /// Adds the spans that the unpacking of a step of `level` in the cell of `home` reads: for
-    /// level 1 the topology block and the group block of the level-1 cell, else the two lists and
-    /// the table of each child of the cell.
+    /// level 1 the topology block, the group block and the turn cost table of the level-1 cell, else
+    /// the two lists and the table of each child of the cell.
     pub(crate) fn spans(&self, home: &Home, level: u8, installed: &Installed, spans: &mut Vec<Span>) -> Result<()> {
         let (group, profile) = (2 + installed.group, installed.place);
         let mut add = |cell: &Cell, part: usize, (at, bytes): (u32, u32)| {
@@ -599,6 +632,7 @@ impl<H: Host> Shared<H> {
             add(&home.cell, TOPOLOGY, home.topology.block(&home.level1)?);
             let costs = Group::new(self.part(&home.cell, group)?)?;
             add(&home.cell, group, costs.level1(home.index, &home.level1)?.span()?);
+            add(&home.cell, group, costs.turn_table()?);
             return Ok(());
         }
         let (child, mask) = (level - 1, !self.directory().below(level));
@@ -681,11 +715,11 @@ impl<H: Host> Shared<H> {
         Ok(Place { cell, topology, index, level1, road })
     }
 
-    /// Decodes the road of `place` into `road`. Returns the geometry part and the closure field.
-    fn road(&self, place: &Place, road: &mut Road) -> Result<(Geometry<'_>, u32)> {
+    /// Decodes the road of `place` into `road`.
+    fn road(&self, place: &Place, road: &mut Road) -> Result<()> {
         let geometry = Geometry::new(self.part(&place.cell, GEOMETRY)?)?;
-        let closure = geometry.road(&geometry.level1(place.index)?, place.road, road)?;
-        Ok((geometry, closure))
+        geometry.road(&geometry.level1(place.index)?, place.road, road)?;
+        Ok(())
     }
 
     /// The departure junction of the road of `place`; `None` when its cell is not installed.
@@ -728,12 +762,12 @@ impl<H: Host> Shared<H> {
     /// The turns into the road of `place`, with the costs of group `group`.
     fn departures(&self, place: &Place, group: usize) -> Result<Vec<Departure>> {
         let Some(junction) = self.junction(place)? else { return Ok(Vec::new()) };
-        let Junction { cell, topology, index, level1, target } = junction;
-        let (costs, costs_cell) = self.group(&cell, index, &level1, group)?;
-        let (first, head) = topology.columns(&level1)?;
+        let Junction { cell, topology, level1, target, .. } = junction;
+        let turn_costs = Group::new(self.part(&cell, 2 + group)?)?.turns(&topology, &level1)?;
+        let [first, head] = topology.columns(&level1)?;
         let mut departures = Vec::new();
-        for (from, turn) in entering((first, level1.first_width), (head, level1.head_width), target)? {
-            if let Some(penalty) = costs.turn(&costs_cell, turn)? {
+        for (from, turn) in entering(first, head, target)? {
+            if let Some(penalty) = turn_costs.finite(turn)? {
                 departures
                     .push(Departure { state: cell.first_road + level1.first_road + from, penalty: penalty.into() });
             }
@@ -743,16 +777,16 @@ impl<H: Host> Shared<H> {
 }
 
 /// The turns of a level-1 cell whose `head` is `target`, each with its road: one pass over the
-/// `head` column, and a walk of the `first` column in step. Each column is a slice and its width.
-fn entering(first: (&[u8], u8), head: (&[u8], u8), target: u32) -> Result<Vec<(u32, u32)>> {
-    let mut ends = values(first.0, first.1);
+/// `head` column, and a walk of the `first` column in step.
+fn entering(first: Column, head: Column, target: u32) -> Result<Vec<(u32, u32)>> {
+    let mut ends = first.values();
     if ends.next() != Some(0) {
         return Err(invalid("a turn column that does not start at 0"));
     }
     // The road of the walk, and the end of its turns once read.
     let (mut road, mut end, mut last) = (0, None, 0);
     let mut found = Vec::new();
-    for (_, turn) in values(head.0, head.1).zip(0u32..).filter(|&(value, _)| value == target) {
+    for (_, turn) in head.values().zip(0u32..).filter(|&(value, _)| value == target) {
         loop {
             let value = match end {
                 Some(value) => value,
@@ -810,11 +844,12 @@ mod tests {
 
     #[test]
     fn the_walk_of_the_turn_columns_finds_each_road_and_refuses_a_column_that_goes_down() {
+        let column = |bytes: &'static [u8]| Column { bytes, width: 1 };
         // A level-1 cell with no road: `first` is one 0 and `head` is empty.
-        assert_eq!(entering((&[0], 1), (&[], 1), 0).unwrap(), []);
+        assert_eq!(entering(column(&[0]), column(&[]), 0).unwrap(), []);
         // Roads 0 and 2 turn into target 5; road 1 has no turn.
-        assert_eq!(entering((&[0, 2, 2, 4], 1), (&[5, 1, 0, 5], 1), 5).unwrap(), [(0, 0), (2, 3)]);
-        assert!(entering((&[0, 3, 1, 4], 1), (&[5, 5, 5, 5], 1), 5).is_err());
-        assert!(entering((&[1, 2], 1), (&[5], 1), 5).is_err());
+        assert_eq!(entering(column(&[0, 2, 2, 4]), column(&[5, 1, 0, 5]), 5).unwrap(), [(0, 0), (2, 3)]);
+        assert!(entering(column(&[0, 3, 1, 4]), column(&[5, 5, 5, 5]), 5).is_err());
+        assert!(entering(column(&[1, 2]), column(&[5]), 5).is_err());
     }
 }

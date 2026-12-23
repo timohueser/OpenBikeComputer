@@ -95,6 +95,28 @@ describe('planner land use style', () => {
     });
 });
 
+describe('trails', () => {
+    it.each(['light', 'dark'] as const)('draws a trail wider than a contour line and a town footway from its first zoom, on bridges too (%s)', async (theme) => {
+        const { mapStyle } = await import('./map-style');
+        const { layers } = mapStyle(theme, testConfig);
+        const width = (id: string, zoom: number, properties: Record<string, unknown>, property: 'line-width' | 'line-gap-width' = 'line-width') => {
+            const layer = layers.find((layer) => layer.id === id);
+            if (layer?.type !== 'line') throw new Error(id);
+            const parsed = createPropertyExpression(layer.paint?.[property], 'paint_line', latest.paint_line[property] as StylePropertySpecification);
+            if (parsed.result === 'error') throw new Error(JSON.stringify(parsed.value));
+            return parsed.value.evaluate({ zoom }, { type: 'LineString', properties });
+        };
+        for (const id of ['roads_other', 'roads_bridges_other', 'roads_tunnels_other']) for (const [zoom, kind_detail] of [[12, 'track'], [13, 'path'], [14, 'path']] as const) {
+            expect(width(id, zoom, { kind_detail })).toBeGreaterThan(width('contour-lines', zoom, { ele: 1000 }));
+            expect(width(id, zoom, { kind_detail })).toBeGreaterThan(2 * width(id, zoom, { kind_detail: 'footway' }));
+        }
+        // A narrower gap would hide the casing under the path.
+        for (const id of ['roads_bridges_other', 'roads_tunnels_other']) for (const zoom of [12, 14, 16, 20]) for (const kind_detail of ['path', 'footway']) {
+            expect(width(`${id}_casing`, zoom, { kind_detail }, 'line-gap-width')).toBe(width(id, zoom, { kind_detail }));
+        }
+    });
+});
+
 describe('planner label fonts', () => {
     it('draws a region view with one font stack, and the label weights from zoom 10', async () => {
         const { layers } = await landLayers('light');

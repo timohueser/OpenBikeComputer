@@ -1,11 +1,15 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StopFinder, stretchKey } from './night-stops.svelte';
 import { searchPlaces, type SearchContext } from './search/types';
 
 vi.mock('./search/types', () => ({ searchPlaces: vi.fn() }));
 const search = vi.mocked(searchPlaces);
 const context = {} as SearchContext;
-const settled = () => new Promise(resolve => setTimeout(resolve));
+/** Past the rest of a stretch before its search. */
+const settled = () => vi.advanceTimersByTimeAsync(300);
+
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
 
 describe('StopFinder', () => {
     it('searches a failed stretch again on retry, and stops the search of a stretch no longer wanted', async () => {
@@ -17,14 +21,27 @@ describe('StopFinder', () => {
 
         search.mockReset().mockResolvedValue({ results: [] } as never);
         finder.retry(stretchKey('route', first));
-        await settled();
+        await vi.advanceTimersByTimeAsync(0);
         expect(finder.found[stretchKey('route', first)]).toEqual({ state: 'ready', stops: [] });
 
         search.mockReset().mockReturnValue(new Promise(() => {}));
         finder.want('route', context, [second]);
+        await settled();
         const signal = search.mock.calls[0][3];
         finder.want('other', context, [first]);
         expect([signal.aborted, finder.found[stretchKey('route', second)], finder.found[stretchKey('route', first)]?.state]).toEqual([true, undefined, 'ready']);
+    });
+
+    it('searches the stretch that three quick edits end at, and none on the way', async () => {
+        search.mockReset().mockResolvedValue({ results: [] } as never);
+        const finder = new StopFinder(), edits: [number, number][] = [[10, 30], [12, 32], [14, 34]];
+        for (const stretch of edits) {
+            finder.want('route', context, [stretch]);
+            await vi.advanceTimersByTimeAsync(100);
+        }
+        expect([finder.found[stretchKey('route', edits[2])].state, search.mock.calls.length]).toEqual(['loading', 0]);
+        await settled();
+        expect(search.mock.calls.map(call => [call[4]!.where!.along!.from!.value, call[5]])).toEqual([[14, [14, 34]]]);
     });
 
     it('keeps only the places inside the stretch', async () => {

@@ -38,6 +38,16 @@ const OFFSET_KM = .01;
 // far as the offset moves a place along the route.
 const DELAY_SECONDS = 10;
 
+/** The plan of a search of the kilometres `from` to `to` only. Its line is that part of `searchLine`, at the kilometres of
+ *  the full route, with a point beyond each end: search reads the line across a cut to tell a place at the cut from one past
+ *  it. A part simplified by itself keeps other points on the two ways of an out-and-back, which moves places between them. */
+export function searchStretch({ hiking, coordinates, km, seconds }: SearchContext['plan'], [from, to]: [number, number]) {
+    const line = searchLine(coordinates, km, seconds);
+    const first = Math.max(0, line.km.findIndex(at => at >= from) - 1), after = line.km.findIndex(at => at > to);
+    const last = after < 0 ? line.km.length : after + 1;
+    return { hiking, coordinates: line.coordinates.slice(first, last), km: line.km.slice(first, last), days: [], points: [] };
+}
+
 /** The plan that a search request carries: the line of `view`, its days in km, and the points of `trip`. */
 export function searchPlan(trip: Trip, view: PlanView): SearchContext['plan'] {
     const { coordinates, line, total } = view;

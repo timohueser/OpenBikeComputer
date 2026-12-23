@@ -1,4 +1,4 @@
-//! Gives the route engine the bytes of the installed parts of format 10: a memory map of each file
+//! Gives the route engine the bytes of the installed parts: a memory map of each file
 //! on a server or a phone, or parts held in memory in WebAssembly and in tests.
 
 use crate::{Error, Result};

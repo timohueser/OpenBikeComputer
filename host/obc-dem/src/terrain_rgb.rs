@@ -3,8 +3,8 @@
 //! is the height at its centre in decimetres, plus 100000, in R × 65536 + G × 256 + B.
 //!
 //! One sweep from north to south fills the tiles of every zoom, so each GLO-30 square decodes
-//! once and at most two rows of squares are decoded at a time. The tiles of one row fill on every
-//! core. The archive takes the finished tiles zoom by zoom from a spool file, in the order of the
+//! once and at most two rows of squares are decoded at a time. The pixel rows of one row of tiles fill
+//! on every core. The archive takes the finished tiles zoom by zoom from a spool file, in the order of the
 //! zoom's rows and columns, so its bytes do not depend on the sweep.
 
 use std::f64::consts::PI;
@@ -128,25 +128,28 @@ impl<'a> Level<'a> {
         let end = (self.py..SIZE).find(|&py| squares(self.lats[py as usize]).start() < decoded.start()).unwrap_or(SIZE);
         let (count, rows, z, west) = (f64::from(1u32 << self.z), self.py..end, self.z, self.west);
         let (lats, wanted) = (&self.lats, &self.wanted);
+        let line = (SIZE * 4) as usize;
         self.tiles.par_iter_mut().enumerate().try_for_each(|(i, (rgba, known))| {
             if !wanted[i] {
                 return Ok(());
             }
             let x = f64::from(west + i as u32);
-            let mut recent = Recent::default();
-            for py in rows.clone() {
-                let lat = lats[py as usize];
-                for px in 0..SIZE {
-                    let lon = ((x + (f64::from(px) + 0.5) / f64::from(SIZE)) / count * 360.0 - 180.0) * 1e6;
-                    let height = terrain.height(lat, lon.round() as i32, &mut recent)?;
-                    let at = ((py * SIZE + px) * 4) as usize;
-                    rgba[at..at + 4].copy_from_slice(&match height {
-                        Some(metres) => pixel(metres),
-                        None => UNKNOWN,
-                    });
-                    *known |= height.is_some();
-                }
-            }
+            // A low zoom has one or two tiles in a row, so the pixel rows of a tile go to the cores too.
+            let lines = rgba[rows.start as usize * line..rows.end as usize * line].par_chunks_mut(line);
+            let filled = lines.zip(&lats[rows.start as usize..rows.end as usize]).map_init(
+                Recent::default,
+                |recent, (rgba, &lat)| {
+                    let mut known = false;
+                    for (px, rgba) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                        let lon = ((x + (px as f64 + 0.5) / f64::from(SIZE)) / count * 360.0 - 180.0) * 1e6;
+                        let height = terrain.height(lat, lon.round() as i32, recent)?;
+                        *rgba = height.map_or(UNKNOWN, pixel);
+                        known |= height.is_some();
+                    }
+                    Ok::<_, String>(known)
+                },
+            );
+            *known |= filled.try_reduce(|| false, |a, b| Ok(a | b))?;
             Ok::<_, String>(())
         })?;
         self.py = end;

@@ -39,16 +39,18 @@ on:
   push:
     branches: [develop]
     paths:
+      # Whole folders: the wasm crates and the web app read files all over them, and a
+      # list of single files went out of date without a sign.
       - "docs/**"
       - "data/sources.toml"
+      - "data/trailview/**"
       - "firmware/**"
       - "builder/**"
+      - "host/**"
+      - "planner/search/query/**"
+      - "planner/search/web/**"
       - "planner/search/place-kinds.json"
-      - "apps/obc-web-assemble/**"
-      - "apps/obc-web-convert/**"
-      - "apps/obc-skin-preview/**"
-      - "sim/web-demo/**"
-      - "host/obcm-assemble/**"
+      - "sim/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/workflows/deploy-site.yml"
@@ -161,7 +163,8 @@ jobs:
             local page="$1" html ref n=0
             html=$(curl -sf "$page") || { echo "  x $page"; fail=1; return; }
             echo "  ok $page"
-            for ref in $(printf '%s' "$html" | grep -oE '(src|href)="[^"]+\.(js|css|wasm)"' | cut -d'"' -f2); do
+            # The second pattern finds the demo, which only the inline loader of the landing page names.
+            for ref in $(printf '%s' "$html" | grep -oE "(src|href)=\"[^\"]+\.(js|css|wasm)\"|'\./obc-web-demo-[^']+'" | tr "'" '"' | cut -d'"' -f2); do
               case "$ref" in
                 *:*|//*) continue ;;                                    # external, not ours
                 /*) echo "     x $ref (rooted at /)"; fail=1; continue ;;

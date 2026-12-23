@@ -1,7 +1,10 @@
-use crate::model::{Point, Profile, Road, RoadBike, Weighting, NO_ELEVATION};
+use crate::model::{Profile, Road, RoadBike, Weighting, NO_ELEVATION};
 use serde::{Deserialize, Serialize};
 
-/// Distance cost plus cumulative terrain and bend penalties along a directed road.
+/// The slope from which the fall of a road costs `CostBasis::fall`.
+pub const STEEP: f64 = 0.15;
+
+/// Distance cost plus cumulative terrain penalties along a directed road.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct RoadCost {
     pub distance: f64,
@@ -47,7 +50,8 @@ impl RoadCost {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CostBasis {
     pub factor: f64,
-    pub turn: f64,
+    /// What a metre of height costs that the road falls beyond a slope of `STEEP`.
+    pub fall: f64,
     pub ferry: bool,
 }
 
@@ -55,14 +59,13 @@ impl CostBasis {
     pub fn valid(&self) -> bool {
         self.factor.is_finite()
             && self.factor > 0.0
-            && self.turn.is_finite()
-            && self.turn >= 0.0
-            && self.turn < u32::MAX as f64
+            && self.fall.is_finite()
+            && self.fall >= 0.0
+            && self.fall < u32::MAX as f64
     }
 
     /// The one compilation of a road's cost curve: preparation stores its total, queries recompute
-    /// the curve from the same geometry, so the two always agree. Terrain and bends come from the
-    /// shared geometry.
+    /// the curve from the same geometry, so the two always agree.
     pub fn compile(self, road: &Road, profile: &Profile) -> Result<RoadCost, String> {
         let distance = road.length_m as f64 * self.factor;
         if !(self.valid() && distance > 0.0 && distance < u32::MAX as f64) || road.shape.len() < 2 {
@@ -81,17 +84,11 @@ impl CostBasis {
         let mut result = RoadCost { distance, penalties: Vec::new() };
         let mut distance = 0.0;
         let mut penalty = 0.0;
-        for (i, (&length, pair)) in lengths.iter().zip(road.shape.windows(2)).enumerate() {
-            if i > 0 && self.turn != 0.0 {
-                let bend = turn(road.shape[i - 1], road.shape[i], road.shape[i + 1], self.turn);
-                if bend > 0.0 {
-                    penalty += bend;
-                    knot(&mut result.penalties, distance / total, penalty);
-                }
-            }
+        for (&length, pair) in lengths.iter().zip(road.shape.windows(2)) {
             if pair.iter().all(|p| p.elevation != NO_ELEVATION) && !self.ferry {
                 let delta = pair[1].elevation as f64 - pair[0].elevation as f64;
                 penalty += (delta - length * cutoff).max(0.0) * up + (-delta - length * cutoff).max(0.0) * down;
+                penalty += (-delta - length * STEEP).max(0.0) * self.fall;
             }
             distance += length;
             knot(&mut result.penalties, (distance / total).min(1.0), penalty);
@@ -119,16 +116,4 @@ fn knot(points: &mut Vec<(f64, f64)>, fraction: f64, cost: f64) {
         }
     }
     points.push(next);
-}
-
-pub fn turn(a: Point, b: Point, c: Point, base: f64) -> f64 {
-    let scale = (b.lat as f64 * 1e-6).to_radians().cos();
-    let ab = ((b.lon as f64 - a.lon as f64) * scale, b.lat as f64 - a.lat as f64);
-    let bc = ((c.lon as f64 - b.lon as f64) * scale, c.lat as f64 - b.lat as f64);
-    let lengths = ab.0.hypot(ab.1) * bc.0.hypot(bc.1);
-    if lengths == 0.0 {
-        return 0.0;
-    }
-    let cosine = ((ab.0 * bc.0 + ab.1 * bc.1) / lengths).clamp(-1.0, 1.0);
-    ((1.0 - cosine) * base + 0.2).floor()
 }

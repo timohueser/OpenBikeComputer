@@ -23,15 +23,32 @@ const ORIGIN: i32 = 100_000;
 /// A relation: ID, tags and members with their roles.
 type Route<'a> = (i64, Vec<(&'a str, &'a str)>, Vec<(Id, &'a str)>);
 
+/// The package of a grid, and the value of `usable_ways` for it.
+struct Grid {
+    region: Region<Memory>,
+    usable: HashMap<i64, u8>,
+}
+
+/// `super::catalog` with the usable ways of `grid`.
+fn catalog(
+    grid: &Grid,
+    osm: Data,
+    sources: Sources,
+    workers: usize,
+    section_m: f64,
+) -> Result<(Vec<Value>, Report), String> {
+    super::catalog(&grid.region, osm, Sources { usable: grid.usable.clone(), ..sources }, workers, section_m)
+}
+
 /// A 7 by 7 grid of streets 445 m apart on rolling ground, with node `10 * row + column`, and its
 /// source objects. The way from node 0 to node 1 is T3, the way from node 25 to node 26 is a T5 path;
 /// there is no street from node 15 to node 25.
-fn grid(routes: Vec<Route>) -> (Region<Memory>, Data) {
+fn grid(routes: Vec<Route>) -> (Grid, Data) {
     grid_at([ORIGIN, ORIGIN], routes)
 }
 
 /// The grid with node 0 at `origin`, in microdegrees of longitude and latitude.
-fn grid_at(origin: [i32; 2], routes: Vec<Route>) -> (Region<Memory>, Data) {
+fn grid_at(origin: [i32; 2], routes: Vec<Route>) -> (Grid, Data) {
     let mut graph = Graph::default();
     let mut index = HashMap::new();
     let (mut ways, mut relations) = (Builder::<Ways>::default(), Builder::<Relations>::default());
@@ -95,7 +112,10 @@ fn grid_at(origin: [i32; 2], routes: Vec<Route>) -> (Region<Memory>, Data) {
     graph.osm = Data { ways, relations: relations.finish().0, ..Data::default() };
     let [lon, lat] = origin.map(|udeg| udeg as f64 * 1e-6);
     let region = memory(&mut graph, [lon - 1.0, lat - 1.0, lon + 1.0, lat + 1.0]);
-    (region, graph.osm)
+    let topology = crate::base::Topology::new(&graph.roads, graph.points.len()).unwrap();
+    let costs = crate::costs(&graph, &topology, &presets()).unwrap();
+    let usable = sources::usable_ways(&costs, &graph.roads).unwrap();
+    (Grid { region, usable }, graph.osm)
 }
 
 /// The package of `graph` for `PROFILES` in two levels of cells.
@@ -103,11 +123,14 @@ fn memory(graph: &mut Graph, bounds: [f64; 4]) -> Region<Memory> {
     graph.link_ways();
     let junctions = graph.points.len();
     graph.signals = std::iter::repeat_n(0, junctions).collect();
-    graph.node_doubts = std::iter::repeat_n(0, junctions).collect();
+    graph.node_risks = std::iter::repeat_n(0, junctions).collect();
     graph.node_closures = std::iter::repeat_n(u32::MAX, junctions).collect();
     crate::layout::order(graph, &[4, 16], None).unwrap();
-    let profiles: Vec<_> = Profile::presets().into_iter().filter(|p| PROFILES.contains(&p.name.as_str())).collect();
-    crate::cells::memory(graph, &profiles, bounds).unwrap()
+    crate::cells::memory(graph, &presets(), bounds).unwrap()
+}
+
+fn presets() -> Vec<Profile> {
+    Profile::presets().into_iter().filter(|p| PROFILES.contains(&p.name.as_str())).collect()
 }
 
 /// A package of `ways` on flat ground: each a highway value, a road class and its points in metres
@@ -322,7 +345,7 @@ fn catalog_shapes_routes_patches_short_gaps_and_joins_stages() -> Result<(), Str
         .chain([vertices.len() - 1])
         .map(|k| [vertices[k][0] as i32, vertices[k][1] as i32])
         .collect();
-    let mut router = Router::new(region.fork());
+    let mut router = Router::new(region.region.fork());
     let routed = router.route(&shape::request("hiking/alpine", &plan, vec![]), &Control::default()).unwrap();
     let profile = trail["profile_m"].as_array().unwrap();
     let height = |p: &Point| json!(p.elevation.round() as i32);
@@ -660,7 +683,7 @@ fn route_sources_give_a_job_for_each_route_and_each_stage_with_members() {
     let spec = include_str!("../../../../specs/obc-data-products.md");
     let example = spec.split("### Route sources").nth(1).unwrap().split("```json").nth(1).unwrap();
     let mut file: Value = serde_json::from_str(example.split("```").next().unwrap()).unwrap();
-    let Sources { ids, jobs, trails } = sources::jobs(&file).unwrap();
+    let Sources { ids, jobs, trails, .. } = sources::jobs(&file).unwrap();
     assert_eq!(ids, ["schweizmobil-hiking"]);
     // Stage 1 has no members.
     let fields: Vec<_> =

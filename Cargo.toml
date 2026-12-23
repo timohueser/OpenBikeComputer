@@ -1,8 +1,7 @@
 [workspace]
-# The host workspace root. It lives at the repo root rather than under firmware/ because its
-# members no longer all belong to the firmware: the device-reachable crates stay in firmware/,
-# the host tools and test oracles live in host/, and the shells that drive them live in apps/.
-# One root keeps a single Cargo.lock and a single target/ across all three.
+# The host workspace root. One root keeps a single Cargo.lock and a single target/ for every crate
+# that builds on the host: the device-reachable crates in firmware/, the host tools and test
+# oracles in host/, the planner's crates, the simulators and the WebAssembly bridges.
 members = [
     # firmware/ — reachable from the device image through normal dependencies.
     "firmware/obc-formats",

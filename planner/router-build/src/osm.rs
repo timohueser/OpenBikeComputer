@@ -3,8 +3,9 @@
 //! each object once.
 use crate::column::Column;
 use crate::layout::{self, Buckets};
+use crate::risk::Risk;
 use crate::source::{
-    self, Builder, Data, Id, NodeRef, Oneway, Relations, Rule, Sets, Table, Tags, Way, WayFacts, Ways,
+    self, signs, Builder, Data, Id, NodeRef, Oneway, Relations, Rule, Sets, Table, Tags, Way, WayFacts, Ways,
 };
 use crate::terrain::{self, Heights};
 use crate::{base, cost, country::Country, sort, Graph, RoadSource, Turn};
@@ -119,9 +120,17 @@ fn barrier(value: Option<&str>) -> Option<u8> {
 /// have to push through.
 pub fn node_closures<'a>(tags: impl Iterator<Item = (&'a str, &'a str)> + Clone) -> Vec<(u8, Closure)> {
     let mut closures = source::closures(tags.clone(), &["forward", "backward"]);
-    if let Some((_, value)) = tags.into_iter().find(|&(key, value)| key == "barrier" && barrier(Some(value)).is_none())
-    {
+    if let Some((_, value)) = tags.clone().find(|&(key, value)| key == "barrier" && barrier(Some(value)).is_none()) {
         closures.push((FOOT | PUSH, Closure { kind: Kind::Unclear, condition: format!("barrier={value}") }));
+    }
+    let get = |key: &str| tags.clone().find(|&(k, _)| k == key).map(|(_, value)| value);
+    // A rider lifts a bike past a locked lift gate or chain, and a mode with its own open tag passes.
+    if get("locked") == Some("yes") && get("barrier") == Some("gate") {
+        let shut = [("foot", FOOT | PUSH), ("bicycle", BIKE)].into_iter();
+        let modes = shut.filter(|(key, _)| !get(key).is_some_and(source::granted)).fold(0, |all, (_, bits)| all | bits);
+        if modes != 0 {
+            closures.push((modes, Closure { kind: Kind::Locked, condition: "locked=yes".into() }));
+        }
     }
     closures
 }
@@ -138,12 +147,12 @@ fn crossing(tags: &Tags, counts: &mut Counts) -> u8 {
     modes
 }
 
-/// `facts` holds one row for each way of `ways`. A restriction of a mode that is no `Rule` takes
-/// that mode and pushing from each routable member way, in both directions.
+/// `facts` holds one row for each way of `ways`. A restriction that is no `Rule` is ignored:
+/// it forbids one turn, and the signs on the road still say which.
 fn relation_rules(
     relation: &source::Relation,
     ways: &Table<Ways>,
-    facts: &mut [WayFacts],
+    facts: &[WayFacts],
     rules: &mut Column<Rule>,
     counts: &mut Counts,
 ) {
@@ -166,26 +175,22 @@ fn relation_rules(
     if mode_rules.is_empty() {
         return;
     }
-    let find = |facts: &[WayFacts], id: i64| ways.index(id).filter(|&row| facts[row].routable());
-    let members: Vec<_> = relation.members().filter_map(|(member, _)| member.way()).collect();
-    if !members.iter().any(|&id| find(facts, id).is_some()) {
+    let routable = |id: i64| ways.index(id).is_some_and(|row| facts[row].routable());
+    if !relation.members().filter_map(|(member, _)| member.way()).any(routable) {
         return;
     }
     let from: Vec<_> = relation.members().filter(|(_, role)| *role == "from").filter_map(|(m, _)| m.way()).collect();
     let to: Vec<_> = relation.members().filter(|(_, role)| *role == "to").filter_map(|(m, _)| m.way()).collect();
     let via: Vec<_> = relation.members().filter(|(_, role)| *role == "via").map(|(member, _)| member).collect();
     let shape = unsupported_shape(from.len(), to.len(), &via);
-    let mut excluded = 0;
     for (walking, value) in mode_rules {
         let unsupported = shape.or(match value {
-            "no_left_turn" | "no_right_turn" | "no_straight_on" | "no_u_turn" => None,
+            "no_left_turn" | "no_right_turn" | "no_straight_on" | "no_u_turn" | "no_entry" | "no_exit" => None,
             "only_left_turn" | "only_right_turn" | "only_straight_on" | "only_u_turn" => None,
-            "no_entry" | "no_exit" => Some("no_entry or no_exit"),
             _ => Some("unknown value"),
         });
         if let Some(reason) = unsupported {
-            count(counts, &format!("excluded restrictions: {reason}"));
-            excluded |= if walking { FOOT | PUSH } else { BIKE | PUSH };
+            count(counts, &format!("ignored restrictions: {reason}"));
         } else if let [Id::Node(via)] = via[..] {
             rules.push(Rule {
                 from: from[0],
@@ -196,14 +201,6 @@ fn relation_rules(
                 walking: u8::from(walking),
                 padding: [0; 5],
             });
-        }
-    }
-    for id in members {
-        if let Some(row) = find(facts, id).filter(|&row| facts[row].access.iter().any(|mode| mode & excluded != 0)) {
-            count(counts, "ways closed by excluded restrictions");
-            for mode in &mut facts[row].access {
-                *mode &= !excluded;
-            }
         }
     }
 }
@@ -459,14 +456,15 @@ impl Join {
     }
 }
 
-/// The highest cycle route rank of each way in a cycle route, forward and backward, in way ID
-/// order.
-pub(crate) fn cycle_ranks(relations: &Table<Relations>) -> impl Iterator<Item = (i64, [u8; 2])> {
+/// The highest rank of each way in a signed route of `kinds`, forward and backward, in way ID order.
+pub(crate) fn route_ranks(relations: &Table<Relations>, kinds: &[&str]) -> impl Iterator<Item = (i64, [u8; 2])> {
     let mut pending: Vec<_> = relations
         .iter()
         .filter_map(|relation| {
             let tags = &relation.tags;
-            if tags.get("route") != Some("bicycle") || !matches!(tags.get("type"), Some("route" | "superroute")) {
+            if !tags.get("route").is_some_and(|route| kinds.contains(&route))
+                || !matches!(tags.get("type"), Some("route" | "superroute"))
+            {
                 return None;
             }
             let rank = match tags.get("network") {
@@ -517,7 +515,7 @@ pub(crate) fn cycle_ranks(relations: &Table<Relations>) -> impl Iterator<Item = 
 
 /// One scan of the ways in ID order: what the tags of each way give with no profile.
 fn facts(osm: &Data, sets: &mut Sets, counts: &mut Counts) -> Column<WayFacts> {
-    let mut ranks = cycle_ranks(&osm.relations).peekable();
+    let mut ranks = signs::ROUTES.map(|kinds| route_ranks(&osm.relations, kinds).peekable());
     osm.ways
         .iter()
         .map(|way| {
@@ -528,9 +526,11 @@ fn facts(osm: &Data, sets: &mut Sets, counts: &mut Counts) -> Column<WayFacts> {
                 .map_or_else(Country::default, |point| Country::at(point.point()));
             let (defaults, left_hand) = country.parts();
             let mut facts = WayFacts { defaults, left_hand, ..WayFacts::default() };
-            while ranks.next_if(|(id, _)| *id < way.id).is_some() {}
-            if let Some((_, found)) = ranks.next_if(|(id, _)| *id == way.id) {
-                facts.ranks = found;
+            for (bit, ranks) in ranks.iter_mut().enumerate() {
+                while ranks.next_if(|(id, _)| *id < way.id).is_some() {}
+                if let Some((_, found)) = ranks.next_if(|(id, _)| *id == way.id) {
+                    facts.sign(1 << bit, found);
+                }
             }
             // The country changes the modes of a road class, never whether it is one.
             let known = source::highway_access(way.tags.get("highway").unwrap_or(""), Country::default());
@@ -547,19 +547,32 @@ fn facts(osm: &Data, sets: &mut Sets, counts: &mut Counts) -> Column<WayFacts> {
             facts.hiking_difficulty = source::hiking_byte(attributes.hiking_difficulty);
             facts.structure = u8::from(attributes.structure);
             facts.access = attributes.access;
-            (facts.closures, facts.doubts) = way_closures(&way.tags, sets);
+            (facts.closures, facts.doubts, facts.risks) = way_closures(&way.tags, &facts, sets);
             facts
         })
         .collect()
 }
 
-/// The closure sets of a way forward and backward, and the doubtful modes of each.
-pub(crate) fn way_closures(tags: &Tags, sets: &mut Sets) -> ([u32; 2], [u8; 2]) {
+/// Whether nothing says that walkers may use a cycleway in `direction`: no tag, no signed hiking route
+/// on it and no rule of its country.
+fn walks_unclear_cycleway(tags: &Tags, facts: &WayFacts, direction: &str) -> bool {
+    tags.contains("highway", "cycleway")
+        && facts.country().defaults("cycleway").is_none()
+        && facts.signs[0] & signs::HIKING == 0
+        && ["foot", "access"].iter().all(|key| tags.get(key).or(tags.get(&format!("{key}:{direction}"))).is_none())
+        && !tags.contains("bicycle", "dismount")
+}
+
+/// The closure sets of a way forward and backward, with the `cost::doubts` and the `Risk` of each.
+pub(crate) fn way_closures(tags: &Tags, facts: &WayFacts, sets: &mut Sets) -> ([u32; 2], [u8; 2], [u8; 2]) {
     let [forward, backward] = ["forward", "backward"].map(|direction| {
-        let closures = source::closures(tags.iter(), &[direction]);
-        (cost::doubts(&closures), sets.insert(closures))
+        let mut closures = source::closures(tags.iter(), &[direction]);
+        if walks_unclear_cycleway(tags, facts, direction) {
+            closures.push((FOOT | PUSH, Closure { kind: Kind::Unclear, condition: "cycleway".into() }));
+        }
+        (cost::doubts(&closures), Risk::of(&closures).0, sets.insert(closures))
     });
-    ([forward.1, backward.1], [forward.0, backward.0])
+    ([forward.2, backward.2], [forward.0, backward.0], [forward.1, backward.1])
 }
 
 /// The closure set of a road: that of its way in its direction, then that of the junction where
@@ -690,7 +703,7 @@ fn junctions(osm: &Data, vias: &[i64], graph: &mut Graph) -> Result<Walk, String
             graph.node_access.push(node.access);
             graph.signals.push(u8::from(node.flags & NodeRef::SIGNALS != 0));
             graph.node_closures.push(node.closures);
-            graph.node_doubts.push(cost::doubts(graph.sets.get(node.closures)));
+            graph.node_risks.push(Risk::of(graph.sets.get(node.closures)).0);
             if vias.binary_search(&id).is_ok() {
                 via_junctions.insert(id, number as u32);
             }
@@ -770,10 +783,10 @@ fn emit(
 /// preserved and the node members of `Data`. Gives each way its facts, and keeps the ways with a
 /// present node and the relations that may be preserved.
 pub(crate) fn scan(mut osm: Data, mut sets: Sets, mut counts: Counts) -> Source {
-    let mut facts = facts(&osm, &mut sets, &mut counts);
+    let facts = facts(&osm, &mut sets, &mut counts);
     let mut rules = Column::default();
     for relation in osm.relations.iter() {
-        relation_rules(&relation, &osm.ways, facts.values_mut(), &mut rules, &mut counts);
+        relation_rules(&relation, &osm.ways, facts.values(), &mut rules, &mut counts);
     }
     osm.ways.set_facts(facts);
     osm.ways = osm.ways.filter(|way| way.points.iter().any(NodeRef::present));
@@ -1162,64 +1175,56 @@ mod tests {
         assert!(graph.permits_turn(from, to, false));
     }
 
-    /// The whole way closes, also to a rider who never takes the restricted turn.
     #[test]
-    fn a_restriction_that_is_no_rule_closes_its_member_ways_to_its_mode() {
-        let all = BIKE | FOOT | PUSH;
+    fn a_restriction_that_is_no_rule_is_ignored_and_counted() {
         let (from, to) = (|id| (Id::Way(id), "from"), |id| (Id::Way(id), "to"));
         let (node, way) = ((Id::Node(2), "via"), (Id::Way(20), "via"));
         let generic = |value| vec![("type", "restriction"), ("restriction", value)];
         let give_way = vec![("type", "restriction"), ("restriction:bicycle", "give_way")];
-        let on_foot = vec![("type", "restriction:foot"), ("restriction", "no_left_turn")];
-        // The modes that the ways 10, 20, 30 and 40 keep.
-        for (tags, members, reason, open) in [
-            (generic("no_u_turn"), vec![from(10), way, to(30)], "via ways", [FOOT, FOOT, FOOT, all]),
-            (
-                generic("no_entry"),
-                vec![from(10), from(20), node, to(30)],
-                "several from or to ways",
-                [FOOT, FOOT, FOOT, all],
-            ),
-            (
-                generic("no_exit"),
-                vec![from(10), node, to(20), to(30)],
-                "several from or to ways",
-                [FOOT, FOOT, FOOT, all],
-            ),
-            (generic("no_entry"), vec![from(10), node, to(20)], "no_entry or no_exit", [FOOT, FOOT, all, all]),
-            (give_way, vec![from(10), node, to(20)], "unknown value", [FOOT, FOOT, all, all]),
-            (generic("no_left_turn"), vec![node, to(20)], "no from or no to way", [all, FOOT, all, all]),
-            (generic("no_left_turn"), vec![from(10), to(20)], "no via member", [FOOT, FOOT, all, all]),
-            (
-                generic("only_u_turn"),
-                vec![from(10), node, (Id::Node(3), "via"), to(10)],
-                "other via members",
-                [FOOT, all, all, all],
-            ),
-            (on_foot, vec![from(10), way, to(30)], "via ways", [BIKE, BIKE, BIKE, all]),
-        ] {
-            let (ways, mut facts) = routable(&[10, 20, 30, 40]);
+        let read = |tags: &[(&str, &str)], members: &[(Id, &str)]| {
+            let (ways, facts) = routable(&[10, 20, 30, 40]);
             let (mut rules, mut counts) = (Column::default(), Counts::new());
-            relation_rules(
-                &relation(&tags, &members).iter().next().unwrap(),
-                &ways,
-                &mut facts,
-                &mut rules,
-                &mut counts,
-            );
+            relation_rules(&relation(tags, members).iter().next().unwrap(), &ways, &facts, &mut rules, &mut counts);
+            (rules, counts)
+        };
+        for (tags, members, reason) in [
+            (generic("no_u_turn"), vec![from(10), way, to(30)], "via ways"),
+            (generic("no_entry"), vec![from(10), from(20), node, to(30)], "several from or to ways"),
+            (give_way, vec![from(10), node, to(20)], "unknown value"),
+            (generic("no_left_turn"), vec![node, to(20)], "no from or no to way"),
+            (generic("no_left_turn"), vec![from(10), to(20)], "no via member"),
+            (generic("only_u_turn"), vec![from(10), node, (Id::Node(3), "via"), to(10)], "other via members"),
+        ] {
+            let (rules, counts) = read(&tags, &members);
             assert!(rules.is_empty(), "{reason}");
-            assert_eq!(
-                facts.iter().map(|way| way.access).collect::<Vec<_>>(),
-                open.map(|modes| [modes; 2]),
-                "{reason}"
-            );
-            let closed = open.iter().filter(|&&modes| modes != all).count();
-            let expected = [
-                (format!("excluded restrictions: {reason}"), 1),
-                ("ways closed by excluded restrictions".into(), closed),
-            ];
-            assert_eq!(counts, Counts::from(expected), "{reason}");
+            assert_eq!(counts, Counts::from([(format!("ignored restrictions: {reason}"), 1)]), "{reason}");
         }
+        for value in ["no_entry", "no_exit"] {
+            let (rules, counts) = read(&generic(value), &[from(10), node, to(20)]);
+            assert!(rules.len() == 1 && rules.values()[0].only == 0 && counts.is_empty(), "{value}");
+        }
+    }
+
+    #[test]
+    fn walkers_may_use_a_cycleway_and_the_route_says_where_nothing_allows_it() {
+        let cycleway = |more: &[(&'static str, &'static str)], signed: bool, country: &'static str| {
+            let tags = tags(&[&[("highway", "cycleway")], more].concat());
+            let country = Country::of(country);
+            let (defaults, left_hand) = country.parts();
+            let mut facts = WayFacts { defaults, left_hand, ..WayFacts::default() };
+            if signed {
+                facts.sign(signs::HIKING, [1, 1]);
+            }
+            let access = super::attributes(&tags, country, &mut Counts::new()).unwrap().access[0];
+            (access & FOOT != 0, way_closures(&tags, &facts, &mut Sets::default()).2[0] != 0)
+        };
+        let (open, unclear) = ((true, false), (true, true));
+        assert_eq!(cycleway(&[], false, "CH"), unclear);
+        assert_eq!(cycleway(&[], true, "CH"), open);
+        assert_eq!(cycleway(&[], false, "NL"), open);
+        assert_eq!(cycleway(&[("foot", "yes")], false, "CH"), open);
+        assert_eq!(cycleway(&[("foot:forward", "yes"), ("foot:backward", "no")], false, "CH"), open);
+        assert_eq!(cycleway(&[("foot", "no")], true, "CH"), (false, false));
     }
 
     #[test]
@@ -1248,17 +1253,16 @@ mod tests {
     }
 
     #[test]
-    fn a_conditional_turn_restriction_closes_neither_turn_nor_way() {
-        let (ways, mut facts) = routable(&[10, 20]);
+    fn a_conditional_turn_restriction_is_no_rule() {
+        let (ways, facts) = routable(&[10, 20]);
         for key in ["restriction:conditional", "restriction:bicycle:conditional", "restriction:foot:conditional"] {
             let relation = relation(
                 &[("type", "restriction"), (key, "no_right_turn @ (Mo-Fr 07:00-09:00)")],
                 &[(Id::Way(10), "from"), (Id::Node(2), "via"), (Id::Way(20), "to")],
             );
             let mut rules = Column::default();
-            relation_rules(&relation.iter().next().unwrap(), &ways, &mut facts, &mut rules, &mut Counts::new());
+            relation_rules(&relation.iter().next().unwrap(), &ways, &facts, &mut rules, &mut Counts::new());
             assert!(rules.is_empty(), "{key}");
-            assert!(facts.iter().all(|w| w.access == [BIKE | FOOT | PUSH; 2]), "{key}");
         }
     }
 
@@ -1304,7 +1308,7 @@ mod tests {
             .unwrap() as u32;
         let profile = Profile::presets().into_iter().find(|p| p.name == "road").unwrap();
         let transition = |graph: &Graph| {
-            let bases = crate::cost::way_bases(&graph.osm, std::slice::from_ref(&profile)).unwrap();
+            let bases = crate::cost::way_bases(graph, std::slice::from_ref(&profile)).unwrap();
             let mut dictionary = Default::default();
             crate::cost::Costing::new(graph, &profile, &bases, &mut dictionary).unwrap().transition(before, after)
         };

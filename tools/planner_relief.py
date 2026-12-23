@@ -93,7 +93,7 @@ def step(request):
     keys = [key for key in keys if any(selected(key, area) for area in options["areas"])]
     # One row fragment per job shares decoded neighbours. Only two jobs per worker may wait in memory.
     jobs = [(files, keys[i:i+8]) for i in range(0, len(keys), 8)]
-    workers = min(step_pool.worker_count(), len(jobs)) or 1
+    workers = min(step_pool.worker_count(192 << 20), len(jobs)) or 1
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         work = Path(temp)
         vector = work / "lines"

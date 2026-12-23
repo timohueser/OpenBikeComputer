@@ -1,5 +1,5 @@
 /** Block indexes are immutable within a step folder. A missing map block means empty coverage. */
-type Pointer = { sha256: string; encoding: 'identity' | 'gzip'; bytes: number; decoded_bytes: number };
+export type Pointer = { sha256: string; encoding: 'identity' | 'gzip'; bytes: number; decoded_bytes: number };
 type Block = Record<string, Pointer>;
 type Read = (url: string, init?: RequestInit) => Promise<Response>;
 

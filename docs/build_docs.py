@@ -2,7 +2,7 @@
 """OpenBikeComputer documentation renderer.
 
 Markdown -> themed static HTML, with a left-sidebar layout and an on-page table of
-contents. Stdlib only (no pip dependencies), Python 3.11+ — so the site build never
+contents. Stdlib only (no pip dependencies) — so the site build never
 breaks on a missing package and a Trunk `pre_build` hook can run it anywhere.
 
 Author docs in `content/*.md`; the nav/order lives in `content/nav.json`; the shared
@@ -19,7 +19,7 @@ GLB viewer + optional STEP download) — each takes `key: value` lines; see BLOG
 A ```` ```sources ```` fence with `table: used_by`, `areas` or `licences` renders that
 table of `data/sources.toml`, so the data-sources page cannot drift from the registry.
 
-Supported markdown (a small, predictable CommonMark-ish subset — see README.md):
+Supported markdown (a small, predictable CommonMark-ish subset):
 headings (auto-slugged), paragraphs, `**bold**`, `*italic*`, `` `code` ``,
 `[text](href)`, `-`/`1.` lists (incl. one level of nesting), ``` fenced code,
 pipe tables, `>` blockquote callouts, `---` rules, and **raw block HTML/SVG
@@ -751,8 +751,7 @@ def check_links(rendered):
     `#fragment`) a real heading id on that page. `rendered` maps each page's
     site-root-relative URL ('docs/' for the docs index, 'blog/…' for posts) to its
     content HTML, so cross-tree links (docs <-> blog) validate too. Returns the number
-    of broken links — the cross-page `../page/#anchor` check AGENTS.md otherwise asks
-    me to do by hand."""
+    of broken links."""
     pages = set(rendered)
     slugs = {url: set(HEADING_ID_RE.findall(content)) for url, content in rendered.items()}
     # The landing page is authored HTML, outside this renderer's output.

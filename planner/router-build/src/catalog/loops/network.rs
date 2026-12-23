@@ -1,6 +1,6 @@
 //! A circuit closes a non-tree edge with the two paths back to the trailhead.
 use super::*;
-use crate::{extract::Shape, source::Way};
+use crate::{extract::Shape, risk::Risk, source::Way};
 use planner_router::model::{Surface, FOOT};
 use std::{cmp::Reverse, collections::BinaryHeap};
 
@@ -226,6 +226,7 @@ fn walkable(w: &Way) -> bool {
     w.facts.routable()
         && w.facts.access.iter().all(|m| m & FOOT != 0)
         && w.facts.doubts.iter().all(|m| m & FOOT == 0)
+        && w.facts.risks.iter().all(|&risk| Risk(risk).none(FOOT))
         && matches!(
             tag(t, "highway"),
             "path"

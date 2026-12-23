@@ -59,7 +59,7 @@ current, serving, `next`, rollback, and counts each planner release once:
    stops between two files, and goes on after `next` goes. A fetch first compares the formats of
    the layers of the release with the formats that the services read (see
    [Service runtimes](obc-data-products.md#service-runtimes)). A layer in another format fails the planner release
-   before anything downloads: `needs a routing service that reads planner/routing format 10; it
+   before anything downloads: `needs a routing service that reads planner/routing format 12; it
    reads 9`. Then the fetch downloads the objects and installs the files. Serve keeps reading
    `release.json` and checking the services meanwhile.
 2. The services of the first two planner releases of the order that have an install run. The
@@ -101,7 +101,7 @@ When serve stops, it ends each download at its next read and each install betwee
 waits for them within the 10 seconds of its grace; a wait before a retry, a connection or a hash
 does not see the stop.
 
-A planner release has a routing package of format 10
+A planner release has a routing package
 ([the route package contract](route-package.md)). A fetch of a release without
 `routing/directory.bin` and `routing/package.json` fails. Its files `routing/directory.bin`,
 `routing/package.json` and `routing/objects/*` do not go into `routing/`. After the other files,
@@ -123,7 +123,7 @@ downloads it again. The marker `installed` comes after the routing cells.
 Before the objects of the files download, the fetch checks the disk. The install needs the bytes
 of each object that the store lacks, the decoded bytes of each file that is not `identity`, and a
 reserve of 5 % of the file system for the logs, the downloads cache and the file system. For a
-routing package of format 10, the fetch first downloads `routing/directory.bin` and
+routing package, the fetch first downloads `routing/directory.bin` and
 `routing/package.json`, and the install also needs the installed bytes of the files that
 `route-cells/` lacks, which `planner-service <install>/route-cells --missing DIRECTORY PACKAGE`
 prints. When the
@@ -141,7 +141,7 @@ read `release.json` and each release that it names: a start without a network de
 `obc data clean` does not touch the installs. The objects are in a store of serve alone, `<store>/follower/<target>/`. After the
 releases that `release.json` names change, and after fetches, serve deletes there each object and
 each unfinished download that the services of none of them read, once no fetch runs. A `gzip`
-object and a file of the routing package of format 10 of a planner release with an install go
+object and a file of the routing package of a planner release with an install go
 too: the install holds the decoded file. A fetch
 for a planner release that no release names any more stops between two files. For a
 `dir` target, download bundles name the origin of the machine on its network when serve starts,
@@ -191,7 +191,7 @@ commands in a row: the login, the configuration of `ssh` and the host key.
 | Action | Checks |
 | --- | --- |
 | Publish: an update of `prod` and `r2 legacy` | The `OBC_R2_*` variables; rclone on PATH |
-| `deploy services` | `OBC_VPS_SSH`, which does not start with `-`; this machine logs in as root without a prompt, with a host key that it knows; the one-time setup on the VPS: the user `obc-data`, `/opt/obc-data`, Rust, uv and the uv Python of `.python-version` of that user, a C compiler, Node of the `[target]` of `data/planner-runtime.toml`, and the enabled unit. The deploy installs the unit and the limit of memory maps of its commit, and applies the limit when the kernel has a lower one. The Caddy route of the API is a check that the deploy does not wait for. `tools/vps/`, `data/planner-runtime.toml` and `.python-version` have no change that the commit does not hold |
+| `deploy services` | `OBC_VPS_SSH`, which does not start with `-`; this machine logs in as root without a prompt, with a host key that it knows; the one-time setup on the VPS: the user `obc-data`, `/opt/obc-data`, Rust, uv and the uv Python of `.python-version` of that user, a C compiler, Node of the `[target]` of `data/planner-runtime.toml`, npm, and the enabled unit. The deploy installs the unit and the limit of memory maps of its commit, and applies the limit when the kernel has a lower one. The Caddy route of the API and Caddy 2.7 or newer are checks that the deploy does not wait for. `tools/vps/`, `data/planner-runtime.toml` and `.python-version` have no change that the commit does not hold |
 | Deployment commit | The commit must be on `origin/develop` after a fetch. |
 
 A refused login names its causes: the VPS does not know the key of this machine, the host does

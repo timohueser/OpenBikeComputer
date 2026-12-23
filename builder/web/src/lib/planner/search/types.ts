@@ -4,7 +4,7 @@ import type { Coordinate } from '../geo';
 import type { RoutingLine } from '../routing';
 import { config } from '../map-data';
 import { releaseFetch } from '../release';
-import { searchLine } from './plan';
+import { searchLine, searchStretch } from './plan';
 import { routeSegments } from './segments';
 
 // Values of the query language are strings: the search contract (`planner/search/query/contract.json`) lists them.
@@ -65,12 +65,12 @@ export function withDetails(place: Place, found: SearchPlace | null | undefined)
         openingHours: found.opening_hours, hoursStatus: found.hoursStatus, locality: found.city, ele: found.ele ?? undefined } : place;
 }
 /** The route is simplified and its segments are found here, at most once per route (see `searchLine` and `routeSegments`),
- * and never on a route change alone. */
-export async function searchPlaces(q: string, context: SearchContext, limit: number, signal: AbortSignal, request?: QueryRequest): Promise<SearchAnswer> {
-    const { coordinates, km, seconds, line, ...plan } = context.plan;
-    const segments = line && routeSegments(line);
+ * and never on a route change alone. A `request` that reads only the kilometres `stretch` of the route sends only these. */
+export async function searchPlaces(q: string, context: SearchContext, limit: number, signal: AbortSignal, request?: QueryRequest, stretch?: [number, number]): Promise<SearchAnswer> {
+    const { coordinates, km, seconds, line, ...rest } = context.plan;
+    const plan = stretch ? searchStretch(context.plan, stretch) : { ...rest, ...searchLine(coordinates, km, seconds), segments: line && routeSegments(line) };
     const response = await releaseFetch(`${config.search}/query`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...context, plan: { ...plan, ...searchLine(coordinates, km, seconds), segments }, q, limit, request }) });
+        body: JSON.stringify({ ...context, plan, q, limit, request }) });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Search failed. Try again.');
     return result;

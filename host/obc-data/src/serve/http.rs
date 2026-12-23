@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{ConnectInfo, Path as Params, Request, State};
@@ -118,7 +119,9 @@ pub fn router(shared: Shared, files: Option<&Path>, version: Version, slots: [us
             .fallback_service(files);
     }
     let gates = Arc::new(Gates { slots, open: Mutex::default() });
-    router.with_state(shared).layer(Extension(gates)).layer(CorsLayer::permissive())
+    // Without a max age a browser asks for permission again before almost every route and search.
+    let cors = CorsLayer::permissive().max_age(Duration::from_secs(24 * 60 * 60));
+    router.with_state(shared).layer(Extension(gates)).layer(cors)
 }
 
 /// The port of the service `name` of the planner release `planner`, while it answers.
@@ -380,6 +383,9 @@ mod tests {
         let routed = routed.send("{}").unwrap();
         assert_eq!(routed.headers()["access-control-allow-origin"], "*");
         assert_eq!(text(routed), format!("POST /v1/route?x=1 host=127.0.0.1:{port} origin=None"));
+        let preflight = agent.options(format!("{api}/routing/v1/route")).header("Origin", "http://localhost:5173");
+        let preflight = preflight.header("Access-Control-Request-Method", "POST").call().unwrap();
+        assert_eq!(preflight.headers()["access-control-max-age"], "86400", "a browser keeps the permission");
         let searched = text(agent.post(format!("{api}/search/query")).send("{}").unwrap());
         assert!(searched.starts_with("POST /api/planner-search/query "), "{searched}");
         let other = agent.get(format!("{origin}/planner-api/releases/{}/routing/health", "c".repeat(64))).call();
@@ -397,7 +403,7 @@ mod tests {
     #[test]
     fn riders_keep_their_answers_while_fifty_addresses_flood_the_routing_service_with_heavy_requests() {
         use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-        use std::time::{Duration, Instant};
+        use std::time::Instant;
 
         // A flooding request holds a worker for `HEAVY`, a rider's for 1 ms.
         const HEAVY: Duration = Duration::from_millis(30);

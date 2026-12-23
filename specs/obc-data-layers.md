@@ -277,7 +277,8 @@ when they are unchanged.
   including other options or leaves of a tiled step, with `own_process`, a peak and input bytes,
   in the store or of this run. They give their
   smallest peak, or, when that is more, its input bytes (`bytes_in`) times the peak per input byte
-  of the run that read the most. Without a measured run the scheduler uses 512 MiB plus 16 times
+  of the run that read the most. A run that ended before the first sample counts as 512 MiB for at
+  least 32 MiB of input. Without a measured run the scheduler uses 512 MiB plus 16 times
   the actual input bytes at dispatch, or the guessed peak if larger. A step that reserves more
   than the memory runs alone.
 - A step gets `OBC_DATA_MEMORY_BYTES`: the part of the budget that the steps that run do not

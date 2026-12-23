@@ -1,11 +1,15 @@
 //! The check of the heads (Tunnel parts in the spec): whether a head, with the shells of its collars down to its foot,
 //! stands in another room that draws, and how far its openings move in along their ways so that it clears.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
+
+use obc_ground_plan::sections::WidthRules;
 
 use super::ladder::{Decided, Hole, Kind, Numbers};
 use super::rooms::{Drawn, Rooms, MERGE_M};
 use super::{distance, first_way_m, left_of, offset, Input, Opening};
+use crate::geometry::{bounds, Boxes};
+use crate::{Part, Tags};
 
 /// A head that stands in another room: its record's opening, the place, and the least whole metres more that its
 /// openings move in so that it clears; None where no metre within their limits does.
@@ -179,33 +183,53 @@ fn samples(
     out
 }
 
+/// The parts with heights of the ways on the ground, the ones that can cover the front of a hole: per part its way,
+/// its number and the way's core (`Widths::outer_m`); their boxes, and the widest core. A deck and a tunnel way lie on
+/// another storey. The parts of a region are too many to read per hole.
+pub(crate) struct Surface {
+    parts: Vec<(usize, usize, f64)>,
+    boxes: Boxes,
+    widest: f64,
+}
+
+impl Surface {
+    pub fn new(ways: &[(&str, &Tags, &[Part])], tunnel_ways: &HashSet<usize>, widths: &WidthRules) -> Self {
+        let on_ground =
+            ways.iter().enumerate().filter(|(w, way)| !way.1.contains_key("deck") && !tunnel_ways.contains(w));
+        let parts: Vec<(usize, usize, f64)> = on_ground
+            .flat_map(|(w, &(kind, tags, parts))| {
+                let core = widths.way(kind, tags, false).outer_m();
+                (parts.iter().enumerate()).filter(|(_, p)| p.z.is_some()).map(move |(k, _)| (w, k, core))
+            })
+            .collect();
+        let boxes = Boxes::new(&parts.iter().map(|&(w, k, _)| bounds(&ways[w].2[k].points)).collect::<Vec<_>>());
+        let widest = parts.iter().map(|p| p.2).fold(0.0, f64::max);
+        Surface { parts, boxes, widest }
+    }
+}
+
 /// Whether the front of a hole is clear: no way that lies over its room there (its surface over the room's top
-/// `top`) has its core (`Widths::outer_m`) on the frame line within the reveal, `half` + `frame_m` to each side of the
-/// hole's axis at `at`, across the way in `dir`. The ground plan builds the approach of a clear front only, so it cuts
-/// no way on top. A deck and a tunnel way lie on another storey.
+/// `top`) has its core on the frame line within the reveal, `half` + `frame_m` to each side of the hole's axis at `at`,
+/// across the way in `dir`. The ground plan builds the approach of a clear front only, so it cuts no way on top.
 pub(crate) fn clear(input: &Input, (at, dir): ([f64; 2], [f64; 2]), (half, top): (f64, f64)) -> bool {
     let reach = half + obc_trailview_parts::Rules::embedded().design.frame_m;
     let l = left_of(dir);
     let (a, b) = (offset(at, l, -reach), offset(at, l, reach));
-    let ways = input
-        .ways
-        .iter()
-        .enumerate()
-        .filter(|(w, (_, tags, _))| !tags.contains_key("deck") && !input.tunnel_ways.contains(w));
-    !ways.into_iter().any(|(_, &(kind, tags, parts))| {
-        let core = input.widths.way(kind, tags, false).outer_m();
-        // A segment that lies farther than this from the hole's axis in either axis keeps off the frame line.
+    // The part that lies farther than this from the hole's axis in either axis keeps off the frame line.
+    let far = (reach + input.surface.widest) / crate::metres(at[1]);
+    let near = input.surface.boxes.overlapping([at[0] - far, at[1] - far, at[0] + far, at[1] + far]);
+    !near.into_iter().map(|i| input.surface.parts[i]).any(|(w, k, core)| {
+        let part = &input.ways[w].2[k];
+        let z = part.z.as_ref().expect("a part with heights");
         let far = (reach + core) / crate::metres(at[1]);
-        parts.iter().filter_map(|p| Some((&p.points, p.z.as_ref()?))).any(|(points, z)| {
-            (points.windows(2).zip(z.windows(2))).any(|(q, z)| {
-                let off = |k: usize| (q[0][k] - at[k]).abs().min((q[1][k] - at[k]).abs());
-                let apart = (0..2).any(|k| off(k) > far && (q[0][k] - at[k]).signum() == (q[1][k] - at[k]).signum());
-                if apart {
-                    return false;
-                }
-                let (d, u) = nearest(a, b, q[0], q[1]);
-                d <= core && z[0] + u * (z[1] - z[0]) > top
-            })
+        (part.points.windows(2).zip(z.windows(2))).any(|(q, z)| {
+            let off = |k: usize| (q[0][k] - at[k]).abs().min((q[1][k] - at[k]).abs());
+            let apart = (0..2).any(|k| off(k) > far && (q[0][k] - at[k]).signum() == (q[1][k] - at[k]).signum());
+            if apart {
+                return false;
+            }
+            let (d, u) = nearest(a, b, q[0], q[1]);
+            d <= core && z[0] + u * (z[1] - z[0]) > top
         })
     })
 }

@@ -1,6 +1,6 @@
-# obc-pack test fixtures
+# Ingest test fixtures
 
-Hand-authored OSM extracts for the `host/obc-pack` packer tests. Each ingest outcome is known by
+Hand-authored OSM extracts for the tests of the `host/obc-bake` ingest. Each ingest outcome is known by
 construction.
 
 | Fixture | What it pins | Test |

@@ -5,7 +5,7 @@ use planner_router::cells::Directory;
 use planner_router::compare::{self, Outcome};
 use planner_router::host::{self, Part};
 use planner_router::install;
-use planner_router::model::{Point, Profile, Road, Surface, BIKE, FOOT, PUSH};
+use planner_router::model::{height, Point, Profile, Road, Surface, BIKE, FOOT, PUSH};
 use planner_router::overlay::{Query, Seed};
 use planner_router::region::{Endpoint, Region};
 use planner_router::snap::{self, Candidates, Policy, REACH_M};
@@ -33,12 +33,14 @@ const SIDE: u32 = 20;
 /// far junctions.
 fn town(sizes: &[u32]) -> Graph {
     let mut state = 0x9E37_79B9_7F4A_7C15u64;
-    let height = |lat: i32, lon: i32| 500.0 + 120.0 * ((lat as f32) * 2e-5).sin() * ((lon as f32) * 3e-5).cos();
+    let ground = |lat: i32, lon: i32| {
+        height((5_000.0 + 1_200.0 * ((lat as f32) * 2e-5).sin() * ((lon as f32) * 3e-5).cos()) as i32)
+    };
     let points: Vec<Point> = (0..SIDE * SIDE)
         .map(|i| {
             let lat = 46_500_000 + (i / SIDE) as i32 * 3_150 + (xorshift(&mut state) % 1_200) as i32 - 600;
             let lon = 7_500_000 + (i % SIDE) as i32 * 4_600 + (xorshift(&mut state) % 1_800) as i32 - 900;
-            Point { lat, lon, elevation: height(lat, lon) }
+            Point { lat, lon, elevation: ground(lat, lon) }
         })
         .collect();
     let mut pairs: Vec<(u32, u32)> = Vec::new();
@@ -84,7 +86,7 @@ fn town(sizes: &[u32]) -> Graph {
             let lon = (pa.lon + pb.lon) / 2 + (xorshift(&mut state) % 400) as i32 - 200;
             Point { lat, lon, elevation: 0.0 }
         };
-        let middle = Point { elevation: height(middle.lat, middle.lon), ..middle };
+        let middle = Point { elevation: ground(middle.lat, middle.lon), ..middle };
         let directions: &[(u32, u32)] = if one_way { &[(a, b)] } else { &[(a, b), (b, a)] };
         for &(from, to) in directions {
             let shape = if from == a { vec![pa, middle, pb] } else { vec![pb, middle, pa] };
@@ -125,7 +127,7 @@ fn town(sizes: &[u32]) -> Graph {
         node_ids: (0..junctions as i64).collect(),
         node_access: std::iter::repeat_n(BIKE | FOOT | PUSH, junctions).collect(),
         signals: std::iter::repeat_n(0, junctions).collect(),
-        node_doubts: std::iter::repeat_n(0, junctions).collect(),
+        node_risks: std::iter::repeat_n(0, junctions).collect(),
         node_closures: std::iter::repeat_n(u32::MAX, junctions).collect(),
         roads: roads.into_iter().collect(),
         forbidden: forbidden.into_iter().collect(),
@@ -165,7 +167,7 @@ fn bake(name: &str) -> Bake {
 fn bake_with(name: &str, sizes: &[u32]) -> Bake {
     let graph = town(sizes);
     let profiles = Profile::presets();
-    assert_eq!(profiles.len(), 10);
+    assert_eq!(profiles.len(), 11);
     let bounds = [7.4, 46.4, 7.7, 46.6];
     let topology = base::Topology::new(&graph.roads, graph.points.len()).unwrap();
     let costs = planner_router_build::costs(&graph, &topology, &profiles).unwrap();
@@ -433,7 +435,7 @@ fn tables_give_the_costs_and_candidates_of_open_cells() {
             }
         }
     }
-    assert_eq!(requests, 420);
+    assert_eq!(requests, 462);
     assert!(routed > 300, "{routed} of {requests} requests give a route");
     assert!(ties * 20 <= requests, "{ties} ties in {requests} requests");
     assert!(tables[2] > 0 && tables[3] > 0 && tables[4] > 0, "requests with a label of a table, by kind: {tables:?}");

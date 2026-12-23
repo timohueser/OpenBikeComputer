@@ -179,7 +179,7 @@ def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument("--rules", type=Path, default=DEFAULT_RULES)
     # The workspace root is the repo root (HERE is firmware/tools/), not firmware/: the
-    # workspace spans firmware/, host/ and apps/. `standalone_manifests` in the rules file
+    # workspace spans several top-level directories. `standalone_manifests` in the rules file
     # are resolved relative to this manifest's directory.
     result.add_argument("--manifest-path", type=Path, default=HERE.parent.parent / "Cargo.toml")
     return result
