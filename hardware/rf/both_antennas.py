@@ -59,7 +59,7 @@ def main():
     pcb = Board(mb.BOARD_FILE)
     result = common.run(lambda _: build(pcb, args.fine, args.device), 2, FREQS, driven=1)
     common.save_json(args.out + ".json", result)
-    for f in (2.402e9, 2.44e9, 2.48e9):
+    for f in (2.4e9, 2.44e9, 2.48e9):
         s = result["s"][np.abs(FREQS - f).argmin(), :, 0]
         print(f"{f / 1e6:.0f} MHz: {common.db(s[0]):.1f} dB reflected, {common.db(s[1]):.1f} dB into the GNSS feed")
     common.report(result)

@@ -1547,7 +1547,7 @@
 			(embedded_fonts no)
 		)
 	)
-	(text "4.7k pull-ups; MCU internal pulls off.\n400kHz: verify rise time <= 300ns."
+	(text "2.2k pull-ups; MCU internal pulls off, high drive for the low level.\n400kHz: verify rise time <= 300ns."
 		(exclude_from_sim no)
 		(at 104.14 38.1 0)
 		(effects
