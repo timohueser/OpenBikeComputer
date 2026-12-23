@@ -7,6 +7,17 @@ pub const FOOT: u8 = 2;
 pub const PUSH: u8 = 4;
 pub const NO_ELEVATION: f32 = f32::MIN;
 
+/// The height of a whole number of decimetres. The heights of the bake and of the routing package
+/// are on this grid, so the stored costs of a road and its curve agree.
+pub fn height(decimetres: i32) -> f32 {
+    (f64::from(decimetres) / 10.0) as f32
+}
+
+/// The decimetres of the grid height that is nearest to `metres`.
+pub fn decimetres(metres: f64) -> i32 {
+    (metres * 10.0).round() as i32
+}
+
 /// `#[repr(C)]`: the routing bake stores points as 12-byte records.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]

@@ -1,5 +1,5 @@
-//! The request data of an install of format 11: snapping, the roads, their costs, the turns into
-//! them, their closures, and the cells with a cost table. It reads the parts through a `Host` and
+//! The request data of an install: snapping, the roads, their costs, the turns into them, their
+//! closures, and the cells with a cost table. It reads the parts through a `Host` and
 //! decodes nothing at open. A `Region` keeps the decoded shapes of the last level-1 cells that it
 //! snapped in.
 
@@ -448,8 +448,7 @@ impl<H: Host> Region<H> {
         let installed = shared.installed(metric)?;
         let place = shared.place(road)?;
         let group = Group::new(shared.part(&place.cell, 2 + installed.group)?)?;
-        let group_cell = group.level1(place.index, &place.level1)?;
-        let class = group.class(&group_cell, place.road)?;
+        let class = place.topology.class(&place.level1, place.road)?;
         let Some(basis) = group.basis(class, installed.place)? else { return Ok(None) };
         let mut decoded = self.road.borrow_mut();
         shared.road(&place, &mut decoded)?;
@@ -468,8 +467,7 @@ impl<H: Host> Region<H> {
         let installed = shared.installed(metric)?;
         let (from, to) = (shared.place(from)?, shared.place(to)?.reference());
         let (topology, level1) = (from.topology, from.level1);
-        let (group, cell) = shared.group(&from.cell, from.index, &level1, installed.group)?;
-        let costs = group.turns(&cell)?;
+        let costs = Group::new(shared.part(&from.cell, 2 + installed.group)?)?.turns(&topology, &level1)?;
         for turn in topology.turns(&level1, from.road)? {
             let head = topology.head(&level1, turn)?;
             let target = match head.checked_sub(level1.roads) {
@@ -623,8 +621,8 @@ impl<H: Host> Shared<H> {
     }
 
     /// Adds the spans that the unpacking of a step of `level` in the cell of `home` reads: for
-    /// level 1 the topology block and the group block of the level-1 cell, else the two lists and
-    /// the table of each child of the cell.
+    /// level 1 the topology block, the group block and the turn cost table of the level-1 cell, else
+    /// the two lists and the table of each child of the cell.
     pub(crate) fn spans(&self, home: &Home, level: u8, installed: &Installed, spans: &mut Vec<Span>) -> Result<()> {
         let (group, profile) = (2 + installed.group, installed.place);
         let mut add = |cell: &Cell, part: usize, (at, bytes): (u32, u32)| {
@@ -634,6 +632,7 @@ impl<H: Host> Shared<H> {
             add(&home.cell, TOPOLOGY, home.topology.block(&home.level1)?);
             let costs = Group::new(self.part(&home.cell, group)?)?;
             add(&home.cell, group, costs.level1(home.index, &home.level1)?.span()?);
+            add(&home.cell, group, costs.turn_table()?);
             return Ok(());
         }
         let (child, mask) = (level - 1, !self.directory().below(level));
@@ -763,9 +762,8 @@ impl<H: Host> Shared<H> {
     /// The turns into the road of `place`, with the costs of group `group`.
     fn departures(&self, place: &Place, group: usize) -> Result<Vec<Departure>> {
         let Some(junction) = self.junction(place)? else { return Ok(Vec::new()) };
-        let Junction { cell, topology, index, level1, target } = junction;
-        let (costs, costs_cell) = self.group(&cell, index, &level1, group)?;
-        let turn_costs = costs.turns(&costs_cell)?;
+        let Junction { cell, topology, level1, target, .. } = junction;
+        let turn_costs = Group::new(self.part(&cell, 2 + group)?)?.turns(&topology, &level1)?;
         let [first, head] = topology.columns(&level1)?;
         let mut departures = Vec::new();
         for (from, turn) in entering(first, head, target)? {

@@ -18,7 +18,7 @@ sha2 = "0.10"
 obc-bake-work = { workspace = true }
 # The parallel passes of the bake.
 rayon = "1"
-# The objects of the package of format 10.
+# The objects of the routing package.
 zstd = "0.14"
 # The request of the planner routing step.
 obc-data = { path = "../../host/obc-data" }

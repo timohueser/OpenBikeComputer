@@ -469,11 +469,12 @@ pub(crate) fn write(
     directory: &Path,
     cells: &Path,
     osm: Data,
-    sources: Option<&Path>,
+    sources: Option<(&Path, HashMap<i64, u8>)>,
     walks: Option<loops::Candidates>,
 ) -> Result<(Vec<(Value, Value)>, Report), String> {
     let started = Instant::now();
-    let sources = sources.map(sources::read).transpose()?.unwrap_or_default();
+    let read = |(path, usable)| Ok::<_, String>(Sources { usable, ..sources::read(path)? });
+    let sources = sources.map(read).transpose()?.unwrap_or_default();
     let read = |name: &str| std::fs::read(cells.join(name)).map_err(|e| format!("{}: {e}", cells.join(name).display()));
     let (package, info) = (read(crate::cells::DIRECTORY)?, read(crate::cells::PACKAGE)?);
     let folder = crate::work::Folder::create().map_err(|e| e.to_string())?;
@@ -624,19 +625,18 @@ type SourceLine = (Vec<Vec<P>>, Result<(Line, Vec<u64>), Failed>);
 
 /// The lines of the source jobs: the off-road cut tests against the ways of the routing source
 /// that the first plan profile of each kind may use.
-fn source_lines<H: Host>(region: &Region<H>, osm: &Data, jobs: &[SourceJob]) -> Result<Vec<SourceLine>, String> {
+fn source_lines(bounds: [f64; 4], osm: &Data, sources: &Sources) -> Vec<SourceLine> {
+    let Sources { jobs, usable, .. } = sources;
     if jobs.is_empty() {
-        return Ok(Vec::new());
+        return Vec::new();
     }
     // Each stage of the guard prints its time and memory peak.
-    stage("usable ways");
-    let usable = sources::usable_ways(region)?;
     stage("road index");
     let roads = Roads::ways(osm);
     stage("off-road cut");
-    let lines = jobs.iter().map(|job| sources::line(job, region.bounds(), &roads, &usable)).collect();
+    let lines = jobs.iter().map(|job| sources::line(job, bounds, &roads, usable)).collect();
     stage("catalog");
-    Ok(lines)
+    lines
 }
 
 /// The match line of each OSM job, with the `ref` and the names that its pairs compare: for a part of
@@ -691,7 +691,7 @@ fn catalog<H: Host>(
 ) -> Result<(Vec<Value>, Report), String> {
     let mut report = Report::default();
     let mut drops = BTreeMap::<i64, Reason>::new();
-    let source_lines = source_lines(region, &osm, &sources.jobs)?;
+    let source_lines = source_lines(region.bounds(), &osm, &sources);
     let Data { ways, relations, .. } = osm;
     let mut long = Vec::new();
     let mut jobs = Vec::new();

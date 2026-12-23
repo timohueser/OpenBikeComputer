@@ -106,7 +106,7 @@ The costs layer holds the columns and the cost tables of each profile, with the 
 The page budget changes only the speed of the bake, never its bytes. Each step prints the time and
 the peak own memory of each stage, and writes them into its metrics as `stages`: `import` (source
 and roads), `partition` and `emit` (roads), `open`, `way-bases`, `road-pass`, `snap` and `tables`
-(costs), `open` and `ways` (ways), `open`, `cells`, `overlays`, `catalog`, `usable ways`,
+(costs), `open` and `ways` (ways), `open`, `cells`, `overlays`, `catalog`,
 `road index`, `off-road cut` and `merge` (package), `routes`, `places`, `shares` and `write` (facts).
 
 ## Route catalog
@@ -136,7 +136,8 @@ bucket share one sampling. A road and its reverse get the same points in reverse
 `terrain::sample` takes a height callback, and each task gets its own (`terrain::Heights`). The step
 reads heights from the Copernicus GLO-30 tiles of the bounds through `obc-dem`. Terrain samples are
 at most 20 m apart. A symmetric 20 m filter leaves junction heights and missing samples intact.
-Bridges and tunnels interpolate between their endpoints. Without a height, climb and slope remain
+Bridges and tunnels interpolate between their endpoints. The last step rounds a height to a whole
+number of decimetres, the grid of the routing package. Without a height, climb and slope remain
 unknown.
 
 ## Supported import policy
@@ -186,7 +187,7 @@ profiles.
 | Explicit poor surface | Apply a minimum cost even on a paved road class |
 | Smoothness | Apply gravel-profile dry-surface multipliers |
 | Traffic | The class says how many cars use a road, and the speed limit how fast they are. A cycle track in the travel direction takes most of the cost away and a lane a part. No measured traffic |
-| Elevation | Filtered fractional heights; 1.5% slope threshold; additive costs |
+| Elevation | Filtered heights in decimetres; 1.5% slope threshold; additive costs |
 | BRouter elevation buffer | Not reproduced; no path-dependent state in the graph |
 | Estimated traffic, forest and noise | Not inferred from BRouter's derived data |
 | Access | Importer rules. A way that may be shut costs the chance of it times 5 km, once for each stretch, and each metre of it 1 + 2 × the chance: the way in and back (`src/risk.rs`) |
