@@ -96,7 +96,7 @@ public struct TripUploadPlan: Equatable, Sendable {
 /// model feeds it a per-day snapshot of the reconcile state and the device catalog counts, and
 /// it never touches the transport.
 public enum TripUploadPlanner {
-    /// One day route's reconcile snapshot, as `MainScreenModel` reads it.
+    /// One day route's reconcile snapshot.
     public struct DayInput: Equatable, Sendable {
         public let day: Int
         /// The device is proven to hold this day route's current content, so it is skipped.

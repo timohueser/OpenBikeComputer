@@ -2,39 +2,24 @@ import SwiftUI
 import OBCTransport
 import OBCPlanner
 
-/// Whether a track preview draws the native basemap or the grid fallback. Extracted
-/// from the view so the decision is unit-testable.
-public enum MapPreviewMode: Equatable, Sendable {
-    case map
-    case grid
-
-    /// The map only shows with a network path and real geometry; otherwise the grid
-    /// is the intended fallback.
-    public static func resolve(isOnline: Bool, hasCoordinates: Bool) -> MapPreviewMode {
-        isOnline && hasCoordinates ? .map : .grid
-    }
-}
-
-/// Observable wrapper the composition root owns: it subscribes to a
-/// `NetworkReachability` seam and republishes `isOnline` for SwiftUI. Injected as
-/// `\.obcIsOnline` so every preview reads one shared signal.
+/// Says whether the phone has a network path.
 @MainActor
 @Observable
-public final class ReachabilityStore {
-    public private(set) var isOnline: Bool
+final class ReachabilityStore {
+    private(set) var isOnline: Bool
 
     private let reachability: any NetworkReachability
     @ObservationIgnored private var watch: Task<Void, Never>?
 
     /// `initiallyOnline` is the value shown until the first path update lands. It is
-    /// optimistic by default so the map does not flash the grid on a cold launch.
-    public init(_ reachability: any NetworkReachability, initiallyOnline: Bool = true) {
+    /// optimistic by default so the map does not flash its notice on a cold launch.
+    init(_ reachability: any NetworkReachability, initiallyOnline: Bool = true) {
         self.reachability = reachability
         self.isOnline = initiallyOnline
     }
 
     /// Start watching. Idempotent; call it from `.task`.
-    public func start() {
+    func start() {
         guard watch == nil else { return }
         watch = Task { [weak self, reachability] in
             for await online in reachability.updates {
@@ -46,28 +31,12 @@ public final class ReachabilityStore {
     deinit { watch?.cancel() }
 }
 
-private struct IsOnlineKey: EnvironmentKey {
-    // Optimistic default: with no monitor injected (host tests) a preview that has
-    // coordinates still shows its basemap.
-    static let defaultValue = true
-}
+private struct IsOnlineKey: EnvironmentKey { static let defaultValue = true }
 
 extension EnvironmentValues {
-    /// The shared online signal for the map previews.
-    public var obcIsOnline: Bool {
+    var isOnline: Bool {
         get { self[IsOnlineKey.self] }
         set { self[IsOnlineKey.self] = newValue }
-    }
-}
-
-private struct PlannerSourceKey: EnvironmentKey {
-    static let defaultValue: any PlannerDataSource = PlannerService.shared
-}
-
-extension EnvironmentValues {
-    public var obcPlannerSource: any PlannerDataSource {
-        get { self[PlannerSourceKey.self] }
-        set { self[PlannerSourceKey.self] = newValue }
     }
 }
 

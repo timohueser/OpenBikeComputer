@@ -24,7 +24,7 @@ actor OfflinePlanner {
         let manifest = try JSONDecoder().decode(OfflineManifest.self, from: Data(contentsOf: directory.appending(path: "release.json")))
         let blocks = manifest.offline
         try blocks.validate()
-        OfflineTilesProtocol.register(id: blocks.id, directory: directory)
+        MapTilesProtocol.register(id: blocks.id, directory: directory)
         let assets = directory.appending(path: "maps/assets").absoluteString
         let release = PlannerRelease(id: map.id, region: map.region, bounds: map.bounds,
             basemap: directory.appending(path: "maps/basemap.json"),

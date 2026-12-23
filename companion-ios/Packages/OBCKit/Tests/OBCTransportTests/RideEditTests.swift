@@ -19,7 +19,7 @@ struct RideEditTests {
         }
         let summary = RideSummary(
             id: RideID(id), name: id, date: start, distanceMeters: 1, movingTime: 1, climbMeters: 1,
-            bikeType: .gravel, trip: trip
+            activity: .gravel, trip: trip
         )
         return Ride(summary: summary, points: points)
     }
@@ -76,7 +76,7 @@ struct RideEditTests {
         let trimmed = try #require(store.rideSummaries().first)
         #expect(trimmed.id == original.id)
         #expect(trimmed.name == "a")
-        #expect(trimmed.bikeType == .gravel)
+        #expect(trimmed.activity == .gravel)
         #expect(trimmed.date == t0.addingTimeInterval(100))
         #expect(trimmed.movingTime == 300)
         #expect(abs(trimmed.distanceMeters - 1500) < 5)

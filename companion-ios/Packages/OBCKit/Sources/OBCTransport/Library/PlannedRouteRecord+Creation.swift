@@ -36,13 +36,14 @@ extension PlannedRouteRecord {
         sourceFileData: Data,
         deviceLink: DeviceRouteLink? = nil,
         uploadedCRC32: UInt32? = nil,
+        goesToDevice: Bool = false,
         addedAt: Date = Date(),
         plan: PlannerPlan? = nil
     ) {
         self.init(
             summary: RouteSummary(route: route, id: id, bikeType: bikeType, sourceFileName: sourceFileName),
             route: route, bikeType: bikeType, sourceFileName: sourceFileName, sourceFileData: sourceFileData,
-            deviceLink: deviceLink, uploadedCRC32: uploadedCRC32, addedAt: addedAt, plan: plan
+            deviceLink: deviceLink, uploadedCRC32: uploadedCRC32, goesToDevice: goesToDevice, addedAt: addedAt, plan: plan
         )
     }
 }

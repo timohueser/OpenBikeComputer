@@ -125,7 +125,7 @@ extension RideSummary {
     /// have the device's 3 m dead band and restart at each segment. The energy is an estimate from
     /// the stored points: each interval with a power value adds watts × its time, at most 2 s, as the
     /// device caps a gap, but the device sums every power sample and the points hold only some. The
-    /// name, the bike type and the trip stay; a view is no device object, so it has no source.
+    /// name, the activity and the trip stay; a view is no device object, so it has no source.
     public func withStats(of points: [RidePoint], id: RideID) -> RideSummary {
         var ridden = 0.0, movingMeters = 0.0, moving = 0.0, climb = 0.0, descent = 0.0
         var confirmed: Double?
@@ -166,7 +166,7 @@ extension RideSummary {
             climbMeters: climb, descentMeters: descent, trackPreview: TrackPreview.normalizing(points.map(\.coordinate)),
             avgHeartRate: heartRate.average, maxHeartRate: heartRate.max, avgCadence: cadence.average,
             avgPower: power.average, maxPower: power.max, energyKJ: joules.map { Int($0 / 1_000) },
-            bikeType: bikeType, trip: trip, zoneLimits: zoneLimits, isDemo: isDemo
+            activity: activity, trip: trip, zoneLimits: zoneLimits, isDemo: isDemo
         )
     }
 }

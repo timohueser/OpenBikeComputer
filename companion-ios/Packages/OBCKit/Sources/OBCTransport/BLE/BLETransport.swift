@@ -323,12 +323,12 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         return info
     }
 
-    public func readConfig() async throws -> DeviceConfig {
-        try ConfigObjectCodec.decode(try await read(GATT.config))
+    public func readConfig() async throws -> DeviceSettings {
+        try DeviceSettingsCodec.decode(try await read(GATT.config))
     }
 
-    public func writeConfig(_ config: DeviceConfig) async throws {
-        try await write(ConfigObjectCodec.encode(config), to: GATT.config)
+    public func writeConfig(_ config: DeviceSettings) async throws {
+        try await write(DeviceSettingsCodec.encode(config), to: GATT.config)
     }
 
     public func deleteRoute(_ id: DeviceObjectID) async throws {
@@ -376,7 +376,7 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
             return RideSummary(id: id, name: entry.displayName, date: .distantPast,
                                distanceMeters: 0, source: source)
         }
-        return RideCatalog(rides: rides, hiddenRideCount: 0)
+        return RideCatalog(rides: rides)
     }
 
     public func listTrips() async throws -> [TripCatalogEntry] {

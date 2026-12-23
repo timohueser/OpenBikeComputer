@@ -10,6 +10,12 @@ public enum PlaceContact {
         return url
     }
 
+    /// The address as a rider reads it: no scheme, no "www." and no slash at the end.
+    public static func label(_ website: URL) -> String {
+        let host = website.host.map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? "", path = website.path
+        return host + (path.hasSuffix("/") ? String(path.dropLast()) : path)
+    }
+
     public static func numbers(_ value: String?) -> [String] {
         value?.split(separator: ";").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty } ?? []
     }

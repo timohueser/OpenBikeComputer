@@ -9,7 +9,7 @@ import OBCFormats
 /// `OBCMock/Fixtures/`, or the tiny `builtIn` fallback if a file is missing.
 public struct FixtureSet: Sendable {
     public var deviceInfo: DeviceInfo
-    public var config: DeviceConfig
+    public var config: DeviceSettings
     public var battery: Int
     public var routes: [RouteEntry]
     public var rides: [RideEntry]
@@ -17,7 +17,7 @@ public struct FixtureSet: Sendable {
     /// metadata; the device knows nothing of it until an upload.
     public var trips: [TripEntry]
 
-    public init(deviceInfo: DeviceInfo, config: DeviceConfig, battery: Int,
+    public init(deviceInfo: DeviceInfo, config: DeviceSettings, battery: Int,
                 routes: [RouteEntry], rides: [RideEntry], trips: [TripEntry] = []) {
         self.deviceInfo = deviceInfo
         self.config = config
@@ -181,24 +181,8 @@ public struct RideEntry: Sendable {
 // MARK: - Loading
 
 extension FixtureSet {
-    /// Decode a bundled fixture set by name. The ride-only variant reuses its source fixture
-    /// without the planned route, so an import can share that launch without a collision. Missing
-    /// or unreadable resources fall back to `builtIn`: the mock never traps.
+    /// Decode a bundled fixture set by name. Missing or unreadable resources fall back to `builtIn`.
     public static func load(_ named: String) -> FixtureSet {
-        if named == "onboarding" {
-            var fixtures = load("website-rides")
-            fixtures.deviceInfo = fixtures.deviceInfo.renamed("OBC-7A2F")
-            fixtures.config.name = "OBC-7A2F"
-            for index in fixtures.rides.indices {
-                fixtures.rides[index].summary.isDemo = true
-            }
-            return fixtures
-        }
-        if named == "website-rides" {
-            var fixtures = load("website")
-            fixtures.routes = []
-            return fixtures
-        }
         guard
             let url = Bundle.module.url(forResource: named, withExtension: "json"),
             let data = try? Data(contentsOf: url)
@@ -223,72 +207,9 @@ extension FixtureSet {
             name: "OBC (mock)", firmwareVersion: "0.0.0-mock",
             serial: "OBC-MOCK-000000", storeID: defaultStoreID,
             obcmVersion: defaultObcmVersion),
-        config: DeviceConfig(name: "OBC (mock)"),
+        config: DeviceSettings(name: "OBC (mock)"),
         battery: 72, routes: [], rides: []
     )
-}
-
-/// The bundled sample route files the import launch hook feeds the import path, so demos and UI
-/// tests exercise the same decoder a Files pick does. One is a real GPX export, one a
-/// Garmin-style TCX course, and one an impostor: a PDF name over non-route bytes. `trip` is two
-/// files that arrive together, as a share of several files does.
-public enum SampleRouteFile {
-    /// Raw values are the launch-argument tokens.
-    public enum Kind: String, Sendable {
-        case gpx, tcx, bad, grimsel, trip
-    }
-
-    /// The files of one kind, in arrival order.
-    public static func files(_ kind: Kind) -> [(data: Data, fileName: String)] {
-        switch kind {
-        case .gpx, .tcx:
-            bundled("sample-import", kind.rawValue).map { [($0, "sample-import.\(kind.rawValue)")] } ?? []
-        case .grimsel:
-            (try? BundledDemoRoute.data()).map { [($0, BundledDemoRoute.fileName)] } ?? []
-        case .bad:
-            [(Data("socks · stove · sleeping bag — definitely not a route\n".utf8), "packing-list.pdf")]
-        case .trip:
-            files(.gpx) + files(.grimsel)
-        }
-    }
-
-    private static func bundled(_ name: String, _ ext: String) -> Data? {
-        Bundle.module.url(forResource: name, withExtension: ext).flatMap { try? Data(contentsOf: $0) }
-    }
-}
-
-/// A synthetic update container for the firmware demo launch hook: the Files picker cannot be
-/// driven from automation, so a demo run needs a pre-staged file. Both CRCs are
-/// correct and the signature marker is set, so validation accepts it just like a real one. It is
-/// not a real image: the raw body is a deterministic pattern.
-///
-/// Its signature is a placeholder. The app deliberately does not verify signatures, because the
-/// trusted key lives in the firmware, so a demo fixture only needs a well-formed 64-byte trailer
-/// to exercise every app-side path. A real device refuses this file at the install request, which
-/// is exactly correct.
-public enum SampleFirmwareFile {
-    /// A container of about 0.9 MB tagged `version`, sized to feel like a real firmware image so
-    /// the transfer bar paces realistically.
-    public static func container(version: String = "0.5.0", imageBytes: Int = 900_000) -> Data {
-        var image = Data(capacity: imageBytes)
-        image.append(contentsOf: withUnsafeBytes(of: UInt32(0x2002_0000).littleEndian, Array.init))
-        image.append(contentsOf: (4..<imageBytes).map { UInt8($0 & 0xFF) })
-
-        var header = Data(count: 64)
-        header.replaceSubrange(0..<4, with: Array("OBCU".utf8))
-        header[4] = 1 // header_version, still 1 in a signed container
-        header.replaceSubrange(8..<12, with: withUnsafeBytes(of: UInt32(image.count).littleEndian, Array.init))
-        header.replaceSubrange(12..<16, with: withUnsafeBytes(of: CRC32.checksum(image).littleEndian, Array.init))
-        let v = Array(version.utf8.prefix(32))
-        header.replaceSubrange(16..<16 + v.count, with: v)
-        // Bytes 48 to 52 hold the signature scheme and length: the signed-container marker.
-        header.replaceSubrange(48..<50, with: withUnsafeBytes(of: UInt16(1).littleEndian, Array.init))
-        header.replaceSubrange(50..<52, with: withUnsafeBytes(of: UInt16(64).littleEndian, Array.init))
-        header.replaceSubrange(60..<64, with: withUnsafeBytes(of: CRC32.checksum(header[0..<60]).littleEndian, Array.init))
-        // A deterministic stand-in trailer, not a valid signature.
-        let signature = Data((0..<64).map { UInt8(($0 &* 7 &+ 3) & 0xFF) })
-        return header + image + signature
-    }
 }
 
 /// Deterministic opaque payload bytes: a stand-in for the compact-binary object the real path
@@ -371,8 +292,10 @@ private struct ConfigDTO: Decodable {
     let name: String
     let units: String?
 
-    var domain: DeviceConfig {
-        DeviceConfig(name: name, units: units == "imperial" ? .imperial : .metric)
+    var domain: DeviceSettings {
+        var settings = DeviceSettings(name: name)
+        settings.isImperial = units == "imperial"
+        return settings
     }
 }
 
@@ -496,7 +419,7 @@ private struct RideDTO: Decodable {
             descentMeters: descentMeters ?? 0, trackPreview: TrackPreview.normalizing(track.map(\.coordinate)),
             avgHeartRate: mean(heartRates), maxHeartRate: heartRates.max(), avgCadence: mean(cadences),
             avgPower: mean(powers), maxPower: powers.max(), energyKJ: powers.isEmpty ? nil : Int(joules / 1_000),
-            bikeType: BikeType.allCases.first { $0.name.lowercased() == bikeType } ?? .road,
+            activity: bikeType.flatMap(RouteActivity.init(rawValue:)) ?? .road,
             trip: trip.map { RideTrip(key: $0.key, dayIndex: $0.dayIndex, dayCount: $0.dayCount, name: $0.name) },
             zoneLimits: zoneLimits ?? .notSet
         )

@@ -60,6 +60,8 @@ struct PlannerServiceTests {
             }
             let route: [String: Any] = ["package": packageID, "profile": "gravel",
                 "coordinates_udeg": line.indices.flatMap { k in [0, 1].map { line[k][$0] - (k > 0 ? line[k - 1][$0] : 0) } },
+                // Each leg has the surface of its latitude, so an edited leg brings another one.
+                "edges": ["surfaces": line.indices.dropLast().map { [line[$0 + 1][1] == 48_000_000 ? "Paved" : "Gravel", 1] as [Any] }],
                 "elevation_dm": line.map { _ in NSNull() }, "elapsed_s": line.indices.map { $0 > 0 ? 200 : 0 }, "legs": legs,
                 "totals": ["distance_m": 1000 * legs.count, "ascent_m": 10 * legs.count, "seconds": 200 * legs.count]]
             return (try JSONSerialization.data(withJSONObject: ["routes": [route]]), ok)
@@ -80,6 +82,7 @@ struct PlannerServiceTests {
         #expect(bodies[1]["start_position"] as? String == "[8100000, 48000000]" && bodies[1]["end_position"] as? String == "[8300000, 48000000]")
         #expect(edited.points.map(\.coordinate) == moved && edited.pointIndices == [0, 1, 2, 3, 4])
         #expect(edited.distance == 4000 && edited.seconds == 800 && edited.elapsed.last == 800)
+        #expect(edited.surfaces == [.paved, .gravel, .paved, .paved])
         // A window whose ends do not join the cached legs is followed by one request for the whole route.
         await sent.change(identity: "new")
         moved[2] = Coordinate(latitude: 48.06, longitude: 8.2)
@@ -107,11 +110,10 @@ struct PlannerServiceTests {
             try await service.route(points: points, turnarounds: [0], activity: .gravel, release: release)
         }
     }
-    @Test func searchUsesCanonicalFiltersAndRouteDistances() async throws {
+    @Test func searchFindsTheKindsInTheView() async throws {
         let service = client(), release = try await service.release()
         var query = PlannerSearchQuery(text: "camping", view: [7.9,47.9,8.2,48.2])
-        query.kinds = ["campsite"]; query.route = [a,b]; query.routeLengthMeters = 900
-        query.alongRoute = true; query.fromMeters = 100; query.toMeters = 800; query.radiusMeters = 500
+        query.kinds = ["campsite"]
         let places = try await service.search(query, release: release)
         #expect(places.count == 1 && places[0].id == "n123")
         #expect(places[0].kind == "campsite" && places[0].opening_hours == "24/7")
@@ -135,15 +137,17 @@ struct PlannerServiceTests {
         query.source = "n456"
         await #expect(throws: PlannerFailure.invalidData) { try await service.search(query, release: release) }
     }
-    @Test func longRoutesFitTheSearchContractAndKeepTheirEnds() async throws {
-        let service = client(), release = try await service.release()
-        var query = PlannerSearchQuery(text: "long route")
-        query.route = (0...20_000).map { index in
-            let fraction = Double(index) / 20_000
-            return Coordinate(latitude: 48 + 0.1 * fraction, longitude: 8 + 0.1 * fraction)
+    @Test func aQuestionGoesOutAsItIsAndItsAnswerKeepsItsText() async throws {
+        let sent = Bodies(), host = URL(string: "https://planner.test")!, (_, release) = lineService(sent)
+        let reply = #"{"type":"change","description":"Route to Sarnen","notice":"n","request":{"type":"route"},"stretches":[{"kind":"climb","from":1,"to":2.5,"label":"300 m climb"}],"changes":[{"op":"add_point","point":{"coordinate":[8,48],"label":"Sarnen","source":"n1","kind":"town"}}]}"#
+        let service = PlannerService(release: release) { request in
+            await sent.append(request.httpBody!)
+            return (Data(reply.utf8), HTTPURLResponse(url: host, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
-        let places = try await service.search(query, release: release)
-        #expect(places.count == 1)
+        let answer = try await service.ask(.init(body: Data("question".utf8), bounds: [8, 48, 8.1, 48.1]), release: release)
+        #expect(await sent.values == [Data("question".utf8)] && answer.text == reply)
+        #expect(answer.type == .change && answer.description == "Route to Sarnen" && answer.stretches == [.init(from: 1, to: 2.5, label: "300 m climb")])
+        #expect(answer.changes?.first?.op == "add_point" && answer.changes?.first?.point?.source == "n1")
     }
     @Test func rejectsPointsBeyondTheReleaseBeforeRouting() async throws {
         let service = client(), release = try await service.release()
@@ -182,7 +186,7 @@ struct PlannerServiceTests {
             let url = request.url!.absoluteString
             await sent.append(Data(url.utf8))
             let catalogs = await sent.values.filter { $0 == Data("https://planner.test/catalog.json".utf8) }.count
-            let body: [String: Any] = url.hasSuffix("/catalog.json") ? ["format": 1, "active": catalogRelease(catalogs == 1 ? "a" : "b")]
+            let body: [String: Any] = url.hasSuffix("/catalog.json") ? ["format": 2, "active": catalogRelease(catalogs == 1 ? "a" : "b")]
                 : ["routing_package": packageID, "profiles": ["gravel"]]
             let status = url.hasPrefix("https://planner.test/a/") ? 404 : 200
             return (try JSONSerialization.data(withJSONObject: body), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
@@ -204,7 +208,7 @@ struct PlannerServiceTests {
                     guard let text = value as? String else { return value }
                     return text.replacingOccurrences(of: "https://planner.test", with: local)
                 }
-                let body = try JSONSerialization.data(withJSONObject: ["format": 1, "active": active])
+                let body = try JSONSerialization.data(withJSONObject: ["format": 2, "active": active])
                 return (body, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
             }
         }
@@ -291,7 +295,7 @@ private final class StubHTTP: URLProtocol, @unchecked Sendable {
             let suffix = "?route=" + kind.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
             let release: [String: Any] = ["id": String(repeating: "a", count: 64), "region": "test", "bounds": [7, 47, 9, 49],
                 "basemap": host + "/basemap.json", "places": host + "/places.json", "glyphs": host + "/fonts/{fontstack}/{range}.pbf", "sprites": host + "/sprites", "terrain": host + "/{z}/{x}/{y}.webp", "terrain_attribution": "Terrain", "search": host + "/search", "routing": host + "/" + kind, "manifest": host + "/manifest.json" + suffix, "overlays": host + "/overlays.json"]
-            data = try! JSONSerialization.data(withJSONObject: ["format": 1, "active": release])
+            data = try! JSONSerialization.data(withJSONObject: ["format": 2, "active": release])
         } else if url.lastPathComponent == "manifest.json" {
             data = try! JSONSerialization.data(withJSONObject: ["routing_package": packageID, "profiles": ["gravel", "gravel/less-climbing"]])
         } else if url.lastPathComponent == "query" {
@@ -299,18 +303,9 @@ private final class StubHTTP: URLProtocol, @unchecked Sendable {
             let criteria = query["request"] as! [String: Any]
             if let source = query["source"] as? String {
                 precondition(["n123", "n456"].contains(source) && criteria["type"] as? String == "place")
-            } else if query["q"] as? String == "long route" {
-                let coordinates = (query["plan"] as! [String: Any])["coordinates"] as! [[Double]]
-                precondition(coordinates.count <= 20_000 && coordinates.first == [8,48] && coordinates.last == [8.1,48.1])
-                precondition(criteria["type"] as? String == "place" && criteria["where"] == nil)
             } else {
-            let scope = criteria["where"] as! [String: Any], along = scope["along"] as! [String: Any]
-            let plan = query["plan"] as! [String: Any], day = (plan["days"] as! [[String: Any]])[0]
-            precondition(request.httpMethod == "POST" && criteria["what"] as? [String] == ["campsite"])
-            precondition(criteria["type"] as? String == "places" && scope["scope"] as? String == "route")
-            precondition(query["view"] as? [Double] == [7.9,47.9,8.2,48.2] && day["to"] as? Double == 0.9)
-            precondition((along["from"] as? [String: Any])?["value"] as? Double == 0.1)
-            precondition((criteria["radius"] as? [String: Any])?["value"] as? Double == 0.5 && (criteria["radius"] as? [String: Any])?["unit"] as? String == "km")
+                precondition(request.httpMethod == "POST" && criteria["type"] as? String == "places" && criteria["what"] as? [String] == ["campsite"])
+                precondition((criteria["where"] as? [String: Any])?["scope"] as? String == "view" && query["view"] as? [Double] == [7.9,47.9,8.2,48.2])
             }
             data = try! JSONSerialization.data(withJSONObject: ["results": [["source": "n123", "name": "Camp", "kind": "campsite",
                 "city": "Freiburg", "lon": 8, "lat": 48, "opening_hours": "24/7", "website": "camp.example",

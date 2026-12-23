@@ -53,21 +53,6 @@ public enum RouteObjectCodec {
             bikeType: record.bikeType))
     }
 
-    /// `payload` with only its header name field replaced: the bytes a device holds for a route
-    /// the rider has since renamed on the phone. The name is a fixed-width field, so geometry,
-    /// offsets and length are untouched; this is a header splice, never a re-encode. A payload too
-    /// short to carry a header comes back unchanged.
-    public static func renamed(_ payload: Data, to name: String) -> Data {
-        guard payload.count >= headerLength else { return payload }
-        let nameBytes = Data(name.truncatedToUTF8Bytes(nameCap).utf8)
-        var out = payload
-        let base = out.startIndex
-        out.resetBytes(in: (base + 64)..<(base + 64 + nameCap))
-        out[base + 6] = UInt8(nameBytes.count)
-        out.replaceSubrange((base + 64)..<(base + 64 + nameBytes.count), with: nameBytes)
-        return out
-    }
-
     /// Encode geometry and waypoints into an OBCR v5 file. `waypoints` are stored verbatim,
     /// already placed along the route; `points` carry the geometry and drive the header stats.
     /// Invalid, empty or unsupported input yields empty `Data`. No partial object is returned.

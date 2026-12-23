@@ -68,9 +68,7 @@ let package = Package(
             name: "OBCUI",
             dependencies: ["OBCDomain", "OBCTransport", "OBCPlanner",
                            .product(name: "MapLibre", package: "maplibre-gl-native-distribution", condition: .when(platforms: [.iOS]))],
-            // The device's Terminus glyph strips, copied from `firmware/obc-render/fonts/terminus/`.
-            // `PixelTextTests` fails when a copy drifts from the firmware file.
-            resources: [.copy("Resources/Terminus"), .copy("Resources/Replay"), .copy("Resources/Map"), .process("Resources/Brand.xcassets")],
+            resources: [.copy("Resources/Map"), .copy("Resources/Look"), .copy("Resources/Pictures"), .process("Resources/Brand.xcassets")],
             swiftSettings: languageMode
         ),
         .testTarget(

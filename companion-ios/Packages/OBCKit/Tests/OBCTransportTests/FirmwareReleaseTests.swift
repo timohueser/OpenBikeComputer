@@ -203,6 +203,15 @@ struct FirmwareReleaseTests {
         #expect(cached == store.loadCheck())
     }
 
+    /// A malformed manifest is a publishing failure: hiding it would hide it forever.
+    @Test func aBrokenManifestThrows() async {
+        let fetcher = StubFetcher()
+        fetcher.stub(UpdateChecker.manifestURL, body: Data("not json".utf8))
+        let checker = UpdateChecker(fetcher: fetcher, store: InMemoryUpdateCheckStore())
+
+        await #expect(throws: FirmwareManifestError.notJSON) { try await checker.check() }
+    }
+
     @Test func agesTheCachedAnswerOut() {
         let taken = Date(timeIntervalSince1970: 1_700_000_000)
         let record = UpdateCheckRecord(release: nil, checkedAt: taken)
@@ -221,85 +230,16 @@ struct FirmwareReleaseTests {
         let store = UserDefaultsUpdateCheckStore(defaults: defaults)
 
         #expect(store.loadCheck() == nil)
-        #expect(!store.loadIncludePrereleases())
 
         let record = UpdateCheckRecord(
             release: try parseFirmwareManifest(Self.manifestBody),
             checkedAt: Date(timeIntervalSince1970: 1_700_000_000)
         )
         store.saveCheck(record)
-        store.saveIncludePrereleases(true)
         #expect(UserDefaultsUpdateCheckStore(defaults: defaults).loadCheck() == record)
-        #expect(UserDefaultsUpdateCheckStore(defaults: defaults).loadIncludePrereleases())
 
         defaults.set(Data([0x00, 0x01]), forKey: "obc.firmwareUpdateCheck")
         #expect(store.loadCheck() == nil, "an unreadable record is no cache, not a crash")
-    }
-
-    // MARK: The pre-release channel (the dev switch)
-
-    @Test func ignoresThePreReleaseChannelUnlessTheSwitchIsOn() async throws {
-        let fetcher = StubFetcher()
-        fetcher.stub(UpdateChecker.manifestURL, body: Self.manifest(version: "1.4.0"))
-        fetcher.stub(UpdateChecker.prereleaseManifestURL, body: Self.manifest(version: "1.5.0-rc1"))
-        let checker = UpdateChecker(fetcher: fetcher, store: InMemoryUpdateCheckStore())
-
-        let stable = try await checker.check()
-        #expect(stable.release?.version == "1.4.0")
-        #expect(!fetcher.requested.contains(UpdateChecker.prereleaseManifestURL))
-    }
-
-    @Test func offersWhicheverChannelIsNewerWhenTheSwitchIsOn() async throws {
-        let fetcher = StubFetcher()
-        fetcher.stub(UpdateChecker.manifestURL, body: Self.manifest(version: "1.4.0"))
-        fetcher.stub(UpdateChecker.prereleaseManifestURL, body: Self.manifest(version: "1.5.0-rc1"))
-        let checker = UpdateChecker(fetcher: fetcher, store: InMemoryUpdateCheckStore())
-        checker.setIncludePrereleases(true)
-
-        #expect(try await checker.check().release?.version == "1.5.0-rc1")
-    }
-
-    /// Without this, the opt-in would pin testers to a stale rc.
-    @Test func aStableReleaseNewerThanThePreReleaseStillWins() async throws {
-        let fetcher = StubFetcher()
-        fetcher.stub(UpdateChecker.manifestURL, body: Self.manifest(version: "1.5.0"))
-        fetcher.stub(UpdateChecker.prereleaseManifestURL, body: Self.manifest(version: "1.5.0-rc1"))
-        let checker = UpdateChecker(fetcher: fetcher, store: InMemoryUpdateCheckStore())
-        checker.setIncludePrereleases(true)
-
-        #expect(try await checker.check().release?.version == "1.5.0")
-    }
-
-    @Test(arguments: [(404, Data()), (500, Data()), (200, Data("not json".utf8))])
-    func aMissingOrBrokenPreReleaseChannelLeavesTheStableAnswerStanding(status: Int, body: Data) async throws {
-        let fetcher = StubFetcher()
-        fetcher.stub(UpdateChecker.manifestURL, body: Self.manifest(version: "1.4.0"))
-        fetcher.stub(UpdateChecker.prereleaseManifestURL, status: status, body: body)
-        let checker = UpdateChecker(fetcher: fetcher, store: InMemoryUpdateCheckStore())
-        checker.setIncludePrereleases(true)
-
-        #expect(try await checker.check().release?.version == "1.4.0")
-    }
-
-    /// A malformed stable manifest is a publishing failure: hiding it would hide it forever.
-    @Test func aBrokenStableChannelStillThrowsWithThePreReleaseSwitchOn() async {
-        let fetcher = StubFetcher()
-        fetcher.stub(UpdateChecker.manifestURL, body: Data("not json".utf8))
-        fetcher.stub(UpdateChecker.prereleaseManifestURL, body: Self.manifest(version: "1.5.0-rc1"))
-        let checker = UpdateChecker(fetcher: fetcher, store: InMemoryUpdateCheckStore())
-        checker.setIncludePrereleases(true)
-
-        await #expect(throws: FirmwareManifestError.notJSON) { try await checker.check() }
-    }
-
-    @Test func aPreReleaseOnlyChannelIsTheAnswerWhenNothingStableIsPublished() async throws {
-        let fetcher = StubFetcher()
-        fetcher.stub(UpdateChecker.manifestURL, status: 404)
-        fetcher.stub(UpdateChecker.prereleaseManifestURL, body: Self.manifest(version: "1.5.0-rc1"))
-        let checker = UpdateChecker(fetcher: fetcher, store: InMemoryUpdateCheckStore())
-        checker.setIncludePrereleases(true)
-
-        #expect(try await checker.check().release?.version == "1.5.0-rc1")
     }
 
     // MARK: The download

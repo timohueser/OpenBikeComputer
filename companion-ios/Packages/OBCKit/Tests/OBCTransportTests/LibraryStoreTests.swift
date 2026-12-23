@@ -63,7 +63,7 @@ final class LibraryStoreTests: XCTestCase {
                     Coordinate(latitude: 47.0, longitude: 7.0),
                     Coordinate(latitude: 47.1, longitude: 7.2),
                 ]),
-                bikeType: .touring,
+                activity: .touring,
                 trip: RideTrip(key: 42, dayIndex: 1, dayCount: 3, name: "Alpen Traverse"),
                 zoneLimits: RideZoneLimits(maxHeartRate: 185, ftpWatts: 250)
             ),

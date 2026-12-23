@@ -16,7 +16,7 @@ include:
   - project.local.yml
 
 options:
-  preGenCommand: npm ci --prefix ReplayAssets && npm ci --prefix ../planner/search && node ../planner/search/native-build.mjs ../target/PlannerSearch
+  preGenCommand: npm ci --prefix WebAssets && npm ci --prefix ../planner/search && node ../planner/search/native-build.mjs ../target/PlannerSearch && bash ../tools/build-trailview-ios.sh
   bundleIdPrefix: com.openbikecomputer
   deploymentTarget:
     iOS: "17.0"
@@ -49,10 +49,14 @@ targets:
       - path: PlannerNative/RoutingInstaller.swift
       - path: PlannerNative/PlannerNative.h
       - path: PlannerNative/PMTilesArchive.swift
+      - path: PlannerNative/MapPacks.swift
       - path: PlannerSearch/PlannerSearchConnection.swift
       - path: PlannerSearch/PlannerSearchDatabase.swift
       - path: PlannerSearch/PlannerSearchRuntime.swift
       - path: ../target/PlannerSearch
+        type: folder
+        buildPhase: resources
+      - path: ../target/TrailView
         type: folder
         buildPhase: resources
       # Carries the licence texts of the linked planner-service crates.
@@ -85,9 +89,7 @@ targets:
         product: OBCUI
       - package: OBCKit
         product: OBCPlanner
-      # OBCMock is fully behind #if DEBUG → an empty module in Release, and the
-      # app references it only inside #if DEBUG. Linking it is harmless; the seam
-      # is real (grep a Release build: the marker string is absent).
+      # The pretend device. All of it is behind `#if DEBUG`, so it is an empty module in Release.
       - package: OBCKit
         product: OBCMock
     info:
@@ -96,59 +98,19 @@ targets:
         CFBundleDisplayName: OBC
         # H7 copy — do not reword without updating the design source.
         NSBluetoothAlwaysUsageDescription: "OBC uses Bluetooth to connect to your bike computer. It never leaves your phone."
-        NSPhotoLibraryUsageDescription: "OBC shows the photos you took during a ride on that ride. It does not change your library."
-        # The ride's photo offer has its own "Choose more photos…", so iOS must not add its own prompt.
-        PHPhotoLibraryPreventAutomaticLimitedAccessAlert: true
+        NSLocationWhenInUseUsageDescription: "OBC shows where you are on the map, can start a route there and records your rides."
         # Keep object transfers active when the phone locks or the app enters the background.
         UIBackgroundModes:
           - bluetooth-central
-          # The periodic "has firmware been published?" check. BGAppRefreshTask needs
-          # this mode declared or the scheduler refuses the request; the wake itself does one
-          # anonymous GET and, at most, posts a local notification — no BLE, no device read.
-          - fetch
-        # The identifiers BGTaskScheduler is allowed to register. iOS traps at launch on a
-        # registration this list doesn't contain, so this must stay in step with
-        # `BackgroundUpdateRefresh.identifier` (which SwiftUI's `.backgroundTask(.appRefresh:)`
-        # registers for us).
-        BGTaskSchedulerPermittedIdentifiers:
-          - com.openbikecomputer.companion.updatecheck
-        # Route-file registration: puts OBC in the share sheet's app row
-        # for .gpx/.tcx files (Komoot/Strava/Garmin exports) and lets Files
-        # "open in" the app — delivery lands in RootView's onOpenURL. This IS
-        # the share-sheet entry: a dedicated Share Extension target would only
-        # add value for non-file shares (URLs/text), deliberately not built.
-        LSSupportsOpeningDocumentsInPlace: true
-        CFBundleDocumentTypes:
-          - CFBundleTypeName: GPX route
-            CFBundleTypeRole: Viewer
-            LSHandlerRank: Alternate
-            LSItemContentTypes:
-              - com.topografix.gpx
-          - CFBundleTypeName: TCX route
-            CFBundleTypeRole: Viewer
-            LSHandlerRank: Alternate
-            LSItemContentTypes:
-              - com.garmin.tcx
-        UTImportedTypeDeclarations:
-          - UTTypeIdentifier: com.topografix.gpx
-            UTTypeDescription: GPX route
-            UTTypeConformsTo:
-              - public.xml
-            UTTypeTagSpecification:
-              public.filename-extension:
-                - gpx
-              public.mime-type:
-                - application/gpx+xml
-          - UTTypeIdentifier: com.garmin.tcx
-            UTTypeDescription: TCX route
-            UTTypeConformsTo:
-              - public.xml
-            UTTypeTagSpecification:
-              public.filename-extension:
-                - tcx
-              public.mime-type:
-                - application/vnd.garmin.tcx+xml
-        UILaunchScreen: {}
+          # A ride is recorded while the phone is locked. Without this line the app stops at "Start ride".
+          - location
+        # TrailView loads its page from the app itself, at 127.0.0.1.
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        UIUserInterfaceStyle: Light
+        # Every page has a dark top.
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIViewControllerBasedStatusBarAppearance: false
+        UILaunchScreen: { UIColorName: LaunchGround }
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
@@ -272,32 +234,13 @@ targets:
         # slice to link. Every Mac that can run this today is Apple silicon.
         EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
 
-  # ─────────────────────────────────────────────────────── UI tests
-  OBCCompanionUITests:
-    type: bundle.ui-testing
-    platform: iOS
-    sources:
-      - path: OBCCompanionUITests
-    dependencies:
-      - target: OBCCompanion
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.openbikecomputer.companion.uitests
-        TEST_TARGET_NAME: OBCCompanion
-        GENERATE_INFOPLIST_FILE: YES   # test bundle needs no custom Info.plist keys
-
 schemes:
   OBCCompanion:
     build:
       targets:
         OBCCompanion: all
-        OBCCompanionUITests: [test]
     run:
-      config: Debug            # Debug default → MockTransport (no BLE in the sim)
-    test:
       config: Debug
-      targets:
-        - OBCCompanionUITests
     profile:
       config: Release
     analyze:

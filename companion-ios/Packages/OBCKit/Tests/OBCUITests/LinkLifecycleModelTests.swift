@@ -11,28 +11,19 @@ import OBCTransport
 /// and the foreground return through `resumeLink()`, never a bare `disconnect()` or `connect()`.
 @MainActor
 struct LinkLifecycleModelTests {
-    private func make() -> (LinkLifecycleModel, SpyTransport, GraceSpy, TransferActivity) {
+    private func make(isPaired: Bool = true) -> (LinkLifecycleModel, SpyTransport, GraceSpy, TransferActivity) {
         let transport = SpyTransport()
         let grace = GraceSpy()
         let activity = TransferActivity()
         let model = LinkLifecycleModel(
-            transport: transport, activity: activity, backgroundTasks: grace)
+            transport: transport, activity: activity, backgroundTasks: grace) { isPaired }
         return (model, transport, grace, activity)
-    }
-
-    private func startConnected(
-        _ model: LinkLifecycleModel, _ transport: SpyTransport
-    ) async throws {
-        transport.setState(.connected)
-        model.start()
-        try await waitFor("link mirror") { model.connection == .connected }
     }
 
     // MARK: Background mid-transfer drains, then suspends
 
     @Test func backgroundMidTransferDrainsThenSuspends() async throws {
         let (model, transport, grace, activity) = make()
-        try await startConnected(model, transport)
 
         let token = activity.begin()
         model.scenePhaseChanged(to: .inactive)
@@ -57,7 +48,6 @@ struct LinkLifecycleModelTests {
 
     @Test func backgroundIdleSuspendsPromptly() async throws {
         let (model, transport, grace, _) = make()
-        try await startConnected(model, transport)
 
         model.scenePhaseChanged(to: .inactive)
         model.scenePhaseChanged(to: .background)
@@ -70,7 +60,6 @@ struct LinkLifecycleModelTests {
 
     @Test func foregroundResumesViaBondedSilentReconnect() async throws {
         let (model, transport, _, _) = make()
-        try await startConnected(model, transport)
         model.scenePhaseChanged(to: .background)
         try await waitFor("suspended") { model.phase == .suspended }
 
@@ -80,28 +69,10 @@ struct LinkLifecycleModelTests {
         #expect(transport.count("connect") == 0, "never the pairing-capable connect path")
     }
 
-    /// The reconnect edge drives the `MainScreenModel` reload: that is what trues up whatever
-    /// changed on the device while the app was backgrounded. Freshness comes from this reload and
-    /// from an explicit Sync.
-    @Test func foregroundReconnectTriggersMainScreenReload() async throws {
-        let (model, transport, _, _) = make()
-        let main = MainScreenModel(transport: transport)
-        main.start()
-        try await startConnected(model, transport)
-
-        model.scenePhaseChanged(to: .background)
-        try await waitFor("suspended") { model.phase == .suspended }
-        let baseline = transport.count("listRoutes")
-
-        model.scenePhaseChanged(to: .active)
-        try await waitFor("reload on the reconnect edge") { transport.count("listRoutes") > baseline }
-    }
-
     // MARK: Inactive flickers never churn the link
 
     @Test func inactiveFlickerNeverChurnsTheLink() async throws {
         let (model, transport, grace, _) = make()
-        try await startConnected(model, transport)
 
         model.scenePhaseChanged(to: .inactive)
         model.scenePhaseChanged(to: .active)
@@ -120,7 +91,6 @@ struct LinkLifecycleModelTests {
 
     @Test func reconnectStaysPausedWhileBackgrounded() async throws {
         let (model, transport, _, _) = make()
-        try await startConnected(model, transport)
         model.scenePhaseChanged(to: .background)
         try await waitFor("suspended") { model.phase == .suspended }
 
@@ -143,7 +113,6 @@ struct LinkLifecycleModelTests {
 
     @Test func foregroundDuringDrainKeepsTheLink() async throws {
         let (model, transport, grace, activity) = make()
-        try await startConnected(model, transport)
 
         let token = activity.begin()
         model.scenePhaseChanged(to: .background)
@@ -167,7 +136,6 @@ struct LinkLifecycleModelTests {
 
     @Test func graceExpiryForcesTheSuspend() async throws {
         let (model, transport, grace, activity) = make()
-        try await startConnected(model, transport)
 
         let token = activity.begin()
         model.scenePhaseChanged(to: .background)
@@ -189,11 +157,10 @@ struct LinkLifecycleModelTests {
         #expect(transport.count("suspendLink") == 1, "the late drain must not re-suspend")
     }
 
-    // MARK: A never-connected session must not start scanning
+    // MARK: A phone without a device must not start scanning
 
-    @Test func neverConnectedSessionNeverResumes() async throws {
-        let (model, transport, _, _) = make()
-        model.start()  // state stays .disconnected — a pair-intro session
+    @Test func aPhoneWithoutADeviceNeverLooksForOne() async throws {
+        let (model, transport, _, _) = make(isPaired: false)
 
         model.scenePhaseChanged(to: .background)
         try await waitFor("suspended") { model.phase == .suspended }
@@ -201,10 +168,10 @@ struct LinkLifecycleModelTests {
         let stayedIdle = await neverHolds({
             transport.count("resumeLink") > 0 || transport.count("connect") > 0
         }, for: .milliseconds(120))
-        #expect(stayedIdle, "a never-connected session must not start a scan")
+        #expect(stayedIdle, "there is no device to look for")
         #expect(
             transport.count("resumeLink") == 0,
-            "no link existed at suspend time — checking a text must not start a scan")
+            "checking a text must not start a scan")
         #expect(transport.count("connect") == 0)
     }
 

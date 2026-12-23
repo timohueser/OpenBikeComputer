@@ -56,9 +56,8 @@ Selection is per suite, never per test function. A binary that mixes ordinary wo
 captured-fixture, live or manual work is split into separate units. Captured fixtures are ordinary
 work gated on `required-features = ["external-fixtures"]`; a missing package fails with the exact
 `obc fixtures sync` command. Physical procedures have no route; they live in their issue.
-Each Monday, `test-weekly.yml` runs the manual iOS suites (the application tests, the companion
-website screenshots and the Release build), ordinary storage tests with default features, and every
-fuzz target of `firmware/fuzz` for five minutes.
+Each Monday, `test-weekly.yml` runs the iOS Release build, ordinary storage tests with default
+features, and every fuzz target of `firmware/fuzz` for five minutes.
 
 ## The plan documents
 
@@ -122,7 +121,7 @@ and a missing expected file fails the upload. Download with
 | `python-repository-tools-ATTEMPT`, `python-firmware-tools-ATTEMPT`, `python-packer-ATTEMPT` | unittest and pytest XML |
 | `web-builder-ATTEMPT` | Vitest JUnit XML |
 | `web-builder-browser-ATTEMPT`, `web-demo-browser-ATTEMPT` | the Chromium journeys of the web app and of the landing page, with a screenshot and trace on failure |
-| `ios-tests-coverage-ATTEMPT`, `ios-screenshots-ATTEMPT`, `ios-application-ATTEMPT` | `.xcresult` bundles; restore the suffix and open in Xcode |
+| `ios-tests-coverage-ATTEMPT` | an `.xcresult` bundle; restore the suffix and open in Xcode |
 
 The exit status and the CI log stay authoritative; an artifact does not prove a passing run.
 

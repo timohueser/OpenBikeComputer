@@ -8,7 +8,7 @@ public struct DeviceInfo: Equatable, Sendable {
     public static let unnamed = "OBC"
 
     /// User-facing device name, as the last-read config reported it. A rename goes through
-    /// `DeviceConfig.name`.
+    /// `DeviceSettings.name`.
     public let name: String
     /// Firmware revision string (DIS 0x2A26).
     public let firmwareVersion: String

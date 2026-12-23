@@ -1,28 +1,5 @@
 import Foundation
 
-/// The device's copy of a planned route, as far as the phone can prove it. "Up to date"
-/// means the CRC-32 of the current upload payload equals the CRC the device committed.
-public enum OnDeviceState: Equatable, Sendable {
-    /// No provable copy: never uploaded, deleted on the device, or unproven.
-    case notOnDevice
-    /// The device's copy is byte-identical to what an upload would send now.
-    case upToDate
-    /// The device holds this route, but the phone's version moved on. An upload replaces
-    /// the copy in place.
-    case outdated
-
-    /// `provenCommittedCRC` is the CRC the device is proven to hold now. `nil` means
-    /// unproven and gives no badge: presence alone, or a `crc32 = 0` catalog entry, proves
-    /// nothing. `currentCRC` is a closure so the payload is encoded only when it is needed.
-    public static func determine(
-        provenCommittedCRC: UInt32?,
-        currentCRC: () -> UInt32
-    ) -> OnDeviceState {
-        guard let provenCommittedCRC else { return .notOnDevice }
-        return currentCRC() == provenCommittedCRC ? .upToDate : .outdated
-    }
-}
-
 /// A planned route as the phone's library keeps it. This, not the device wire blob, is the
 /// long-term format: the `RouteBlob` payload is re-encoded from `route` when it is needed.
 public struct PlannedRouteRecord: Identifiable, Equatable, Sendable {
@@ -39,9 +16,11 @@ public struct PlannedRouteRecord: Identifiable, Equatable, Sendable {
     /// bare object id would match every device. `nil` until an upload commits; a device-side
     /// delete clears it at reconcile. Only meaningful when ``DeviceRouteLink/matches(_:)`` holds.
     public var deviceLink: DeviceRouteLink?
-    /// The CRC-32 of the upload payload the device last committed: the fingerprint behind
-    /// ``OnDeviceState``. `nil` when the copy's content is unknown, which reads as outdated.
+    /// The CRC-32 of the upload payload the device last committed. `nil` when the copy's content is
+    /// unknown, which reads as out of date.
     public var uploadedCRC32: UInt32?
+    /// The rider wants this route on the device. It goes there when the device is near, and again after each change.
+    public var goesToDevice: Bool
     /// When the route entered the library. The list orders newest first.
     public var addedAt: Date
     /// The planner plan the line was made from. Nil for a route that was never planned.
@@ -57,6 +36,7 @@ public struct PlannedRouteRecord: Identifiable, Equatable, Sendable {
         sourceFileData: Data,
         deviceLink: DeviceRouteLink? = nil,
         uploadedCRC32: UInt32? = nil,
+        goesToDevice: Bool = false,
         addedAt: Date = Date(),
         plan: PlannerPlan? = nil
     ) {
@@ -67,6 +47,7 @@ public struct PlannedRouteRecord: Identifiable, Equatable, Sendable {
         self.sourceFileData = sourceFileData
         self.deviceLink = deviceLink
         self.uploadedCRC32 = uploadedCRC32
+        self.goesToDevice = goesToDevice
         self.addedAt = addedAt
         self.plan = plan
     }

@@ -39,7 +39,7 @@ struct RideCodecVectorTests {
         #expect(summary.avgPower == 210)
         #expect(summary.maxPower == 480)
         #expect(summary.energyKJ == 756)
-        #expect(summary.bikeType == .gravel)
+        #expect(summary.activity == .gravel)
         #expect(summary.trip == RideTrip(key: 0x0123_4567_89AB_CDEF, dayIndex: 1, dayCount: 3,
                                          name: "Alpen Traverse"))
         #expect(ride.zoneLimits == RideZoneLimits(maxHeartRate: 185, ftpWatts: 250))

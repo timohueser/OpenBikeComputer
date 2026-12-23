@@ -37,20 +37,18 @@ struct FirmwareUpdateModelTests {
 
     // MARK: Import
 
-    @Test func staysIdleAndSurfacesAnAlertForABadFile() {
+    @Test func staysIdleAndSaysWhyForABadFile() {
         let model = FirmwareUpdateModel(transport: StubTransport(), deviceName: "Trailhead")
-        model.stage(Data([0x01, 0x02, 0x03]))
+        #expect(model.stage(Data([0x01, 0x02, 0x03])) != nil)
         #expect(model.phase == .idle)
         #expect(model.staged == nil)
-        #expect(model.importError != nil)
     }
 
     @Test func stagesAValidFile() {
         let model = FirmwareUpdateModel(transport: StubTransport(), deviceName: "Trailhead")
-        model.stage(container(version: "1.2.0"))
+        #expect(model.stage(container(version: "1.2.0")) == nil)
         #expect(model.phase == .staged)
         #expect(model.staged?.version == "1.2.0")
-        #expect(model.importError == nil)
     }
 
     // MARK: Happy path
@@ -62,7 +60,7 @@ struct FirmwareUpdateModelTests {
         model.start()
         try await waitFor(interval: .milliseconds(5)) { model.connection == .connected }
 
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         #expect(model.phase == .staged)
 
         model.send()
@@ -86,7 +84,7 @@ struct FirmwareUpdateModelTests {
         let stub = StubTransport()
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         stub.completeUpload()
         try await waitFor(interval: .milliseconds(5)) { model.phase == .awaitingConfirm }
@@ -109,7 +107,7 @@ struct FirmwareUpdateModelTests {
         let stub = StubTransport()
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         #expect(model.phase == .transferring)
 
@@ -129,7 +127,7 @@ struct FirmwareUpdateModelTests {
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
         model.start()
         try await waitFor(interval: .milliseconds(5)) { model.connection == .connected }
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         #expect(model.phase == .transferring)
 
@@ -151,7 +149,7 @@ struct FirmwareUpdateModelTests {
         let stub = StubTransport()
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         stub.failUpload(.transferRejected)
         try await waitFor(interval: .milliseconds(5)) { model.phase == .failed }
@@ -172,7 +170,7 @@ struct FirmwareUpdateModelTests {
         stub.installResult = reply
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         stub.completeUpload()
         try await waitFor(interval: .milliseconds(5)) { model.phase == .failed }
@@ -187,7 +185,7 @@ struct FirmwareUpdateModelTests {
         let stub = StubTransport()
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead", activity: activity)
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         #expect(!activity.isActive, "staged but not sending — no claim yet")
 
         model.send()
@@ -205,7 +203,7 @@ struct FirmwareUpdateModelTests {
         let stub = StubTransport()
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead", activity: activity)
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         #expect(activity.isActive)
 
@@ -224,7 +222,7 @@ struct FirmwareUpdateModelTests {
         let stub = StubTransport()
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead", activity: activity)
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         #expect(activity.isActive)
 
@@ -238,7 +236,7 @@ struct FirmwareUpdateModelTests {
         let stub = StubTransport()
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead", activity: activity)
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         #expect(activity.isActive)
 
@@ -268,7 +266,7 @@ struct FirmwareUpdateModelTests {
 
         stub.push(.connected)
         try await waitFor(interval: .milliseconds(5)) { model.connection == .connected }
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         #expect(model.canSend, "a restarted model is fully live again")
     }
 
@@ -278,7 +276,7 @@ struct FirmwareUpdateModelTests {
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead", activity: activity)
         model.start()
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         #expect(activity.isActive)
         stub.completeUpload()
@@ -291,7 +289,7 @@ struct FirmwareUpdateModelTests {
         stub.installResult = .busy
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         stub.completeUpload()
         try await waitFor(interval: .milliseconds(5)) { model.phase == .failed }

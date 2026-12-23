@@ -1,0 +1,16 @@
+{
+  "name": "obc-web-assets",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "prepare": "node prepare.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@protomaps/basemaps": "5.7.2",
+    "typescript": "5.9.3"
+  }
+}

@@ -98,12 +98,12 @@ public struct MockTransport: DeviceTransport {
         return control.deviceInfo
     }
 
-    public func readConfig() async throws -> DeviceConfig {
+    public func readConfig() async throws -> DeviceSettings {
         try await preludeThrowing()
         return control.fixtures.config
     }
 
-    public func writeConfig(_ config: DeviceConfig) async throws {
+    public func writeConfig(_ config: DeviceSettings) async throws {
         try await preludeThrowing()
         control.setConfig(config)
     }
@@ -114,7 +114,6 @@ public struct MockTransport: DeviceTransport {
         // The device catalog under device object ids: reconcile input for the "on device"
         // badge, not for list rows.
         try await preludeThrowing()
-        control.recordCancelledRouteCatalogReadIfNeeded()
         return control.deviceRoutes()
     }
 

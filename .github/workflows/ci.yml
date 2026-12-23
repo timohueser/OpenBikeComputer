@@ -782,12 +782,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Prepare replay assets
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.replay-camera') || contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'swift.obckit-host')
-        run: npm ci --prefix companion-ios/ReplayAssets
-      - name: Test camera engine
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.replay-camera')
-        run: npm test --prefix companion-ios/ReplayAssets
+      - name: Prepare web assets
+        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.web-assets') || contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'swift.obckit-host')
+        run: npm ci --prefix companion-ios/WebAssets
+      - name: Test web assets
+        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.web-assets')
+        run: npm test --prefix companion-ios/WebAssets
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'swift.obckit-host')
         with:
@@ -833,7 +833,7 @@ jobs:
           if-no-files-found: error
 
   # iOS app builds. Each build follows the selected suite IDs. `test-weekly.yml` runs the Release
-  # build and the companion website screenshots.
+  # build.
   ios-app:
     needs: selection
     if: contains(fromJSON(needs.selection.outputs.jobs), 'ios-app')
@@ -861,25 +861,20 @@ jobs:
       - name: Pack the iOS host (simulator slice)
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-device-build') || contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-app-build')
         run: tools/build-ios-host.sh --sim-only
+      # The project step packs TrailView, whose WebAssembly parts are Rust.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack@0.15.0
       - name: xcodegen generate
         working-directory: companion-ios
         run: xcodegen generate
-      # build-for-testing, not build: the same pass compiles the OBCCompanionUITests bundle that
-      # the weekly suites run.
       - name: Build (Debug, simulator SDK)
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-app-build')
         working-directory: companion-ios
         run: |
-          xcodebuild build-for-testing -project OBCCompanion.xcodeproj -scheme OBCCompanion \
+          xcodebuild build -project OBCCompanion.xcodeproj -scheme OBCCompanion \
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO
-      # -r -a over the whole bundle: in Debug the app code lives in the debug dylib
-      # (OBCCompanion.debug.dylib), not the stub executable; -a forces byte matching in
-      # binaries regardless of grep flavor.
-      - name: Mock marker present in Debug
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-app-build')
-        working-directory: companion-ios
-        run: grep -raq "OBCMock:DEBUG-only" DerivedData/Build/Products/Debug-iphonesimulator/OBCCompanion.app
       - name: Build OBCDevice (Debug, simulator SDK)
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-device-build')
         working-directory: companion-ios

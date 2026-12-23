@@ -64,13 +64,13 @@ public final class MockControl: @unchecked Sendable {
     private var _deletedRouteObjectIDs: [DeviceObjectID] = []
     private var _deletedTripObjectIDs: [DeviceObjectID] = []
     /// When set, `deviceRoutes()` pads its catalog to the 64-route resident-menu boundary.
-    private var _routesNearlyFull = false
+    private var _routeRefusal: DeviceError?
+    private var _configWrites = 0
     /// How many `forgetBond` commands the transport sent.
     private var _forgetBondCount = 0
 
     /// Evidence that a catalog read was abandoned by its caller. A store-change burst must
     /// coalesce behind a live read instead of cancelling it halfway.
-    private var _cancelledRouteCatalogReadCount = 0
     /// The firmware version the phone staged this session, which a modelled reboot reconnects on.
     private var stagedFirmware: [FirmwareReceipt: String] = [:]
     private var _supportsClockSync: Bool
@@ -92,7 +92,6 @@ public final class MockControl: @unchecked Sendable {
         self._dropFraction = preset.dropAtFraction
         self._supportsClockSync = preset.supportsClockSync
         self._fixtures = fixtures
-        OnboardingFixtures.configure(self)
     }
 
     /// Start from `happyPath` but override the reported device identity.
@@ -189,7 +188,6 @@ public final class MockControl: @unchecked Sendable {
             _setClockSamples = []
             _fixtures = fixtures
         }
-        OnboardingFixtures.configure(self)
         stateMulticast.send(preset.connection)
         batteryMulticast.send(fixtures.battery)
     }
@@ -218,6 +216,11 @@ public final class MockControl: @unchecked Sendable {
     /// fail `listTrips` while the same reload's `listRoutes` succeeds.
     public func failNextTripCatalog(_ error: DeviceError = .readFailed) {
         lock.withLocked { _tripCatalogFailure = error }
+    }
+
+    /// The device refuses the next route, as one without room does.
+    public func refuseNextRoute(_ error: DeviceError) {
+        lock.withLocked { _routeRefusal = error }
     }
 
     public func failNextRouteDelete(_ error: DeviceError = .writeFailed) {
@@ -331,19 +334,22 @@ public final class MockControl: @unchecked Sendable {
     }
 
     /// Update the on-device config. A rename also updates the reported name.
-    func setConfig(_ config: DeviceConfig) {
+    func setConfig(_ config: DeviceSettings) {
         lock.withLocked {
+            _configWrites += 1
             _fixtures.config = config
             _fixtures.deviceInfo = _fixtures.deviceInfo.renamed(config.name)
         }
     }
+
+    public var configWrites: Int { lock.withLocked { _configWrites } }
 
     /// The device's route catalog: the fixture routes it holds a copy of, in the shape the
     /// protocol catalog produces. Reconcile input for the "on device" badge, never list rows.
     func deviceRoutes() -> [RouteCatalogEntry] {
         let routes = lock.withLocked { _fixtures.routes }
         let now = Date()
-        var catalog = routes.compactMap { entry -> RouteCatalogEntry? in
+        return routes.compactMap { entry -> RouteCatalogEntry? in
             guard let objectID = entry.deviceObjectID else { return nil }
             // The catalog carries the whole-object CRC. A real upload pinned it; a seeded copy
             // derives it from the fixture geometry, so a device-held fixture boots up to date.
@@ -356,20 +362,6 @@ public final class MockControl: @unchecked Sendable {
                 crc32: crc32
             )
         }
-        // Resident-menu boundary hook: pad to one below the 64-route on-device snapshot. The
-        // flat catalog still admits fresh objects, and the app must not conflate the two.
-        if lock.withLocked({ _routesNearlyFull }) {
-            let used = Set(catalog.map(\.id.raw))
-            var filler = UInt64(50_000)
-            while catalog.count < 63 {
-                while used.contains(filler) { filler &+= 1 }
-                catalog.append(RouteCatalogEntry(
-                    id: DeviceObjectID(filler), name: "On-device route \(filler)",
-                    distanceMeters: 0, elevationGainMeters: 0, pointCount: 0, crc32: 0))
-                filler &+= 1
-            }
-        }
-        return catalog
     }
 
     func recordSetClock(_ sample: WallClockSample) -> ClockSyncOutcome {
@@ -391,14 +383,6 @@ public final class MockControl: @unchecked Sendable {
         lock.withLocked { _forgetBondCount }
     }
 
-    public var cancelledRouteCatalogReadCount: Int {
-        lock.withLocked { _cancelledRouteCatalogReadCount }
-    }
-
-    func recordCancelledRouteCatalogReadIfNeeded() {
-        if Task.isCancelled { lock.withLocked { _cancelledRouteCatalogReadCount += 1 } }
-    }
-
     /// Delete a stored route by its device object id: the device forgets its copy. The library
     /// record, and its list row, are the app's own business.
     func removeRoute(_ id: DeviceObjectID) {
@@ -417,13 +401,6 @@ public final class MockControl: @unchecked Sendable {
     }
 
     // MARK: Trips (the device-side trip object store)
-
-    /// Whether `deviceRoutes()` pads its catalog to the 64-route resident-menu boundary. The flat
-    /// catalog stays writable: the menu snapshot is not physical storage.
-    public var routesNearlyFull: Bool {
-        get { lock.withLocked { _routesNearlyFull } }
-        set { lock.withLocked { _routesNearlyFull = newValue } }
-    }
 
     public var supportsClockSync: Bool {
         get { lock.withLocked { _supportsClockSync } }
@@ -562,6 +539,8 @@ public final class MockControl: @unchecked Sendable {
     func beginRouteUpload(_ blob: RouteBlob) -> TransferHandle {
         if connection == .disconnected { return .immediatelyFinished(.failed(.notConnected)) }
         if blob.payload.isEmpty { return .immediatelyFinished(.failed(.transferRejected)) }
+        let refusal: DeviceError? = lock.withLocked { defer { _routeRefusal = nil }; return _routeRefusal }
+        if let refusal { return .immediatelyFinished(.failed(refusal)) }
         // Fresh-upload dedup, as in `beginTripUpload`: a re-sent new object whose payload CRC
         // matches an on-device copy answers with that copy's id instead of minting a twin. An
         // entry with no pinned CRC, a seeded fixture never uploaded, never matches.
@@ -635,7 +614,7 @@ public final class MockControl: @unchecked Sendable {
             deviceInfo = DeviceInfo(
                 name: current.name, firmwareVersion: version,
                 hardwareVersion: current.hardwareVersion, serial: current.serial,
-                protocolVersion: scenario == .onboardingUpdateNeeded ? OBCProtocol.version : current.protocolVersion,
+                protocolVersion: current.protocolVersion,
                 // Firmware replacement keeps the mounted store's identity.
                 storeID: current.storeID,
                 obcmVersion: current.obcmVersion

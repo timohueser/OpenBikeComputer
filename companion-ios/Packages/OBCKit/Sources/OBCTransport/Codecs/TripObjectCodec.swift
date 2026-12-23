@@ -94,7 +94,7 @@ public enum TripObjectCodec {
     }
 
     /// The CRC-32 of the trip object an upload of `trip` would send: the trip-level
-    /// ``OnDeviceState`` fingerprint.
+    /// fingerprint of the copy on the device.
     public static func payloadCRC(_ trip: Trip) throws -> UInt32 {
         CRC32.checksum(try encode(trip))
     }

@@ -4,10 +4,9 @@ import OBCMock
 import OBCTransport
 @testable import OBCUI
 
-/// The ride-sync state machine driven through `MockTransport`: the sync button contract, the
-/// up-to-date case, the drop, Resume and fresh-sync-supersession trio, the persistence-per-landed
-/// ride rule, and the hard-failure path. What the model does with landed rides stays in
-/// `MainScreenModelTests`.
+/// The ride-sync state machine driven through `MockTransport`: the sync itself, the up-to-date
+/// case, the drop and the sync after it, the persistence-per-landed ride rule, and the
+/// hard-failure path.
 @MainActor
 final class RideSyncCoordinatorTests: XCTestCase {
     /// Sticky holds: the done-hold and line-hold timers race the poll loop on wall-clock time, so
@@ -33,34 +32,7 @@ final class RideSyncCoordinatorTests: XCTestCase {
         return (coordinator, control)
     }
 
-    /// The coordinator's link mirror fills from the replayed `state` stream, so wait for it before
-    /// pressing Sync: the gate reads it synchronously.
-    private func startConnected(_ coordinator: RideSyncCoordinator) async throws {
-        try await waitFor("link up") { coordinator.connection == .connected && coordinator.syncState != .syncing }
-    }
-
-    // MARK: Stream lifecycle
-
-    /// The coordinator's own state subscription never finishes, so the loop must hold the
-    /// coordinator weakly and it can deallocate with the stream still live.
-    func testStateWatchDoesNotRetainTheCoordinator() async throws {
-        let control = MockControl(scenario: .happyPath)
-        control.latency = .zero
-        weak var leaked: RideSyncCoordinator?
-        do {
-            let coordinator = RideSyncCoordinator(
-                transport: MockTransport(control: control), library: InMemoryLibraryStore())
-            try await startConnected(coordinator)
-            leaked = coordinator
-        }
-        // The last strong ref is gone; push an event through the still-open stream, so a
-        // strongly-capturing loop would show up as a live ref.
-        control.connection = .outOfRange
-        for _ in 0..<10 { await Task.yield() }
-        XCTAssertNil(leaked, "the state watch must hold the coordinator weakly")
-    }
-
-    // MARK: The SYNC button contract
+    // MARK: A sync
 
     func testFirstSyncPullsEverythingThenIdles() async throws {
         // Short done-hold so the return to idle is observable; sticky line-hold so asserting the
@@ -68,7 +40,6 @@ final class RideSyncCoordinatorTests: XCTestCase {
         let (coordinator, _) = makeCoordinator(
             .happyPath,
             timing: .init(syncDoneHold: .milliseconds(60), syncedLineHold: .seconds(300)))
-        try await startConnected(coordinator)
 
         coordinator.sync()
         // The sticky confirm line is the completion marker. `.done` itself is a 60 ms window here,
@@ -88,7 +59,6 @@ final class RideSyncCoordinatorTests: XCTestCase {
         let (coordinator, _) = makeCoordinator(
             .happyPath, library: library,
             timing: .init(syncDoneHold: .milliseconds(60), syncedLineHold: .milliseconds(60)))
-        try await startConnected(coordinator)
 
         coordinator.sync()
         try await waitFor("batch lands") { library.rideSummaries().count == 4 }
@@ -101,7 +71,6 @@ final class RideSyncCoordinatorTests: XCTestCase {
 
     func testSecondSyncIsUpToDate() async throws {
         let (coordinator, _) = makeCoordinator(.happyPath)
-        try await startConnected(coordinator)
 
         coordinator.sync()
         try await waitFor("first sync done") { coordinator.lastSyncCount == 4 }
@@ -110,14 +79,13 @@ final class RideSyncCoordinatorTests: XCTestCase {
         // waiting out the done-hold is not needed.
         coordinator.sync()
         // A quiet toast and straight back to idle, never an empty "done".
-        try await waitFor("up-to-date toast") { coordinator.upToDateToastVisible }
+        try await waitFor("up-to-date toast") { coordinator.isUpToDate }
         XCTAssertEqual(coordinator.syncState, .idle)
         XCTAssertNil(coordinator.lastSyncCount)
     }
 
     func testRideAddedOnDeviceSyncsAsOneNewRide() async throws {
         let (coordinator, control) = makeCoordinator(.happyPath)
-        try await startConnected(coordinator)
         var landed: [Ride] = []
         coordinator.onRideLanded = { landed.append($0) }
 
@@ -142,7 +110,6 @@ final class RideSyncCoordinatorTests: XCTestCase {
     /// interruption carrying the landed counts.
     func testDropMidSyncRaisesH10WithTheLandedCounts() async throws {
         let (coordinator, control) = makeCoordinator(.happyPath)
-        try await startConnected(coordinator)
 
         control.dropTransfer(atFraction: 0.5)
         coordinator.sync()
@@ -156,34 +123,7 @@ final class RideSyncCoordinatorTests: XCTestCase {
         XCTAssertGreaterThan(interruption?.landed ?? -1, 0, "half the bytes should land some rides")
         XCTAssertLessThan(interruption?.landed ?? 4, 4, "a drop mid-batch can't have landed them all")
 
-        XCTAssertEqual(coordinator.connection, .outOfRange)
-    }
-
-    /// Resume continues the same transfer from its last committed offset and finishes; every ride
-    /// of the batch counts once.
-    func testResumeContinuesTheDroppedSyncToCompletion() async throws {
-        let library = InMemoryLibraryStore()
-        let (coordinator, control) = makeCoordinator(.happyPath, library: library)
-        try await startConnected(coordinator)
-
-        control.dropTransfer(atFraction: 0.5)
-        coordinator.sync()
-        try await waitFor("H10 raised") { coordinator.syncInterruption != nil }
-        let landedAtDrop = coordinator.syncInterruption?.landed ?? 0
-
-        coordinator.resumeSync()
-        XCTAssertNil(coordinator.syncInterruption, "Resume takes the banner down at once")
-        XCTAssertEqual(coordinator.syncState, .syncing)
-        XCTAssertEqual(coordinator.syncProgress,
-                       .init(done: landedAtDrop, total: 4),
-                       "the caption picks up where the drop left it")
-
-        try await waitFor("batch completes") {
-            coordinator.syncState == .done && coordinator.lastSyncCount == 4
-        }
-        XCTAssertEqual(coordinator.connection, .connected, "resume restores the link")
-        XCTAssertEqual(library.syncedRideIDs().count, 4)
-        XCTAssertEqual(library.rideSummaries().count, 4, "resumed rides persist like the rest")
+        XCTAssertEqual(control.connection, .outOfRange)
     }
 
     /// The rider can also just sync again once back in range: what landed stays synced, so the
@@ -191,14 +131,12 @@ final class RideSyncCoordinatorTests: XCTestCase {
     /// cancels the old task and its stalled batch before touching shared state.
     func testFreshSyncAfterADropPullsOnlyTheRemainder() async throws {
         let (coordinator, control) = makeCoordinator(.happyPath)
-        try await startConnected(coordinator)
 
         control.dropTransfer(atFraction: 0.5)
         coordinator.sync()
         try await waitFor("H10 raised") { coordinator.syncInterruption != nil }
 
         control.connection = .connected
-        try await waitFor("reconnect reaches the coordinator") { coordinator.connection == .connected }
         coordinator.sync()
         XCTAssertNil(coordinator.syncInterruption, "a fresh sync clears the waiting banner")
         try await waitFor("remainder synced") {
@@ -214,7 +152,6 @@ final class RideSyncCoordinatorTests: XCTestCase {
     func testSyncedRideCarriesTheDecodedTracklog() async throws {
         let library = InMemoryLibraryStore()
         let (coordinator, _) = makeCoordinator(.happyPath, library: library)
-        try await startConnected(coordinator)
 
         coordinator.sync()
         try await waitFor("sync done") { coordinator.syncState == .done }
@@ -235,35 +172,12 @@ final class RideSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(span ?? 0, 10_260, accuracy: 1)
     }
 
-    func testSyncNoOpsWhenUnreachable() async throws {
+    func testSyncWithoutADeviceIsNotUpToDate() async throws {
         let (coordinator, _) = makeCoordinator(.outOfRange)
-        try await waitFor("link state lands") { coordinator.connection == .outOfRange }
-
         coordinator.sync()
-        let stayedIdle = await neverHolds({
-            coordinator.syncState != .idle || coordinator.upToDateToastVisible
-        }, for: .milliseconds(80))
-        XCTAssertTrue(stayedIdle, "an unreachable link must not start sync or show a success toast")
-        XCTAssertEqual(coordinator.syncState, .idle)
-        XCTAssertFalse(coordinator.upToDateToastVisible)
-    }
-
-    /// The injected `canSync` veto: a false answer must not start a transfer. No decode, no toast,
-    /// no state movement.
-    func testCanSyncVetoBlocksTheSync() async throws {
-        let (coordinator, _) = makeCoordinator(.happyPath)
-        try await startConnected(coordinator)
-        coordinator.canSync = { false }
-
-        coordinator.sync()
-        let stayedBlocked = await neverHolds({
-            coordinator.syncProgress != nil || coordinator.upToDateToastVisible
-                || coordinator.syncState == .done
-        }, for: .milliseconds(80))
-        XCTAssertTrue(stayedBlocked, "a sync veto must prevent progress and success")
-        XCTAssertEqual(coordinator.syncState, .idle)
-        XCTAssertNil(coordinator.syncProgress)
-        XCTAssertFalse(coordinator.upToDateToastVisible)
+        try await waitFor("the sync stops") { coordinator.syncState == .idle }
+        XCTAssertNotNil(coordinator.syncInterruption)
+        XCTAssertFalse(coordinator.isUpToDate)
     }
 
     /// A hard transfer failure is the throwing end of the rides stream, unlike a drop's stall. The
@@ -282,7 +196,6 @@ final class RideSyncCoordinatorTests: XCTestCase {
         )
         let coordinator = RideSyncCoordinator(
             transport: transport, library: library, timing: Self.stickyTiming)
-        try await startConnected(coordinator)
 
         coordinator.sync()
         // The two yielded rides land and persist before the stream throws.
@@ -296,7 +209,7 @@ final class RideSyncCoordinatorTests: XCTestCase {
         // A retry starts a fresh batch; the two saved rides remain excluded.
         XCTAssertNil(coordinator.lastSyncCount)
         XCTAssertEqual(coordinator.syncInterruption?.landed, 2)
-        XCTAssertFalse(coordinator.upToDateToastVisible)
+        XCTAssertFalse(coordinator.isUpToDate)
     }
 
     func testLocalFailureKeepsEarlierSavesAndRetriesAfterRelaunch() async throws {
@@ -326,7 +239,6 @@ final class RideSyncCoordinatorTests: XCTestCase {
                 transport: transport, library: library, timing: Self.stickyTiming)
             var landed: [RideID] = []
             coordinator.onRideLanded = { landed.append($0.id) }
-            try await startConnected(coordinator)
             coordinator.sync()
             try await waitFor("first ride saved") { landed == [first.summary.id] }
             try await waitFor("local failure settles") {
@@ -340,11 +252,10 @@ final class RideSyncCoordinatorTests: XCTestCase {
             XCTAssertNil(coordinator.lastSyncCount, "transport completion cannot override a local failure")
             XCTAssertEqual(coordinator.syncInterruption?.landed, 1)
             XCTAssertEqual(coordinator.syncInterruption?.reason, malformedPayload ? .download : .archive)
-            XCTAssertFalse(coordinator.upToDateToastVisible)
+            XCTAssertFalse(coordinator.isUpToDate)
 
             if !malformedPayload { try FileManager.default.removeItem(at: blocker) }
             let (relaunched, _) = makeCoordinator(.happyPath, library: FileLibraryStore(directory: directory))
-            try await startConnected(relaunched)
             relaunched.sync()
             try await waitFor("unfinished rides saved") { relaunched.syncState == .done }
             XCTAssertEqual(relaunched.lastSyncCount, control.fixtures.rides.count - 1)
@@ -377,7 +288,6 @@ final class RideSyncCoordinatorTests: XCTestCase {
                 yieldedRides: [DownloadedRide(id: id, payload: payload, source: source)], failure: nil,
                 catalog: RideCatalog(rides: [catalogSummary]))
             let coordinator = RideSyncCoordinator(transport: transport, library: library, timing: Self.stickyTiming)
-            try await startConnected(coordinator)
             coordinator.sync()
             try await waitFor("exact revision archived") { coordinator.syncState == .done }
             XCTAssertEqual(library.archivedRideSource(id), source)
@@ -385,9 +295,8 @@ final class RideSyncCoordinatorTests: XCTestCase {
             XCTAssertEqual(library.rideSummaries().first?.date, original.summary.date)
             XCTAssertEqual(library.rideSummaries().first?.distanceMeters, original.summary.distanceMeters)
             let next = RideSyncCoordinator(transport: transport, library: library, timing: Self.stickyTiming)
-            try await startConnected(next)
             next.sync()
-            try await waitFor("committed source is current") { next.upToDateToastVisible }
+            try await waitFor("committed source is current") { next.isUpToDate }
         }
     }
 
@@ -410,7 +319,6 @@ final class RideSyncCoordinatorTests: XCTestCase {
             yieldedRides: [DownloadedRide(id: id, payload: payload, source: wrong)], failure: nil,
             catalog: RideCatalog(rides: [summary]))
         let coordinator = RideSyncCoordinator(transport: transport, library: library, timing: Self.stickyTiming)
-        try await startConnected(coordinator)
         coordinator.sync()
         try await waitFor("mismatched source rejected") {
             coordinator.syncState == .idle && coordinator.syncProgress == nil
@@ -426,16 +334,14 @@ final class RideSyncCoordinatorTests: XCTestCase {
     func testResyncAfterRelaunchIsUpToDate() async throws {
         let library = InMemoryLibraryStore()
         let (first, _) = makeCoordinator(.happyPath, library: library)
-        try await startConnected(first)
         first.sync()
         try await waitFor("first sync") { first.lastSyncCount == 4 }
         XCTAssertEqual(library.rideSummaries().count, 4, "each landed ride persists")
 
         let (relaunched, _) = makeCoordinator(.happyPath, library: library)
-        try await startConnected(relaunched)
         relaunched.sync()
 
-        try await waitFor("H9 across the relaunch") { relaunched.upToDateToastVisible }
+        try await waitFor("H9 across the relaunch") { relaunched.isUpToDate }
         XCTAssertEqual(relaunched.syncState, .idle)
         XCTAssertNil(relaunched.lastSyncCount)
     }
@@ -445,10 +351,8 @@ final class RideSyncCoordinatorTests: XCTestCase {
     func testPartialSyncSurvivesRelaunch() async throws {
         let library = InMemoryLibraryStore()
         let (first, control) = makeCoordinator(.happyPath, library: library)
-        try await startConnected(first)
         control.dropTransfer(atFraction: 0.5)
         first.sync()
-        try await waitFor("drop observed") { first.connection == .outOfRange }
         try await waitFor("back to idle") { first.syncState == .idle }
 
         let landed = library.syncedRideIDs().count
@@ -456,63 +360,11 @@ final class RideSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(library.rideSummaries().count, landed, "what landed is already persisted")
 
         let (relaunched, _) = makeCoordinator(.happyPath, library: library)
-        try await startConnected(relaunched)
         relaunched.sync()
         try await waitFor("remainder synced") { relaunched.syncState == .done }
         XCTAssertEqual(relaunched.lastSyncCount, 4 - landed)
     }
 
-    // MARK: List truncation
-
-    /// The bounded ride catalog's truncation signal: a truncated read sets the hidden count, which
-    /// is the banner trigger, and a link edge back into `.connected` clears it before any new list
-    /// read. A count carried across a reconnect could be stale, or a different device's entirely,
-    /// and unknown-until-read is the honest state.
-    func testTruncatedListSetsTheCountAndReconnectClearsIt() async throws {
-        let control = MockControl(scenario: .happyPath)
-        control.latency = .zero
-        control.throughputBytesPerSec = 200_000_000
-        let coordinator = RideSyncCoordinator(
-            transport: TruncatedRideCatalogTransport(
-                base: MockTransport(control: control), hiddenRideCount: 3),
-            library: InMemoryLibraryStore(), timing: Self.stickyTiming)
-        try await startConnected(coordinator)
-
-        coordinator.sync()
-        try await waitFor("truncation count from the list read") { coordinator.hiddenRideCount == 3 }
-        // Let the batch land before dropping the link, so the drop below is a clean idle-time
-        // edge and not an interruption, which is separate machinery.
-        try await waitFor("batch done") { coordinator.syncState == .done }
-
-        control.connection = .disconnected
-        try await waitFor("link down") { coordinator.connection == .disconnected }
-        XCTAssertEqual(coordinator.hiddenRideCount, 3, "the count survives the drop itself")
-
-        control.connection = .connected
-        try await waitFor("count cleared on the reconnect edge") { coordinator.hiddenRideCount == 0 }
-    }
-}
-
-/// Forwards everything to the mock, but reports the device's ride catalog as truncated: the
-/// signal the mock's fixture catalog never trips.
-private struct TruncatedRideCatalogTransport: DeviceLink, DeviceObjects {
-    let base: MockTransport
-    let hiddenRideCount: Int
-
-    var state: AsyncStream<ConnectionState> { base.state }
-    func connect() async throws { try await base.connect() }
-    func disconnect() async { await base.disconnect() }
-    func deviceInfo() async throws -> DeviceInfo { try await base.deviceInfo() }
-    func listRoutes() async throws -> [RouteCatalogEntry] { try await base.listRoutes() }
-    func uploadRoute(_ route: RouteBlob) -> TransferHandle { base.uploadRoute(route) }
-    func deleteRoute(_ id: DeviceObjectID) async throws { try await base.deleteRoute(id) }
-    func downloadRides(_ ids: [RideID]) -> RideDownload { base.downloadRides(ids) }
-
-    func listRides() async throws -> RideCatalog {
-        var catalog = try await base.listRides()
-        catalog.hiddenRideCount = hiddenRideCount
-        return catalog
-    }
 }
 
 /// A finite batch with an already-completed handle, or a terminal stream failure.

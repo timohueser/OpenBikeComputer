@@ -518,6 +518,7 @@ private struct PlannedRouteFile: Codable {
     /// The committed upload payload's CRC-32, the device-copy fingerprint. Nil reads as outdated
     /// and self-heals on the next upload.
     var uploadedCRC32: UInt32?
+    var goesToDevice: Bool?
     var addedAt: Date
     /// The planner plan, in the `specs/planner-plan.md` shape.
     var plan: PlanDTO?
@@ -532,6 +533,7 @@ private struct PlannedRouteFile: Codable {
         deviceSerial = record.deviceLink?.serial
         deviceStoreID = record.deviceLink?.storeID
         uploadedCRC32 = record.uploadedCRC32
+        goesToDevice = record.goesToDevice
         addedAt = record.addedAt
         plan = record.plan.map(PlanDTO.init)
     }
@@ -553,6 +555,7 @@ private struct PlannedRouteFile: Codable {
             sourceFileData: sourceFileData,
             deviceLink: link,
             uploadedCRC32: uploadedCRC32,
+            goesToDevice: goesToDevice ?? false,
             addedAt: addedAt,
             plan: plan?.plan
         )
@@ -933,7 +936,7 @@ private struct RideSummaryDTO: Codable {
     var avgPower: Int?
     var maxPower: Int?
     var energyKJ: Int?
-    var bikeType: UInt8
+    var activity: RouteActivity
     var trip: RideTripDTO?
     var zoneLimits: RideZoneLimits
 
@@ -955,7 +958,7 @@ private struct RideSummaryDTO: Codable {
         avgPower = summary.avgPower
         maxPower = summary.maxPower
         energyKJ = summary.energyKJ
-        bikeType = summary.bikeType.rawValue
+        activity = summary.activity
         trip = summary.trip.map(RideTripDTO.init)
         zoneLimits = summary.zoneLimits
     }
@@ -968,7 +971,7 @@ private struct RideSummaryDTO: Codable {
             trackPreview: preview?.domain,
             avgHeartRate: avgHeartRate, maxHeartRate: maxHeartRate,
             avgCadence: avgCadence, avgPower: avgPower, maxPower: maxPower, energyKJ: energyKJ,
-            bikeType: BikeType(rawValue: bikeType) ?? .road, trip: trip?.domain,
+            activity: activity, trip: trip?.domain,
             zoneLimits: zoneLimits, source: source, isDemo: isDemo
         )
     }

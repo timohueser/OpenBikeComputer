@@ -43,9 +43,9 @@ public protocol DeviceBattery: Sendable {
 /// The device configuration control plane, separated from link and object
 /// transport so config-only policies do not acquire unrelated capabilities.
 public protocol DeviceConfiguration: Sendable {
-    func readConfig() async throws -> DeviceConfig
+    func readConfig() async throws -> DeviceSettings
     /// Write the device config blob, including a device rename.
-    func writeConfig(_ config: DeviceConfig) async throws
+    func writeConfig(_ config: DeviceSettings) async throws
 }
 
 /// Device-side bond administration, without unrelated feature authority.
