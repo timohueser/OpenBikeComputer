@@ -3,9 +3,10 @@
 The web app of the rider and what it needs in the browser: the Svelte app in `web/`, four
 Rust-to-WebAssembly bridges, the native USB transport, the map presets and OSM test fixtures.
 
-`web/` builds three pages. The planner is the app at `/plan/` of the site and the only page
+`web/` builds four pages. The planner is the app at `/plan/` of the site and the only page
 that is deployed. The operator page of `obc data ui` runs on the operator's machine. The
-TrailView page is a development tool; a rider opens TrailView only from the planner.
+TrailView page is a development tool; a rider opens TrailView from the planner, or in the iPhone app,
+which packs `web/trailview-app.html`.
 
 Not here: the planner services and search (`planner/`), the data engine (`host/obc-data`), the
 Rust cores behind the bridges (`host/obcm-assemble`, `host/obc-ground-plan`,
