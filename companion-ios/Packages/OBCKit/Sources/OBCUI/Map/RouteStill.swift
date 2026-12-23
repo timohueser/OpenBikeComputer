@@ -30,8 +30,8 @@ enum StillLook: String {
     private let folder = URL.cachesDirectory.appending(path: "RouteStills")
     /// The pictures that were shown, so the next page has them in its first frame.
     private let shown = NSCache<NSString, UIImage>()
-    /// The pictures that are being made. A snapshotter stops when nothing holds it.
-    private var making: [String: MLNMapSnapshotter] = [:]
+    /// The pictures that are being made. A second page waits for the same one.
+    private var making: [String: Task<UIImage?, Never>] = [:]
 
     init(source: any PlannerDataSource) { self.source = source }
 
@@ -53,7 +53,14 @@ enum StillLook: String {
 
     /// Nil without a signal and without an installed map.
     func make(_ name: String, line: [Coordinate], look: StillLook, size: CGSize, dark: Bool, online: Bool) async -> UIImage? {
-        guard making[name] == nil else { return nil }
+        if let task = making[name] { return await task.value }
+        let task = Task { await picture(name, line: line, look: look, size: size, dark: dark, online: online) }
+        making[name] = task
+        defer { making[name] = nil }
+        return await task.value
+    }
+
+    private func picture(_ name: String, line: [Coordinate], look: StillLook, size: CGSize, dark: Bool, online: Bool) async -> UIImage? {
         let lats = line.map(\.latitude), lons = line.map(\.longitude)
         let bounds = line.isEmpty ? nil : [lons.min()!, lats.min()!, lons.max()!, lats.max()!]
         guard let release = try? await source.mapRelease(bounds: bounds, allowNetwork: online),
@@ -69,11 +76,11 @@ enum StillLook: String {
         options.scale = UIScreen.main.scale / look.shrink
         options.showsLogo = false; options.showsAttribution = false
         let maker = MLNMapSnapshotter(options: options)
-        making[name] = maker
-        defer { making[name] = nil }
         let picture: UIImage? = await withCheckedContinuation { done in
             maker.start { map, _ in done.resume(returning: map.map { Self.draw(line, on: $0, dark: dark) }) }
         }
+        // A snapshotter stops when nothing holds it.
+        withExtendedLifetime(maker) {}
         guard let picture else { return nil }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? picture.jpegData(compressionQuality: 0.86)?.write(to: folder.appending(path: name + ".jpg"), options: .atomic)

@@ -6,7 +6,7 @@ import Testing
 struct RecordRideTests {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
     /// `meters` north of a place, `seconds` after the start.
-    private func fix(_ meters: Double, _ seconds: Double, height: Double? = nil, accuracy: Double = 5, speed: Double? = nil) -> RideFix {
+    private func fix(_ meters: Double, _ seconds: Double, height: Double? = nil, accuracy: Double = 5, speed: Double? = 5) -> RideFix {
         RideFix(time: start + seconds, latitude: 46.9 + meters / 111_320, longitude: 8.2, accuracy: accuracy, elevation: height, speed: speed)
     }
     private func recording(route: String? = nil) -> RideRecording { RideRecording(id: "ride", start: start, activity: .touring, route: route) }
@@ -17,8 +17,10 @@ struct RecordRideTests {
         #expect([fix(0, -3), fix(0, 1, accuracy: 80), fix(0, 1, accuracy: -1), fix(0, 2)].map { ride.add($0) } == [false, false, false, true])
         // Too close to the last one, a phone that wanders while it stands still, on the move, and older than the last one.
         #expect([fix(3, 3), fix(15, 4, speed: 0), fix(15, 5, speed: 5), fix(40, 4)].map { ride.add($0) } == [false, false, true, false])
-        #expect(ride.points.count == 2)
-        #expect(abs(ride.distance - 15) < 0.1)
+        // One without a speed can stand still.
+        #expect([fix(30, 6, speed: nil), fix(36, 7, speed: nil)].map { ride.add($0) } == [false, true])
+        #expect(ride.points.count == 3)
+        #expect(abs(ride.distance - 36) < 0.1)
     }
 
     @Test func aStopIsNotOnTheMove() {
@@ -67,12 +69,16 @@ struct RecordRideTests {
         _ = ride.add(fix(400, 92)); try log.append(.fix(fix(400, 92)))
         // The phone went off in the middle of a line.
         let end = try FileHandle(forWritingTo: log.file)
-        try end.seekToEnd(); try end.write(contentsOf: Data(#"{"fix":{"_0":{"ti"#.utf8)); try end.close()
+        try end.seekToEnd(); try end.write(contentsOf: Data("\n{\"fix\":{\"_0\":{\"ti".utf8)); try end.close()
+        // There is no pause in the log, and the way in the meantime is no part of the ride.
+        let distance = ride.distance
+        ride.resume(start + 900); try log.append(.resume(start + 900))
+        for fix in [fix(5000, 902), fix(5100, 912)] where ride.add(fix) { try log.append(.fix(fix)) }
 
         ride.pause()
         #expect(RideRecording(log.read()) == ride)
         #expect(RideRecording(log.read())?.route == "r2")
-        #expect(ride.before == 4 && ride.points.count == 5)
+        #expect(ride.points.count == 7 && abs(ride.distance - distance - 100) < 0.5)
         log.clear()
         #expect(RideRecording(log.read()) == nil)
     }
@@ -129,6 +135,23 @@ struct RecordProgressTests {
         var progress = RouteProgress(MeasuredLine(coordinates: [at(0), at(5000)]), climb: 0)
         progress.join(at: at(3000, 300))
         #expect(abs(progress.along - 3000) < 2 && abs((progress.off ?? 0) - 300) < 3)
+    }
+
+    /// The way back has the same places as the way out, so only the direction tells them apart.
+    @Test(arguments: [0.0, 5]) func aTurnAtTheEndOfARoadGoesOnToTheWayBack(noise: Double) {
+        let out = (0...30).map { at(Double($0) * 100) }
+        var progress = RouteProgress(MeasuredLine(coordinates: out + out.dropLast().reversed()), climb: 0)
+        func ride(_ stretch: StrideThrough<Double>) {
+            for (step, north) in stretch.enumerated() { progress.move(to: at(north + (step % 3 == 0 ? noise : -noise), step % 2 == 0 ? noise : -noise)) }
+        }
+        ride(stride(from: 0, through: 3000, by: 12))
+        #expect(abs(progress.along - 3000) < 25)
+        ride(stride(from: 3000, through: 2000, by: -12))
+        #expect(abs(progress.along - 4000) < 25)
+        // A rider who turns around on the way out goes back on the way out.
+        progress = RouteProgress(progress.line, climb: 0)
+        ride(stride(from: 0, through: 1500, by: 12)); ride(stride(from: 1500, through: 500, by: -12))
+        #expect(abs(progress.along - 500) < 25)
     }
 
     @Test func theWayBackOverTheSameRoadIsNotTheWayOut() {

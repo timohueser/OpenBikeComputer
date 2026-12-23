@@ -9,7 +9,7 @@
 //! - An `objectControl` write is one complete protocol-v4 control frame. It is not parsed here, but
 //!   staged for the engine driver ([`super::v4::serve_objects`]), which answers it with a confirmed
 //!   indication on the same characteristic. The ATT response says only that the frame was taken.
-//! - A `config` write validates and persists the rename and units to the RRAM settings; the
+//! - A `config` write validates and persists the settings that a phone may write; the
 //!   advertised name follows on the next advertise cycle.
 //! - The pairing and bonding events drive the passkey card and the single stored bond.
 //!
@@ -30,7 +30,7 @@ use crate::link_control::LinkControl;
 use crate::SharedSettingsMutex;
 
 use super::data_plane::notify_bounded;
-use super::gatt::{config_blob, Server};
+use super::gatt::{config_blob, Server, CONFIG_CAPACITY};
 use super::state;
 use super::state::publish;
 
@@ -95,8 +95,8 @@ pub(crate) async fn serve_connection(
                 let mut guard = shared.lock().await;
                 // Settings coherence, device to phone: if the ride loop persisted an on-device
                 // settings change, our config cache is stale. Refresh it from RRAM and re-seed the
-                // Config attribute, so a Config read on this connection serves the fresh units and
-                // name without a reboot. The read path returns the seeded attribute value, not a live
+                // Config attribute, so a Config read on this connection serves the fresh settings
+                // without a reboot. The read path returns the seeded attribute value, not a live
                 // `config_blob`, so the re-seed is what makes the read fresh.
                 let config_refreshed = {
                     let mut s = store.borrow_mut();
@@ -123,10 +123,25 @@ pub(crate) async fn serve_connection(
                             info!("ble: [gatt] command write");
                             e.accept()
                         } else if handle == server.obc.config.handle {
-                            e.with_data(|_off, data| store.borrow_mut().apply_config(&mut guard, data));
-                            info!("ble: [gatt] config write applied + persisted");
-                            config_written = true;
-                            e.accept()
+                            // Accepting copies the bytes into the attribute, which would refuse a longer
+                            // write after it was stored.
+                            let refusal = e.with_data(|_off, data| {
+                                if data.len() > CONFIG_CAPACITY {
+                                    Some(AttErrorCode::INVALID_ATTRIBUTE_VALUE_LENGTH)
+                                } else if !store.borrow_mut().apply_config(&mut guard, data) {
+                                    Some(AttErrorCode::UNLIKELY_ERROR)
+                                } else {
+                                    None
+                                }
+                            });
+                            config_written = refusal.is_none();
+                            if let Some(code) = refusal {
+                                warn!("ble: [gatt] config write refused");
+                                e.reject(code)
+                            } else {
+                                info!("ble: [gatt] config write applied + persisted");
+                                e.accept()
+                            }
                         } else {
                             info!("ble: [gatt] write handle {}", handle);
                             e.accept()

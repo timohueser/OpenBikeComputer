@@ -47,7 +47,7 @@ struct PlannerView: View {
             }
         }
         .task(id: session.model.routingRevision) { await session.calculate() }
-        .task { await session.model.loadActivities() }
+        .task(id: session.model.release?.id) { await session.model.loadActivities() }
         .onChange(of: session.model.activity, initial: true) { _, activity in withAnimation(.arrive) { session.layers.follow(activity) } }
         .onChange(of: panel) { session.rename() }
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottomEdge = $0 }

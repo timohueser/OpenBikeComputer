@@ -136,7 +136,7 @@ public final class MockControl: @unchecked Sendable {
     }
 
     /// Arm the next transfer to drop at `fraction` of its bytes. The dropped transfer stalls with
-    /// its stream open, and `TransferHandle.resume()` restores the link and finishes it.
+    /// its stream open, and goes on when `connection` is `.connected` again.
     public func dropTransfer(atFraction fraction: Double) {
         lock.withLocked { _dropFraction = min(max(0, fraction), 1) }
     }
@@ -360,8 +360,7 @@ public final class MockControl: @unchecked Sendable {
                 hardwareVersion: current.hardwareVersion, serial: current.serial,
                 protocolVersion: current.protocolVersion,
                 // Firmware replacement keeps the mounted store's identity.
-                storeID: current.storeID,
-                obcmVersion: current.obcmVersion
+                storeID: current.storeID
             )
             connection = .connecting
             try? await Task.sleep(for: .seconds(1))
@@ -435,13 +434,15 @@ public final class MockControl: @unchecked Sendable {
             linkChange: { state in states.send(state) }, progress: continuation,
             outcome: outcome
         )
-        Task { await transfer.start() }
+        // The first state is the one from before the transfer.
+        let later = states.stream().dropFirst()
+        let link = Task { for await state in later where state == .connected { await transfer.resume() } }
+        Task { await transfer.start(); _ = await outcome.value; link.cancel() }
         return TransferHandle(
             progress: stream,
             outcome: outcome,
             assignedObjectID: assignedObjectID, firmwareReceipt: firmwareReceipt,
-            onCancel: { Task { await transfer.cancel() } },
-            onResume: { Task { await transfer.resume() } }
+            onCancel: { Task { await transfer.cancel() } }
         )
     }
 }
@@ -457,8 +458,7 @@ extension NSLock {
 extension DeviceInfo {
     func renamed(_ name: String) -> DeviceInfo {
         DeviceInfo(name: name, firmwareVersion: firmwareVersion, hardwareVersion: hardwareVersion,
-                   serial: serial, protocolVersion: protocolVersion, storeID: storeID,
-                   obcmVersion: obcmVersion)
+                   serial: serial, protocolVersion: protocolVersion, storeID: storeID)
     }
 }
 #endif

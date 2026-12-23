@@ -1,8 +1,8 @@
 import Foundation
 import OBCDomain
 
-/// The OBCU update-container header, decoded on the phone so a corrupt or foreign file fails in
-/// the picker and never on the device. The Rust `obc-dfu` crate is the canonical writer and
+/// The OBCU update-container header, decoded on the phone so a corrupt download fails there and
+/// never on the device. The Rust `obc-dfu` crate is the canonical writer and
 /// reader; this is the app-side twin, pinned byte for byte against the same fixture.
 ///
 /// A firmware transfer carries the whole container: this 64-byte header, the raw image, and the
@@ -84,17 +84,16 @@ public struct StagedFirmware: Equatable, Sendable {
         self.header = header
     }
 
-    /// The firmware version string, which the picker and the update screen show against the
-    /// running version.
+    /// The firmware version string, which the device page shows against the running version.
     public var version: String { header.fwVersion }
     /// The container size in bytes, which is what streams over the link.
     public var byteCount: Int { container.count }
 
-    /// Validate a picked file as a firmware update: a 64-byte header whose magic, version and CRC
+    /// Validate a downloaded file as a firmware update: a 64-byte header whose magic, version and CRC
     /// pass, an image length within the device's slot, a signature scheme the device verifies, a
     /// file long enough to hold the header, image and signature, and a raw-image CRC matching the
-    /// header's. Any failure throws a typed error the picker surfaces, so a bad download dies here
-    /// and not on the device.
+    /// header's. Any failure throws a typed error, so a bad download dies here and not on the
+    /// device.
     ///
     /// Any bytes past the container are trailing slack and ignored: the container is trimmed to
     /// exactly its declared length, so only those bytes stream. The signature trailer is part of

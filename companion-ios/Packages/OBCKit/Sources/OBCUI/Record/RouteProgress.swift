@@ -4,6 +4,8 @@ import OBCDomain
 struct RouteProgress: Equatable, Sendable {
     /// A rider within this distance is on the route, in metres.
     static let near = 50.0
+    /// The way of the rider over this distance tells their direction, in metres. Over a few steps it is the noise of the phone.
+    static let stretch = 25.0
 
     let line: MeasuredLine
     /// The climb of the whole route as the other pages show it, in metres. It is not the sum of the line, which is smoothed another way.
@@ -12,6 +14,8 @@ struct RouteProgress: Equatable, Sendable {
     private(set) var along = 0.0
     /// How far from the route the rider is, in metres. Nil on the route.
     private(set) var off: Double?
+    /// The last places. The first one is far enough back to tell where the rider comes from.
+    private var trail: [Coordinate] = []
 
     init(_ line: MeasuredLine, climb: Double) { self.line = line; self.climb = climb }
 
@@ -29,12 +33,15 @@ struct RouteProgress: Equatable, Sendable {
     }
     /// A rider who takes a detour is still at the same place.
     mutating func join(along: Double) { self.along = along }
-    /// The place near the last one counts first, so the way out and the way back over the same road stay apart.
+    /// The place near the last one counts first. On a road that the route takes both ways, the direction of the rider tells which way it is.
     mutating func move(to place: Coordinate) {
-        let window = 500.0
-        var found = line.projection(of: place, near: along, window: window)
+        let window = 500.0, start = trail.lastIndex { $0.distance(to: place) >= Self.stretch }
+        if let start { trail.removeFirst(start) }
+        let behind = start.map { _ in trail[0] }
+        trail.append(place)
+        var found = line.projection(of: place, near: along, window: window, from: behind)
         // At the end of the window the place is only cut off there.
-        if found.error > Self.near || abs(found.distance - along) >= window { found = line.projection(of: place, near: along, window: line.length) }
+        if found.error > Self.near || abs(found.distance - along) >= window { found = line.projection(of: place, near: along, window: line.length, from: behind) }
         off = found.error > Self.near ? found.error : nil
         if off == nil { along = found.distance }
     }

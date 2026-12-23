@@ -85,12 +85,12 @@ struct FirmwareRows: View {
         let next = firmware.latestVersionLine
         switch firmware.phase {
         case .transferring: return Shown(words: "Sending \(firmware.stagedVersionLine) · \(firmware.percentLine)", key: Key(name: "Stop", action: firmware.cancel))
-        case .interrupted: return Shown(words: "The device went away.", isDanger: true, key: Key(name: "Try again", action: firmware.resume))
-        case .awaitingConfirm: return Shown(words: "\(firmware.awaitingTitle). \(firmware.awaitingMessage)")
-        case .done: return Shown(words: "The update is done")
+        case .interrupted: return Shown(words: "The device went away. The update goes on when it is back.", key: Key(name: "Stop", action: firmware.cancel))
+        case .awaitingConfirm: return Shown(words: "\(firmware.awaitingTitle). \(firmware.awaitingMessage)", key: firmware.canSend ? Key(name: "Send again", action: firmware.send) : nil)
+        case .done where !firmware.canDownloadUpdate: return Shown(words: "The update is done")
         case .failed: return Shown(words: firmware.failureMessage, isDanger: true, key: firmware.canSend ? Key(name: "Try again", action: firmware.send) : nil)
         case .staged: return Shown(words: "\(firmware.stagedVersionLine) is ready to go over.", key: firmware.canSend ? Key(name: "Send", tone: .amber, action: firmware.send) : nil)
-        case .idle: break
+        case .idle, .done: break
         }
         switch firmware.downloadState {
         case .downloading: return Shown(words: "Getting \(next)")

@@ -2537,8 +2537,8 @@ impl App {
     /// Merge the `ble_writable` fields of a phone Config write into the live settings. The BLE plane
     /// already persisted the phone's write, so this deliberately does not touch the revision
     /// handshake: a pending device edit still fires and writes the merged blob, and with nothing
-    /// pending the live copy already matches the store. The phone wins where both changed one
-    /// field; a device-only edit is never lost.
+    /// pending the live copy already matches the store. The object holds every field that a phone
+    /// may write, so an unsaved edit of one of them gives way to it; an edit of any other field stays.
     pub fn merge_ble_settings(&mut self, other: &Settings) {
         let before = self.settings;
         self.settings.adopt_ble_config(&other.ble_config());
@@ -6442,7 +6442,7 @@ mod tests {
     }
 
     #[test]
-    fn ble_merge_under_a_pending_save_loses_neither_side() {
+    fn ble_merge_under_a_pending_save_keeps_a_device_only_edit() {
         use crate::settings::Units;
         let mut app = App::new_idle(AppState::new(0, 0, 1.0));
         let mut host = SettingsHost::default();
@@ -6458,7 +6458,7 @@ mod tests {
 
         assert_eq!(app.settings().units, Units::Imperial, "the phone's units are adopted");
         assert!(!app.settings().ble_enabled, "the pending device edit is untouched");
-        // The save still fires and writes the merged blob — neither side lost.
+        // The save still fires and writes the merged blob.
         assert_eq!(host.drain(&mut app), Some(1), "the pending save survives the BLE merge");
 
         // The clean-case twin: a BLE merge with nothing pending adds no redundant write.

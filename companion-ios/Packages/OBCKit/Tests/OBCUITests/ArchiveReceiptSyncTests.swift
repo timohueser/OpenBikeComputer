@@ -280,10 +280,10 @@ private struct ReceiptTransport: DeviceLink, DeviceObjects {
     func deleteRoute(_ id: DeviceObjectID) async throws {}
     func listRides() async throws -> RideCatalog { await peer.catalog() }
     func confirmRideArchive(_ receipt: RideArchiveReceipt) async throws -> RideArchiveConfirmation { try await peer.confirm(receipt) }
-    func downloadRides(_ ids: [RideID]) -> RideDownload {
+    func downloadRides(_ summaries: [RideSummary]) -> RideDownload {
         let (stream, continuation) = AsyncThrowingStream<DownloadedRide, Error>.makeStream()
         Task {
-            let (rides, partial) = await peer.download(ids)
+            let (rides, partial) = await peer.download(summaries.map(\.id))
             for ride in rides { continuation.yield(ride) }
             continuation.finish(throwing: partial ? DeviceError.transferDropped : nil)
         }

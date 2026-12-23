@@ -42,7 +42,8 @@ struct RideStatistics {
 
         let groups = Dictionary(grouping: shown) { component(year == nil ? .year : .month, $0) }
         let thisYear = calendar.component(.year, from: now)
-        let ids = year == nil ? min(thisYear, groups.keys.min() ?? thisYear)...max(thisYear, groups.keys.max() ?? thisYear) : 1...12
+        // A device that does not know the day gives its rides one of 1970.
+        let ids = year == nil ? min(thisYear, groups.keys.filter { $0 >= 2000 }.min() ?? thisYear)...max(thisYear, groups.keys.max() ?? thisYear) : 1...12
         bars = ids.map { Bar(id: $0, totals: RideTotals(groups[$0] ?? []), kinds: Self.kinds(groups[$0] ?? [])) }
 
         longest = shown.max { $0.distanceMeters < $1.distanceMeters }

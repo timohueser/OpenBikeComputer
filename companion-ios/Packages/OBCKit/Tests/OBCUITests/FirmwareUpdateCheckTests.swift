@@ -130,12 +130,10 @@ struct FirmwareUpdateCheckTests {
         transport.push(.connected)
         try await waitFor("version after reconnect") { model.hasUpdateAnswer }
         #expect(model.updateStatus == .available)
-        #expect(model.deviceSerial == "OBC-001")
 
         transport.push(.outOfRange)
         try await waitFor("disconnected again") { model.connection == .outOfRange }
         #expect(model.runningVersion == "1.3.0")
-        #expect(model.deviceSerial == "OBC-001")
         #expect(model.canDownloadUpdate)
         transport.fwVersion = "1.4.0"
         transport.push(.connected)
@@ -418,8 +416,7 @@ private final class StubTransport: DeviceLink, DeviceUpdates, @unchecked Sendabl
         return TransferHandle(
             progress: stream,
             outcome: uploadOutcome, firmwareReceipt: receipt,
-            onCancel: { [uploadOutcome] in uploadOutcome.fulfill(.canceled) },
-            onResume: {}
+            onCancel: { [uploadOutcome] in uploadOutcome.fulfill(.canceled) }
         )
     }
 

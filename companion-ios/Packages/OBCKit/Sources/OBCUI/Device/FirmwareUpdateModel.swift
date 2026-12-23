@@ -6,11 +6,12 @@ import OBCTransport
 /// State for a firmware update: get the newest published build, stream it to the device, then
 /// request the on-glass install.
 ///
-/// The transfer restarts whole: a drop re-sends from scratch and never resumes. After the device
+/// After a drop the transfer starts over by itself when the link is back. After the device
 /// commits the image the model requests the install; on `accepted` it waits, because the rider
 /// confirms on the device, which reboots to install and drops the link. "Done" is the normal
-/// reconnect with the staged version now reported. There is no progress for the flash phase: the
-/// device is off-link in the bootloader.
+/// reconnect with the staged version now reported. A reconnect with the old one leaves the
+/// question open: the rider can still answer it on the device, or send the update again. There is
+/// no progress for the flash phase: the device is off-link in the bootloader.
 ///
 /// A download is proved against the manifest's byte count and SHA-256 before it gets anywhere near
 /// the link. Nothing here decides when to check: no timers, no launch sheet, no background task.
@@ -32,7 +33,7 @@ public final class FirmwareUpdateModel {
         // The in-flight ledger claim, held exactly while a send is moving bytes. Mirroring it on
         // the phase transition covers every exit uniformly. A stalled `.interrupted` transfer
         // drops the claim on purpose: the background drain must not wait on a transfer whose
-        // link is already gone, and the screen need not stay awake for a send that is stalled.
+        // link is already gone, and the screen need not stay on for it.
         didSet {
             guard oldValue != phase else { return }
             if phase == .transferring {
@@ -46,7 +47,6 @@ public final class FirmwareUpdateModel {
     public private(set) var progress = TransferProgress(bytesDone: 0, total: 0)
     /// The last version read from the device. Kept offline so a known update can be downloaded.
     public private(set) var runningVersion: String?
-    public private(set) var deviceSerial: String?
     public private(set) var staged: StagedFirmware?
     public private(set) var connection: ConnectionState = .connecting
     /// The failure sentence for a `.failed` phase. Nil in every other phase.
@@ -81,13 +81,12 @@ public final class FirmwareUpdateModel {
     // MARK: Wiring
 
     private let transport: any DeviceLink & DeviceUpdates
-    /// The foreground-only policy's in-flight ledger, shared with the upload sheet and the
-    /// ride-sync coordinator. A firmware send claims a token while transferring, so it is drained
-    /// and not dropped across a background transition. Nil in tests.
+    /// The foreground-only policy's in-flight ledger, shared with the routes and the rides. A
+    /// firmware send claims a token while transferring, so it is drained and not dropped across a
+    /// background transition. Nil in tests.
     @ObservationIgnored private let activity: TransferActivity?
     @ObservationIgnored private var activityToken: TransferActivity.Token?
-    /// Nil in wiring that does not want an update check, which leaves the screen the Files
-    /// picker alone.
+    /// Nil in wiring that does not want an update check.
     @ObservationIgnored private let updateChecker: UpdateChecker?
     @ObservationIgnored private var handle: TransferHandle?
     @ObservationIgnored private var stateTask: Task<Void, Never>?
@@ -117,13 +116,12 @@ public final class FirmwareUpdateModel {
     public var stagedVersionLine: String { staged?.version ?? "" }
 
     /// Sending needs a validated file and a live link.
-    public var canSend: Bool {
-        (phase == .staged || phase == .failed) && staged != nil && connection == .connected
-    }
+    public var canSend: Bool { isSendable && connection == .connected }
+    private var isSendable: Bool { [.staged, .failed, .awaitingConfirm].contains(phase) && staged != nil }
 
-    /// The link is not dropped. The tick watcher reads this to tell a genuine resume tick from a
-    /// stale pre-drop one: ticks and link states arrive on two independent streams, so a
-    /// backlogged tick can be delivered after the drop it preceded.
+    /// The link is not dropped. The tick watcher reads this to tell a tick of the restarted
+    /// transfer from a stale pre-drop one: ticks and link states arrive on two independent
+    /// streams, so a backlogged tick can be delivered after the drop it preceded.
     private var linkUp: Bool {
         connection != .outOfRange && connection != .disconnected
     }
@@ -159,15 +157,14 @@ public final class FirmwareUpdateModel {
 
     public var latestVersionLine: String { latestRelease?.version ?? "" }
 
-    /// A running version that is not a release version. The manual Files path stays available;
-    /// only the automatic offer is paused.
+    /// A running version that is not a release version. It gets no offers.
     public var developmentBuild: Bool { hasUpdateAnswer && updateStatus == .unknown }
 
     /// Offer the download only for a genuinely newer published build, and never while one is
     /// already staged or moving.
     public var canDownloadUpdate: Bool {
         updateStatus == .available && downloadState != .downloading
-            && (phase == .idle || phase == .staged || phase == .failed)
+            && [.idle, .staged, .failed, .done].contains(phase)
     }
 
     // MARK: Lifecycle
@@ -196,7 +193,7 @@ public final class FirmwareUpdateModel {
         let dropped = !linkUp
         switch phase {
         case .transferring where dropped:
-            // The link left the transfer stalled but restartable; Resume re-sends.
+            // The transfer waits for the link and then starts over.
             if let handle, handle.currentOutcome == nil { phase = .interrupted }
         case .awaitingConfirm:
             if dropped { sawDropSinceInstall = true }
@@ -212,16 +209,13 @@ public final class FirmwareUpdateModel {
             guard let info = try? await transport.deviceInfo() else { return }
             guard let self, !Task.isCancelled, connection == .connected else { return }
             runningVersion = info.firmwareVersion
-            deviceSerial = info.serial
-            if let staged, info.firmwareVersion == staged.version,
-               phase == .awaitingConfirm, sawDropSinceInstall {
-                phase = .done
-            }
+            guard phase == .awaitingConfirm, sawDropSinceInstall else { return }
+            if info.firmwareVersion == staged?.version { phase = .done } else { sawDropSinceInstall = false }
         }
     }
 
-    /// Checks a downloaded container and holds it for the send. Returns what is wrong with a bad one: a corrupt download fails here, and not
-    /// on the device.
+    /// Checks a downloaded container and holds it for the send. Returns what is wrong with a bad
+    /// one: a corrupt download fails here, and not on the device.
     func stage(_ data: Data) -> String? {
         do {
             let firmware = try StagedFirmware.validate(data)
@@ -300,7 +294,7 @@ public final class FirmwareUpdateModel {
 
     /// Start, or retry, delivery: stream the container, then request the install.
     public func send() {
-        guard phase == .staged || phase == .failed, let staged else { return }
+        guard isSendable, let staged else { return }
         failureMessage = nil
         sawDropSinceInstall = false
         progress = TransferProgress(bytesDone: 0, total: staged.byteCount)
@@ -313,9 +307,9 @@ public final class FirmwareUpdateModel {
         let handle = transport.uploadFirmware(staged.container)
         self.handle = handle
 
-        // A tick is also the proof a resume is moving again, but only while the link is up: a
-        // stale pre-drop tick delivered after the drop must not flip the sheet back to
-        // `.transferring` and hide Resume for a transfer whose link is already gone.
+        // A tick is also the proof that the transfer goes again after a drop, but only while the
+        // link is up: a stale pre-drop tick delivered after the drop must not show `.transferring`
+        // for a transfer whose link is already gone.
         transferWatchers.append(Task { [weak self] in
             for await tick in handle.progress {
                 guard let self else { return }
@@ -369,13 +363,6 @@ public final class FirmwareUpdateModel {
         handle?.cancel()
     }
 
-    /// Restart a dropped transfer from scratch: uploads restart, they do not resume.
-    public func resume() {
-        guard phase == .interrupted else { return }
-        handle?.resume()
-        phase = .transferring
-    }
-
     private func cancelTransferWatchers() {
         transferWatchers.forEach { $0.cancel() }
         transferWatchers.removeAll()
@@ -415,6 +402,8 @@ public final class FirmwareUpdateModel {
         switch error {
         case .crcMismatch:
             return "The update didn't arrive intact. Send it again."
+        case .storageFull:
+            return "The memory card of \(deviceName) is full."
         default:
             return "\(deviceName) didn't answer. Check that it's awake and nearby, then send it again."
         }

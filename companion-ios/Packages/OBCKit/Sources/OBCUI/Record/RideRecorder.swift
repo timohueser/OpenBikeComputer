@@ -7,8 +7,12 @@ import SwiftUI
 /// Records a ride from the positions of the phone. It goes on while the phone is locked or another app is open.
 @MainActor @Observable
 final class RideRecorder: NSObject {
-    /// Why no ride can start.
-    enum Obstacle: Equatable { case refused, coarse }
+    /// Why no ride can be recorded.
+    enum Obstacle: Equatable {
+        case refused, coarse
+        var words: String { self == .refused ? "Allow the location in Settings to record a ride." : "Turn on Precise Location in Settings to record a ride." }
+    }
+    private enum Wish { case start(RouteActivity, PlannedRouteRecord?), resume }
 
     private(set) var ride: RideRecording?
     private(set) var route: PlannedRouteRecord?
@@ -20,8 +24,8 @@ final class RideRecorder: NSObject {
     private(set) var obstacle: Obstacle?
     /// The last time with a sharp position.
     @ObservationIgnored private var heard = Date.now
-    /// A start that waits for the answer of the rider to iOS.
-    @ObservationIgnored private var asked: (activity: RouteActivity, route: PlannedRouteRecord?)?
+    /// What waits for the answer of the rider to iOS.
+    @ObservationIgnored private var asked: Wish?
     @ObservationIgnored private let log = RideLog.phone
     @ObservationIgnored private lazy var manager = {
         let manager = CLLocationManager()
@@ -39,8 +43,11 @@ final class RideRecorder: NSObject {
         measure(along: ride.own?.record ?? ride.route.flatMap { id in library.plannedRoutes().first { $0.id.rawValue == id } })
     }
 
-    func start(_ activity: RouteActivity, along route: PlannedRouteRecord?) {
-        asked = (activity, route)
+    func start(_ activity: RouteActivity, along route: PlannedRouteRecord?) { ask(.start(activity, route)) }
+    /// The permission can be gone after a long pause.
+    func resume() { ask(.resume) }
+    private func ask(_ wish: Wish) {
+        asked = wish
         if manager.authorizationStatus == .notDetermined { manager.requestWhenInUseAuthorization() } else { answer() }
     }
     /// Without the permission for sharp positions, the page shows the way to Settings.
@@ -51,7 +58,13 @@ final class RideRecorder: NSObject {
         checkAccess()
         // A ride never starts by itself when the rider comes back from Settings.
         defer { asked = nil }
-        guard let (activity, route) = asked, obstacle == nil else { return }
+        guard let asked, obstacle == nil else { return }
+        switch asked {
+        case .start(let activity, let route): begin(activity, along: route)
+        case .resume: change { $0.resume(.now); return .resume(.now) }; run()
+        }
+    }
+    private func begin(_ activity: RouteActivity, along route: PlannedRouteRecord?) {
         let ride = RideRecording(id: UUID().uuidString, start: .now, activity: activity, route: route?.id.rawValue)
         withAnimation(.arrive) { self.ride = ride; measure(along: route) }
         log.clear()
@@ -86,7 +99,6 @@ final class RideRecorder: NSObject {
     }
 
     func pause() { change { $0.pause(); return .pause }; stop() }
-    func resume() { change { $0.resume(.now); return .resume(.now) }; run() }
     private func change(_ step: (inout RideRecording) -> RideEvent) {
         guard var ride else { return }
         keep(step(&ride))

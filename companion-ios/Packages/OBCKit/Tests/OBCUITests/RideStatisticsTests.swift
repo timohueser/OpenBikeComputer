@@ -21,6 +21,8 @@ struct RideStatisticsTests {
         #expect(all.bars.map(\.id) == [2024, 2025, 2026])
         #expect(all.bars.map(\.totals.rideCount) == [1, 0, 2])
         #expect(statistics([], nil).bars.map(\.id) == [2026])
+        // The clock of the device was not set.
+        #expect(statistics(rides + [ride("clock", day(1970, 1, 1), km: 5)], nil).bars.map(\.id) == [2024, 2025, 2026])
     }
 
     @Test func aKindKeepsItsPlaceInAYearWhereItIsNotTheLargest() {

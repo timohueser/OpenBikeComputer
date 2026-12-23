@@ -140,7 +140,7 @@ export class Fingers {
         const [distance, behind] = await Promise.all([this.camera.reach?.(ahead), this.camera.reach?.(back)]);
         const from = this.camera.pose(), z = eyeAltitude(from, this.camera.ground());
         if (z === undefined || held.length !== this.fingers.size || !held.every(id => this.fingers.has(id))) return;
-        this.pinch = { from, z, span: this.span(), ahead, distance: distance ?? Math.max(LEAST_M, SKY * this.above()), back, free: CLEAR * (behind ?? Infinity) };
+        this.pinch = { from, z, span: this.span(), ahead, distance: distance ?? Math.min(FAR_M, Math.max(LEAST_M, SKY * this.above())), back, free: CLEAR * (behind ?? Infinity) };
     }
 
     private both(): void {

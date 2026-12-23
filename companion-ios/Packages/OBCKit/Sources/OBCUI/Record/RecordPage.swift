@@ -111,8 +111,6 @@ struct RecordPage: View {
             if origin == nil, let points = recorder.ride?.points, let first = points.first, points.count < 300 { origin = map.name(near: first.coordinate) }
         }
         .task(id: route?.route) { await places.find(along: route, model: planner.model) }
-        // A phone on the handlebar stays on.
-        .onChange(of: isOpen && stage == .riding) { _, isOn in UIApplication.shared.isIdleTimerDisabled = isOn }
         // The eyes are on the road. The end has the haptics of its key.
         .sensoryFeedback(trigger: stage) { _, stage in stage == .before ? nil : .impact(weight: .medium) }
     }
@@ -218,7 +216,10 @@ struct RecordPage: View {
 
     private func openWay() {
         withAnimation(.settle) { sheet = .way }
-        if recorder.route == nil, let here = rider?.here { Task { await places.find(near: here, model: planner.model) } }
+        Task {
+            if let route = recorder.route { if places.isPartial { await places.find(along: route, model: planner.model) } }
+            else if let here = rider?.here { await places.find(near: here, model: planner.model) }
+        }
     }
     private func close() {
         finding?.cancel()
@@ -328,6 +329,12 @@ private struct RideNotice: View {
             .animation(.arrive, value: words)
         }
     }
+}
+
+/// Leads to the settings of the phone, where the rider allows the location.
+struct SettingsKey: View {
+    @Environment(\.openURL) private var openURL
+    var body: some View { RideKey(name: "Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } } }
 }
 
 /// The key that starts the ride, stops it for a while and ends it.

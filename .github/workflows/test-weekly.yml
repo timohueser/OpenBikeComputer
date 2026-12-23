@@ -41,6 +41,12 @@ jobs:
           xcodebuild build -project OBCCompanion.xcodeproj -scheme OBCCompanion \
             -configuration Release -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO
+      - name: The pretend device stays out of the app
+        working-directory: companion-ios
+        run: |
+          app=DerivedData/Build/Products/Release-iphonesimulator/OBCCompanion.app
+          test -d "$app"
+          ! grep -raq MockTransport "$app"
   storage:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

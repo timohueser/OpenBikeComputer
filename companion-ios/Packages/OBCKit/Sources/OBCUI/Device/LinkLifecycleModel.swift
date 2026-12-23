@@ -40,7 +40,7 @@ public final class LinkLifecycleModel {
     private let activity: TransferActivity
     private let backgroundTasks: any BackgroundTaskRunner
 
-    private let isPaired: @MainActor () -> Bool
+    @ObservationIgnored var isPaired: @MainActor () -> Bool
     /// The in-flight suspend: the drain-then-disconnect task, or, after an expiry, the forced
     /// disconnect. A foreground return awaits it before `resumeLink()`, so a resume can never
     /// overtake its own suspend on the transport's queue.
@@ -106,9 +106,8 @@ public final class LinkLifecycleModel {
         }
     }
 
-    /// The system is closing the window, so disconnect now. The in-flight transfer stalls
-    /// resumable, and the upload sheet and the sync banner already own that story; lingering past
-    /// the expiry gets the app killed instead.
+    /// The system is closing the window, so disconnect now. The in-flight transfer goes again at
+    /// the next visit; lingering past the expiry gets the app killed instead.
     private func graceExpired() {
         guard phase == .draining else {
             endGrace()

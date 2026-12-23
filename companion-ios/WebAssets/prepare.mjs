@@ -14,7 +14,7 @@ for (const name of ['poi-kinds', 'map-style']) {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText);
 }
-// OBCNativeMapView replaces these placeholders and sets the terrain bounds of the release.
+// `MapStyle` puts the addresses of the release in the place of these.
 const config = { basemap: '__BASEMAP__', places: '__PLACES__.json', glyphs: '__GLYPHS__', sprites: '__SPRITES__', terrain_attribution: '__TERRAIN_ATTRIBUTION__',
   attribution: '__ATTRIBUTION__', landcover_attribution: '__LANDCOVER_ATTRIBUTION__' };
 const { mapStyle, DEM_TILE, DEM_MAX_ZOOM } = await import(new URL('map-style.mjs', cache).href);
@@ -48,7 +48,7 @@ for (const theme of ['light', 'dark']) {
         'text-field': ['step', ['zoom'], '', 14, ['coalesce', ['get','name:en'], ['get','name']]],
         'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-anchor': 'top', 'text-offset': [0, 0.9], 'text-optional': true },
       paint: { 'text-color': theme === 'dark' ? '#f2efe3' : '#1c1b14', 'text-halo-color': panel, 'text-halo-width': 1.2 } });
-  // OBCNativeMapView adds the release's `networks` vector source.
+  // `MapStyle` adds the `networks` vector source of the release.
   const colors = theme === 'dark' ? ['#b0b8be','#a4cf67','#79b7f1','#c49de0'] : ['#626a70','#4f8b24','#2368b5','#7c519c'];
   const color = ['match', ['get', 'rank'], 1, colors[1], 2, colors[2], 3, colors[3], colors[0]];
   const before = style.layers.findIndex(layer => layer.type === 'symbol');

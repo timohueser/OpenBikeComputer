@@ -8,6 +8,9 @@ use crate::link_control::LinkControl;
 /// constant is simpler than negotiating one.
 pub(crate) const OBC_PSM: u16 = 0x0080;
 
+/// The longest Config object that the attribute holds.
+pub(crate) const CONFIG_CAPACITY: usize = 128;
+
 // The GATT control plane: the two SIG services plus the custom OBC Control service. The attribute
 // table is auto-sized by the derive; runtime values (the DIS strings, the Config default) are seeded
 // with `server.set` in `run`.
@@ -62,7 +65,7 @@ pub(crate) struct ObcControlService {
     /// The Config object, whole-blob read + write — round-trips through the persisted settings: seeded
     /// at boot, re-seeded canonical after every accepted write.
     #[characteristic(uuid = "3C920004-9916-4EBA-ABC2-342FE08F6B10", read, write, permissions(authenticated))]
-    pub config: heapless::Vec<u8, 128>,
+    pub config: heapless::Vec<u8, { CONFIG_CAPACITY }>,
     /// The L2CAP CoC PSM the app opens the channel on — protocol v4's stream channel. It is a byte
     /// stream: a stream frame can span SDUs, and each frame's header sets its length.
     #[characteristic(uuid = "3C920007-9916-4EBA-ABC2-342FE08F6B10", read, permissions(authenticated), value = OBC_PSM)]
@@ -142,6 +145,6 @@ pub(crate) fn device_address() -> Address {
 
 /// The canonical Config blob as a GATT attribute value. Served on the `config` read and re-seeded
 /// after every accepted write, so reads always return canonical bytes.
-pub(crate) fn config_blob(store: &LinkControl) -> heapless::Vec<u8, 128> {
+pub(crate) fn config_blob(store: &LinkControl) -> heapless::Vec<u8, CONFIG_CAPACITY> {
     gatt_vec(&identity::config_bytes(store))
 }

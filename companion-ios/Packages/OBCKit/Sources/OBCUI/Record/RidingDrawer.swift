@@ -22,12 +22,15 @@ struct RidingDrawer: View {
             HStack(alignment: .bottom, spacing: 14) {
                 if ride.isPaused {
                     RideKey(name: "Finish", tone: .plain, action: finish)
-                    Text("Paused").font(.look(20, .bold)).foregroundStyle(Look.ink).frame(maxWidth: .infinity).frame(height: RideKey.height).padding(.bottom, RideKey.ledge)
+                    Text(recorder.obstacle?.words ?? "Paused").font(recorder.obstacle == nil ? .look(20, .bold) : .look(15)).foregroundStyle(Look.ink).minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity).frame(height: RideKey.height).padding(.bottom, RideKey.ledge)
                 } else {
                     way.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if isLocked {
                     HoldKey(name: "Unlock") { unlock(); return true }.frame(width: 128).padding(.bottom, RideKey.ledge)
+                } else if ride.isPaused, recorder.obstacle != nil {
+                    SettingsKey()
                 } else {
                     RideKey(name: ride.isPaused ? "Resume" : "Pause", action: ride.isPaused ? recorder.resume : recorder.pause)
                 }

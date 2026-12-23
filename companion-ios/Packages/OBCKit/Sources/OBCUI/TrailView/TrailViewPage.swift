@@ -5,14 +5,16 @@ import SwiftUI
 /// TrailView over the whole app: the land, the keys over it, and the heights of the route under it.
 struct TrailViewPage: View {
     let close: () -> Void
+    @Binding private var isLoading: Bool
     @State private var scene: TrailScene
     @State private var showsLight = false
     @State private var showsCredits = false
     /// The place on the line under the finger, in metres.
     @State private var cursor: Double?
 
-    init(_ opening: TrailOpening, close: @escaping () -> Void) {
+    init(_ opening: TrailOpening, isLoading: Binding<Bool>, close: @escaping () -> Void) {
         self.close = close
+        _isLoading = isLoading
         _scene = State(initialValue: TrailScene(opening))
     }
 
@@ -32,9 +34,8 @@ struct TrailViewPage: View {
         // The clock and the battery are white.
         .overlay(alignment: .top) { Color.clear.frame(height: 0).background(Look.rust, ignoresSafeAreaEdges: .top).opacity(isReady ? 0 : 1) }
         .background(Look.parchment.ignoresSafeArea())
-        // A first start takes minutes without a touch, and iOS stops the graphics of a locked phone.
-        .onChange(of: scene.state, initial: true) { UIApplication.shared.isIdleTimerDisabled = scene.state == .loading }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onChange(of: scene.state, initial: true) { isLoading = scene.state == .loading }
+        .onDisappear { isLoading = false }
     }
 
     private var line: MeasuredLine { scene.opening.line }

@@ -386,7 +386,7 @@ private struct ScriptedDownloadTransport: DeviceLink, DeviceObjects {
         return try await base.listRides()
     }
 
-    func downloadRides(_ ids: [RideID]) -> RideDownload {
+    func downloadRides(_ rides: [RideSummary]) -> RideDownload {
         let (stream, continuation) = AsyncThrowingStream<DownloadedRide, Error>.makeStream()
         for ride in yieldedRides { continuation.yield(ride) }
         continuation.finish(throwing: failure)

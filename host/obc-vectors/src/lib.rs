@@ -349,7 +349,7 @@ pub fn terrain_container(
     v
 }
 
-/// Config object v1 (spec §7.3): name "OBC Tourer", metric.
+/// Config object v2 (`specs/ble-interface.md` §7.3): each field away from its default.
 pub fn config_v2() -> Vec<u8> {
     let name = b"OBC Tourer";
     let mut v = vec![1]; // units: imperial

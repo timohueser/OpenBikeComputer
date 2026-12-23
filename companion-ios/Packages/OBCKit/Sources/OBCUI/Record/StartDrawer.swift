@@ -12,16 +12,14 @@ struct StartDrawer: View {
     let obstacle: RideRecorder.Obstacle?
     let choose: () -> Void
     let start: () -> Void
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(spacing: 18) {
             ActivityKeys(chosen: activity, planned: route?.activity) { activity = $0 }
             HStack(alignment: .bottom, spacing: 14) {
                 if let obstacle {
-                    Text(obstacle == .refused ? "Allow the location in Settings to record a ride." : "Turn on Precise Location in Settings to record a ride.")
-                        .font(.look(17)).foregroundStyle(Look.ink).frame(maxWidth: .infinity, alignment: .leading)
-                    RideKey(name: "Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
+                    Text(obstacle.words).font(.look(17)).foregroundStyle(Look.ink).frame(maxWidth: .infinity, alignment: .leading)
+                    SettingsKey()
                 } else {
                     if route != nil || hasRoutes {
                         Button(action: choose) { follow }.buttonStyle(.key(ledge: RideKey.ledge)).padding(.bottom, RideKey.ledge).accessibilityHint("Opens your routes")

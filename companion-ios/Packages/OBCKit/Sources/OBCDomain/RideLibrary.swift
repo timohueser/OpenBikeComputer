@@ -1,7 +1,6 @@
 import Foundation
 
-/// Sums over rides. The input is the rides as the list shows them, so an edited ride counts once,
-/// with its edited values. Factory demo rides do not count.
+/// Sums over rides. Demo rides do not count.
 public struct RideTotals: Equatable, Sendable {
     public var rideCount = 0
     public var distanceMeters = 0.0

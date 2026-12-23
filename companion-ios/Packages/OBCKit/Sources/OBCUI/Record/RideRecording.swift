@@ -107,13 +107,14 @@ struct RideRecording: Equatable, Sendable {
     mutating func follow(_ route: String?) { self.route = route; own = nil; take([], along: nil) }
     mutating func follow(own route: RideRoute) { self.route = nil; own = route; take([], along: nil) }
     mutating func take(_ detours: [RideDetour], along: Double?) { self.detours = detours; self.along = along; before = points.count }
-    mutating func resume(_ at: Date) { if isPaused { isPaused = false; since = at } }
+    /// A ride that iOS ended has no pause in its log, and what comes after this is a new piece all the same.
+    mutating func resume(_ at: Date) { isPaused = false; since = at }
 
     /// Takes a position into the ride. False for one that does not belong to it.
     mutating func add(_ fix: RideFix) -> Bool {
         guard !isPaused, fix.accuracy >= 0, fix.accuracy <= Self.sharp, fix.time >= max(since, points.last?.timestamp ?? since) else { return false }
-        // A phone that stands still wanders by a few metres.
-        let step = fix.speed.map { $0 >= 0 && $0 < 0.4 } ?? false ? 20.0 : 5
+        // A phone that stands still wanders by a few metres. One without a speed can stand still.
+        let step = (fix.speed ?? 0) < 0.4 ? 20.0 : 5
         if let last = points.last, last.timestamp >= since, last.coordinate.distance(to: fix.coordinate) < step { return false }
         keep(fix); measure()
         return true
@@ -152,12 +153,14 @@ struct RideLog: Sendable {
     let file: URL
 
     func append(_ event: RideEvent) throws {
-        let line = try JSONEncoder().encode(event) + Data("\n".utf8)
-        guard let end = try? FileHandle(forWritingTo: file) else {
+        // The break comes first, so a line that was cut off does not take the next one with it.
+        let line = try Data("\n".utf8) + JSONEncoder().encode(event)
+        guard FileManager.default.fileExists(atPath: file.path) else {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             // The phone writes it while it is locked.
             return try line.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
+        let end = try FileHandle(forWritingTo: file)
         defer { try? end.close() }
         try end.seekToEnd()
         try end.write(contentsOf: line)

@@ -176,7 +176,7 @@ public final class RideSyncCoordinator {
             }
 
             syncProgress = SyncProgress(done: 0, total: fresh.count)
-            let download = transport.downloadRides(from: fresh)
+            let download = transport.downloadRides(fresh)
             activeDownload = download
             let dropWatch = Task { [weak self, transport] in
                 for await state in transport.state

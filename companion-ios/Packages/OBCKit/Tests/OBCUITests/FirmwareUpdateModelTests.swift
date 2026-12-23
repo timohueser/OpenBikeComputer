@@ -80,7 +80,7 @@ struct FirmwareUpdateModelTests {
         #expect(model.runningVersion == "0.5.0")
     }
 
-    @Test func reconnectingOnTheOldVersionStaysAwaiting() async throws {
+    @Test func afterAReconnectOnTheOldVersionTheRiderCanConfirmOrSendAgain() async throws {
         let stub = StubTransport()
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
         model.start()
@@ -99,11 +99,15 @@ struct FirmwareUpdateModelTests {
             "a reconnect still reporting the old version must never read as done"
         )
         #expect(model.phase == .awaitingConfirm)
+        #expect(!model.isInstalling, "the question is still open on the device")
+        #expect(model.canSend)
+        model.send()
+        #expect(model.phase == .transferring)
     }
 
     // MARK: Failure branches
 
-    @Test func aDroppedTransferInterruptsThenResumes() async throws {
+    @Test func aDroppedTransferGoesOnWhenTheDeviceIsBack() async throws {
         let stub = StubTransport()
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
         model.start()
@@ -115,13 +119,17 @@ struct FirmwareUpdateModelTests {
         try await waitFor(interval: .milliseconds(5)) { model.phase == .interrupted }
         #expect(model.phase == .interrupted)
 
-        model.resume()
-        #expect(model.phase == .transferring)
+        stub.push(.connected)
+        try await waitFor(interval: .milliseconds(5)) { model.connection == .connected }
+        stub.tick(TransferProgress(bytesDone: 10, total: 160))
+        try await waitFor(interval: .milliseconds(5)) { model.phase == .transferring }
+        stub.completeUpload()
+        try await waitFor(interval: .milliseconds(5)) { model.phase == .awaitingConfirm }
     }
 
     /// The tick and link-state watchers drain two independent streams, so a pre-drop progress
     /// tick can arrive after the drop event. A stale tick must not resurrect `.transferring`:
-    /// that hides the Resume affordance and wedges the sheet at a frozen percentage.
+    /// the row would show a frozen percentage.
     @Test func staleTickDeliveredAfterTheDropDoesNotResurrectTransferring() async throws {
         let stub = StubTransport()
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
@@ -207,14 +215,16 @@ struct FirmwareUpdateModelTests {
         model.send()
         #expect(activity.isActive)
 
-        // A drop leaves the transfer stalled-resumable, not in flight: the drain must not wait
-        // on a transfer whose link is already gone.
+        // A drop leaves the transfer stalled, not in flight: the drain must not wait on a transfer
+        // whose link is already gone.
         stub.push(.outOfRange)
         try await waitFor(interval: .milliseconds(5)) { model.phase == .interrupted }
         #expect(!activity.isActive)
 
-        model.resume()
-        #expect(activity.isActive)
+        stub.push(.connected)
+        try await waitFor(interval: .milliseconds(5)) { model.connection == .connected }
+        stub.tick(TransferProgress(bytesDone: 10, total: 160))
+        try await waitFor(interval: .milliseconds(5)) { activity.isActive }
     }
 
     @Test func firmwareFailureReleasesTheClaim() async throws {
@@ -321,8 +331,7 @@ private final class StubTransport: DeviceLink, DeviceUpdates, @unchecked Sendabl
         return TransferHandle(
             progress: stream,
             outcome: uploadOutcome, firmwareReceipt: receipt,
-            onCancel: { [uploadOutcome] in uploadOutcome.fulfill(.canceled) },
-            onResume: {}
+            onCancel: { [uploadOutcome] in uploadOutcome.fulfill(.canceled) }
         )
     }
 

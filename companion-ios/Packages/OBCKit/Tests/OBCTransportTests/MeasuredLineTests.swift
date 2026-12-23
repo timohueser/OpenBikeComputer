@@ -32,6 +32,27 @@ struct MeasuredLineTests {
     }
 
     @Test
+    func aGapCountsNoClimb() {
+        let line = MeasuredLine(
+            coordinates: [point(0, 0), point(1000, 0), point(3000, 0), point(4000, 0)],
+            elevations: [500, 540, 900, 880],
+            pieceStarts: [2]
+        )
+        #expect(line.climb(from: 0, to: line.length) == 40)
+        #expect(line.descent(from: 0, to: line.length) == 20)
+    }
+
+    @Test
+    func theDirectionOfATravellerTellsTheLegOfAnOutAndBack() {
+        let place = point(1500, 3)
+        #expect(abs(outAndBack.projection(of: place, near: 2000, window: 1000, from: point(1470, 3)).distance - 1500) < 2)
+        #expect(abs(outAndBack.projection(of: place, near: 2000, window: 1000, from: point(1530, 3)).distance - 2500) < 2)
+        // The other leg is much nearer, so the traveller only turned around.
+        let hairpin = MeasuredLine(coordinates: [point(0, 0), point(1000, 0), point(1000, 40), point(0, 40)])
+        #expect(abs(hairpin.projection(of: point(500, 1), near: 1000, window: 1000, from: point(530, 1)).distance - 500) < 2)
+    }
+
+    @Test
     func lookupsInterpolateAndResolveAGapToThePieceEnd() {
         let line = MeasuredLine(
             coordinates: [point(0, 0), point(1000, 0), point(3000, 0), point(4000, 0)],

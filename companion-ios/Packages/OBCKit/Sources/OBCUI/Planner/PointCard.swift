@@ -25,8 +25,8 @@ struct PointKeys: View {
         case .spot(let place), .place(let place):
             guard model.hasRoute else {
                 let hasStart = model.start != nil
-                return [[.init(glyph: .play, name: "Start here", tone: hasStart ? .plain : .amber) { act { session.start(at: place) } },
-                         .init(glyph: .finish, name: "Finish here", tone: hasStart ? .amber : .plain) { act { session.finish(at: place) } }]]
+                let start = TileRow.Tile(glyph: .play, name: "Start here", tone: hasStart ? .plain : .amber) { act { session.start(at: place) } }
+                return [hasStart ? [start, .init(glyph: .finish, name: "Finish here", tone: .amber) { act { session.finish(at: place) } }] : [start]]
             }
             let visit = TileRow.Tile(glyph: .flag, name: "Visit", tone: isSpot ? .plain : .amber) { act { session.add(place, as: .visit) } }
             let marker = TileRow.Tile(glyph: .place, name: "Marker") { act { session.add(place, as: .marker) } }

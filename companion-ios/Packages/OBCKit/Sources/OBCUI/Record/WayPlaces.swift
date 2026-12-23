@@ -18,7 +18,9 @@ final class WayPlaces {
     struct Ahead: Equatable, Identifiable { let place: MapPlace; let meters: Double; var id: String { place.id } }
 
     private(set) var found: [Need: [MapPlace]] = [:]
-    private(set) var isSearching = false
+    @ObservationIgnored private var isSearching = false
+    /// A search had no answer, for want of a signal.
+    var isPartial: Bool { !isSearching && found.count < Need.allCases.count }
 
     init(found: [Need: [MapPlace]] = [:]) { self.found = found }
 

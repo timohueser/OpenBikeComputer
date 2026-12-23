@@ -51,6 +51,29 @@ struct DeviceRoutesTests {
         #expect(routes.state(of: id) == .onDevice, "it is still there when the device is away")
     }
 
+    @Test func nothingGoesBeforeTheDeviceToldItsRoutes() async throws {
+        control.failNextOp(.readFailed)
+        routes.send(id)
+        #expect(await !routes.meet(scope))
+        #expect(routes.state(of: id) == .waiting && !activity.isActive)
+        #expect(await routes.meet(scope))
+        try await waitFor("the route") { routes.state(of: id) == .onDevice }
+    }
+
+    @Test func aPhoneWithoutRoomDoesNotSendTheRouteAgainAndAgain() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), library = FileLibraryStore(directory: folder)
+        Self.save("pass", "Grimsel", to: library)
+        let routes = DeviceRoutes(transport: MockTransport(control: control), library: library, activity: activity)
+        func set(_ rights: Int) throws { try FileManager.default.setAttributes([.posixPermissions: rights], ofItemAtPath: folder.appending(path: "planned/pass").path) }
+        defer { try? set(0o700); try? FileManager.default.removeItem(at: folder) }
+        await routes.meet(scope)
+        routes.send(id)
+        // From here on nothing can be saved.
+        try set(0o500)
+        try await waitFor("it stops") { routes.state(of: id) == .failed(.refused) && !activity.isActive }
+        #expect(try await onDevice().count == 1)
+    }
+
     @Test func aChangedRouteTakesThePlaceOfItsCopy() async throws {
         await routes.meet(scope)
         routes.send(id)

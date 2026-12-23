@@ -68,15 +68,14 @@ public protocol DeviceObjects: Sendable {
     /// Enumerate routes stored on the device: reconcile input for the "on device" badge, never
     /// Planned-list rows.
     func listRoutes() async throws -> [RouteCatalogEntry]
-    /// Upload a route. `resume()` after a drop restarts the whole upload.
+    /// Upload a route. After a drop the whole upload starts over.
     func uploadRoute(_ route: RouteBlob) -> TransferHandle
     func deleteRoute(_ id: DeviceObjectID) async throws
     /// Enumerate tracked rides on the device, including the bounded-catalog truncation signal.
     func listRides() async throws -> RideCatalog
-    /// Download tracked rides. `rides` yields each ride's payload as it lands; `handle` carries
-    /// batch progress, cancel and restart, and whole rides are the resume granularity.
-    func downloadRides(_ ids: [RideID]) -> RideDownload
-    func downloadRides(from rides: [RideSummary]) -> RideDownload
+    /// Download tracked rides of the catalog. `rides` yields each ride's payload as it lands;
+    /// `handle` carries batch progress and cancel. After a drop, whole rides go again.
+    func downloadRides(_ rides: [RideSummary]) -> RideDownload
     /// Confirm exact durable client possession. Local sync counts are not this confirmation.
     func confirmRideArchive(_ receipt: RideArchiveReceipt) async throws -> RideArchiveConfirmation
 }
@@ -141,13 +140,6 @@ extension DeviceBonding {
 
 extension DeviceClock {
     public func setClock(_ sample: WallClockSample) async throws -> ClockSyncOutcome { .unsupported }
-}
-
-// Stand-in transports do not carry device source identities.
-extension DeviceObjects {
-    public func downloadRides(from rides: [RideSummary]) -> RideDownload {
-        downloadRides(rides.map(\.id))
-    }
 }
 
 /// Terminal device dispositions; transport or media failures throw and can be retried later.

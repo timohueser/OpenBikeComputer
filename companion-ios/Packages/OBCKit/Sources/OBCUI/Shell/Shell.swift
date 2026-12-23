@@ -14,6 +14,7 @@ public struct Shell: View {
     @State private var page: Page
     @State private var homeDetail: HomePage.Detail?
     @State private var trail: TrailOpening?
+    @State private var isTrailLoading = false
     @State private var stills: RouteStills
     @State private var planner: PlannerSession
     @State private var reachability: ReachabilityStore
@@ -57,7 +58,7 @@ public struct Shell: View {
         .background(Look.parchment.ignoresSafeArea())
         .accessibilityHidden(trail != nil)
         .overlay {
-            if let trail { TrailViewPage(trail) { withAnimation(.page) { self.trail = nil } }.transition(.opacity) }
+            if let trail { TrailViewPage(trail, isLoading: $isTrailLoading) { withAnimation(.page) { self.trail = nil } }.transition(.opacity) }
         }
         .environment(\.openTrailView) { trail in withAnimation(.page) { self.trail = trail } }
         .ignoresSafeArea(.keyboard)
@@ -72,14 +73,16 @@ public struct Shell: View {
         .onChange(of: scenePhase) { device.scenePhaseChanged(to: scenePhase) }
         .onChange(of: planner.libraryRevision) { device.routes.libraryChanged() }
         .onChange(of: recorder.ride == nil) { ridePlan = nil }
-        // A phone that locks would stop the update of the device.
-        .onChange(of: device.firmware.phase == .transferring) { _, isSending in UIApplication.shared.isIdleTimerDisabled = isSending }
+        .onChange(of: staysOn) { UIApplication.shared.isIdleTimerDisabled = staysOn }
         .onOpenURL { url in
             guard PairingModel.accepts(url), !isLocked else { return }
             trail = nil; homeDetail = .device; go(.home)
             if device.name == nil { device.pairing.start() }
         }
     }
+
+    /// A phone on the handlebar stays on. A locked one would end a transfer, and the first start of TrailView, which takes minutes.
+    private var staysOn: Bool { device.isBusy || isTrailLoading || page == .record && recorder.ride?.isPaused == false }
 
     /// Rust behind the bar: while the page changes, both bars are half clear.
     private var ground: some View {

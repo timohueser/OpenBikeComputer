@@ -75,6 +75,16 @@ struct DeviceSessionTests {
         #expect(session.trouble == nil)
     }
 
+    @Test func oneRefusedPairingIsTriedAgain() async throws {
+        let control = MockControl(scenario: .happyPath)
+        control.latency = .zero
+        control.connection = .disconnected
+        control.failNextOp(.pairingFailed)
+        let session = session(control)
+        try await waitFor("the visit") { session.isReady }
+        #expect(session.trouble == nil)
+    }
+
     @Test func aDeviceThatForgotThePhoneIsNotAskedAgain() async throws {
         let control = MockControl(scenario: .happyPath)
         control.latency = .zero
@@ -82,6 +92,10 @@ struct DeviceSessionTests {
         control.failPairing(.rejected)
         let session = session(control)
         try await waitFor("it says so") { session.trouble == .unpaired && session.connection == .disconnected }
+        #expect(await neverHolds({ session.connection != .disconnected }, for: .milliseconds(60)))
+        // Nor when the app comes back.
+        session.scenePhaseChanged(to: .background)
+        session.scenePhaseChanged(to: .active)
         #expect(await neverHolds({ session.connection != .disconnected }, for: .milliseconds(60)))
     }
 

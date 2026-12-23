@@ -42,10 +42,12 @@ final class TrailScene {
     /// The minutes of sunrise and sunset.
     private(set) var daylight: ClosedRange<Int>?
     var light = TrailLight(day: TrailLight.today(), minute: 720) { didSet { if light != oldValue, state == .ready { call("light(\(TrailOpening.json(light)))") } } }
-    var labels = Labels() {
-        didSet { call("labels({ peaks: '\(labels.peaks ? "rest" : "off")', towns: \(labels.towns), poi: \(labels.places) })") }
+    var labels = Labels() { didSet { tellWhatShows() } }
+    var showsRoute = true { didSet { tellWhatShows() } }
+    private func tellWhatShows() {
+        call("labels({ peaks: '\(labels.peaks ? "rest" : "off")', towns: \(labels.towns), poi: \(labels.places) })")
+        call("route(\(showsRoute))")
     }
-    var showsRoute = true { didSet { call("route(\(showsRoute))") } }
     @ObservationIgnored fileprivate weak var page: WKWebView?
 
     init(_ opening: TrailOpening) { self.opening = opening }
@@ -71,6 +73,8 @@ final class TrailScene {
         if let ready = message["ready"], let data = try? JSONSerialization.data(withJSONObject: ready), let light = try? JSONDecoder().decode(TrailLight.self, from: data) {
             self.light = light
             state = .ready
+            // A page that had to start again knows nothing of this.
+            tellWhatShows()
         }
         if let text = message["failed"] as? String { fail(text) }
     }

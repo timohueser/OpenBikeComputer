@@ -13,10 +13,6 @@ final class MockTransportTests: XCTestCase {
         return control
     }
 
-    func testDebugBuildMarkerIsCompiledIn() {
-        XCTAssertEqual(obcMockBuildMarker, "OBCMock:DEBUG-only")
-    }
-
     func testServesFixtureDeviceInfo() async throws {
         let transport = MockTransport(control: fastControl())
         let info = try await transport.deviceInfo()

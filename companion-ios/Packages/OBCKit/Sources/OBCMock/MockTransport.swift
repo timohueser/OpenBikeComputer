@@ -3,10 +3,6 @@ import Foundation
 import OBCDomain
 import OBCTransport
 
-/// Debug-only build seam: the whole `OBCMock` module is behind `#if DEBUG`, so this
-/// string never reaches a Release binary. An acceptance test greps for this exact value.
-public let obcMockBuildMarker = "OBCMock:DEBUG-only"
-
 /// Fixture-backed `DeviceTransport` for Debug builds. It bypasses `BLEChannel` and serves
 /// domain objects from fixtures with simulated latency. All live state is in the shared
 /// `control` reference, so the app and the tests drive the same instance.
@@ -121,8 +117,8 @@ public struct MockTransport: DeviceTransport {
         control.beginRouteUpload(route)
     }
 
-    public func downloadRides(_ ids: [RideID]) -> RideDownload {
-        control.beginRideDownload(ids)
+    public func downloadRides(_ rides: [RideSummary]) -> RideDownload {
+        control.beginRideDownload(rides.map(\.id))
     }
 
     public func uploadFirmware(_ container: Data) -> TransferHandle {

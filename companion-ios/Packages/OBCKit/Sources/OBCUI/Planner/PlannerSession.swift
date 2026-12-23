@@ -20,6 +20,7 @@ final class PlannerSession {
     let layers = MapLayers()
     @ObservationIgnored let library: any LibraryStore
     @ObservationIgnored private let draft: PlannerDraft?
+    @ObservationIgnored private var draftTask: Task<Void, Never>?
     /// Takes the plan into the ride that is being recorded, or nil when the rider leaves it. Such a plan does not go to the library.
     @ObservationIgnored let ride: ((PlannedRouteRecord?) -> Void)?
     /// Counts the changes of the library, so Home reads it again.
@@ -77,6 +78,17 @@ final class PlannerSession {
         search.locate = { [weak self] in await self?.position() != nil }
         search.onFound = { [weak self] in self?.showFound() }
         map.onMove = { [weak self] in withAnimation(.arrive) { self?.search.viewMoved() } }
+        model.nameNear = { [map] in map.name(near: $0).map { "Near \($0)" } }
+        model.onEdit = { [weak self] in self?.keepDraft() }
+    }
+    /// Edits within this time are written once.
+    private func keepDraft() {
+        guard let draft else { return }
+        draftTask?.cancel()
+        draftTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            if let self { draft.write(model) }
+        }
     }
 
     // MARK: The route
@@ -86,7 +98,6 @@ final class PlannerSession {
         do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
         await model.calculateRoute()
         guard !model.isRouting else { return }
-        draft?.write(model)
         if window.map({ $0.upperBound > model.routeLine.length }) ?? false { showWhole() }
         if marker.map({ $0 > model.routeLine.length }) ?? false { marker = nil }
         if let litSurface, !model.surfaces.contains(where: { $0.surface == litSurface }) { self.litSurface = nil }
@@ -133,7 +144,6 @@ final class PlannerSession {
     private func reset() {
         card = nil; facts = nil; showsFacts = false; marker = nil; renaming = nil; isAiming = false; savesNextRoute = false; showWhole(); search.close()
         half = .profile; drawer = .half; drawerBeforeSearch = nil; drawerBeforeCard = nil; fitsNextRoute = true
-        draft?.write(model)
     }
 
     func save() {
@@ -142,7 +152,6 @@ final class PlannerSession {
         if let ride { return ride(model.record()) }
         library.savePlan(model)
         model.markSaved()
-        draft?.write(model)
         libraryRevision += 1
     }
 
@@ -259,12 +268,14 @@ final class PlannerSession {
     }
     func apply(_ change: PlannerSearch.Change) {
         closeSearch()
-        for step in change.steps {
-            switch step {
-            case .route(let places): model.setRoute(through: places); fitsNextRoute = true
-            case .add(let place): add(place, as: .visit)
-            case .remove(let id): model.removePoint(id: id)
-            case .reverse: model.reverse()
+        model.asOne {
+            for step in change.steps {
+                switch step {
+                case .route(let places): model.setRoute(through: places); fitsNextRoute = true
+                case .add(let place): add(place, as: .visit)
+                case .remove(let id): model.removePoint(id: id)
+                case .reverse: model.reverse()
+                }
             }
         }
     }

@@ -20,9 +20,7 @@ schema = 2
 name = "obc-app"
 triggers = ["specs/vectors/**", "data/sources.toml"]
 
-# The captured planner export is under `fixtures/`, which already selects every unit that declares
-# fixture inputs. Its SwiftPM duplicate is not, and only this suite holds the two identical. The
-# climb test reads the shared climb vectors; no Cargo edge carries that.
+# The climb test reads the shared climb vectors; no Cargo edge carries that.
 [[package]]
 name = "obc-route"
 triggers = ["specs/vectors/climbs.json"]
@@ -491,7 +489,7 @@ triggers = [
   "tools/build-ios-host.sh",
   "companion-ios/Packages/OBCKit/Sources/**",
   "companion-ios/Packages/OBCKit/Tests/**",
-  "companion-ios/WebAssets/prepare.mjs",
+  "companion-ios/WebAssets/**",
   # The web-assets prepare step reads the web map style, colours and icons.
   "builder/web/src/lib/planner/map-style.ts",
   "builder/web/src/lib/planner/surface-data.ts",

@@ -86,7 +86,10 @@ final class PlannerModel {
         /// Only an interior point turns back, so a loop start sends its turnaround once the start moves. A visit may turn back.
         var turnarounds: [Int] { points.indices.filter { (points[$0].turnaround || points[$0].kind == .visit) && $0 > 0 && $0 < coordinates.count - 1 } }
     }
-    private(set) var state = State()
+    private(set) var state = State() { didSet { if state != oldValue { onEdit() } } }
+    @ObservationIgnored var onEdit: () -> Void = {}
+    /// The name of the map for a place.
+    @ObservationIgnored var nameNear: (Coordinate) -> String? = { _ in nil }
     /// The plan that `path` is the route of. After an edit both stay until the new route is there.
     private var routed = State()
     private var savedState: State?
@@ -100,7 +103,6 @@ final class PlannerModel {
     private(set) var routeError: String?
     private var path: PlannedPath?
     private(set) var geometry: [Coordinate] = []
-    var profile = RouteGrade(routePoints: [])
     private(set) var routeLine = MeasuredLine(routePoints: [])
     private(set) var stats = PlannerStats(distanceMeters: 0, ascentMeters: 0, descentMeters: 0, seconds: 0)
     private(set) var surfaces: [PlannerSurfaceRun] = []
@@ -141,9 +143,9 @@ final class PlannerModel {
             routeLine = MeasuredLine(coordinates: result.points.map(\.coordinate), elevations: result.points.map(\.elevationMeters),
                                      pieceStarts: gaps)
             geometry = result.points.map(\.coordinate)
-            profile = RouteGrade(routePoints: result.points, line: routeLine)
-            let part = stats(from: 0, to: routeLine.length)
-            stats = .init(distanceMeters: part.distanceMeters, ascentMeters: result.ascent, descentMeters: part.descentMeters, seconds: result.seconds)
+            let whole = stats(from: 0, to: routeLine.length)
+            stats = .init(distanceMeters: whole.distanceMeters, ascentMeters: hasDrawnLeg ? whole.ascentMeters : result.ascent,
+                          descentMeters: whole.descentMeters, seconds: result.seconds)
             surfaces = PlannerSurfaceRun.runs(result.surfaces, on: routeLine)
             pointDistances = Dictionary(zip(plan.route, result.pointIndices).map { ($0.id, routeLine.vertices[$1].distance) }, uniquingKeysWith: { a, _ in a })
         } catch is CancellationError {} catch {
@@ -236,7 +238,7 @@ final class PlannerModel {
         if !hasRoute || routed.routeID != state.routeID { clearRoute() }
     }
     private func clearRoute() {
-        path = nil; routeLine = MeasuredLine(routePoints: []); geometry = []; profile = RouteGrade(routePoints: [])
+        path = nil; routeLine = MeasuredLine(routePoints: []); geometry = []
         stats = .init(distanceMeters: 0, ascentMeters: 0, descentMeters: 0, seconds: 0); surfaces = []; pointDistances = [:]
     }
 
@@ -269,7 +271,9 @@ final class PlannerModel {
         return isLoop ? "Loop from \(town(start))" : "\(town(start)) → \(town(finish))"
     }
     var routePoints: [RoutePoint] { path?.points ?? [] }
-    /// The figures of a part of the line. Every known rise and fall counts, as in the figures of the whole route.
+    private var hasDrawnLeg: Bool { routed.legs.values.contains { $0.mode == .drawn } }
+    /// The figures of a part of the line. Every known rise and fall counts, as in the figures of the whole route. A drawn line
+    /// can have the heights of a device, where most of the small ones are noise, so with one only a clear rise counts.
     func stats(from: Double, to: Double) -> PlannerStats {
         guard let path, to > from else { return .init(distanceMeters: 0, ascentMeters: 0, descentMeters: 0, seconds: 0) }
         let vertices = routeLine.vertices
@@ -283,6 +287,7 @@ final class PlannerModel {
             guard let low = path.points[index].elevationMeters, let high = path.points[index + 1].elevationMeters else { continue }
             if high > low { up += (high - low) * share } else { down += (low - high) * share }
         }
+        if hasDrawnLeg { (up, down) = (routeLine.climb(from: from, to: to), routeLine.descent(from: from, to: to)) }
         return .init(distanceMeters: to - from, ascentMeters: up, descentMeters: down, seconds: seconds)
     }
     /// The line between two distances, in metres.
@@ -348,10 +353,13 @@ final class PlannerModel {
     var routeID: RouteID { state.routeID }
     /// The library holds this plan as it is.
     var isSaved: Bool { state == savedState }
-    func markSaved() { savedState = state }
+    func markSaved() { savedState = state; onEdit() }
     /// Opens a saved route, or a draft that is not saved, in place of the plan. Undo brings the plan back.
     func open(_ plan: PlannerPlan, as id: RouteID, saved: Bool = true) {
-        edit { $0 = Self.state(plan); $0.routeID = id }
+        var next = Self.state(plan)
+        next.routeID = id
+        // This is no edit of the old plan: a point of both can have the same id at another place.
+        take(next)
         if saved { markSaved() }
     }
     func rename(_ name: String) { edit { $0.name = name } }
@@ -443,7 +451,6 @@ final class PlannerModel {
         edit { next in
             next.loop = false
             next.points.removeLast(next.points.count - index - 1)
-            next.points[index].kind = .visit
         }
     }
     func removePoint(id: String) {
@@ -493,7 +500,7 @@ final class PlannerModel {
     }
 
     /// The last stop of a loop becomes the finish.
-    func openLoop() { edit { $0.loop = false; $0.points[$0.points.count - 1].kind = .visit } }
+    func openLoop() { edit { $0.loop = false } }
 
     /// The editor state of a plan. A pass point has no kind of its own here: it is a shaping point.
     private static func state(_ plan: PlannerPlan) -> State {
@@ -555,11 +562,23 @@ final class PlannerModel {
         }
     }
 
+    /// One undo takes back all `edits`.
+    func asOne(_ edits: () -> Void) {
+        let count = past.count
+        edits()
+        if past.count > count + 1 { past.removeSubrange((count + 1)...) }
+    }
+
     func edit(_ change: (inout State) -> Void) {
         var next = state; change(&next)
         // A loop needs a point to ride to before it returns.
         // A plan with fewer than two points is no longer the signed route it was named after.
         if next.points.count < 2 { next.loop = false; next.name = nil }
+        // An end of the route is a place with a name.
+        for index in Set([next.points.indices.first, next.loop ? nil : next.points.indices.last].compactMap(\.self)) where next.points[index].kind == .shape {
+            next.points[index].kind = .visit
+            next.points[index].place.name = nameNear(next.points[index].place.coordinate) ?? Self.mapPointName
+        }
         let stops = next.points.dropFirst().prefix(max(0, next.stopEnd - 1))
         next.nights = next.nights.filter { id in stops.contains { $0.id == id && $0.kind == .visit } }
         // A leg keeps its line only while it joins the same two points at the same places. A moved
@@ -575,6 +594,9 @@ final class PlannerModel {
         }
         Self.dropTransfersInsideDays(&next)
         guard next != state else { return }
+        take(next)
+    }
+    private func take(_ next: State) {
         let key = routingKey
         past.append(state); state = next; future.removeAll()
         invalidateRoute(from: key)

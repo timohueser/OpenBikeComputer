@@ -328,7 +328,7 @@ private struct PlannedRouteFile: Codable {
             bikeType: BikeType(rawValue: bikeType) ?? .road,
             deviceLink: link,
             uploadedCRC32: uploadedCRC32,
-            goesToDevice: goesToDevice ?? false,
+            goesToDevice: goesToDevice ?? (link != nil),
             addedAt: addedAt,
             plan: plan?.plan
         )
@@ -570,7 +570,7 @@ private struct RideSummaryDTO: Codable {
     var avgPower: Int?
     var maxPower: Int?
     var energyKJ: Int?
-    var activity: RouteActivity
+    var activity: RouteActivity?
     var trip: RideTripDTO?
     var zoneLimits: RideZoneLimits
 
@@ -605,7 +605,7 @@ private struct RideSummaryDTO: Codable {
             trackPreview: preview?.domain,
             avgHeartRate: avgHeartRate, maxHeartRate: maxHeartRate,
             avgCadence: avgCadence, avgPower: avgPower, maxPower: maxPower, energyKJ: energyKJ,
-            activity: activity, trip: trip?.domain,
+            activity: activity ?? .road, trip: trip?.domain,
             zoneLimits: zoneLimits, source: source, isDemo: isDemo
         )
     }

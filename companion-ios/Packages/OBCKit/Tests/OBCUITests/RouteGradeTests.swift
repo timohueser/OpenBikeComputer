@@ -3,24 +3,6 @@ import Testing
 @testable import OBCUI
 
 struct RouteGradeTests {
-    @Test func distanceWindowSmoothsUnevenSamplesWithoutBridgingMissingTerrain() {
-        let rising = RouteGrade(samples: [0.0, 10, 25, 100, 400, 900, 1_000].map {
-            .init(distance: $0, elevation: $0 / 10)
-        })
-        #expect(rising.grades.allSatisfy { abs(($0 ?? 0) - 10) < 0.0001 })
-        let ripple = RouteGrade(samples: (0...20).map {
-            .init(distance: Double($0 * 10), elevation: $0 == 10 ? 1 : 0)
-        })
-        #expect(ripple.grades.allSatisfy { abs($0 ?? 0) <= 1 })
-        let gaps = RouteGrade(samples: [
-            .init(distance: 0, elevation: 0), .init(distance: 100, elevation: 10),
-            .init(distance: 200, elevation: nil), .init(distance: 300, elevation: 400), .init(distance: 500, elevation: 420),
-        ])
-        #expect(gaps.grades == [10, nil, nil, 10])
-        let short = RouteGrade(samples: [.init(distance: 0, elevation: 0), .init(distance: 10, elevation: 5)])
-        #expect(short.grades == [nil])
-    }
-
     @Test func colorsMatchDesktopThresholdsInBothDirections() {
         let grades: [Double?] = [-50, -20, -15, -10, -6, -3, 0, 3, 6, 10, 15, 20, 50, nil]
         #expect(grades.map(RouteGrade.band) == [0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11])

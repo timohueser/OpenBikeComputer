@@ -176,8 +176,7 @@ public struct RideSummary: Identifiable, Equatable, Sendable {
     /// Normalized polyline for the preview component. Nil until geometry is decoded.
     public var trackPreview: TrackPreview?
 
-    /// Per-ride sensor summary. Each is nil when the ride saw no fresh sample of that quantity,
-    /// and the ride-detail screen shows a row only for the ones present.
+    /// Per-ride sensor summary. Each is nil when the ride saw no fresh sample of that quantity.
     public var avgHeartRate: Int?
     public var maxHeartRate: Int?
     public var avgCadence: Int?

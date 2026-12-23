@@ -28,16 +28,15 @@ public struct PlannerRelease: Decodable, Equatable, Sendable {
     /// The route catalog: a cell file URL with `{activity}` and `{cell}`. Nil when the release has none.
     public let routes: String?
     /// The cell IDs of an offline grid selection. Only routes wholly inside them are listed.
-    public let offlineCells: [String]?
 
     public init(id: String, region: String, bounds: [Double], basemap: URL, places: URL, glyphs: String,
                 sprites: String, terrain: String, terrain_attribution: String, search: URL, routing: URL, manifest: URL,
-                overlays: URL, routes: String? = nil, offlineCells: [String]? = nil, attribution: String? = nil,
+                overlays: URL, routes: String? = nil, attribution: String? = nil,
                 landcover_attribution: String? = nil, downloads: URL? = nil, areas: [[Double]]? = nil) {
         self.id = id; self.region = region; self.bounds = bounds; self.areas = areas; self.basemap = basemap; self.places = places
         self.glyphs = glyphs; self.sprites = sprites; self.terrain = terrain
         self.terrain_attribution = terrain_attribution; self.search = search; self.routing = routing; self.manifest = manifest
-        self.overlays = overlays; self.routes = routes; self.offlineCells = offlineCells; self.attribution = attribution
+        self.overlays = overlays; self.routes = routes; self.attribution = attribution
         self.landcover_attribution = landcover_attribution; self.downloads = downloads
     }
 
@@ -103,10 +102,6 @@ public struct PlannerPlace: Decodable, Identifiable, Sendable {
 
 public enum PlannerFailure: Error, Equatable, Sendable, LocalizedError {
     case unavailable, invalidData, outsideRegion, noRoad, busy, offlineUnavailable
-    /// Shape only: the line has too many points or is too long.
-    case lineTooLong
-    /// Shape only: no plan of at most 64 points follows the line.
-    case lineNotReproducible
     /// The route passes a fixed limit of the route service; the same request fails again.
     case routeTooLong
     public var errorDescription: String? {
@@ -117,8 +112,6 @@ public enum PlannerFailure: Error, Equatable, Sendable, LocalizedError {
         case .noRoad: "No route connects these points. Move a point to a nearby road and try again."
         case .busy: "The route service is busy. Try again in a moment."
         case .offlineUnavailable: "No usable offline map covers this request, and the online service is unavailable. Check your connection or download this area."
-        case .lineTooLong: "The line is too long to plan."
-        case .lineNotReproducible: "No route on roads follows the line."
         case .routeTooLong: "This route is too long to plan. Plan it in shorter parts."
         }
     }
@@ -475,8 +468,6 @@ public actor PlannerService: PlannerDataSource {
                 case "missing_region": throw PlannerFailure.outsideRegion
                 case "cancelled": throw PlannerFailure.busy
                 case "limit": throw PlannerFailure.routeTooLong
-                case "line_too_long": throw PlannerFailure.lineTooLong
-                case "line_not_reproducible": throw PlannerFailure.lineNotReproducible
                 default: throw PlannerFailure.unavailable
                 }
             }

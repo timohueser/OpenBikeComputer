@@ -78,15 +78,16 @@ public final class DeviceRoutes {
 
     // MARK: The device comes and goes
 
-    /// Reads what is on the device, and brings it and the library together.
-    public func meet(_ scope: LibraryScope) async {
-        guard let catalog = try? await transport.listRoutes(), !Task.isCancelled else { return }
+    /// Reads what is on the device, and brings it and the library together. False when the device did not tell.
+    @discardableResult public func meet(_ scope: LibraryScope) async -> Bool {
+        guard let catalog = try? await transport.listRoutes(), !Task.isCancelled else { return false }
         self.catalog = catalog
         self.scope = scope
         problems = [:]
         strays = []
         reconcile(scope)
         go()
+        return true
     }
 
     /// A transfer cannot go on after the link broke. Its route goes again at the next visit.
@@ -166,6 +167,8 @@ public final class DeviceRoutes {
             catalog.removeAll { $0.id == object }
             catalog.append(.init(id: object, name: record.summary.name, distanceMeters: 0, elevationGainMeters: 0, crc32: checksum))
             change(record.id) { $0.deviceLink = DeviceRouteLink(scope: scope, objectID: object); $0.uploadedCRC32 = checksum }
+            // A full phone keeps the old entry, and without this the route would go over again and again.
+            if let kept = records.first(where: { $0.id == record.id }), kept.uploadedCRC32 != checksum { problems[record.id] = .refused }
         case .canceled:
             // The rider or a broken link stopped it. Anything else must not start over at once.
             if scope != nil, records.first(where: { $0.id == record.id })?.goesToDevice == true { problems[record.id] = .refused }

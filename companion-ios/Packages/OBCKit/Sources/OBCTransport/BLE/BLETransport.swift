@@ -304,7 +304,8 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         let storeID: String?
         // Discovery must not touch protected objects before the rider confirms pairing.
         if version == OBCProtocol.version, stateMulticast.value == .connected {
-            storeID = try await transferClient.storeID().description
+            // A device without a readable card refuses the list, and its settings can still go over.
+            do { storeID = try await transferClient.storeID().description } catch WireError.remote { storeID = nil }
         } else {
             storeID = nil
         }
@@ -496,8 +497,7 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
             return TransferHandle(
                 progress: stream, outcome: outcome,
                 assignedObjectID: reportsAssignedID ? assignedID : nil, firmwareReceipt: receipt,
-                onCancel: { Task { await runner.cancel() } },
-                onResume: {}
+                onCancel: { Task { await runner.cancel() } }
             )
         }
     }
@@ -583,17 +583,13 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         guard result.status == .ok else { throw DeviceError.writeFailed }
     }
 
-    public func downloadRides(_ ids: [RideID]) -> RideDownload {
-        // Device downloads require the exact source from the catalog.
-        ids.isEmpty ? .finished() : .finished(.failed(.transferRejected))
-    }
-
-    public func downloadRides(from summaries: [RideSummary]) -> RideDownload {
+    public func downloadRides(_ summaries: [RideSummary]) -> RideDownload {
         guard !summaries.isEmpty else { return .finished() }
         if stateMulticast.value == .disconnected {
             return .finished(.failed(.notConnected))
         }
         var requests: [(id: RideID, source: RideSource)] = []
+        // A download needs the exact source from the catalog.
         for summary in summaries {
             guard let source = summary.source, source.matches(summary.id) else {
                 return .finished(.failed(.transferRejected))
@@ -610,8 +606,7 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         Task { await runner.start() }
         let handle = TransferHandle(
             progress: progressStream, outcome: outcome,
-            onCancel: { Task { await runner.cancel() } },
-            onResume: {}
+            onCancel: { Task { await runner.cancel() } }
         )
         return RideDownload(handle: handle, rides: rideStream)
     }

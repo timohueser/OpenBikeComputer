@@ -126,16 +126,11 @@ extension FixtureSet {
     /// Stable full store identity for built-in mock data.
     public static let defaultStoreID = "1111111111111111111111110bc00001"
 
-    /// The map-format version every mock device reports unless a fixture overrides it. A mock
-    /// device is a device, so it states one rather than serving a short read by default.
-    public static let defaultObcmVersion: UInt8 = 14
-
     /// Minimal safety net when no JSON is present, which keeps the mock alive without resources.
     public static let builtIn = FixtureSet(
         deviceInfo: DeviceInfo(
             name: "OBC (mock)", firmwareVersion: "0.0.0-mock",
-            serial: "OBC-MOCK-000000", storeID: defaultStoreID,
-            obcmVersion: defaultObcmVersion),
+            serial: "OBC-MOCK-000000", storeID: defaultStoreID),
         config: DeviceSettings(name: "OBC (mock)"),
         battery: 72, routes: [], rides: []
     )
@@ -170,16 +165,12 @@ private struct DeviceInfoDTO: Decodable {
     let serial: String?
     let protocolVersion: UInt16?
     let storeID: String?
-    /// Optional in the JSON; it defaults so a mock device states the map format it reads, the way
-    /// a real one does.
-    let obcmVersion: UInt8?
 
     var domain: DeviceInfo {
         DeviceInfo(name: name, firmwareVersion: firmwareVersion,
                    hardwareVersion: hardwareVersion ?? "", serial: serial ?? "",
                    protocolVersion: protocolVersion ?? OBCProtocol.version,
-                   storeID: storeID,
-                   obcmVersion: obcmVersion ?? FixtureSet.defaultObcmVersion)
+                   storeID: storeID)
     }
 }
 

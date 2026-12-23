@@ -148,6 +148,38 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertNil(store.plannedRoutes().first?.deviceLink)
     }
 
+    /// A file that does not say whether the route goes to the device belongs to one that was sent there.
+    func testARouteOnTheDeviceStaysThere() throws {
+        let (store, dir) = makeFileStore()
+        var record = makeRecord()
+        record.deviceLink = DeviceRouteLink(
+            serial: "OBC-24-000317", storeID: "111111111111111111111111dead0001", objectID: DeviceObjectID(9))
+        store.savePlannedRoute(record)
+        store.savePlannedRoute(makeRecord(id: "imported-2"))
+        for id in ["imported-1", "imported-2"] {
+            let file = dir.appendingPathComponent("planned/\(id)/route.json")
+            var json = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+            json.removeValue(forKey: "goesToDevice")
+            try JSONSerialization.data(withJSONObject: json).write(to: file)
+        }
+        let kept = Dictionary(uniqueKeysWithValues: store.plannedRoutes().map { ($0.id.rawValue, $0.goesToDevice) })
+        XCTAssertEqual(kept, ["imported-1": true, "imported-2": false])
+    }
+
+    func testARideWithoutAnActivityIsStillARide() throws {
+        let (store, dir) = makeFileStore()
+        let ride = makeRide()
+        try store.saveRide(ride)
+        let file = dir.appendingPathComponent("rides/ride-1/summary.json")
+        var json = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        var summary = try XCTUnwrap(json["summary"] as? [String: Any])
+        XCTAssertNotNil(summary.removeValue(forKey: "activity"))
+        json["summary"] = summary
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        XCTAssertEqual(store.rideSummaries().map(\.activity), [.road])
+        XCTAssertEqual(store.ridePoints(ride.id), ride.points)
+    }
+
     func testAPlanThatNoLongerDecodesLeavesItsRoute() throws {
         let (store, dir) = makeFileStore()
         var record = makeRecord()

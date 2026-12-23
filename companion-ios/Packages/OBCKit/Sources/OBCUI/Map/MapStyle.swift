@@ -3,11 +3,15 @@ import OBCPlanner
 
 /// The style files of the map: a template of the web planner with the addresses of a release.
 enum MapStyle {
+    /// The files that this run wrote. One of an earlier run can come from another version of the app.
+    @MainActor private static var written: Set<URL> = []
+
     /// A still has the names of villages and lakes only, and no places.
-    static func url(release: PlannerRelease, dark: Bool, still: Bool = false) throws -> URL {
+    @MainActor static func url(release: PlannerRelease, dark: Bool, still: Bool = false) throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appending(path: "OBCMapStyles")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appending(path: "\(release.id)-\(release.isLocal ? "local" : "online")-\(dark ? "dark" : "light")\(still ? "-still" : "").json")
+        if written.contains(url), FileManager.default.fileExists(atPath: url.path) { return url }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let template = Bundle.module.url(forResource: dark ? "dark" : "light", withExtension: "json", subdirectory: "Map")!
         var data = try JSONSerialization.jsonObject(with: Data(contentsOf: template)) as! [String: Any]
         data["glyphs"] = release.glyphs
@@ -39,6 +43,7 @@ enum MapStyle {
         }
         data["sources"] = sources
         try JSONSerialization.data(withJSONObject: data).write(to: url, options: .atomic)
+        written.insert(url)
         return url
     }
 }

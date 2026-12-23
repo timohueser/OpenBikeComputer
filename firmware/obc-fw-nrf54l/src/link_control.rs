@@ -17,7 +17,7 @@ use crate::SharedSettings;
 /// has its own flat-store commit edge.
 static CONTROL_WAKE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
-/// The ride loop's wake arm for a posted DFU request or clock update.
+/// The ride loop's wake arm for a posted DFU request, clock update or Config write.
 pub(crate) async fn wait_control_event() {
     CONTROL_WAKE.wait().await
 }
@@ -72,7 +72,7 @@ pub(crate) fn open_install_request(
 // change is idempotent, so the worst case is a flag observed one pass late.
 
 /// Raised by a BLE Config write ([`LinkControl::apply_config`]); the ride loop drains it and
-/// reloads the BLE-owned fields (units + name) into the live `App` settings before its next
+/// reloads the fields a phone may write into the live `App` settings before its next
 /// change-detection save, so the phone's write reaches the UI same-session and is never clobbered.
 static BLE_CONFIG_WRITTEN: AtomicBool = AtomicBool::new(false);
 
@@ -150,23 +150,25 @@ impl LinkControl {
     }
 
     /// Apply a Config write and persist it through the RRAM store. An empty name clears back to the
-    /// factory name.
+    /// factory name. False when the store cannot keep it: then nothing changes, and the phone holds
+    /// the value until a write succeeds.
     ///
     /// The cache is updated from the fresh RRAM blob, because an on-device change may have landed
     /// since this cache was last synced. Then [`BLE_CONFIG_WRITTEN`] is raised, so the ride loop
     /// reloads the written fields into the live `App` copy before its next save and the phone's
     /// write cannot be clobbered.
-    pub fn apply_config(&mut self, shared: &mut SharedSettings, config: &[u8]) {
+    pub fn apply_config(&mut self, shared: &mut SharedSettings, config: &[u8]) -> bool {
         // Start from the current persisted truth so an on-device edit racing this write isn't dropped.
         // A blank store is a factory-fresh device, so a phone write cannot skip first-use setup.
-        self.settings = shared.settings.load().unwrap_or(obc_app::Settings::FACTORY);
-        self.settings.adopt_ble_config(config);
-
-        // The BLE plane persists its owned fields directly, best-effort: the store logs a write
-        // failure internally and the phone re-asserts config on reconnect, so there is no App-side
-        // revision to retry here.
-        let _ = shared.settings.save(&self.settings);
+        let mut settings = shared.settings.load().unwrap_or(obc_app::Settings::FACTORY);
+        settings.adopt_ble_config(config);
+        if shared.settings.save(&settings).is_err() {
+            return false;
+        }
+        self.settings = settings;
         BLE_CONFIG_WRITTEN.store(true, Ordering::Relaxed);
+        CONTROL_WAKE.signal(());
+        true
     }
 
     /// Refresh the config cache from RRAM if the ride loop flagged an on-device settings change:

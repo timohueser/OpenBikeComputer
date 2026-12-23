@@ -89,6 +89,14 @@ it('goes straight up in front of a mountain behind the eye, and the same way dow
     expect(pose.north).toBeCloseTo(0, 3);
 });
 
+it('goes down from high above when the fingers hold the sky', async () => {
+    pose = { east: 0, north: 0, heading: 0, pitch: -20, mode: 'fly', height: 15_000 };
+    reach = () => undefined;
+    await pinch(100, 101);
+    expect(pose.height).toBeLessThan(15_000);
+    expect(pose.height).toBeGreaterThan(14_000);
+});
+
 it('stands after a pinch that ends at the ground', async () => {
     pose = { east: 0, north: 0, heading: 0, pitch: -40, mode: 'fly', height: 30 };
     await pinch(50, 390);

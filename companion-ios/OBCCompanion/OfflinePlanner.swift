@@ -36,8 +36,7 @@ actor OfflinePlanner {
             manifest: directory.appending(path: "release.json"),
             overlays: directory.appending(path: "maps/overlays.json"),
             routes: directory.appending(path: "routes/tiles").absoluteString + "/{activity}/{cell}.json",
-            offlineCells: blocks.cells.map(\.id), attribution: manifest.attribution,
-            landcover_attribution: manifest.landcover_attribution)
+            attribution: manifest.attribution, landcover_attribution: manifest.landcover_attribution)
         let runtime = OfflinePlanner(directory: directory, routing: routing, scripts: scripts, blocks: blocks)
         return PlannerService(release: release) { try await runtime.respond($0) }
     }

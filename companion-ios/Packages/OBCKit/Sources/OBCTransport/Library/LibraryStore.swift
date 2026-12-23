@@ -5,8 +5,7 @@ import OBCDomain
 /// It keeps the lists browsable without a device, and it is what makes a re-sync idempotent.
 ///
 /// A seam like `DeviceTransport`: screens and flows see only this protocol, and the composition
-/// root picks the conformer. Mock runs use the in-memory one, so every UI-test launch starts from
-/// its scenario alone.
+/// root picks the conformer.
 ///
 /// Stores hold canonical domain models, never device wire bytes. Calls are synchronous and
 /// expected from the main actor. Ride reads are split: the lists browse the summaries, and a
@@ -78,9 +77,7 @@ extension LibraryStore {
     }
 }
 
-/// The no-filesystem conformer: unit tests and Debug mock runs. Persistence across
-/// relaunches is `FileLibraryStore`'s job, and scenario-driven launches must start from their
-/// fixtures alone.
+/// The conformer without a file system, for tests.
 public final class InMemoryLibraryStore: LibraryStore, @unchecked Sendable {
     private let lock = NSLock()
     private var planned: [RouteID: PlannedRouteRecord] = [:]

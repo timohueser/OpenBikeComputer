@@ -21,8 +21,6 @@ public struct DeviceInfo: Equatable, Sendable {
     public let protocolVersion: UInt16
     /// The full StoreId learned from the first v4 LIST, as 32 lowercase hex digits.
     public let storeID: String?
-    /// The map-format version when a transport explicitly supplies it. Unknown on BLE v4.
-    public let obcmVersion: UInt8?
 
     public init(
         name: String,
@@ -30,8 +28,7 @@ public struct DeviceInfo: Equatable, Sendable {
         hardwareVersion: String = "",
         serial: String = "",
         protocolVersion: UInt16 = OBCProtocol.version,
-        storeID: String? = nil,
-        obcmVersion: UInt8? = nil
+        storeID: String? = nil
     ) {
         self.name = name
         self.firmwareVersion = firmwareVersion
@@ -39,6 +36,5 @@ public struct DeviceInfo: Equatable, Sendable {
         self.serial = serial
         self.protocolVersion = protocolVersion
         self.storeID = storeID
-        self.obcmVersion = obcmVersion
     }
 }

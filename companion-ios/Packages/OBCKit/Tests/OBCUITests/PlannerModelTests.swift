@@ -79,6 +79,62 @@ struct PlannerModelTests {
         #expect(await source.requests.isEmpty)
     }
 
+    /// The points of each kept line have the same ids.
+    @Test func aKeptLineThatOpensOverAnotherOneStaysAsItIs() async throws {
+        func line(_ latitude: Double) -> [RoutePoint] {
+            [0, 0.05, 0].enumerated().map { RoutePoint(coordinate: Coordinate(latitude: latitude + $1, longitude: 7.8 + Double($0) / 20), elevationMeters: 300) }
+        }
+        let source = PlannerTestSource(), model = PlannerModel(plan: try #require(PlannerPlan.keptLine(line(47.9))), service: source)
+        await model.calculateRoute()
+        model.open(try #require(PlannerPlan.keptLine(line(48.1))), as: RouteID("other"))
+        #expect(model.isSaved)
+        await model.calculateRoute()
+        #expect(Array(model.geometry.dropFirst().dropLast()) == line(48.1).map(\.coordinate))
+        model.undo()
+        await model.calculateRoute()
+        #expect(Array(model.geometry.dropFirst().dropLast()) == line(47.9).map(\.coordinate) && !model.canUndo)
+        #expect(await source.requests.isEmpty)
+    }
+
+    @Test func onlyAClearRiseCountsOnADrawnLine() async throws {
+        // Heights of a device: they go up 20 m and down 20 m again, and wobble by 1 m all the way.
+        let points = (0...40).map { step -> RoutePoint in
+            let hill = min(step, 40 - step), wobble = step % 2
+            return RoutePoint(coordinate: Coordinate(latitude: 47.9 + Double(wobble) / 1000, longitude: 7.8 + Double(step) / 1000), elevationMeters: Double(300 + hill + wobble))
+        }
+        let model = PlannerModel(plan: try #require(PlannerPlan.keptLine(points)), service: PlannerTestSource())
+        await model.calculateRoute()
+        let clear: ClosedRange<Double> = 18...21
+        #expect(clear.contains(model.stats.ascentMeters))
+        #expect(clear.contains(model.stats.descentMeters))
+        let whole = model.stats(from: 0, to: model.routeLine.length)
+        #expect(whole.ascentMeters == model.stats.ascentMeters && whole.descentMeters == model.stats.descentMeters)
+    }
+
+    @Test func anEndOfTheRouteIsAPlaceWithAName() {
+        let model = PlannerModel.sample(PlannerTestSource())
+        model.nameNear = { _ in "Near Kirchzarten" }
+        model.addPoint(MapPlace(id: "bend", name: PlannerModel.shapeName, coordinate: cafe.coordinate), kind: .shape)
+        model.removePoint(id: "titisee")
+        #expect(model.points.map(\.kind) == [.visit, .visit] && model.finish?.name == "Near Kirchzarten")
+        model.undo()
+        #expect(model.points.map(\.kind) == [.visit, .shape, .visit])
+        model.movePoint(id: "bend", after: nil)
+        #expect(model.points.map(\.kind) == [.visit, .visit, .visit] && model.start?.name == "Near Kirchzarten")
+    }
+
+    @Test func severalChangesOfASearchAreOneUndoStep() {
+        let model = PlannerModel.sample(PlannerTestSource()), before = model.state
+        model.asOne { model.addPoint(cafe); model.addPoint(water); model.reverse() }
+        #expect(model.points.map(\.id) == ["titisee", "water", "cafe", "freiburg"])
+        model.undo()
+        #expect(model.state == before && !model.canUndo)
+        model.redo()
+        #expect(model.points.count == 4 && !model.canRedo)
+        model.asOne {}
+        #expect(model.points.count == 4 && model.canUndo)
+    }
+
     @Test func aTransferRunsOnlyFromANight() {
         let at = { (lon: Double) in Coordinate(latitude: 47.9, longitude: lon) }
         func plan(_ stop: PlanPoint.Kind) -> PlannerPlan {

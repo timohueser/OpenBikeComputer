@@ -34,6 +34,9 @@ public final class DeviceSession {
     private let transport: any DeviceTransport
     private let bonds: any BondStore
     private let link: LinkLifecycleModel
+    private let activity = TransferActivity()
+    /// Something goes over right now.
+    var isBusy: Bool { activity.isActive }
     private let retry: Duration
     /// The device is known and speaks our language, so routes and rides can go over.
     private(set) var isReady = false
@@ -55,7 +58,7 @@ public final class DeviceSession {
         self.bonds = bonds
         self.retry = retry
         self.pause = pause
-        let activity = TransferActivity(), name = bonds.load()?.deviceName
+        let name = bonds.load()?.deviceName
         self.name = name
         pairing = PairingModel(transport: transport, timing: pairingTiming)
         routes = DeviceRoutes(transport: transport, library: library, activity: activity)
@@ -63,6 +66,8 @@ public final class DeviceSession {
         firmware = FirmwareUpdateModel(transport: transport, deviceName: name ?? DeviceInfo.unnamed, activity: activity, updateChecker: updates)
         link = LinkLifecycleModel(transport: transport, activity: activity, backgroundTasks: backgroundTasks) { bonds.load() != nil }
         pairing.onPaired = { [weak self] in self?.paired(with: $0) }
+        // Without the pairing, iOS would ask for it each time the app opens.
+        link.isPaired = { [weak self] in bonds.load() != nil && self?.trouble != .unpaired }
     }
 
     deinit { watches.forEach { $0.cancel() }; reaching?.cancel(); visit?.cancel() }
@@ -105,14 +110,16 @@ public final class DeviceSession {
     private func reach() {
         guard reaching == nil, trouble != .unpaired else { return }
         reaching = Task {
+            var refusals = 0
             while !Task.isCancelled, name != nil, link.phase == .foreground, connection == .disconnected {
                 do { try await transport.connect(); break } catch {
                     guard !Task.isCancelled else { break }
+                    if case DeviceError.pairingFailed = error { refusals += 1 } else { refusals = 0 }
                     switch error {
                     case DeviceError.bluetoothUnavailable(.unauthorized): trouble = .bluetoothDenied
                     case DeviceError.bluetoothUnavailable: trouble = .bluetoothOff
-                    // Another try would only bring the question of iOS again.
-                    case DeviceError.pairingFailed: trouble = .unpaired
+                    // One refusal can come from a weak signal. After two, another try would only bring the question of iOS again.
+                    case DeviceError.pairingFailed where refusals > 1: trouble = .unpaired
                     default: trouble = nil
                     }
                     if trouble == .unpaired { break }
@@ -144,9 +151,14 @@ public final class DeviceSession {
             exchange()
             guard let scope = info.libraryScope else { return }
             isReady = true
-            await routes.meet(scope)
+            var isListed = await routes.meet(scope)
             guard !Task.isCancelled else { return }
             rides.sync()
+            while !isListed, !Task.isCancelled {
+                try? await Task.sleep(for: retry)
+                isListed = await routes.meet(scope)
+            }
+            if known == nil { exchange() }
         }
     }
 
