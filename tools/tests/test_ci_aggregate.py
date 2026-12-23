@@ -90,6 +90,25 @@ class AggregateTests(unittest.TestCase):
                     self.assertEqual(json.loads((temp / "ci-needs-results.json").read_text()), job_results)
                     self.assertFalse((temp / "injected").exists())
 
+    def test_only_an_ios_job_without_a_runner_is_accepted(self):
+        for app, unit, state, passed in (
+            ("abandoned", "success", "no runner", True),
+            ("abandoned", "abandoned", "no runner", True),
+            ("abandoned", "failure", "fail", False),
+            ("abandoned", "skipped", "fail", False),
+            ("failure", "success", "fail", False),
+            ("cancelled", "success", "fail", False),
+        ):
+            with self.subTest(app=app, unit=unit):
+                result = evaluate(
+                    plan(suite("ios", True, ("ios-app", "ios-unit"))), needs(ios_app=app, ios_unit=unit)
+                )
+                self.assertEqual((result.suites[0].state, result.passed), (state, passed))
+        summary = aggregate.markdown_summary(
+            evaluate(plan(suite("ios", True, ("ios-app",))), needs(ios_app="abandoned"))
+        )
+        self.assertIn("Run on a Mac: ios", summary)
+
     def test_json_file_errors_fail_closed(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "input.json"
