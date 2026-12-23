@@ -232,8 +232,8 @@ mod tests {
 
     #[test]
     fn factory_ride_uses_the_complete_track_and_marks_its_synthetic_sensors() {
-        let input = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../fixtures/sources/sim-grimsel/tracks/grimsel-climb.gpx");
+        let input =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/sources/sim-grimsel/tracks/grimsel-climb.gpx");
         let track = Track::load(&input).unwrap();
         let bytes = build_ride(&track, 1_767_258_000, "Grimsel Pass", DEFAULT_LIMITS, true).unwrap();
         let footer = decode_footer(bytes[bytes.len() - FOOTER_LEN..].try_into().unwrap()).unwrap();
