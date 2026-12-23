@@ -8,7 +8,7 @@ use obc_ble::sensors::{
     classify_advertisement, parse_battery_level, parse_csc_measurement, parse_hr_measurement, parse_power_measurement,
     CrankCadence,
 };
-use obc_ble::{Config, SetClock};
+use obc_ble::SetClock;
 use obc_sensors::{bmp581, icm20948, ubx};
 
 use crate::Input;
@@ -32,11 +32,11 @@ pub fn run(data: &[u8]) {
 
 fn descriptors(bytes: &[u8]) {
     let _ = SetClock::decode(bytes);
-    if let Some(config) = Config::decode(bytes) {
-        let mut out = [0u8; 128];
-        let n = config.encode(&mut out).expect("a decoded config fits the buffer it came from");
-        assert_eq!(Config::decode(&out[..n]), Some(config));
-    }
+    let mut settings = Settings::DEFAULT;
+    settings.adopt_ble_config(bytes);
+    let mut again = Settings::DEFAULT;
+    again.adopt_ble_config(&settings.ble_config());
+    assert_eq!(again, settings);
 }
 
 /// Each notification is a length byte and that many bytes, so one input carries a sequence and
@@ -149,7 +149,7 @@ pub fn seeds() -> Vec<Vec<u8>> {
     let mut with = |selector: &[u8], bytes: &[u8]| seeds.push([selector, bytes].concat());
 
     with(&[0], include_bytes!("../../../specs/vectors/command-set-clock.bin"));
-    with(&[0], include_bytes!("../../../specs/vectors/config-v1.bin"));
+    with(&[0], include_bytes!("../../../specs/vectors/config-v2.bin"));
 
     // A heart-rate frame with RR intervals, a power frame and a CSC frame with crank data, twice,
     // and an advertisement that names the heart-rate service.

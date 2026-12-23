@@ -25,7 +25,6 @@ use nrf_sdc::{self as sdc};
 use trouble_host::prelude::*;
 
 use crate::link::command::run_command;
-use crate::link::identity::apply_config_write;
 use crate::link::StatusBytes;
 use crate::link_control::LinkControl;
 use crate::SharedSettingsMutex;
@@ -124,15 +123,10 @@ pub(crate) async fn serve_connection(
                             info!("ble: [gatt] command write");
                             e.accept()
                         } else if handle == server.obc.config.handle {
-                            let applied = e.with_data(|_off, data| apply_config_write(data, store, &mut guard));
-                            if applied {
-                                info!("ble: [gatt] config write applied + persisted");
-                                config_written = true;
-                                e.accept()
-                            } else {
-                                warn!("ble: [gatt] config write rejected (malformed)");
-                                e.reject(AttErrorCode::INVALID_ATTRIBUTE_VALUE_LENGTH)
-                            }
+                            e.with_data(|_off, data| store.borrow_mut().apply_config(&mut guard, data));
+                            info!("ble: [gatt] config write applied + persisted");
+                            config_written = true;
+                            e.accept()
                         } else {
                             info!("ble: [gatt] write handle {}", handle);
                             e.accept()

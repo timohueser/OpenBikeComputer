@@ -8,7 +8,6 @@ use core::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
-use obc_app::settings::DeviceName;
 use obc_app::Settings;
 use obc_ports::SettingsStore;
 
@@ -150,19 +149,18 @@ impl LinkControl {
         &self.settings
     }
 
-    /// Apply a validated Config write: persist the name and units through the RRAM store. The name
-    /// is stored verbatim, and an empty name clears back to the factory name.
+    /// Apply a Config write and persist it through the RRAM store. An empty name clears back to the
+    /// factory name.
     ///
-    /// The cache is updated from the fresh RRAM blob rather than from its two edited fields, because
-    /// an on-device change may have landed since this cache was last synced. Then
-    /// [`BLE_CONFIG_WRITTEN`] is raised, so the ride loop reloads the units and name into the live
-    /// `App` copy before its next save and the phone's write cannot be clobbered.
-    pub fn apply_config(&mut self, shared: &mut SharedSettings, name: &str, units: u8) {
+    /// The cache is updated from the fresh RRAM blob, because an on-device change may have landed
+    /// since this cache was last synced. Then [`BLE_CONFIG_WRITTEN`] is raised, so the ride loop
+    /// reloads the written fields into the live `App` copy before its next save and the phone's
+    /// write cannot be clobbered.
+    pub fn apply_config(&mut self, shared: &mut SharedSettings, config: &[u8]) {
         // Start from the current persisted truth so an on-device edit racing this write isn't dropped.
         // A blank store is a factory-fresh device, so a phone write cannot skip first-use setup.
         self.settings = shared.settings.load().unwrap_or(obc_app::Settings::FACTORY);
-        self.settings.device_name = DeviceName::from_str_lossy(name);
-        self.settings.units = if units == 1 { obc_app::Units::Imperial } else { obc_app::Units::Metric };
+        self.settings.adopt_ble_config(config);
 
         // The BLE plane persists its owned fields directly, best-effort: the store logs a write
         // failure internally and the phone re-asserts config on reconnect, so there is no App-side

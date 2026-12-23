@@ -143,6 +143,5 @@ pub(crate) fn device_address() -> Address {
 /// The canonical Config blob as a GATT attribute value. Served on the `config` read and re-seeded
 /// after every accepted write, so reads always return canonical bytes.
 pub(crate) fn config_blob(store: &LinkControl) -> heapless::Vec<u8, 128> {
-    let (buf, len) = identity::config_bytes(store);
-    gatt_vec(&buf[..len])
+    gatt_vec(&identity::config_bytes(store))
 }

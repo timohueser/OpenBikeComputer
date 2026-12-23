@@ -350,12 +350,22 @@ pub fn terrain_container(
 }
 
 /// Config object v1 (spec §7.3): name "OBC Tourer", metric.
-pub fn config_v1() -> Vec<u8> {
+pub fn config_v2() -> Vec<u8> {
     let name = b"OBC Tourer";
-    let mut v = Vec::new();
-    v.extend_from_slice(&le16(name.len() as u16));
+    let mut v = vec![1]; // units: imperial
+    v.extend_from_slice(&le16(30)); // fix interval
+    v.push(1); // power saver
+    v.extend_from_slice(&[3, 11, 25, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // waypoint list, heart rate graph, energy
+    v.extend_from_slice(&le16(12)); // page dwell
+    v.push(name.len() as u8);
     v.extend_from_slice(name);
-    v.push(0); // units: metric
+    v.resize(68, 0);
+    v.extend_from_slice(&[1, 4, 0, 0, 3, 2, 1]); // climb manual, idle never, no clock, no scale, touring, waypoints always, German
+    v.extend_from_slice(&[0, 2, 0, 2]); // no contours, brightness 2, closed places shown, 6 results
+    v.extend_from_slice(&[0, 0, 0, 0b100_0001]); // no peaks, landmarks or places; water and trains remembered
+    v.extend_from_slice(&[1, 185]); // dark, max heart rate
+    v.extend_from_slice(&le16(250)); // FTP
+    v.extend_from_slice(&[1, 1]); // quiet, key tones
     v
 }
 
@@ -546,7 +556,7 @@ pub fn all() -> Vec<(&'static str, Vec<u8>)> {
         // spec's guarantee is that they agree bit-for-bit on the same coordinate.
         ("terrain-shard.obcd", terrain_shard()),
         ("ride-v6.bin", ride_v6()),
-        ("config-v1.bin", config_v1()),
+        ("config-v2.bin", config_v2()),
         ("place-train-v15.bin", place_record()),
         ("landmark-section-v16.bin", landmarks::section()),
         ("peak-section-v17.bin", peaks::section()),
