@@ -489,7 +489,8 @@ triggers = [
   "tools/build-ios-host.sh",
   "companion-ios/Packages/OBCKit/Sources/**",
   "companion-ios/Packages/OBCKit/Tests/**",
-  "companion-ios/WebAssets/**",
+  "companion-ios/WebAssets/prepare.mjs",
+  "companion-ios/WebAssets/search.ts",
   # The web-assets prepare step reads the web map style, colours and icons.
   "builder/web/src/lib/planner/map-style.ts",
   "builder/web/src/lib/planner/surface-data.ts",
