@@ -35,7 +35,7 @@ OPTIONS = {
     # layer; tied: that layer joined to the display cable.
     "display": ("tied", ("off", "glass", "floating", "tied")),
     "layer": ("active", ("active", "panel")),               # how far the display's metal layer reaches
-    # flex: the backlight's LED strip and tail, metal and tied to the board; foil: and a metal reflector.
+    # flex: the backlight's LED strip and tail, metal and joined to the board at J6; foil: and a metal reflector.
     "backlight": ("flex", ("off", "flex", "foil")),
     # floating: the cell and its protection board; leads: joined to the board by its wires.
     "battery": ("loop", ("off", "floating", "leads", "loop")),
@@ -116,8 +116,12 @@ BACKLIGHT = [
     (-9.7, -18.7, -1.2, -6.3, -17.4, -1.2),
     (-9.7, -18.7, UNDER, -6.3, -18.7, -1.2),                # down through its slot
     (-9.7, -18.7, UNDER, -6.3, -8.5, UNDER),
-    (-9.7, -9.45, UNDER, -6.3, -5.4, BACK),                 # J6
 ]
+# J6, where the tail meets the board: the track from its 5 V pad to the nearest capacitor and the
+# two pads over the plane, estimated until they are routed. The strip and its tail are a quarter
+# wave long near L1: a plain metal joint here would tune them to it.
+J6_AT = (-9.7, -9.45, UNDER, -6.3, -5.4, BACK)
+J6 = {"R": 1000.0, "L": 4e-9, "C": 3e-12}
 REFLECTOR = (-16.9, -16.83, -1.2, 16.9, 28.92, -1.2)
 BATTERY = [
     (-9.7, -22.1, -11.3, -5.7, -19.5, -11.3),               # the cell's tabs into the pouch
@@ -336,7 +340,7 @@ def add(csx, chosen, f_ref, back, front):
     if chosen["battery"] == "loop":
         leads = [a + b for a, b in zip(LOOP, LOOP[1:])]
     # Every path's lines, so that the paths share one grid.
-    for x0, y0, z0, x1, y1, z1 in (DISPLAY_CABLE + BACKLIGHT + [REFLECTOR] + BATTERY + leads + [SHELL, USB_TRACK]
+    for x0, y0, z0, x1, y1, z1 in (DISPLAY_CABLE + BACKLIGHT + [J6_AT, REFLECTOR] + BATTERY + leads + [SHELL, USB_TRACK]
                                    + [*J3_BODY.values()] + flex + s_fold + part):
         lines[0] += [x0, x1]
         lines[1] += [y0, y1]
@@ -369,6 +373,8 @@ def add(csx, chosen, f_ref, back, front):
             metal.AddBox([-3.3, -19.6, DISPLAY_Z], [3.3, y0, DISPLAY_Z], priority=METAL_OVER)
     if chosen["backlight"] != "off":
         _boxes(metal, BACKLIGHT + ([REFLECTOR] if chosen["backlight"] == "foil" else []), back, front, METAL_OVER)
+        x0, y0, z0, x1, y1, _ = J6_AT
+        csx.AddLumpedElement("backlight joint", ny="z", caps=True, **J6).AddBox([x0, y0, z0], [x1, y1, back], priority=METAL_OVER)
     if chosen["battery"] != "off":
         stl(metal, ["battery_cell_pouch_body"], METAL_OVER)
         stl(_dielectric(csx, "tape", FILM, f_ref), ["battery_kapton_tape"], -3)
