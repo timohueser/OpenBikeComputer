@@ -43,7 +43,7 @@ Cargo target of the checkout. GEOS 3.14 or newer is a dependency of `obc-pbf`, `
 update also needs Osmium, uv, Java 21 with Maven, and Node; `obc data setup` lists what the
 machine has.
 
-Some tests need tools that a fresh container lacks. `obc test -p obc-bake` needs `rclone` on the
+Some tests need tools that a fresh container lacks. `obc test -p obc-data` needs `rclone` on the
 path. The planner tests of `obc-data-steps` need the uv groups `planner-relief`, `planner-search`,
 `planner-snow` and `dev` synced, and `npm ci --prefix builder/web`; without them they fail and
 name the missing tool.

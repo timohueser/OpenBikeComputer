@@ -1,4 +1,4 @@
-//! Installs a set of download cells of a route package of format 11 into a folder, one file for
+//! Installs a set of download cells of a routing package into a folder, one file for
 //! each part, and checks the published objects and the installed files.
 //!
 //! The folder holds `directory.bin`, `package.json`, `cells/LEVEL-ID-PART`, `install.lock` and

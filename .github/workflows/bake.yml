@@ -16,22 +16,12 @@ name: Bake
 # Saarland), refreshes of already-cached regions, and — the job that runs on every
 # schedule regardless — the published-catalog version guard. The CLI is the product;
 # it runs the same way on a workstation, which is where Germany, Bayern, NRW,
-# Austria and Switzerland are baked:
-#
-#     cargo run --release -p obc-bake -- bake --out ~/bake --summary-json ~/bake/run.json
-#     cargo run --release -p obc-bake -- publish ~/bake --target r2
+# Austria and Switzerland are baked. This workflow publishes nothing: production changes
+# only through `obc data publish` (data/README.md).
 #
 # Nothing in `obc-bake` assumes CI: no runner-only paths, no GitHub-specific output,
 # and its self-contained tree can be retained across runs: cells, sidecars, regions,
 # schema, skins, satellites, and the root all live below one directory.
-#
-# ── Publishing ────────────────────────────────────────────────────────────────────
-#
-# Publishing needs R2 credentials, which live in repository secrets and are only
-# passed on an explicit `workflow_dispatch` with `publish: true`. A scheduled run
-# bakes and reports; it never uploads. Content first, root last, is the publisher's
-# own invariant (`obcc-catalog.md` §11) and is enforced in `obc-bake`, not
-# here — this file only decides *whether* to publish.
 
 on:
   workflow_dispatch:
@@ -42,10 +32,6 @@ on:
         default: ""
       force:
         description: "Re-bake even when nothing changed"
-        type: boolean
-        default: false
-      publish:
-        description: "Publish the result to R2 (needs the repository secrets)"
         type: boolean
         default: false
   schedule:
@@ -62,7 +48,7 @@ on:
       - ".github/workflows/bake.yml"
 
 concurrency:
-  # Never two bakes into one bucket. Not cancel-in-progress: killing a bake halfway
+  # Not cancel-in-progress: killing a bake halfway
   # wastes hours and (unlike a test run) leaves a cache half-warmed.
   group: bake-${{ github.workflow }}
   cancel-in-progress: false
@@ -90,8 +76,7 @@ jobs:
   # to a v11 firmware until somebody remembers to re-bake.
   #
   # That is this job. It needs the live manifest URL, so it is configured, not
-  # hardcoded: set the `OBC_CATALOG_URL` repository *variable* (the same one
-  # deploy-site.yml passes to the builder) and it starts checking; leave it unset and
+  # hardcoded: set the `OBC_CATALOG_URL` repository *variable* and it starts checking; leave it unset and
   # it says "skipped" and passes, because a project that has not published a catalog
   # yet must not carry a red check about it.
   #
@@ -215,22 +200,3 @@ jobs:
           name: bake-summary
           path: ~/bake-summary.json
           if-no-files-found: warn
-
-      # Only on an explicit dispatch. The credentials are never present on a
-      # scheduled run, so a schedule cannot publish even by accident.
-      #
-      # Note what this job's tree is: the cached tree plus any regions refreshed in
-      # this run. The generated root offers exactly what is complete in that tree.
-      - name: Publish to R2
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
-        env:
-          OBC_R2_ACCOUNT_ID: ${{ secrets.OBC_R2_ACCOUNT_ID }}
-          OBC_R2_BUCKET: ${{ secrets.OBC_R2_BUCKET }}
-          OBC_R2_ACCESS_KEY_ID: ${{ secrets.OBC_R2_ACCESS_KEY_ID }}
-          OBC_R2_SECRET_ACCESS_KEY: ${{ secrets.OBC_R2_SECRET_ACCESS_KEY }}
-        run: |
-          # `update` first: a runner image whose package index has aged out 404s on
-          # the install otherwise, and it would do so at the last step of a long job.
-          sudo apt-get update
-          sudo apt-get install -y rclone
-          cargo run --release --locked -p obc-bake -- publish ~/bake --target r2

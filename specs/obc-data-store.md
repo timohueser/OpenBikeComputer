@@ -299,6 +299,6 @@ credential field names.
 | `file = "~/.config/openbikecomputer/cdse-s3.env"` | that file | `CDSE_S3_ACCESS_KEY=VALUE` and `CDSE_S3_SECRET_KEY=VALUE` |
 | `file = "~/.config/openbikecomputer/clms-key.json"` | that file | None: a person saves the JSON service key whole, as the `hint` says, and the command refuses it |
 
-Each `obc data` command except `ui`, `source credential` and `deploy credential`, and `obc bake publish --target r2`, loads
+Each `obc data` command except `ui`, `source credential` and `deploy credential` loads
 `credentials.env` when it starts, and its steps get the variables. A nonempty variable in the
 environment wins. `overridden` in the output names such variables: the new value serves only after they are removed from the environment.

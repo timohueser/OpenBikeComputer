@@ -45,9 +45,8 @@ impl GuardOutcome {
                 format!(
                     "obcm-version guard: FAILED — this build writes OBCM v{expected}, but 1 of {cells} \
                      published cells are a different version.\n\nAn OBCM bump invalidates every baked cell \
-                     (obcc-catalog.md §10): every assembly from the catalog is unreadable to this firmware until the bakery \
-                     re-runs. Re-bake and re-publish:\n\n    obc-bake bake --out <tree> --force\n    obc-bake \
-                     publish <tree> --target r2\n\nStale schemas:\n  v{found}  schema `{schema_id}` ({cells} cells)\n"
+                     (obcc-catalog.md §10): every assembly from the catalog is unreadable to this firmware until the maps \
+                     are baked and published again:\n\n    obc data update local\n    obc data publish prod\n\nStale schemas:\n  v{found}  schema `{schema_id}` ({cells} cells)\n"
                 )
             }
         }
@@ -512,7 +511,7 @@ mod tests {
         assert!(!outcome.ok());
         let text = outcome.render();
         assert!(text.contains("FAILED"), "{text}");
-        assert!(text.contains("obc-bake bake"), "the failure must say what to do: {text}");
+        assert!(text.contains("obc data update local"), "the failure must say what to do: {text}");
     }
 
     /// A catalog of an envelope version this build cannot read need not parse into its model at

@@ -312,17 +312,11 @@ data *args:
 #   obc bake landmarks europe/switzerland # capture + compile, own revision track
 #   obc bake verify
 #   obc bake publish                  # plan only
-#   obc bake publish --target r2      # upload content first, catalog root last
-#   obc bake clean-r2                 # dry-run removal of the complete maps bucket
-#   obc bake clean-r2 --apply         # purge that bucket before a fresh publish
+#   obc bake publish --target dir:/tmp/site
 #
 # Publish puts the root at cell-catalog/ and each pinned object at objects/<sha256> of the
-# bucket, and reads the R2 key from ~/.config/openbikecomputer/credentials.env or the
-# environment. The clean
-# command verifies the configured bucket by reading the live catalog at OBC_R2_PREFIX,
-# then deletes every object under that prefix through the
-# R2 client (`obc data r2`), which asks first and logs each object in removed.jsonl.
-[doc("Bake, verify, publish, or replace R2 objects using $OBC_BAKE_TREE")]
+# directory. Production is not a destination: `obc data publish prod` alone writes its bucket.
+[doc("Bake, verify, or publish to a directory using $OBC_BAKE_TREE")]
 [group('maps')]
 bake *args:
     #!/usr/bin/env bash
@@ -353,54 +347,6 @@ bake *args:
         publish_tree="$tree"
         if (( $# )) && [[ "$1" != -* ]]; then publish_tree="$1"; shift; fi
         _run "$bin" publish "$publish_tree" "$@" ;;
-      clean-r2)
-        shift
-        apply=0
-        for arg in "$@"; do case "$arg" in
-          --apply) apply=1 ;;
-          *) _err "unknown clean-r2 option: '$arg'  (want: --apply)"; exit 1 ;;
-        esac; done
-        prefix="${OBC_R2_PREFIX:-}"; prefix="${prefix#/}"; prefix="${prefix%/}"
-        [[ -n "$prefix" && "$prefix" != . ]] || {
-          _err "OBC_R2_PREFIX must name the catalog prefix used to verify the bucket (for example: cell-catalog)"
-          exit 1
-        }
-        case "/$prefix/" in
-          */../*|*/./*)
-            _err "unsafe OBC_R2_PREFIX '$prefix' contains a dot path segment"; exit 1 ;;
-        esac
-        maps_base="${OBC_MAPS_BASE_URL:-}"
-        [[ -n "$maps_base" ]] || { _err "OBC_MAPS_BASE_URL is required for R2 cleanup"; exit 1; }
-        maps_base="${maps_base%/}"
-        [[ "$maps_base" == */"$prefix" ]] || {
-          _err "OBC_MAPS_BASE_URL '$maps_base' does not end in OBC_R2_PREFIX '$prefix'"
-          exit 1
-        }
-        # The catalog prefix only: the bucket also holds the terrain reference archive
-        # (host/obc-dem/reference), which is days of ingest and no part of a bake.
-        client=(cargo run --quiet --locked --manifest-path "$OBC_ROOT/Cargo.toml" -p obc-data -- r2)
-        _say "checking live catalog before cleanup: $prefix/catalog.json"
-        [[ -n "$("${client[@]}" stat "$prefix/catalog.json" --json | grep '"key"')" ]] || {
-          _err "catalog is not readable at the configured prefix; refusing to purge it"
-          exit 1
-        }
-        pointer="$(mktemp)"
-        "${client[@]}" get "$prefix/catalog.json" "$pointer" >/dev/null
-        # Only a catalog that is JSON without `release` passes: one that does not parse can be live.
-        if ! python3 -c 'import json, sys; sys.exit("release" in json.load(open(sys.argv[1])))' "$pointer" 2>/dev/null; then
-          rm -f "$pointer"
-          _err "$prefix/catalog.json names a release of obc data, or is not JSON; use obc data publish instead"
-          exit 1
-        fi
-        rm -f "$pointer"
-        if (( apply )); then
-          _warn "deleting every object under the catalog prefix: $prefix"
-          _run "${client[@]}" delete --prefix "$prefix" --legacy --reason "obc bake clean-r2: purge the catalog prefix before a fresh publish"
-          _ok "catalog prefix emptied; publish the verified bake tree immediately"
-        else
-          _say "dry run — review this list, then repeat with: obc bake clean-r2 --apply"
-          _run "${client[@]}" list "$prefix"
-        fi ;;
       terrain)
         # The terrain artifact class, on its own revision track (obcc-catalog.md §13). Same
         # tree as `bake`, deliberately a separate command: it needs DEM tiles and no OSM

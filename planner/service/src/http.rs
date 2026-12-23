@@ -61,7 +61,7 @@ impl Gate {
     }
 }
 
-/// The service on `workers` routers over the install of format 11 in `install`.
+/// The service on `workers` routers over the install in `install`.
 pub fn app(install: &std::path::Path, workers: usize) -> Result<axum::Router, Error> {
     if workers == 0 {
         return Err(Error::InvalidRequest("Use at least 1 worker".into()));

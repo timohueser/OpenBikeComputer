@@ -3,7 +3,7 @@
 //! (the OSM objects with their facts), `planner/routing-roads` (the roads with their terrain and
 //! their topology) and `planner/routing-costs` (the costs of each profile). `planner/routing-ways`
 //! writes the stretches of the ways with their steepness and trail grades. `planner/routing`
-//! writes the package of format 11, its overlay index, its route catalog and the routes of each
+//! writes the routing package, its overlay index, its route catalog and the routes of each
 //! grid cell. `planner/routing/cells/grid` publishes the files of the package.
 //! `planner/route-facts` writes the facts of the routes of each grid cell.
 
@@ -273,6 +273,8 @@ pub fn step(request: &Request) -> Result<(), String> {
     let cells = request.output.join("cells");
     let summary = crate::cells::write(&input, &cells)?;
     eprintln!("Cells: {}", summary.to_json());
+    let sources = request.layers.get(ROUTE_SOURCES).and_then(|files| files.get(catalog::sources::FILE));
+    let usable = sources.map(|_| catalog::sources::usable_ways(&costs, &graph.roads)).transpose()?;
     drop((costs, tables, topology));
     // The overlay index and the route catalog read only the source objects. The road graph is
     // freed here, so the catalog routers get its memory.
@@ -283,7 +285,6 @@ pub fn step(request: &Request) -> Result<(), String> {
     overlays::write(&routing.join(overlays::FILE), &summary.identity, bounds, &osm)?;
     stage("catalog");
     eprintln!("Writing the route catalog");
-    let sources = request.layers.get(ROUTE_SOURCES).and_then(|files| files.get(catalog::sources::FILE));
     let walks = if let Some(files) = request.layers.get("planner/osm/bounds") {
         let pbf = files.get("osm.pbf").ok_or("missing bounded osm.pbf")?;
         let credit = text(options, "terrain_attribution")?;
@@ -295,7 +296,7 @@ pub fn step(request: &Request) -> Result<(), String> {
     } else {
         None
     };
-    let (trails, report) = catalog::write(&routing, &cells, osm, sources.map(PathBuf::as_path), walks)?;
+    let (trails, report) = catalog::write(&routing, &cells, osm, sources.map(PathBuf::as_path).zip(usable), walks)?;
     let cells = grid::cells_in(bounds, &areas, grid::ZOOM);
     let catalog = fs::read(routing.join(catalog::FILE)).map_err(|e| e.to_string())?;
     let catalog: Value = serde_json::from_slice(&catalog).map_err(|e| e.to_string())?;

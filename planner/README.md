@@ -210,7 +210,7 @@ Create these in Security > WAF > Custom rules, with the action Block.
 | Rule | Expression |
 | --- | --- |
 | Query strings on `maps.`: each one misses the cache and reads R2 | `(http.host eq "maps.openbikecomputer.com" and http.request.uri.query ne "")` |
-| Other websites | `(http.host in {"maps.openbikecomputer.com"} and len(http.request.headers["origin"]) > 0 and not any(http.request.headers["origin"][*] in {"https://openbikecomputer.com" "https://www.openbikecomputer.com" "tauri://localhost" "http://tauri.localhost"}) and not any(starts_with(http.request.headers["origin"][*], "http://localhost:")) and not any(starts_with(http.request.headers["origin"][*], "http://127.0.0.1:")))` |
+| Other websites | `(http.host in {"maps.openbikecomputer.com"} and len(http.request.headers["origin"]) > 0 and not any(http.request.headers["origin"][*] in {"https://openbikecomputer.com" "https://www.openbikecomputer.com"}) and not any(starts_with(http.request.headers["origin"][*], "http://localhost:")) and not any(starts_with(http.request.headers["origin"][*], "http://127.0.0.1:")))` |
 
 Add a new site origin to the second rule and to the bucket CORS rules. A native client sends no
 `Origin` and passes.

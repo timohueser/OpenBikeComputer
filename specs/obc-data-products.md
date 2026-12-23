@@ -353,7 +353,7 @@ The services run on the Python of `.python-version`. The shared pool is
 `<objects_origin>/releases/`.
 
 Each service prints the formats of the layers that it reads with `--formats`, as one JSON object
-of layer and format, and reads no data: `planner-service --formats` gives `planner/routing` 11, `node planner/search/server.mjs --formats` gives `planner/search`,
+of layer and format, and reads no data: `planner-service --formats` gives `planner/routing` 12, `node planner/search/server.mjs --formats` gives `planner/search`,
 and `python3 -m tools.planner_downloads --formats` gives `planner/index`. The format of
 `planner/index` is that of the offline catalog, which the downloads service checks.
 
