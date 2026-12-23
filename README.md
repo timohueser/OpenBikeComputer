@@ -190,6 +190,8 @@ OpenBikeComputer is not the only open source bike computer project! Here is a (n
 
 Contributions are always welcome! This project is in the very early stages and many things are still a little chaotic and not well documented in many areas. Code is written almost exclusively using AI coding agents, but all the hardware design is fully human-powered. Help on that front would be especially appreciated. Please just get in contact with me if you want to contribute.
 
+Join the Discord Server: [https://discord.gg/k6GbWNrPn ](https://discord.gg/k6GbWNrPn )
+
 ## License
 
 Software is available under [GPL-3.0-only](LICENSE), except `host/obc-data`, which is MIT OR
