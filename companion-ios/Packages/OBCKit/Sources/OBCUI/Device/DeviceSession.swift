@@ -165,10 +165,15 @@ public final class DeviceSession {
     // MARK: Pairing
 
     private func paired(with name: String) {
+        keep(name)
+        if connection == .connected { meet() }
+    }
+    /// The rider gave it a name that it does not have yet.
+    private var hasNewName: Bool { bonds.load()?.isUnsent == true }
+    private func keep(_ name: String, isUnsent: Bool = false) {
         self.name = name
         firmware.deviceName = name
-        bonds.save(BondRecord(deviceName: name))
-        if connection == .connected { meet() }
+        bonds.save(BondRecord(deviceName: name, isUnsent: isUnsent))
     }
 
     /// The routes and rides stay on the phone. A device that is not here keeps its side of the pairing.
@@ -191,9 +196,7 @@ public final class DeviceSession {
     public func rename(to text: String) {
         let new = DeviceRenaming.normalized(text)
         guard !new.isEmpty, name != nil, new != name else { return }
-        name = new
-        firmware.deviceName = new
-        bonds.save(BondRecord(deviceName: new))
+        keep(new, isUnsent: true)
         settings?.name = new
         exchange()
     }
@@ -216,12 +219,15 @@ public final class DeviceSession {
                 guard isMet, let now = try? await transport.readConfig(), let name else { return }
                 let mine = settings ?? now
                 var new = known.map { now.taking(from: $0, to: mine) } ?? now
-                new.name = name
+                // Without a new name from the rider, the device knows its name best: it can have got one elsewhere.
+                new.name = hasNewName ? name : now.name
                 if new != now, (try? await transport.writeConfig(new)) == nil { return }
-                guard self.name != nil else { return }
+                guard let latest = self.name else { return }
+                // A device with its factory name sends none.
+                if latest == name { keep(new.name.isEmpty ? name : new.name) }
                 known = new
                 settings = new.taking(from: mine, to: settings ?? mine)
-            } while isBehind || name != known?.name
+            } while isBehind || hasNewName
         }
     }
 }

@@ -144,20 +144,8 @@ public final class RideSyncCoordinator {
         do {
             let catalog = try await transport.listRides()
             try Task.checkCancellation()
-            let deleted = library.deletedRideIDs()
-            var fresh: [RideSummary] = []
-            var receipts: [RideArchiveReceipt] = []
-            for summary in catalog.rides where !deleted.contains(summary.id) {
-                if let source = summary.source {
-                    if let receipt = library.archivedRideReceipt(summary.id), receipt.source == source {
-                        receipts.append(receipt)
-                    } else if library.archivedRideSource(summary.id) != source {
-                        fresh.append(summary)
-                    }
-                } else if !syncedRideIDs.contains(summary.id) {
-                    fresh.append(summary)
-                }
-            }
+            let (fresh, receipts) = await Task.detached { [library, syncedRideIDs] in Self.sort(catalog.rides, in: library, synced: syncedRideIDs) }.value
+            try Task.checkCancellation()
 
             var confirmations = Confirmations()
             for receipt in receipts {
@@ -266,6 +254,20 @@ public final class RideSyncCoordinator {
             syncState = .idle
             syncInterruption = SyncInterruption(landed: 0, total: 0)
         }
+    }
+
+    /// The rides that the phone needs, and the receipts of those that it has. It reads the whole archive of each, so it does not run on the
+    /// main actor.
+    private nonisolated static func sort(_ rides: [RideSummary], in library: any LibraryStore, synced: Set<RideID>) -> (fresh: [RideSummary], receipts: [RideArchiveReceipt]) {
+        let deleted = library.deletedRideIDs()
+        var fresh: [RideSummary] = [], receipts: [RideArchiveReceipt] = []
+        for summary in rides where !deleted.contains(summary.id) {
+            if let source = summary.source {
+                if let receipt = library.archivedRideReceipt(summary.id), receipt.source == source { receipts.append(receipt) }
+                else if library.archivedRideSource(summary.id) != source { fresh.append(summary) }
+            } else if !synced.contains(summary.id) { fresh.append(summary) }
+        }
+        return (fresh, receipts)
     }
 
     /// The receipts of one run that failed: those that got no answer, and the last refusal.

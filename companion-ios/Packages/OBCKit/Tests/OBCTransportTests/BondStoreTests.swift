@@ -24,8 +24,8 @@ final class BondStoreTests: XCTestCase {
         XCTAssertEqual(store.load(), BondRecord(deviceName: "Trailhead"))
 
         // A rename refreshes the record in place.
-        store.save(BondRecord(deviceName: "Ridgeline"))
-        XCTAssertEqual(store.load(), BondRecord(deviceName: "Ridgeline"))
+        store.save(BondRecord(deviceName: "Ridgeline", isUnsent: true))
+        XCTAssertEqual(store.load(), BondRecord(deviceName: "Ridgeline", isUnsent: true))
 
         store.clear()
         XCTAssertNil(store.load(), "forget device (H2) empties the record")

@@ -13,6 +13,8 @@ public struct DeviceSettings: Equatable, Sendable {
     /// The rider's name for it. A new name is a write like any other.
     public var name: String
     public var fields: [StatField] = [.speed, .averageSpeed, .ridden, .toGo, .climbed, .toClimb]
+    /// The numbers of the fields, when the device has one that this app does not know. They stay for as long as `fields` does.
+    public var newerFields: [UInt8]?
     /// Seconds until the next page of the fields, 2 to 20.
     public var flip = 5
     public var bikeType = BikeType.road, climbPanel = ClimbPanel.auto, waypoints = Waypoints.approach

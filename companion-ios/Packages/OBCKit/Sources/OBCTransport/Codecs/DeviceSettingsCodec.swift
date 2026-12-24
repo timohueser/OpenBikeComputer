@@ -15,7 +15,8 @@ enum DeviceSettingsCodec {
 
         put(settings.isImperial)
         put16(settings.interval); put(settings.savesPower)
-        put(settings.fields.prefix(StatPages.most).map(\.id), in: StatPages.most); put16(settings.flip)
+        let newer = settings.newerFields.flatMap { $0.compactMap(StatField.init(id:)) == settings.fields ? $0 : nil }
+        put(newer ?? settings.fields.prefix(StatPages.most).map(\.id), in: StatPages.most); put16(settings.flip)
         put(Array(settings.name.truncatedToUTF8Bytes(DeviceSettings.maxNameUTF8Bytes).utf8), in: DeviceSettings.maxNameUTF8Bytes)
         put(settings.climbPanel); put(settings.idle)
         put(settings.layers.contains(.clock)); put(settings.layers.contains(.scale))
@@ -44,7 +45,8 @@ enum DeviceSettingsCodec {
         func layer(_ layer: DeviceSettings.MapLayer) { if isOn() { layers.insert(layer) } }
         settings.isImperial = isOn()
         settings.interval = byte16(); settings.savesPower = isOn()
-        settings.fields = bytes(in: StatPages.most).compactMap(StatField.init(id:)); settings.flip = byte16()
+        let fields = bytes(in: StatPages.most)
+        settings.fields = fields.compactMap(StatField.init(id:)); settings.newerFields = settings.fields.count < fields.count ? fields : nil; settings.flip = byte16()
         settings.name = String(decoding: bytes(in: DeviceSettings.maxNameUTF8Bytes), as: UTF8.self)
         settings.climbPanel = choice(.auto); settings.idle = choice(.s30)
         layer(.clock); layer(.scale)

@@ -33,6 +33,7 @@ public final class MockControl: @unchecked Sendable {
     private var _pairingDevices: [PairingDevice]?
     private var _bonded: Bool
     private var _bondedName: String?
+    private var _isBondedNameUnsent = false
     private var _pairingFail: PairingFail?
     private var _pendingFailures: [DeviceError]
     private var _dropFraction: Double?
@@ -110,6 +111,11 @@ public final class MockControl: @unchecked Sendable {
     public var bondedName: String? {
         get { lock.withLocked { _bondedName } }
         set { lock.withLocked { _bondedName = newValue } }
+    }
+
+    public var isBondedNameUnsent: Bool {
+        get { lock.withLocked { _isBondedNameUnsent } }
+        set { lock.withLocked { _isBondedNameUnsent = newValue } }
     }
 
     /// Nil uses the fixture device. An empty list models a scan with no nearby OBC.

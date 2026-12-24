@@ -88,7 +88,7 @@ struct PlacesPanel: View {
                         }
                         .accessibilityAddTraits(isShown ? .isSelected : [])
                         Button { layers.light(kind) } label: {
-                            PlaceDisc(kind: kind, isLit: isLit).frame(width: 32, height: 40).contentShape(Rectangle())
+                            PlaceDisc(kind: kind, isLit: isLit).frame(width: 32, height: 40).contentShape(FingerShape())
                         }
                         .accessibilityLabel("Light \(kind.title)").accessibilityAddTraits(isLit ? .isSelected : [])
                     }

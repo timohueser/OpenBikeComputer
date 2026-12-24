@@ -38,7 +38,7 @@ struct RenameKey: View {
 
     var body: some View {
         Button { withAnimation(.arrive) { toggle() } } label: {
-            Icon(isWriting ? .check : .pencil, 17).foregroundStyle(isWriting ? Look.ink : Look.inkSoft).frame(width: 40, height: 40).contentShape(Rectangle())
+            Icon(isWriting ? .check : .pencil, 17).foregroundStyle(isWriting ? Look.ink : Look.inkSoft).frame(width: 40, height: 40).contentShape(FingerShape())
         }
         .buttonStyle(QuietPress()).accessibilityLabel(isWriting ? "Done" : "Rename \(name)")
     }

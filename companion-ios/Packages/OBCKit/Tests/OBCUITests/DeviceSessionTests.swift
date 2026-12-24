@@ -143,6 +143,16 @@ struct DeviceSessionTests {
         try await waitFor("both agree") { !session.isBehind }
     }
 
+    @Test func aNameThatTheDeviceGotElsewhereComesToThePhone() async throws {
+        let (session, control) = make()
+        try await waitFor("the settings") { session.settings != nil && session.rides.isUpToDate }
+        control.fixtures.config.name = "Ridge"
+        session.refresh()
+        try await waitFor("the name") { session.name == "Ridge" }
+        #expect(control.bondedName == "Ridge" && session.settings?.name == "Ridge" && !session.isBehind)
+        #expect(control.configWrites == 0)
+    }
+
     @Test func settingsThatAgreeAreNotWritten() async throws {
         let (session, control) = make()
         try await waitFor("the settings") { session.settings != nil && session.rides.isUpToDate }
@@ -194,6 +204,24 @@ struct DeviceSessionTests {
     }
 
     // MARK: Pairing
+
+    @Test func aDeviceThatIsPairedAgainKeepsItsName() async throws {
+        let (session, control) = make(.noDevice)
+        // Its Bluetooth name has only room for the first part.
+        control.fixtures.config.name = "Trailhead of the long way home"
+        session.pairing.start()
+        try await waitFor("the name") { session.name == "Trailhead of the long way home" }
+        #expect(control.configWrites == 0)
+    }
+
+    @Test func aDeviceWithItsFactoryNameKeepsIt() async throws {
+        let (session, control) = make(.noDevice)
+        control.fixtures.config.name = ""
+        session.pairing.start()
+        try await waitFor("the settings") { session.settings != nil && session.rides.isUpToDate }
+        #expect(session.name == "Trailhead" && !session.isBehind)
+        #expect(control.configWrites == 0)
+    }
 
     @Test func aNewDeviceStartsItsFirstVisitAtOnce() async throws {
         let (session, control) = make(.noDevice)

@@ -5,9 +5,12 @@ import Foundation
 public struct BondRecord: Equatable, Sendable {
     /// The device name to greet with before the link is up. A rename saves a fresh record.
     public var deviceName: String
+    /// The rider gave this name on the phone, and the device does not have it yet.
+    public var isUnsent: Bool
 
-    public init(deviceName: String) {
+    public init(deviceName: String, isUnsent: Bool = false) {
         self.deviceName = deviceName
+        self.isUnsent = isUnsent
     }
 }
 
@@ -23,11 +26,11 @@ public protocol BondStore: Sendable {
     func clear()
 }
 
-/// The real store: one key in `UserDefaults`. Nothing secret lives here; the bond's crypto
+/// The real store: two keys in `UserDefaults`. Nothing secret lives here; the bond's crypto
 /// material is iOS's. `@unchecked`: `UserDefaults` is thread-safe but is not annotated
 /// `Sendable`.
 public struct UserDefaultsBondStore: BondStore, @unchecked Sendable {
-    private static let key = "obc.bondedDeviceName"
+    private static let key = "obc.bondedDeviceName", unsentKey = "obc.bondedDeviceNameIsUnsent"
     private let defaults: UserDefaults
 
     public init(defaults: UserDefaults = .standard) {
@@ -35,14 +38,16 @@ public struct UserDefaultsBondStore: BondStore, @unchecked Sendable {
     }
 
     public func load() -> BondRecord? {
-        defaults.string(forKey: Self.key).map(BondRecord.init(deviceName:))
+        defaults.string(forKey: Self.key).map { BondRecord(deviceName: $0, isUnsent: defaults.bool(forKey: Self.unsentKey)) }
     }
 
     public func save(_ record: BondRecord) {
         defaults.set(record.deviceName, forKey: Self.key)
+        defaults.set(record.isUnsent, forKey: Self.unsentKey)
     }
 
     public func clear() {
         defaults.removeObject(forKey: Self.key)
+        defaults.removeObject(forKey: Self.unsentKey)
     }
 }

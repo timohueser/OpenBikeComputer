@@ -12,13 +12,10 @@ struct FoundRoutes: View {
         let found = model.found
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text(ExploreModel.count(found?.cards.count ?? 0, model.kind)).font(.look(20, .bold)).foregroundStyle(Look.ink).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
+                Text(ExploreModel.count(found?.cards.count ?? 0, model.kind)).font(.look(21, .bold)).foregroundStyle(Look.ink).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if let found, found.cards.count > 1 {
-                    Button { withAnimation(.arrive) { isOrdering.toggle() } } label: {
-                        HStack(spacing: 6) { Text(found.order.name).font(.look(15, .semibold)).lineLimit(1); Icon(.down, 15).foregroundStyle(Look.inkSoft) }.padding(.horizontal, 12).frame(height: 40)
-                    }
-                    .buttonStyle(.key(isOn: isOrdering)).accessibilityLabel("Order").accessibilityValue(found.order.name)
+                    IconKey(glyph: .sort, label: "Order", style: .key(isOn: isOrdering), size: 40) { withAnimation(.arrive) { isOrdering.toggle() } }.accessibilityValue(found.order.name)
                 }
                 IconKey(glyph: .sliders, label: "Choose", size: 40) { model.open(writing: false) }
             }

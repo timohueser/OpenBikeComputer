@@ -108,10 +108,10 @@ final class OBCNativeMapView: MLNMapView {
                 else { self.updateCoverageStatus() }
                 if abs(self.centerCoordinate.latitude) < 0.01, abs(self.centerCoordinate.longitude) < 0.01 { self.showRelease() }
             } catch is CancellationError {} catch {
-                // The drawn track stays visible when the basemap cannot load.
-                guard !Task.isCancelled else { return }
-                self?.availability = .failed
-                self?.updateCoverageStatus()
+                // The drawn track stays visible when the basemap cannot load. A map that is there stays as it is.
+                guard !Task.isCancelled, let self, availability != .ready else { return }
+                availability = .failed
+                updateCoverageStatus()
             }
         }
     }

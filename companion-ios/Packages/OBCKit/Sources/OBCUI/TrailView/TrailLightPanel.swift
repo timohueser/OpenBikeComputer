@@ -97,11 +97,11 @@ private struct TrailCalendar: View {
                     Button { choose(day) } label: {
                         Text("\(TrailLight.calendar.component(.day, from: day))").font(.look(16, isChosen || day == TrailLight.today() ? .bold : .regular)).monospacedDigit()
                             .foregroundStyle(isChosen ? Look.onAmber : day == TrailLight.today() ? Look.rust : Look.ink)
-                            .frame(maxWidth: .infinity).frame(height: 36)
+                            .frame(maxWidth: .infinity).frame(height: 40)
                             .background(isChosen ? Look.amber : .clear, in: RoundedRectangle(cornerRadius: Look.radius)).contentShape(Rectangle())
                     }
                     .buttonStyle(QuietPress()).accessibilityLabel(TrailLight.words(day, year: true)).accessibilityAddTraits(isChosen ? .isSelected : [])
-                } else { Color.clear.frame(height: 36) }
+                } else { Color.clear.frame(height: 40) }
             }
         }
     }

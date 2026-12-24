@@ -14,10 +14,13 @@ struct RidingDrawer: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            FigureGrid(figures: [
-                .speed(ride.isPaused ? 0 : recorder.fix?.speed), .distance(ride), .height(ride.ascent, "Ascent"),
-                .average(ride), .moving(ride), recorder.progress.map { .height($0.climbLeft, "Ascent to go") } ?? .height(ride.descent, "Descent"),
-            ])
+            // In a tunnel the last speed is no longer the speed.
+            TimelineView(.periodic(from: .now, by: 5)) { time in
+                FigureGrid(figures: [
+                    .speed(ride.isPaused ? 0 : recorder.hasSignal(time.date) ? recorder.fix?.speed : nil), .distance(ride), .height(ride.ascent, "Ascent"),
+                    .average(ride), .moving(ride), recorder.progress.map { .height($0.climbLeft, "Ascent to go") } ?? .height(ride.descent, "Descent"),
+                ])
+            }
             .transaction { $0.disablesAnimations = isLocked }
             HStack(alignment: .bottom, spacing: 14) {
                 if ride.isPaused {

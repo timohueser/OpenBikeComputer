@@ -114,7 +114,7 @@ struct PlannerView: View {
             Button { session.map.showCredits() } label: {
                 Text("© OpenStreetMap").font(.look(11)).foregroundStyle(Look.ink.opacity(0.7))
                     .padding(.horizontal, 4).padding(.vertical, 1).background(Look.parchment.opacity(0.75), in: RoundedRectangle(cornerRadius: 3))
-                    .frame(height: 24).contentShape(Rectangle())
+                    .frame(height: 24).contentShape(FingerShape(isWide: false))
             }
             .buttonStyle(QuietPress())
             Spacer(minLength: 0)

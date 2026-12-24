@@ -34,6 +34,17 @@ struct DeviceSettingsCodecTests {
         #expect(try DeviceSettingsCodec.decode((Data([9]) + Self.vector + Data([7, 7]))[1...]) == Self.settings)
         #expect(throws: DeviceError.readFailed) { try DeviceSettingsCodec.decode(Self.vector.dropLast()) }
     }
+    @Test func aFieldOfANewerDeviceStaysUntilTheFieldsChange() throws {
+        var sent = Self.vector
+        // The first field gets a number that this app does not know.
+        sent[sent.startIndex + 5] = 200
+        var settings = try DeviceSettingsCodec.decode(sent)
+        #expect(settings.fields == [.heartGraph, .energy])
+        settings.isDark.toggle()
+        #expect(try DeviceSettingsCodec.decode(DeviceSettingsCodec.encode(settings)).newerFields?.first == 200)
+        settings.fields.removeLast()
+        #expect(try DeviceSettingsCodec.decode(DeviceSettingsCodec.encode(settings)).newerFields == nil)
+    }
     @Test func aLongNameEndsAtACharacter() throws {
         var settings = DeviceSettings(name: String(repeating: "\u{540D}", count: 17))
         let read = try DeviceSettingsCodec.decode(DeviceSettingsCodec.encode(settings))

@@ -13,7 +13,7 @@ public struct MockBondStore: BondStore {
     }
 
     public func load() -> BondRecord? {
-        control.bonded ? BondRecord(deviceName: control.bondedName ?? control.deviceInfo.name) : nil
+        control.bonded ? BondRecord(deviceName: control.bondedName ?? control.deviceInfo.name, isUnsent: control.isBondedNameUnsent) : nil
     }
 
     /// A save keeps the record's name. That name is the desired one: after a rename whose
@@ -22,11 +22,13 @@ public struct MockBondStore: BondStore {
     public func save(_ record: BondRecord) {
         control.bonded = true
         control.bondedName = record.deviceName
+        control.isBondedNameUnsent = record.isUnsent
     }
 
     public func clear() {
         control.bonded = false
         control.bondedName = nil
+        control.isBondedNameUnsent = false
     }
 }
 #endif
