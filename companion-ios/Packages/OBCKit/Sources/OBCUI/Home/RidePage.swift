@@ -37,7 +37,11 @@ struct RidePage: View {
             IconKey(glyph: .binoculars, label: "TrailView", style: .key(.plain, .trailing)) { if let heights { openTrailView(.init(line: heights, day: ride.date)) } }.disabled(heights == nil || !isOnline).padding(.leading, -1)
             IconKey(glyph: .more, label: "More", style: .key(isOn: isMenuOpen)) { withAnimation(.arrive) { isMenuOpen.toggle() } }.padding(.leading, 8)
         } words: {
-            Text(ride.date.formatted(.dateTime.weekday(.wide).day().month(.wide).year().locale(Locale(identifier: "en_GB")))).font(.look(16)).opacity(0.9)
+            HStack(spacing: 7) {
+                Icon(ride.activity.glyph, 19)
+                Text("\(ride.activity.name) · \(ride.date.formatted(.dateTime.weekday(.abbreviated).day().month(.wide).year().locale(Locale(identifier: "en_GB"))))").font(.look(16)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .opacity(0.9)
             CoverName(name: ride.name) { change(\.name, to: $0) }
         } drawer: {
             VStack(alignment: .leading, spacing: 0) {
@@ -54,17 +58,16 @@ struct RidePage: View {
                     }
                     .frame(height: 128).padding(.top, 12)
                 }
-                ActivityKeys(chosen: ride.activity) { change(\.activity, to: $0) }.padding(.top, 16)
                 if let route {
                     Button { planner.open(route, for: ride.activity); openPlanner() } label: { Text("Plan it again").font(.look(18, .bold)).frame(maxWidth: .infinity).frame(height: 50) }
-                        .buttonStyle(.key(.amber, ledge: 3)).padding(.top, 14)
+                        .buttonStyle(.key(.amber, ledge: 3)).padding(.top, 18)
                 }
             }
             .padding(.horizontal, Look.edge).padding(.top, 18).padding(.bottom, 20)
         }
         .menu($isMenuOpen, top: 58) { closeMenu in
             let store = planner.library.store, id = ride.id, name = ride.name
-            MenuPanel(groups: [[
+            MenuPanel(groups: [RouteActivity.allCases.map { activity in MenuRow(name: activity.name, glyph: activity.glyph, isOn: activity == ride.activity) { change(\.activity, to: activity) } }, [
                 MenuRow(name: "Share as GPX", glyph: .share) { GPXFile.share(name) { store.ridePoints(id).map { GPXFile.text(of: $0, name: name) } } },
                 MenuRow(name: "Delete", glyph: .trash, isDanger: true) { close(); planner.library.delete(ride) },
             ]], close: closeMenu)

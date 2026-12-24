@@ -4,7 +4,7 @@ public enum RouteActivity: String, CaseIterable, Codable, Sendable {
     public init(_ bike: BikeType) {
         switch bike { case .road: self = .road; case .gravel: self = .gravel; case .mtb: self = .mtb; case .touring: self = .touring }
     }
-    public var name: String { bikeType?.name ?? "Hiking" }
+    public var name: String { self == .mtb ? "Mountain" : rawValue.capitalized }
     /// The type on the device, which has none for hiking.
     public var bikeType: BikeType? {
         switch self { case .road: .road; case .gravel: .gravel; case .mtb: .mtb; case .touring: .touring; case .hiking: nil }

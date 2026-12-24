@@ -23,7 +23,7 @@ struct ExploreWordsTests {
 
     private func words() async throws -> ExploreWords {
         let words = ExploreWords()
-        let routes = [Self.route(1, "Lake path", km: 4), Self.route(2, "Ridge round", km: 14, climb: 900, hardest: 2), Self.route(3, "To the hut", loop: false, km: 5),
+        let routes = [Self.route(1, "Lake path", km: 4), Self.route(2, "Ridge round · 14.0 km", km: 14, climb: 900, hardest: 2), Self.route(3, "To the hut", loop: false, km: 5),
                       Self.route(4, "Stage 2", loop: false, km: 20, more: #", "trail": 9, "trail_stage": 2, "stage": 2"#)]
         try await words.add(.init(release: Self.release, files: [
             Self.file("routes", #"{"routes": [\#(routes.joined(separator: ","))]}"#),
@@ -34,7 +34,8 @@ struct ExploreWordsTests {
             Self.file("trails", """
                 {"trails": [{"id": 9, "kind": "hiking", "name": "Long way", "ref": "4", "rank": 3, "loop": false, "length_m": 90000, "ascent_m": 4000, "stage_count": 5,
                   "far_udeg": [[8000000, 47000000, 100000, 0]]},
-                 {"id": 10, "kind": "hiking", "name": "Long way", "rank": 4, "loop": false, "length_m": 90000, "ascent_m": 4000, "stage_count": 90, "far_udeg": []}]}
+                 {"id": 10, "kind": "hiking", "name": "Long way", "rank": 4, "loop": false, "length_m": 90000, "ascent_m": 4000, "stage_count": 90, "far_udeg": []},
+                 {"id": 11, "kind": "hiking", "name": "Long way - part Switzerland", "rank": 4, "loop": false, "length_m": 90000, "ascent_m": 4000, "stage_count": 20, "far_udeg": []}]}
                 """),
         ]), isMiles: false)
         return words
@@ -43,11 +44,11 @@ struct ExploreWordsTests {
     @Test func theFirstSearchFindsTheRoundTrips() async throws {
         let words = try await words(), search = try await words.opening(.hiking, today: Self.today)
         let list = try await words.list(.init(search: search, today: Self.today, here: [8, 47.1]))
-        // Free of snow comes first, and a stage of a long trail is no route for a day.
+        // Free of snow comes first, a stage of a long trail is no route for a day, and no name holds a length.
         #expect(list.map(\.name) == ["Lake path", "Ridge round"])
         #expect(list[0].tag == "Loop" && list[0].isFree == true && list[1].grade == "T3")
         #expect(try #require(list[0].away).rounded(.toNearestOrAwayFromZero) == 11119)
-        // Two trails have one name, so a list tells their levels too.
+        // Two trails have one name, so a list tells their levels too. A third is a part of one of them, on the same line.
         #expect(try await words.trails(.hiking).map(\.listName) == ["Long way · International", "Long way · National"])
         #expect(try await words.lines(.init(search: search, today: Self.today)).map(\.id) == [1, 2])
     }
@@ -55,12 +56,15 @@ struct ExploreWordsTests {
     @Test func aChoiceCarriesTheNextSearch() async throws {
         let words = try await words(), search = try await words.opening(.hiking, today: Self.today)
         let choices = try await words.choices(.init(search: search, today: Self.today))
-        #expect(choices.lengths.map(\.label) == ["< 5", "5 – 10", "10 – 20", "20 +"] && choices.chosen.isEmpty)
+        #expect(choices.lengths.map(\.label) == ["<5", "5–10", "10–20", "20+"] && choices.chosen.isEmpty)
         let short = try await words.choices(.init(search: choices.lengths[0].search, today: Self.today))
         #expect(short.lengths[0].isOn && short.chosen.map(\.label) == ["Under 5\u{a0}km"] && short.chosen[0].search == search)
         #expect(try await words.list(.init(search: choices.lengths[0].search, today: Self.today)).map(\.name) == ["Lake path"])
         let typed = try await words.typed(.init(search: search, today: Self.today, text: "ridge"))
         #expect(typed.routes.map(\.name) == ["Ridge round"])
+        // Words that are understood show what they find.
+        let found = try await words.typed(.init(search: search, today: Self.today, text: "under 5 km"))
+        #expect(found.words == ["Under 5\u{a0}km"] && found.count == 1 && found.routes.map(\.name) == ["Lake path"])
     }
 
     @Test func aNameFindsItsRouteWhateverIsChosen() async throws {
@@ -102,16 +106,12 @@ struct CoverLineTests {
         let line = CoverLine(x: [0, 100, 105, 200, 300, nil, 400, 500], y: [0, 0, 0, 0, 0, nil, 0, 0], eye: [150, 150, 20, 150, 20, 0, 150, 150])
         #expect(line.runs == [.init(from: 0, to: 3, isVisible: true), .init(from: 3, to: 4, isVisible: false), .init(from: 6, to: 7, isVisible: true)])
     }
-    @Test func theCutStaysInThePictureNearTheRoute() {
-        let line = CoverLine(x: [800, 940], y: [300, 340], eye: [150, 150])
+    @Test func aBoxShowsTheWholeWidthOfThePicture() {
+        let line = CoverLine(x: [70, 890], y: [500, 620], eye: [150, 150])
         #expect(line.cut(for: CGSize(width: 300, height: 200)) == CGRect(x: 0, y: 0, width: 960, height: 640))
-        #expect(line.cut(for: CGSize(width: 320, height: 640)) == CGRect(x: 640, y: 0, width: 320, height: 640))
-    }
-    @Test func aWideRouteKeepsBothSides() {
-        let line = CoverLine(x: [70, 890], y: [300, 340], eye: [150, 150]), cut = line.cut(for: CGSize(width: 390, height: 325))
-        #expect(cut.minX < 70 && cut.maxX > 890)
-        // The little that is missing for the height goes over the picture, and never much.
-        #expect(cut.maxY == 640 && cut.minY < 0 && cut.minY > -80)
-        #expect(line.cut(for: CGSize(width: 320, height: 640)).minY > -80)
+        // A lower box stays in the picture, near the route.
+        #expect(line.cut(for: CGSize(width: 960, height: 440)) == CGRect(x: 0, y: 200, width: 960, height: 440))
+        // A higher one has room for the keys of a page over it, and more under it for the name.
+        #expect(line.cut(for: CGSize(width: 960, height: 940)) == CGRect(x: 0, y: -100, width: 960, height: 940))
     }
 }

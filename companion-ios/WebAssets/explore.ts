@@ -59,8 +59,11 @@ export const opening = ({ bike, today }: { bike: Bike; today: string }) =>
 const start = (record: CatalogRecord): Coordinate => [record.line_udeg![0] / 1e6, record.line_udeg![1] / 1e6];
 const away = (record: CatalogRecord, here?: Coordinate) => here && kilometres(here, start(record)) * 1000;
 
+/** Two routes with one name have their length in it. The app shows the length beside each name. */
+const nameOf = (record: CatalogRecord) => (record.name ?? record.ref ?? '').replace(/ · [\d.]+ km$/, '');
+
 const card = (row: Row, here?: Coordinate) => ({
-    id: row.record.id, shape: row.shape, bike: bikeOf(row.record), name: row.record.name ?? row.record.ref ?? '', tag: SHAPE_WORDS[row.shape].tag,
+    id: row.record.id, shape: row.shape, bike: bikeOf(row.record), name: nameOf(row.record), tag: SHAPE_WORDS[row.shape].tag,
     meters: row.length_m, ascent: row.ascent_m, descent: row.descent_m, seconds: row.moving_s, grade: hikeGrade(row), away: away(row.record, here),
     isFree: row.met.includes('snow') || undefined,
 });
@@ -123,7 +126,7 @@ const LENGTHS: Record<Bike, Record<'km' | 'mi', number[]>> = { hiking: { km: [5,
 const CLIMBS = { km: [300, 600, 1000], mi: [1000, 2000, 3500] };
 const between = (ends: number[], size: number): Range[] => [0, ...ends].map((low, i) => [Math.round(low / size), i < ends.length ? Math.round(ends[i] / size) : Infinity]);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const shortRange = ([low, high]: Range, of: (value: number) => number) => low === 0 ? `< ${Math.round(of(high))}` : high === Infinity ? `${Math.round(of(low))} +` : `${Math.round(of(low))} – ${Math.round(of(high))}`;
+const shortRange = ([low, high]: Range, of: (value: number) => number) => low === 0 ? `<${Math.round(of(high))}` : high === Infinity ? `${Math.round(of(low))}+` : `${Math.round(of(low))}–${Math.round(of(high))}`;
 
 /** What the rider can choose, each with the search after a tap, and what is chosen. */
 export function choices({ search, today }: Ask) {
@@ -168,14 +171,15 @@ export function typed({ text, search, today, here }: Ask & { text: string }) {
     const { query } = readQuery(search, today), known = loaded(query.activity), table = phraseTable(known, () => undefined);
     const parts = scan(text, table), values = parts.flatMap(part => part.kind === 'value' ? [part.value] : []);
     const unknown = parts.flatMap(part => part.kind === 'unknown' ? [text.slice(part.from, part.to)] : []), next = apply(query, values);
-    const routes = once(rowsOf({ search, today, here, name: text }));
+    const ofName = once(rowsOf({ search, today, here, name: text })), found = values.length ? once(find(next, known)) : ofName;
     return {
         search: queryParams(next, today), words: values.map(value => value.label), unknown,
         // Words that only names have find the routes of that name.
-        count: values.length ? once(find(next, known)).length : routes.length,
+        count: found.length,
         choices: suggest(text.slice(typing(text, table)), table).filter(value => changes(query, value) && !values.some(known => known.label === value.label)).slice(0, 5)
             .map((value): Choice => ({ label: value.label, icon: value.icon, search: queryParams(apply(next, [value]), today), isOn: false })),
-        routes: routes.slice(0, 12).map(row => card(row, here)),
+        // A word such as "ridge" can be a wish and a part of a name.
+        routes: once([...ofName, ...found]).slice(0, 12).map(row => card(row, here)),
         trails: named([...trails.values()].filter(trail => kinds[query.activity].includes(trail.kind)), text).slice(0, 5).map(trailCard),
     };
 }
@@ -243,9 +247,10 @@ function trailCard(trail: TrailEntry) {
     return { id: trail.id, bike: bikeOf(trail), name: trail.name ?? trail.ref ?? '', level: (isShared && LEVELS[trail.rank]) || undefined, number: trail.ref, meters: trail.length_m, ascent: trail.ascent_m, stages: trail.stage_count,
         grade: trail.kind !== 'bicycle' && trail.hardest !== undefined ? gradeName(trail.kind, trail.hardest) : undefined, line: trail.far_udeg.map(piece => decodeCoordinates(piece)) };
 }
-/** The long trails, the most important first. */
+/** The long trails, the most important first. An international trail and its part in one country are two records with one line here. */
 export const trailList = (bike: Bike) => [...trails.values()].filter(trail => kinds[bike].includes(trail.kind))
-    .sort((a, b) => b.rank - a.rank || b.length_m - a.length_m || a.id - b.id).map(trailCard);
+    .sort((a, b) => b.rank - a.rank || b.length_m - a.length_m || a.id - b.id)
+    .filter((trail, i, all) => all.findIndex(other => other.rank === trail.rank && String(other.far_udeg) === String(trail.far_udeg)) === i).map(trailCard);
 
 /** "Altdorf – Engelberg" for the stage "Via Alpina, Altdorf – Engelberg": the page has the name of the trail. */
 function ownName(stage: string, trail = ''): string {

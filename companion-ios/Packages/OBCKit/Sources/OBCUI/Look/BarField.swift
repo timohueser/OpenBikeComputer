@@ -7,6 +7,7 @@ struct BarField: View {
     enum Stage { case idle, writing, found }
     let stage: Stage
     @Binding var text: String
+    var title = "Search"
     /// What the rider can write.
     let hint: String
     let label: String
@@ -25,7 +26,7 @@ struct BarField: View {
             if stage == .writing { key(.back, "Back", back) } else { Icon(.search, 20).frame(width: 44) }
             ZStack(alignment: .leading) {
                 if text.isEmpty {
-                    Text(stage == .writing ? hint : "Search").opacity(stage == .writing ? 0.7 : 0.85).transition(.identity).transaction { $0.animation = nil }
+                    Text(stage == .writing ? hint : title).opacity(stage == .writing ? 0.7 : 0.85).transition(.identity).transaction { $0.animation = nil }
                 }
                 if stage == .writing {
                     TextField("", text: $text).focused($isWriting).submitLabel(.search).autocorrectionDisabled()

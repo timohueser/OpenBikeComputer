@@ -105,11 +105,11 @@ import SwiftUI
                 }
             } else { start.few = try await words.list(all) }
             start.trails = try await words.trails(kind)
-            if start.few.isEmpty {
-                for card in try await words.picks(kind, today: Self.today, here: here) where start.picks.count < 8 {
-                    if await covers.hasPicture(card.route) { start.picks.append(card) }
-                }
-            }
+            let picks = try await words.picks(kind, today: Self.today, here: here)
+            for card in picks where start.picks.count < 8 { if await covers.hasPicture(card.route) { start.picks.append(card) } }
+            // A kind with no picture from the air begins with a line on the map.
+            if start.picks.isEmpty { start.picks = Array(picks.prefix(8)) }
+            start.few.removeAll { $0.route == start.picks.first?.route }
             var known = Set<Int>()
             start.deck = (start.picks + start.few + (start.deck.isEmpty ? start.shelves.flatMap(\.cards) : start.deck)).filter { known.insert($0.route).inserted }
             await prepare(start)
@@ -190,10 +190,14 @@ import SwiftUI
         guard let choices = try? await words.choices(ask), let cards = try? await words.list(ask) else { return nil }
         return Draft(ask: ask, title: title, choices: choices, count: cards.count)
     }
+    /// The shelf that the choices are in.
+    var shelf: String? { draft?.ask.collection == nil ? nil : draft?.title }
+    func leaveShelf() { redraft { $0.collection = nil } }
     /// A tap on a choice while the page of the search is open.
-    func choose(_ choice: ExploreChoice) {
+    func choose(_ choice: ExploreChoice) { redraft { $0.search = choice.search } }
+    private func redraft(_ change: (inout ExploreWords.Ask) -> Void) {
         guard var ask = draft?.ask else { return }
-        ask.search = choice.search; ask.name = nil
+        change(&ask); ask.name = nil
         asking?.cancel()
         asking = Task {
             // The words that the rider wrote before no longer tell the search.

@@ -33,7 +33,7 @@ struct KeyStyle: ButtonStyle {
             }
             .offset(y: isDown && moves ? ledge : 0)
             .background { if moves { shape.fill(edge).offset(y: ledge) } }
-            .contentShape(Rectangle())
+            .contentShape(FingerShape(isWide: place == .alone))
             .animation(configuration.isPressed ? .press : .arrive, value: isDown)
             .animation(.arrive, value: isEnabled)
     }
@@ -71,6 +71,12 @@ struct KeyStyle: ButtonStyle {
     }
 }
 
+/// A finger needs 44 pt, also where a key is lower. Joined keys do not reach into each other.
+struct FingerShape: Shape {
+    var isWide = true
+    func path(in rect: CGRect) -> Path { Path(rect.insetBy(dx: isWide ? min(0, (rect.width - 44) / 2) : 0, dy: min(0, (rect.height - 44) / 2))) }
+}
+
 extension ButtonStyle where Self == KeyStyle {
     static func key(_ tone: KeyStyle.Tone = .plain, _ place: KeyStyle.Place = .alone, isOn: Bool = false, ledge: CGFloat = 2) -> KeyStyle {
         KeyStyle(tone: tone, place: place, isOn: isOn, ledge: ledge)
@@ -95,7 +101,8 @@ struct IconKey: View {
     }
 }
 
-/// Keys with an icon over a name. All of a row have the same size.
+/// Keys with an icon over a name. All of a row have the same size. Joined ones set a value or belong to one thing; the actions of a page
+/// stand apart.
 struct TileRow: View {
     struct Tile: Identifiable {
         let glyph: Glyph
@@ -107,9 +114,10 @@ struct TileRow: View {
         var id: String { name }
     }
     let tiles: [Tile]
+    var isJoined = true
 
     var body: some View {
-        HStack(spacing: -1) {
+        HStack(spacing: isJoined ? -1 : 8) {
             ForEach(Array(tiles.enumerated()), id: \.element.id) { index, tile in
                 Button(action: tile.action) {
                     VStack(spacing: 3) {
@@ -125,7 +133,7 @@ struct TileRow: View {
         }
     }
     private func place(_ index: Int) -> KeyStyle.Place {
-        tiles.count == 1 ? .alone : index == 0 ? .leading : index == tiles.count - 1 ? .trailing : .middle
+        !isJoined || tiles.count == 1 ? .alone : index == 0 ? .leading : index == tiles.count - 1 ? .trailing : .middle
     }
 }
 

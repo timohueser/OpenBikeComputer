@@ -63,7 +63,6 @@ struct ExploreDeck: View {
     /// The heights of the open slide and of the next one.
     @State private var heights: [Int: MeasuredLine] = [:]
     private static let end = "end"
-    private static let picture = CGSize(width: SignedPicture.wide.width, height: (SignedPicture.wide.width / 1.4).rounded())
 
     var body: some View {
         let deck = model.start?.deck ?? [], ids = deck.map { String($0.route) } + [Self.end], index = shown.flatMap(ids.firstIndex) ?? 0
@@ -105,7 +104,7 @@ struct ExploreDeck: View {
     }
     private func slide(_ card: SignedCard) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            SignedPicture(route: card.route, size: Self.picture, covers: model.covers, stills: stills).framed().padding(.bottom, 14)
+            SignedPicture(route: card.route, size: SignedPicture.wide, covers: model.covers, stills: stills).framed().padding(.bottom, 14)
             Text(card.name).font(.look(26, .bold)).tracking(-0.4).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
             Text([card.tag, card.isFree == true ? "usually free of snow now" : nil].compactMap { $0 }.joined(separator: " · ")).font(.look(16)).foregroundStyle(Look.inkSoft).padding(.top, 2)
             FigureRow(figures: [

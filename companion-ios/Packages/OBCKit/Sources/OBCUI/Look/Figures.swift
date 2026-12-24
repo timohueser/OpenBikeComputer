@@ -78,6 +78,7 @@ struct FigureRow: View {
 struct Facts: View {
     let meters: Double
     let climb: Double
+    var seconds: Double?
     /// A line without heights has no climb to tell.
     private var climbs: Bool { climb >= 0.5 }
 
@@ -90,9 +91,10 @@ struct Facts: View {
                     Text(LookNumber.height(climb)); Text(LookNumber.heightUnit).font(.figures(11))
                 }
             }
+            if let seconds { HStack(alignment: .firstTextBaseline, spacing: 2) { Text(LookNumber.time(seconds)); Text("h").font(.figures(11)) } }
         }
         .font(.figures(14)).foregroundStyle(Look.ink)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(LookNumber.distance(meters) + (climbs ? ", \(LookNumber.height(climb)) \(LookNumber.heightUnit) of climb" : ""))
+        .accessibilityLabel(LookNumber.distance(meters) + (climbs ? ", \(LookNumber.height(climb)) \(LookNumber.heightUnit) of climb" : "") + (seconds.map { ", \(LookNumber.time($0)) hours" } ?? ""))
     }
 }

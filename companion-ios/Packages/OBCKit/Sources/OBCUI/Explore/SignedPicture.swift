@@ -5,10 +5,10 @@ import SwiftUI
 /// The picture of a signed route from the air. A route without one shows its line on the map.
 struct SignedPicture: View {
     private static let width = UIScreen.main.bounds.width
-    /// Two cards in the width, one card, and the picture of a page with the clock of the phone over it.
+    /// Two cards in the width, one card, and the picture of a page with room for the clock of the phone and for the name.
     static let card = RouteStill.card
     static let wide = CGSize(width: width - 2 * Look.edge, height: ((width - 2 * Look.edge) / 1.5).rounded())
-    static let page = CGSize(width: width, height: (width / 1.2).rounded())
+    static let page = CGSize(width: width, height: (width / 1.5).rounded() + 120)
     /// The map on a page whose route has no picture. The line needs room between the keys and the name.
     static let map = CGSize(width: width, height: width.rounded())
 

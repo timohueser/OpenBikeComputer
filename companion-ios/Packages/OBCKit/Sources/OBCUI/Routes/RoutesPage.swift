@@ -36,17 +36,21 @@ struct RoutesPage: View {
     }
 
     /// A search shows how much it found on each side.
-    private func name(_ part: RoutesModel.Part) -> String {
-        model.search.isEmpty ? part.name : "\(part.name) · \(part == .planned ? model.routes(library.routes).count : model.rides(library.rides).count)"
-    }
+    private func count(_ part: RoutesModel.Part) -> Int { part == .planned ? model.routes(library.routes).count : model.rides(library.rides).count }
     private var isPlanned: Bool { model.part == .planned }
     private var total: Int { isPlanned ? library.routes.count : library.rides.count }
 
     private var first: some View {
         VStack(spacing: 0) {
             bar.zIndex(2)
-            JoinedKeys(items: RoutesModel.Part.allCases.map { part in .init(name: name(part), isOn: model.part == part) { withAnimation(.arrive) { model.part = part } } }, height: 44)
-                .padding(.horizontal, Look.edge).padding(.top, 12).padding(.bottom, 10)
+            HStack {
+                TitleTabs(tabs: RoutesModel.Part.allCases.map { .init(value: $0, name: $0.name, count: count($0)) }, open: Bindable(model).part)
+                Spacer(minLength: 0)
+                if isPlanned, !model.showsMap, total > 8 {
+                    IconKey(glyph: .sort, label: "Order", style: .key(isOn: isOrdering), size: 40) { withAnimation(.arrive) { isOrdering.toggle() } }.accessibilityValue(model.order.title)
+                }
+            }
+            .padding(.horizontal, Look.edge).padding(.top, 8).padding(.bottom, 14)
             Group {
                 if total == 0 { empty }
                 else if model.showsMap { RoutesMap(model: model, library: library, source: planner.model.service) }
@@ -55,7 +59,7 @@ struct RoutesPage: View {
             .frame(maxHeight: .infinity).id(model.part).transition(.opacity)
         }
         .background { Look.parchment }
-        .menu($isOrdering, top: PageBar.height + 66 + 44) { close in
+        .menu($isOrdering, top: PageBar.height + 58) { close in
             MenuPanel(groups: [RouteOrder.allCases.filter { $0 != .nearest || !model.places.isRefused }.map { order in MenuRow(name: order.title, isOn: model.order == order) { model.order(order) } }], close: close)
         }
         .menu($isAdding, top: PageBar.height) { close in
@@ -97,39 +101,23 @@ struct RoutesPage: View {
 
     @ViewBuilder private var planned: some View {
         let routes = model.routes(library.routes)
-        VStack(spacing: 0) {
-            if total > 8 {
-                HStack {
-                    Text("\(routes.count) \(routes.count == 1 ? "route" : "routes")").font(.look(19, .bold)).foregroundStyle(Look.ink).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    Button { withAnimation(.arrive) { isOrdering.toggle() } } label: {
-                        HStack(spacing: 6) { Text(model.order.title).font(.look(15, .semibold)); Icon(.down, 15).foregroundStyle(Look.inkSoft) }.padding(.horizontal, 12).frame(height: 40)
-                    }
-                    .buttonStyle(.key(isOn: isOrdering)).accessibilityLabel("Order").accessibilityValue(model.order.title)
-                }
-                .padding(.horizontal, Look.edge).padding(.bottom, 10)
-            }
-            if routes.isEmpty { nothing } else {
-                ScrollView {
-                    if Trials.shared.planned == .rows {
-                        LazyVStack(spacing: 0) {
-                            ForEach(routes) { route in
-                                Button { model.open(.route(route.id)) } label: {
-                                    LineRow(line: .normalizing(route.line), color: Look.route, name: route.name, activity: route.activity, meters: route.meters, climb: route.ascent, side: route.seconds.map { LookNumber.time($0) + " h" } ?? "")
-                                }
-                                .buttonStyle(MenuPress())
+        if routes.isEmpty { nothing } else {
+            ScrollView {
+                if Trials.shared.planned == .rows {
+                    LazyVStack(spacing: 0) {
+                        ForEach(routes) { route in
+                            Button { model.open(.route(route.id)) } label: {
+                                LineRow(line: .normalizing(route.line), color: Look.route, name: route.name, activity: route.activity, meters: route.meters, climb: route.ascent, side: route.seconds.map { LookNumber.time($0) + " h" } ?? "")
                             }
+                            .buttonStyle(MenuPress())
                         }
-                        .padding(.bottom, 20)
-                    } else {
-                        LazyVGrid(columns: CardName.columns, spacing: 16) {
-                            ForEach(routes) { route in Button { model.open(.route(route.id)) } label: { RouteCard(route: route, stills: stills) }.buttonStyle(TapPress()) }
-                        }
-                        .padding(.horizontal, Look.edge).padding(.top, 2).padding(.bottom, 20)
                     }
+                    .padding(.bottom, 20)
+                } else {
+                    CardGrid(items: routes, name: \.name) { route in Button { model.open(.route(route.id)) } label: { RouteCard(route: route, stills: stills) }.buttonStyle(TapPress()) }.padding(.bottom, 20)
                 }
-                .scrollDismissesKeyboard(.immediately).id(model.order)
             }
+            .scrollDismissesKeyboard(.immediately).id(model.order)
         }
     }
     private var nothing: some View {

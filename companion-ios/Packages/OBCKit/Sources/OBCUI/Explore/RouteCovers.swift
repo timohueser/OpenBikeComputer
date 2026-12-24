@@ -64,16 +64,17 @@ import SwiftUI
             let cut = line.cut(for: box), zoom = box.width / cut.width
             let place = CGRect(x: -cut.minX * zoom, y: -cut.minY * zoom, width: CoverLine.frame.width * zoom, height: CoverLine.frame.height * zoom)
             let ground = UIGraphicsImageRenderer(size: box, format: format).image { context in
-                if place.minY > 0 {
-                    // Above the picture stands its mirror image, which joins it with no edge.
-                    context.cgContext.translateBy(x: 0, y: 2 * place.minY); context.cgContext.scaleBy(x: 1, y: -1)
+                // Above and under the picture stands its mirror image, which joins it with no edge.
+                for edge in [place.minY, place.maxY] where edge > 0 && edge < box.height {
+                    context.cgContext.saveGState()
+                    context.cgContext.translateBy(x: 0, y: 2 * edge); context.cgContext.scaleBy(x: 1, y: -1)
                     picture.draw(in: place)
-                    context.cgContext.scaleBy(x: 1, y: -1); context.cgContext.translateBy(x: 0, y: -2 * place.minY)
+                    context.cgContext.restoreGState()
                 }
                 picture.draw(in: place)
             }
             let image = UIGraphicsImageRenderer(size: box, format: format).image { context in
-                Self.soft(ground, to: place.minY).draw(at: .zero)
+                Self.soft(ground, above: place.minY, under: box.height - place.maxY).draw(at: .zero)
                 line.draw(in: context.cgContext, box: box, cut: cut, dot: (row.isEmpty ? 4 : 3) * scale)
             }
             if let data = image.jpegData(compressionQuality: 0.88) { disk.keep(data, as: done) }
@@ -83,13 +84,18 @@ import SwiftUI
         return image
     }
 
-    /// Blurs what stands above a picture, more towards the top.
-    private nonisolated static func soft(_ image: UIImage, to height: CGFloat) -> UIImage {
-        guard height > 0, let input = CIImage(image: image) else { return image }
-        let mask = CIFilter.smoothLinearGradient(), blur = CIFilter.maskedVariableBlur(), top = input.extent.maxY
-        (mask.point0, mask.color0) = (CGPoint(x: 0, y: top - 1.7 * height), .black)
-        (mask.point1, mask.color1) = (CGPoint(x: 0, y: top - 0.5 * height), .white)
-        blur.inputImage = input.clampedToExtent(); blur.mask = mask.outputImage?.cropped(to: input.extent); blur.radius = 40
+    /// Blurs what stands above and under a picture, more towards the edge.
+    private nonisolated static func soft(_ image: UIImage, above: CGFloat, under: CGFloat) -> UIImage {
+        guard above > 0, let input = CIImage(image: image) else { return image }
+        func edge(at y: CGFloat, _ height: CGFloat) -> CIImage? {
+            let mask = CIFilter.smoothLinearGradient()
+            (mask.point0, mask.color0) = (CGPoint(x: 0, y: y - 0.7 * height), .black)
+            (mask.point1, mask.color1) = (CGPoint(x: 0, y: y + 0.5 * height), .white)
+            return mask.outputImage
+        }
+        let both = CIFilter.maximumCompositing(), blur = CIFilter.maskedVariableBlur()
+        both.inputImage = edge(at: input.extent.maxY - above, above); both.backgroundImage = edge(at: input.extent.minY + under, -under)
+        blur.inputImage = input.clampedToExtent(); blur.mask = both.outputImage?.cropped(to: input.extent); blur.radius = 40
         guard let output = blur.outputImage?.cropped(to: input.extent), let result = CIContext().createCGImage(output, from: input.extent) else { return image }
         return UIImage(cgImage: result)
     }

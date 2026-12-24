@@ -31,10 +31,10 @@ struct SignedRoutePage: View {
 
     var body: some View {
         let size = model.pictured.contains(page.id) ? SignedPicture.page : SignedPicture.map
-        CoverPage(height: size.height - 50, bar: .init(title: page.name) { model.back() }) {
-            Color.clear.overlay(alignment: .bottom) { SignedPicture(route: page.id, name: page.name, size: size, covers: model.covers, stills: stills) }.clipped()
-                // A picture from the air is brighter than a map.
-                .overlay { if size == SignedPicture.page { LinearGradient(stops: [.init(color: .clear, location: 0.38), .init(color: .black.opacity(0.4), location: 0.8)], startPoint: .top, endPoint: .bottom) } }
+        CoverPage(whole: size.height, bar: .init(title: page.name) { model.back() }) {
+            SignedPicture(route: page.id, name: page.name, size: size, covers: model.covers, stills: stills)
+                // The words stand under the picture, on its mirror image.
+                .overlay { if size == SignedPicture.page { LinearGradient(stops: [.init(color: .clear, location: 0.62), .init(color: .black.opacity(0.55), location: 0.8)], startPoint: .top, endPoint: .bottom) } }
         } keys: {
             IconKey(glyph: .back, label: "Back") { model.back() }
             Spacer()
@@ -48,9 +48,9 @@ struct SignedRoutePage: View {
                 RouteFacts(meters: page.meters, ascent: page.ascent, descent: page.descent, seconds: page.seconds)
                 TileRow(tiles: [
                     .init(glyph: .bookmark, name: isSaved ? "Saved" : "Save", tone: isSaved ? .plain : .amber, isOn: isSaved, action: save),
-                    .init(glyph: isRiding ? .route : .play, name: isRiding ? "Follow" : page.bike.isOnFoot ? "Hike" : "Ride", tone: isSaved ? .amber : .plain) { go(keep()) },
-                    .init(glyph: .pencil, name: "Change") { edit(library.store.plannedRoute(saved) ?? page.record(id: saved)) },
-                ])
+                    .init(glyph: .play, name: isRiding ? "Follow" : page.bike.isOnFoot ? "Hike" : "Ride", tone: isSaved ? .amber : .plain) { go(keep()) },
+                    .init(glyph: .route, name: "Edit") { edit(library.store.plannedRoute(saved) ?? page.record(id: saved)) },
+                ], isJoined: false)
                 .padding(.top, 14)
                 if line.hasElevation {
                     RouteProfile(line: line, surfaces: [], lit: nil, from: 0, to: line.length, strip: 0).frame(height: RouteProfile.height(of: line)).padding(.top, 14)

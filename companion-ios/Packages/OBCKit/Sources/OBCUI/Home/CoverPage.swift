@@ -7,6 +7,8 @@ import SwiftUI
 struct CoverPage<Picture: View, Keys: View, Words: View, Drawer: View>: View {
     /// The height of the picture under the status bar. With nil it takes what the drawer leaves.
     var height: CGFloat?
+    /// The height of the picture with the status bar.
+    var whole: CGFloat?
     var hasDrawer = true
     /// What a tap on the picture does.
     var tap: (() -> Void)?
@@ -23,7 +25,7 @@ struct CoverPage<Picture: View, Keys: View, Words: View, Drawer: View>: View {
 
     var body: some View {
         GeometryReader { area in
-            let end = area.safeAreaInsets.top + PageBar.height + lap
+            let end = area.safeAreaInsets.top + PageBar.height + lap, height = height ?? whole.map { $0 - area.safeAreaInsets.top }
             ScrollView {
                 VStack(spacing: -lap) {
                     cover

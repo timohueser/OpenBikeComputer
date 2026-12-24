@@ -37,7 +37,7 @@ struct RoutePage: View {
         } drawer: {
             VStack(alignment: .leading, spacing: 0) {
                 RouteFacts(meters: route.meters, ascent: line?.hasElevation == false ? nil : route.ascent, descent: descent, seconds: route.seconds)
-                TileRow(tiles: tiles).padding(.top, 14)
+                TileRow(tiles: tiles, isJoined: false).padding(.top, 14)
                 Group {
                     if let line, line.hasElevation { RouteProfile(line: line, surfaces: [], lit: nil, from: 0, to: line.length, strip: 0).transition(.opacity) }
                     else { Color.clear }
@@ -68,8 +68,8 @@ struct RoutePage: View {
         return max(0, route.ascent + first - last)
     }
     private var tiles: [TileRow.Tile] {
-        [.init(glyph: isRiding ? .route : .play, name: isRiding ? "Follow" : route.activity.isOnFoot ? "Hike" : "Ride", tone: .amber) { if let record { go(record) } },
-         .init(glyph: .pencil, name: "Edit") { if let record { planner.open(record); openPlanner() } }]
+        [.init(glyph: .play, name: isRiding ? "Follow" : route.activity.isOnFoot ? "Hike" : "Ride", tone: .amber) { if let record { go(record) } },
+         .init(glyph: .route, name: "Edit") { if let record { planner.open(record); openPlanner() } }]
             + (device.name == nil || SampleLibrary.isSample(route.id.rawValue) ? [] : [send])
     }
     /// The way to the device, or what became of it.

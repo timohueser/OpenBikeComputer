@@ -8,7 +8,7 @@ enum Glyph: String, CaseIterable {
     case clock, globe, phone, info, gear, binoculars, eye, calendar, sun, weather, rain, lock
     case up = "triangle-up", downhill = "triangle-down"
     // Only the app has these.
-    case play, pause, finish, points, eyeOff, skip, device, travel, map, sound, heart, bookmark, ridge, file
+    case play, pause, finish, points, eyeOff, skip, device, travel, map, sound, heart, bookmark, ridge, file, sort
 
     var own: String? {
         switch self {
@@ -24,6 +24,7 @@ enum Glyph: String, CaseIterable {
         case .bookmark: "M7 4h10a1 1 0 0 1 1 1v15l-6-4.300L6 20V5a1 1 0 0 1 1-1Z"
         case .heart: "M12 20C5 15.500 3 12 3 9a4.500 4.500 0 0 1 9-1.500A4.500 4.500 0 0 1 21 9c0 3-2 6.500-9 11Z"
         case .file: "M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM14 3v4h4"
+        case .sort: "M7 4.500v15m-3.500-3.500 3.500 3.500 3.500-3.500M13 6h8M13 11.500h6M13 17h4"
         case .ridge: "m3 17.500 4.500-7 3.500 4L15.500 7l2.500 4.500 3 5.500"
         default: nil
         }

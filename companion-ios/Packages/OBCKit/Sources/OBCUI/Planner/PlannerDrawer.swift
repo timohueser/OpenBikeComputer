@@ -256,7 +256,7 @@ struct ActivityKeys: View {
                 Button { choose(activity) } label: {
                     VStack(spacing: 1) {
                         Icon(activity.glyph, 24)
-                        Text(activity.shortName).font(.look(13, .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                        Text(activity.name).font(.look(13, .semibold)).lineLimit(1).minimumScaleFactor(0.8)
                     }
                     .frame(maxWidth: .infinity).frame(height: Self.height)
                     .overlay(alignment: .topTrailing) { if planned == activity { Icon(.route, 14).foregroundStyle(Look.route).padding(5).transition(.opacity) } }
@@ -272,8 +272,6 @@ extension RouteActivity {
     var glyph: Glyph {
         switch self { case .road: .road; case .gravel: .gravel; case .touring: .touring; case .mtb: .mtb; case .hiking: .hiking }
     }
-    /// The name under the icon.
-    var shortName: String { self == .mtb ? "Mountain" : rawValue.capitalized }
 }
 
 /// A plan without a route yet.

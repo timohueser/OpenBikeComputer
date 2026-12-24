@@ -86,15 +86,17 @@ struct ExploreSearch: View {
     @ViewBuilder private var choices: some View {
         if let choices = model.draft?.choices {
             VStack(alignment: .leading, spacing: 20) {
+                if let shelf = model.shelf { ChipKey(label: shelf, goes: true) { model.leaveShelf() } }
                 if !choices.wishes.isEmpty {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 10) {
                         ForEach(choices.wishes) { wish in
                             Button { model.choose(wish) } label: {
-                                VStack(spacing: 4) {
-                                    Icon(named: wish.icon ?? "", 23)
-                                    Text(wish.label).font(.look(13, .semibold)).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.85)
+                                // The icons of a row stand on one line, also where a name takes two.
+                                VStack(spacing: 0) {
+                                    Icon(named: wish.icon ?? "", 23).padding(.top, 8)
+                                    Text(wish.label).font(.look(13, .semibold)).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.85).frame(maxHeight: .infinity)
                                 }
-                                .padding(.horizontal, 3).frame(maxWidth: .infinity).frame(height: 66)
+                                .padding(.horizontal, 3).padding(.bottom, 4).frame(maxWidth: .infinity).frame(height: 72)
                             }
                             .buttonStyle(.key(isOn: wish.isOn)).disabled(!wish.isOn && wish.count == 0).accessibilityAddTraits(wish.isOn ? .isSelected : [])
                         }

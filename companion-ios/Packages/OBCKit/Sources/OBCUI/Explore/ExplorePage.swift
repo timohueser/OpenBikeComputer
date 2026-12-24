@@ -66,7 +66,7 @@ private struct ExploreBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            BarField(stage: model.draft != nil ? .writing : model.found != nil ? .found : .idle, text: Bindable(model).text, hint: hint, label: "Search routes", takesKeys: model.isWriting, hasKey: false,
+            BarField(stage: model.draft != nil ? .writing : model.found != nil ? .found : .idle, text: Bindable(model).text, title: model.area.map { "Search \($0)" } ?? "Search", hint: hint, label: "Search routes", takesKeys: model.isWriting, hasKey: false,
                      open: { model.open(writing: true) }, back: { model.leaveList() }, submit: { model.submit() }, close: { withAnimation(.settle) { model.close() } })
             if model.draft == nil {
                 IconKey(glyph: .map, label: "Map", style: KeyStyle(isOn: model.showsMap, isOnBar: true)) { withAnimation(.arrive) { model.showsMap.toggle() } }
@@ -118,6 +118,7 @@ private struct ExploreStart: View {
             Button { model.open(pick.id) } label: { DayPicture(card: pick, covers: model.covers, stills: stills) }.buttonStyle(TapPress()).padding(.horizontal, Look.edge).padding(.bottom, 8)
         }
         if !start.few.isEmpty {
+            PartTitle(title: "Round trips").padding(.horizontal, Look.edge)
             SignedGrid(cards: start.few, model: model, stills: stills).padding(.bottom, 8)
         }
         ForEach(start.shelves) { shelf in
@@ -153,24 +154,24 @@ private struct ExploreKinds: View {
     }
 }
 
-/// The large picture, with its name and its figures over it.
+/// The large picture, with its name and its figures under it.
 private struct DayPicture: View {
     let card: SignedCard
     let covers: RouteCovers
     let stills: RouteStills
 
     var body: some View {
-        SignedPicture(route: card.route, size: SignedPicture.wide, covers: covers, stills: stills)
-            .overlay { LinearGradient(stops: [.init(color: .clear, location: 0.45), .init(color: .black.opacity(0.75), location: 1)], startPoint: .top, endPoint: .bottom) }
-            .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(card.name).font(.look(25, .bold)).tracking(-0.4).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
-                    CoverNumbers(meters: card.meters, climb: card.ascent, seconds: card.seconds, grade: card.grade)
-                }
-                .foregroundStyle(.white).shadow(color: .black.opacity(0.4), radius: 3, y: 1).padding(14)
+        VStack(alignment: .leading, spacing: 3) {
+            SignedPicture(route: card.route, size: SignedPicture.wide, covers: covers, stills: stills).framed().padding(.bottom, 5)
+            Text(card.name).font(.look(21, .bold)).tracking(-0.3).foregroundStyle(Look.ink).lineLimit(2).multilineTextAlignment(.leading)
+            HStack(spacing: 0) {
+                Facts(meters: card.meters, climb: card.ascent, seconds: card.seconds)
+                Spacer(minLength: 4)
+                if let grade = card.grade { Text(grade).font(.figures(13)).foregroundStyle(Look.inkSoft).accessibilityLabel("Grade \(grade)") }
             }
-            .framed()
-            .accessibilityElement(children: .combine)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -181,12 +182,9 @@ struct SignedGrid: View {
     let stills: RouteStills
 
     var body: some View {
-        LazyVGrid(columns: CardName.columns, spacing: 16) {
-            ForEach(cards) { card in
-                Button { model.open(card.id) } label: { SignedCardView(card: card, covers: model.covers, stills: stills) }.buttonStyle(TapPress())
-            }
+        CardGrid(items: cards, name: \.name) { card in
+            Button { model.open(card.id) } label: { SignedCardView(card: card, covers: model.covers, stills: stills) }.buttonStyle(TapPress())
         }
-        .padding(.horizontal, Look.edge)
     }
 }
 
