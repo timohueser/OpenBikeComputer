@@ -98,8 +98,8 @@ public actor OfflineMapStore {
         return coverage
     }
 
-    public func prepare(bounds: [Double], name: String,
-                        status: @escaping @Sendable (Double, String) -> Void) async throws -> OfflineDownloadQuote {
+    /// The quote has the name of the region.
+    public func prepare(bounds: [Double]) async throws -> OfflineDownloadQuote {
         guard OfflineMap.valid(bounds) else { throw PlannerFailure.invalidData }
         guard !installing else { throw OfflineMapFailure.unavailable("Another map is downloading.") }
         // No list keeps the routing files of a quote: they stay in `objects/` until the next prepare,
@@ -110,7 +110,6 @@ public actor OfflineMapStore {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["bounds": bounds])
-        status(0.1, "Checking map coverage")
         struct Job: Decodable { let id: String; let state: String; let message: String?; let source: URL }
         let job = try JSONDecoder().decode(Job.self, from: await send(request))
         // A URL of the answer has the scheme of the service, and no credentials, query or fragment.
@@ -120,24 +119,21 @@ public actor OfflineMapStore {
         }
         guard OfflineFile.validHash(job.id), job.state == "ready", plain(job.source),
               Array(job.source.pathComponents.suffix(2)) == ["bundles", job.id] else {
-            throw OfflineMapFailure.unavailable(job.message ?? "The map size could not be checked. Try again.")
+            throw OfflineMapFailure.unavailable(job.message ?? "The size did not come through. Try again.")
         }
-        status(0.6, "Reading download size")
         let source = job.source
         let bytes = try await get(source.appending(path: "bundle.json"))
         let bundle = try JSONDecoder().decode(OfflineBundle.self, from: bytes)
         guard plain(bundle.objects_url) else { throw PlannerFailure.invalidData }
         let release = try await get(source.appending(path: "release.json"))
         let manifest = try bundle.validate(release: release)
-        status(0.8, "Loading routes…")
         try await routingFiles(bundle, source: source, session: metadataSession)
         let own = try await installer.plan(package: object(bundle, OfflineManifest.routingPackage), directory: object(bundle, OfflineManifest.routingDirectory),
             target: root.appending(path: "routing/\(manifest.routing_package)"), areas: [manifest.bounds])
-        let map = OfflineMap(id: bundle.release.sha256, name: name, region: manifest.region, bounds: manifest.bounds,
+        let map = OfflineMap(id: bundle.release.sha256, name: manifest.name ?? "Map area", region: manifest.region, bounds: manifest.bounds,
             routing: manifest.routing_package,
             installedBytes: try sum(bundle.objects.map(\.bytes) + [Int64(release.count), own.bytes]))
         let objects = try await plan(map, bundle).objects
-        status(1, "Ready to download")
         return OfflineDownloadQuote(map: map, transferBytes: try missingBytes(bundle, objects),
             requiredBytes: try needed(bundle, objects), source: source, bundle: bundle, release: release, routing: objects)
     }
@@ -159,7 +155,7 @@ public actor OfflineMapStore {
             return entry
         }.filter { !hasObject($0) }
         let transfer = OfflineTransfer(root: root, service: source.appending(path: "objects"), pool: bundle.objects_url,
-            total: try sum(entries.map(\.transport.bytes)), session: session) { _, _, _ in }
+            total: try sum(entries.map(\.transport.bytes)), session: session) { _ in }
         for entry in entries { try await transfer.install(entry) }
     }
 
@@ -177,7 +173,7 @@ public actor OfflineMapStore {
     }
 
     public func install(_ quote: OfflineDownloadQuote, allowMobileData: Bool,
-                        progress: @escaping @Sendable (Int64, Int64, String) -> Void) async throws {
+                        step: @escaping @Sendable (OfflineStep) -> Void) async throws {
         guard !installing else { throw OfflineMapFailure.unavailable("Another map is downloading.") }
         installing = true
         defer { installing = false }
@@ -205,7 +201,7 @@ public actor OfflineMapStore {
         try JSONEncoder().encode(pending).write(to: root.appending(path: "pending.json"), options: .atomic)
         let total = try missingBytes(quote.bundle, objects)
         let transfer = OfflineTransfer(root: root, service: quote.source.appending(path: "objects"),
-            pool: quote.bundle.objects_url, total: total, session: session, progress: progress)
+            pool: quote.bundle.objects_url, total: total, session: session, step: step)
         let missing = quote.bundle.objects.filter { !hasObject($0) } + unique(objects).filter { !hasObject($0) }.map { Self.entry($0) }
         try await withThrowingTaskGroup(of: Void.self) { group in
             var next = missing.makeIterator()
@@ -217,14 +213,13 @@ public actor OfflineMapStore {
             }
         }
         try Task.checkCancellation()
+        step(.finishing)
         // The routing installs from `objects/` before the release folder is linked, so the link and
         // `maps.json` follow it with no suspension between them, and a stopped install links nothing.
         let areas = try maps().filter { $0.routing == quote.map.routing && $0.id != quote.map.id }.map(\.bounds)
         try await installer.install(package: object(quote.bundle, OfflineManifest.routingPackage),
             directory: object(quote.bundle, OfflineManifest.routingDirectory), target: routing(quote.map),
-            areas: areas + [quote.map.bounds], objects: root.appending(path: "objects")) { done, all in
-            progress(done, all, "Installing routes…")
-        }
+            areas: areas + [quote.map.bounds], objects: root.appending(path: "objects")) { _, _ in }
         let directory = root.appending(path: "releases/\(quote.map.id)")
         let stage = root.appending(path: "releases/.\(quote.map.id)")
         if fm.fileExists(atPath: stage.path) { try fm.removeItem(at: stage) }
@@ -246,7 +241,6 @@ public actor OfflineMapStore {
         try JSONEncoder().encode(updated).write(to: root.appending(path: "maps.json"), options: .atomic)
         try fm.removeItem(at: root.appending(path: "pending.json"))
         try collectObjects()
-        progress(total, total, "Ready offline")
     }
 
     public func remove(_ map: OfflineMap) async throws {
@@ -360,11 +354,11 @@ public actor OfflineMapStore {
               (200..<300).contains(response.statusCode) else {
             if let response = response as? HTTPURLResponse, response.statusCode == 404,
                request.url?.pathComponents.contains("bundles") == true {
-                throw OfflineMapFailure.unavailable("This download has expired. Choose the area again to prepare a new download.")
+                throw OfflineMapFailure.unavailable("There is a newer map now. Choose the area again.")
             }
             struct Failure: Decodable { let message: String }
             let message = (try? JSONDecoder().decode(Failure.self, from: data))?.message
-            throw OfflineMapFailure.unavailable(message ?? "Offline downloads are unavailable. Try again later.")
+            throw OfflineMapFailure.unavailable(message ?? "The maps can not be reached. Try again later.")
         }
         return data
     }

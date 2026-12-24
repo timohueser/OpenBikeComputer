@@ -39,6 +39,8 @@ struct OfflineManifest: Codable, Sendable {
     struct Offline: Codable, Sendable { let format: Int }
     let format: Int
     let region: String
+    /// The region in words.
+    var name: String?
     let bounds: [Double]
     let routing_package: String
     let offline: Offline
@@ -139,14 +141,17 @@ public struct OfflineDownloadQuote: Codable, Sendable {
     }
 }
 
-public enum OfflineMapFailure: Error, LocalizedError {
+/// How far a download is.
+public enum OfflineStep: Equatable, Sendable {
+    /// There is no network, or none that the download may use.
+    case waiting
+    case loading(part: Double)
+    /// All files are here, and the routing goes to its place.
+    case finishing
+}
+
+public enum OfflineMapFailure: Error {
     case notEnoughSpace(required: Int64, available: Int64)
+    /// Says in words why, and what helps.
     case unavailable(String)
-    public var errorDescription: String? {
-        switch self {
-        case .notEnoughSpace(let required, let available):
-            "This map needs \(ByteCountFormatter.string(fromByteCount: required, countStyle: .file)) free. Only \(ByteCountFormatter.string(fromByteCount: available, countStyle: .file)) is available. Choose a smaller area or remove a map."
-        case .unavailable(let message): message
-        }
-    }
 }

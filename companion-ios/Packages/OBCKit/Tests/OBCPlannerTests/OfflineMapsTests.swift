@@ -5,16 +5,12 @@ import Testing
 
 @Suite("Offline maps")
 struct OfflineMapsTests {
-    @Test func gridCoverageRoundsOutwardAndClipsToPublishedBounds() throws {
+    @Test func anAreaIsCutToTheLandThatHasMaps() throws {
         let data = Data(#"{"format":1,"zoom":9,"bounds":[7.45,47.5,10.5,49.85]}"#.utf8)
         let coverage = try JSONDecoder().decode(OfflineCoverage.self, from: data)
-        let cells = coverage.cells(covering: [7.5,47.6,8.3,48.2])
-        #expect(cells.count == 4)
-        #expect(cells.map { $0[0] }.min() == 7.45)
-        #expect(cells.map { $0[2] }.max() == 8.4375)
-        #expect(coverage.contains([7.5,47.6,8.3,48.2]))
-        #expect(!coverage.contains([7,47.6,8.3,48.2]))
-        #expect(coverage.cells(covering: [0,0,1,1]).isEmpty)
+        #expect(coverage.part(of: [7.5,47.6,8.3,48.2]) == [7.5,47.6,8.3,48.2])
+        #expect(coverage.part(of: [7,47,8.3,48.2]) == [7.45,47.5,8.3,48.2])
+        #expect(coverage.part(of: [0,0,1,1]) == nil)
     }
 
     @Test func aQuoteUsesItsPinnedSourceAndInstallsFromThePoolAndTheService() async throws {
@@ -29,14 +25,14 @@ struct OfflineMapsTests {
         let planner = PlannerService(release: release) { _ in throw URLError(.notConnectedToInternet) }
         let store = OfflineMapStore(root: root, routing: FakeRouting(), planner: planner,
                                     session: URLSession(configuration: configuration), capacity: { _ in 1 << 30 })
-        let quote = try await store.prepare(bounds: [7,47,9,49], name: "Pinned area") { _, _ in }
+        let quote = try await store.prepare(bounds: [7,47,9,49])
         #expect(quote.source == OfflineQuoteHTTP.source)
-        #expect(quote.map.name == "Pinned area")
+        #expect(quote.map.name == "Test region")
         #expect(quote.map.bounds == [7,47,9,49])
         #expect(quote.map.id == quote.bundle.release.sha256)
         // The pool serves only the routing files, and the source only the map file, which the service writes. The
         // service refuses the map file once: the download waits and tries again.
-        try await store.install(quote, allowMobileData: true) { _, _, _ in }
+        try await store.install(quote, allowMobileData: true) { _ in }
         #expect(try await store.maps() == [quote.map])
         #expect(RefusingQuoteHTTP.refused)
     }
@@ -61,7 +57,7 @@ struct OfflineMapsTests {
         #expect(release.downloads == nil)
         let store = OfflineMapStore(root: root, routing: FakeRouting(), planner: planner,
                                     session: URLSession(configuration: configuration), capacity: { _ in 1 << 30 })
-        let quote = try await store.prepare(bounds: [7,47,9,49], name: "Shared service") { _, _ in }
+        let quote = try await store.prepare(bounds: [7,47,9,49])
         #expect(quote.source == OfflineQuoteHTTP.source)
     }
 
@@ -73,7 +69,7 @@ struct OfflineMapsTests {
         #expect(quote.map.name == "Trip area")
         let store = OfflineMapStore(root: root, routing: FakeRouting())
         try stage(quote, bytes: bytes, root: root)
-        try await store.install(quote, allowMobileData: false) { _, _, _ in }
+        try await store.install(quote, allowMobileData: false) { _ in }
         #expect(try await store.maps() == [quote.map])
         #expect(try await store.pending() == nil)
         let installed = root.appending(path: "releases/\(quote.map.id)/maps/data.json")
@@ -82,7 +78,7 @@ struct OfflineMapsTests {
         let attributes = try FileManager.default.attributesOfItem(atPath: object.path)
         #expect((attributes[.referenceCount] as? NSNumber)?.intValue == 2)
         // Reinstall from verified objects needs no transport files or network.
-        try await store.install(quote, allowMobileData: false) { _, _, _ in }
+        try await store.install(quote, allowMobileData: false) { _ in }
         try await store.remove(quote.map)
         #expect(try await store.maps().isEmpty)
         #expect(!FileManager.default.fileExists(atPath: object.path))
@@ -101,7 +97,7 @@ struct OfflineMapsTests {
         for (quote, bytes) in [(first, firstBytes), (second, secondBytes)] {
             try stage(quote, bytes: bytes, root: root)
             try cell.write(to: root.appending(path: "downloads/\(object.sha256)"))
-            try await store.install(quote, allowMobileData: false) { _, _, _ in }
+            try await store.install(quote, allowMobileData: false) { _ in }
             #expect(!FileManager.default.fileExists(atPath: root.appending(path: "objects/\(object.sha256)").path))
         }
         try await store.remove(first.map)
@@ -126,7 +122,7 @@ struct OfflineMapsTests {
         try stage(quote, bytes: bytes, root: root)
         try cell.write(to: root.appending(path: "downloads/\(object.sha256)"))
         await #expect(throws: CancellationError.self) {
-            try await store.install(quote, allowMobileData: false) { _, _, _ in }
+            try await store.install(quote, allowMobileData: false) { _ in }
         }
         let exists = { (path: String) in FileManager.default.fileExists(atPath: root.appending(path: path).path) }
         #expect(try await store.maps().isEmpty)
@@ -151,11 +147,11 @@ struct OfflineMapsTests {
         let store = OfflineMapStore(root: root, routing: routing)
         let (listed, listedBytes) = try fixture(content: "listed")
         try stage(listed, bytes: listedBytes, root: root)
-        try await store.install(listed, allowMobileData: false) { _, _, _ in }
+        try await store.install(listed, allowMobileData: false) { _ in }
         let (paused, _) = try fixture(content: "paused", bounds: [8,48,9,49])
         try stage(paused, bytes: Data("bad".utf8), root: root)
         await #expect(throws: PlannerFailure.invalidData) {
-            try await store.install(paused, allowMobileData: false) { _, _, _ in }
+            try await store.install(paused, allowMobileData: false) { _ in }
         }
         await routing.fail(PlannerFailure.invalidData)
         try await store.discardPending()
@@ -171,7 +167,7 @@ struct OfflineMapsTests {
         let (first, firstBytes) = try fixture(content: "first")
         let (second, secondBytes) = try fixture(content: "second", bounds: [9.5,49.5,10,50])
         try stage(first, bytes: firstBytes, root: root)
-        try await store.install(first, allowMobileData: false) { _, _, _ in }
+        try await store.install(first, allowMobileData: false) { _ in }
         let local = RecordingSource(local: true), opens = Counter()
         let planner = LocalFirstPlanner(store: store, online: RecordingSource(local: false)) { _, _, _ in
             await opens.add()
@@ -182,7 +178,7 @@ struct OfflineMapsTests {
         for _ in 0..<2 { _ = try await planner.route(points: points, activity: .gravel, preference: .balanced, release: release) }
         #expect(await opens.count == 1)
         try stage(second, bytes: secondBytes, root: root)
-        try await store.install(second, allowMobileData: false) { _, _, _ in }
+        try await store.install(second, allowMobileData: false) { _ in }
         _ = try await planner.route(points: points, activity: .gravel, preference: .balanced, release: release)
         #expect(await opens.count == 2)
     }
@@ -193,16 +189,16 @@ struct OfflineMapsTests {
         let store = OfflineMapStore(root: root, routing: FakeRouting())
         let (old, oldBytes) = try fixture(content: "old")
         try stage(old, bytes: oldBytes, root: root)
-        try await store.install(old, allowMobileData: false) { _, _, _ in }
+        try await store.install(old, allowMobileData: false) { _ in }
         let (next, nextBytes) = try fixture(content: "new")
         try stage(next, bytes: Data("bad".utf8), root: root)
         await #expect(throws: PlannerFailure.invalidData) {
-            try await store.install(next, allowMobileData: false) { _, _, _ in }
+            try await store.install(next, allowMobileData: false) { _ in }
         }
         #expect(try await store.maps() == [old.map])
         #expect(try await store.pending()?.map == next.map)
         try stage(next, bytes: nextBytes, root: root)
-        try await store.install(next, allowMobileData: false) { _, _, _ in }
+        try await store.install(next, allowMobileData: false) { _ in }
         #expect(try await store.maps().count == 2)
     }
 
@@ -213,7 +209,7 @@ struct OfflineMapsTests {
         let gzip = Data([31,139,8,0,0,0,0,0,2,3,203,72,205,201,201,231,2,0,32,48,58,54,6,0,0,0])
         try stage(quote, bytes: gzip, root: root)
         let store = OfflineMapStore(root: root, routing: FakeRouting())
-        try await store.install(quote, allowMobileData: false) { _, _, _ in }
+        try await store.install(quote, allowMobileData: false) { _ in }
         #expect(try Data(contentsOf: root.appending(path: "releases/\(quote.map.id)/maps/data.json")) == Data("hello\n".utf8))
         #expect(try FileManager.default.contentsOfDirectory(atPath: root.appending(path: "downloads").path).isEmpty)
     }
@@ -224,7 +220,7 @@ struct OfflineMapsTests {
         let (quote, _) = try fixture()
         let store = OfflineMapStore(root: root, routing: FakeRouting(), capacity: { _ in 0 })
         await #expect(throws: OfflineMapFailure.self) {
-            try await store.install(quote, allowMobileData: true) { _, _, _ in }
+            try await store.install(quote, allowMobileData: true) { _ in }
         }
         #expect(try await store.maps().isEmpty)
         #expect(try await store.pending() == nil)
@@ -241,7 +237,7 @@ struct OfflineMapsTests {
         try stage(quote, bytes: bytes, root: root)
         try cell.write(to: root.appending(path: "objects/\(object.sha256)"))
         do {
-            try await store.install(quote, allowMobileData: true) { _, _, _ in }
+            try await store.install(quote, allowMobileData: true) { _ in }
             Issue.record("The install passed the space check")
         } catch OfflineMapFailure.notEnoughSpace(_, _) {}
         #expect(try await store.maps().isEmpty)
@@ -259,7 +255,7 @@ struct OfflineMapsTests {
         let (quote, bytes) = try fixture()
         let store = OfflineMapStore(root: root, routing: FakeRouting())
         try stage(quote, bytes: bytes, root: root)
-        try await store.install(quote, allowMobileData: false) { _, _, _ in }
+        try await store.install(quote, allowMobileData: false) { _ in }
         let local = RecordingSource(local: true), online = RecordingSource(local: false)
         let planner = LocalFirstPlanner(store: store, online: online) { _, _, _ in local }
         let release = try await planner.release()
@@ -302,7 +298,7 @@ struct OfflineMapsTests {
         let (second, secondBytes) = try fixture(content: "second", bounds: [9,49,10,50])
         for (quote, bytes) in [(first, firstBytes), (second, secondBytes)] {
             try stage(quote, bytes: bytes, root: root)
-            try await store.install(quote, allowMobileData: false) { _, _, _ in }
+            try await store.install(quote, allowMobileData: false) { _ in }
         }
         let a = RecordingSource(local: true, id: "first", bounds: first.map.bounds)
         let b = RecordingSource(local: true, id: "second", bounds: second.map.bounds)
@@ -320,7 +316,7 @@ struct OfflineMapsTests {
         let (quote, bytes) = try fixture()
         let store = OfflineMapStore(root: root, routing: FakeRouting())
         try stage(quote, bytes: bytes, root: root)
-        try await store.install(quote, allowMobileData: false) { _, _, _ in }
+        try await store.install(quote, allowMobileData: false) { _ in }
         let local = RecordingSource(local: true), online = RecordingSource(local: false)
         let planner = LocalFirstPlanner(store: store, online: online) { _, _, _ in local }
         let release = try await planner.release()
@@ -343,7 +339,7 @@ struct OfflineMapsTests {
         let (quote, bytes) = try fixture()
         let store = OfflineMapStore(root: root, routing: FakeRouting())
         try stage(quote, bytes: bytes, root: root)
-        try await store.install(quote, allowMobileData: false) { _, _, _ in }
+        try await store.install(quote, allowMobileData: false) { _ in }
         let local = RecordingSource(local: true), online = RecordingSource(local: false)
         let planner = LocalFirstPlanner(store: store, online: online) { _, _, _ in local }
         let release = try await planner.release(), inside = [8, 48, 8.1, 48.1], across = [8.9, 48, 9.1, 48.1]
@@ -372,7 +368,7 @@ private func fixture(content: String = "map bytes", path: String = "maps/data.js
     let data = Data(content.utf8), file = OfflineFile(bytes: Int64(data.count), sha256: OfflineBundle.hash(data))
     let routing = routingFiles.mapValues { OfflineFile(bytes: Int64($0.count), sha256: OfflineBundle.hash($0)) }
     let package = routing[OfflineManifest.routingDirectory]!.sha256
-    let release = try JSONEncoder().encode(OfflineManifest(format: 1, region: "test", bounds: bounds, routing_package: package,
+    let release = try JSONEncoder().encode(OfflineManifest(format: 1, region: "test", name: "Test region", bounds: bounds, routing_package: package,
         offline: .init(format: 4), files: routing.merging([path: file]) { a, _ in a }))
     let gzip = Data([31,139,8,0,0,0,0,0,2,3,203,72,205,201,201,231,2,0,32,48,58,54,6,0,0,0])
     let transport = compressed ? gzip : data

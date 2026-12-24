@@ -5,12 +5,14 @@ import SwiftUI
 
 /// The settings of the app, and the way to the device.
 struct SettingsPage: View {
-    private enum Inner { case device, tryOuts, licences }
+    private enum Inner { case device, maps, tryOuts, licences }
 
     let planner: PlannerSession
+    let stills: RouteStills
     let open: (SavedRoute) -> Void
     let close: () -> Void
     @Environment(DeviceSession.self) private var device
+    @Environment(OfflineMaps.self) private var maps
     @State private var inner: Inner?
 
     var body: some View {
@@ -22,6 +24,7 @@ struct SettingsPage: View {
                         RowSheet {
                             Row { RowText(title: "Units"); UnitKeys(isMiles: LengthUnits.shared.isMiles) { LengthUnits.shared.isMiles = $0 } }
                             link(device.name ?? "Connect an OpenBikeComputer", device.name.map { _ in device.words }, .device)
+                            link("Offline maps", maps.words, .maps)
                         }
                         RowSheet {
                             link("Try-outs", "Designs to choose from, for now", .tryOuts)
@@ -36,6 +39,7 @@ struct SettingsPage: View {
             .offset(x: inner == nil ? 0 : -14).unread(inner != nil)
             switch inner {
             case .device: DevicePage(planner: planner, open: open, close: back).transition(.page).zIndex(1)
+            case .maps: OfflineMapsPage(maps: maps, source: planner.model.service, stills: stills, close: back).transition(.page).zIndex(1)
             case .tryOuts: TryOutsPage(close: back).transition(.page).zIndex(1)
             case .licences: LicencesPage(close: back).transition(.page).zIndex(1)
             case nil: EmptyView()

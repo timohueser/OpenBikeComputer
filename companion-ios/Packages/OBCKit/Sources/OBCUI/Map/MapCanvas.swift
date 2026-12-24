@@ -272,6 +272,7 @@ struct MapCanvas: UIViewRepresentable {
         }
         func mapViewRegionIsChanging(_ map: MLNMapView) {
             parent.handle.moved()
+            (map as? OBCNativeMapView)?.uncover()
             if abs(map.zoomLevel - crowdedZoom) > 0.2 || abs((map.direction - crowdedDirection).remainder(dividingBy: 360)) > 10 { hideCrowded(map) }
         }
 
@@ -279,7 +280,7 @@ struct MapCanvas: UIViewRepresentable {
             if !reason.isDisjoint(with: [.gesturePan, .gesturePinch, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom]) { parent.handle.onMove() }
             parent.handle.rested()
             if map.zoomLevel != crowdedZoom || map.direction != crowdedDirection { hideCrowded(map) }
-            if let map = map as? OBCNativeMapView { updateNetworks(map); updatePlaces(map); map.updateCoverageStatus(); map.viewportSettled() }
+            if let map = map as? OBCNativeMapView { updateNetworks(map); updatePlaces(map); map.viewportSettled() }
         }
 
         func mapView(_ map: MLNMapView, didSelect annotation: any MLNAnnotation) {

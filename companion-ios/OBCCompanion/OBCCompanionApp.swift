@@ -33,7 +33,7 @@ struct OBCCompanionApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Shell(source: Self.planner, library: Self.library, device: Self.device, reachability: PathMonitorReachability())
+            Shell(source: Self.planner, library: Self.library, maps: Self.offlineMaps, device: Self.device, reachability: PathMonitorReachability())
         }
     }
 }

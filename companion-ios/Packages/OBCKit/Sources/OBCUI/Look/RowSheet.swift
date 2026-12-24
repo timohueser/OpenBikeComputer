@@ -51,6 +51,32 @@ struct RowKey: View {
     }
 }
 
+/// Takes away what a row stands for. What no other key brings back asks for a second tap.
+struct RemoveKey: View {
+    let label: String
+    var glyph = Glyph.trash
+    var asks = false
+    let remove: () -> Void
+    @State private var isSure = false
+
+    var body: some View {
+        ZStack {
+            if isSure {
+                RowKey(name: "Remove it", action: remove).transition(.opacity)
+            } else {
+                Button { if asks { withAnimation(.arrive) { isSure = true } } else { remove() } } label: {
+                    Icon(glyph, 19).foregroundStyle(Look.inkSoft).frame(width: 40, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(QuietPress()).accessibilityLabel(label)
+            }
+        }
+        .task(id: isSure) {
+            guard isSure, (try? await Task.sleep(for: .seconds(4))) != nil else { return }
+            withAnimation(.arrive) { isSure = false }
+        }
+    }
+}
+
 /// Kilometres or miles.
 struct UnitKeys: View {
     /// Nil while no one knows it.

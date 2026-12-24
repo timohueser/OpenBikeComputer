@@ -31,8 +31,6 @@ private struct RouteRow: View {
     let record: SavedRoute?
     let open: (SavedRoute) -> Void
     @Environment(DeviceSession.self) private var device
-    /// The phone has no copy of this route, so its removal takes a second tap.
-    @State private var isSure = false
 
     var body: some View {
         Row {
@@ -46,20 +44,11 @@ private struct RouteRow: View {
             }
             .buttonStyle(QuietPress()).disabled(record == nil).accessibilityHint(record == nil ? "" : "Opens its page")
             if isFailed, let id = row.route { RowKey(name: "Try again") { device.routes.send(id) } }
-            if isSure {
-                RowKey(name: "Remove it") { device.routes.remove(row) }.transition(.opacity)
-            } else {
-                Button { if row.route == nil { withAnimation(.arrive) { isSure = true } } else { device.routes.remove(row) } } label: {
-                    Icon(row.state == .onDevice ? .trash : .close, 19).foregroundStyle(Look.inkSoft).frame(width: 40, height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(QuietPress()).accessibilityLabel(row.state == .onDevice ? "Remove \(row.name) from the device" : "Do not send \(row.name)")
-            }
+            // Without a copy on the phone the route would be gone.
+            RemoveKey(label: row.state == .onDevice ? "Remove \(row.name) from the device" : "Do not send \(row.name)",
+                      glyph: row.state == .onDevice ? .trash : .close, asks: row.route == nil) { device.routes.remove(row) }
         }
         .overlay(alignment: .bottomLeading) { if case .sending(let part) = row.state { ProgressLine(part: part) } }
-        .task(id: isSure) {
-            guard isSure, (try? await Task.sleep(for: .seconds(4))) != nil else { return }
-            withAnimation(.arrive) { isSure = false }
-        }
     }
 
     private var isFailed: Bool { if case .failed = row.state { true } else { false } }

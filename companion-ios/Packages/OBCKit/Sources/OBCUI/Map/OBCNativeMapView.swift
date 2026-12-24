@@ -30,6 +30,8 @@ final class OBCNativeMapView: MLNMapView {
     private let notice = UIButton(type: .system)
     private let noticeText = UILabel()
     private var availability = NativeMapLoadState.loading
+    /// The picture of the style that goes.
+    private var old: UIView?
     private var strokes: [MapStroke]?
     /// The layers of the lines, the lowest first.
     private var drawn: [(id: String, lines: [MapStroke])] = []
@@ -77,7 +79,7 @@ final class OBCNativeMapView: MLNMapView {
         let visible = visibleCoordinateBounds
         let bounds = [visible.sw.longitude, visible.sw.latitude, visible.ne.longitude, visible.ne.latitude]
         let key = "\(dark)-\(online)-\(source.supportsOffline ? bounds.description : "")"
-        guard key != styleKey else { return }
+        guard key != styleKey else { return updateCoverageStatus() }
         styleKey = key
         refreshViewport = { [weak self] in
             self?.load(source: source, dark: dark, online: online)
@@ -104,13 +106,13 @@ final class OBCNativeMapView: MLNMapView {
                 let url = try MapStyle.url(release: selected, dark: dark)
                 guard let self else { return }
                 self.selectedRelease = selected
-                if self.styleURL != url || self.availability == .failed { self.availability = .loading; self.styleURL = url }
+                if self.styleURL != url || self.availability == .failed { self.cover(); self.availability = .loading; self.styleURL = url }
                 else { self.updateCoverageStatus() }
                 if abs(self.centerCoordinate.latitude) < 0.01, abs(self.centerCoordinate.longitude) < 0.01 { self.showRelease() }
             } catch is CancellationError {} catch {
                 // The drawn track stays visible when the basemap cannot load. A map that is there stays as it is.
-                guard !Task.isCancelled, let self, availability != .ready else { return }
-                availability = .failed
+                guard !Task.isCancelled, let self else { return }
+                if availability != .ready { availability = .failed }
                 updateCoverageStatus()
             }
         }
@@ -120,6 +122,7 @@ final class OBCNativeMapView: MLNMapView {
     func viewportSettled() { refreshViewport?() }
 
     func showNotice(_ text: String?) {
+        guard text != noticeText.text else { return }
         noticeText.text = text; notice.accessibilityLabel = text
         notice.isHidden = text == nil; setNeedsLayout()
     }
@@ -136,23 +139,35 @@ final class OBCNativeMapView: MLNMapView {
         setCenter(CLLocationCoordinate2D(latitude: (area[1] + area[3]) / 2, longitude: (area[0] + area[2]) / 2), zoomLevel: 8, animated: false)
     }
     func updateCoverageStatus() {
-        let bounds = visibleCoordinateBounds
-        if availability == .ready, selectedRelease?.isLocal == true {
-            let covered = selectedRelease.map { release in
-                bounds.sw.longitude >= release.bounds[0] && bounds.sw.latitude >= release.bounds[1]
-                    && bounds.ne.longitude <= release.bounds[2] && bounds.ne.latitude <= release.bounds[3]
-            } ?? false
-            showNotice(covered ? "Offline map" : "Offline map · Part of this area is not downloaded.")
-        } else { showNotice(availability.message(outsideRegion: isOutside)) }
+        // A map of the phone that ends in the view means that there is no signal.
+        let view = visibleCoordinateBounds, corners = [view.sw, view.ne].map { Coordinate(latitude: $0.latitude, longitude: $0.longitude) }
+        let isCut = selectedRelease.map { release in release.isLocal && !corners.allSatisfy(release.contains) } ?? false
+        showNotice(availability == .ready && !isOutside && isCut ? "The rest of this map needs a signal." : availability.message(outsideRegion: isOutside))
+    }
+
+    /// Keeps the picture of the map until the next style is complete.
+    private func cover() {
+        guard availability == .ready, let picture = snapshotView(afterScreenUpdates: false) else { return }
+        uncover()
+        insertSubview(picture, belowSubview: notice)
+        old = picture
+    }
+    func uncover(slowly: Bool = false) {
+        guard let picture = old else { return }
+        old = nil
+        guard slowly else { return picture.removeFromSuperview() }
+        UIView.animate(withDuration: 0.16) { picture.alpha = 0 } completion: { _ in picture.removeFromSuperview() }
     }
 
     func didFinishLoadingMap() {
+        uncover(slowly: true)
         guard availability == .loading, styleURL.lastPathComponent != "blank.json" else { return }
         availability = .ready
         if let strokes { draw(strokes, force: true) }
         updateCoverageStatus()
     }
     func didFailLoadingMap() {
+        uncover()
         guard availability != .offline else { return }
         availability = .failed
         updateCoverageStatus()

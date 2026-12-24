@@ -5,11 +5,11 @@ import Testing
 struct MapAvailabilityTests {
     @Test func aFailureShowsWhateverPartOfTheMapIsOpen() {
         for outside in [false, true] {
-            #expect(NativeMapLoadState.failed.message(outsideRegion: outside) == "Map unavailable. Tap to try again.")
-            #expect(NativeMapLoadState.offline.message(outsideRegion: outside) == "Map needs an internet connection.")
+            #expect(NativeMapLoadState.failed.message(outsideRegion: outside) == "The map did not load. Tap to try again.")
+            #expect(NativeMapLoadState.offline.message(outsideRegion: outside) == "This map needs a signal.")
         }
         #expect(NativeMapLoadState.ready.message(outsideRegion: false) == nil)
-        #expect(NativeMapLoadState.ready.message(outsideRegion: true) == "Outside the available map region.")
+        #expect(NativeMapLoadState.ready.message(outsideRegion: true) == "There is no map here yet.")
     }
 
     @MainActor @Test func theNetworkCountsAsThereUntilTheFirstWord() async throws {

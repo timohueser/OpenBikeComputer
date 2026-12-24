@@ -14,9 +14,12 @@ import SwiftUI
     @ObservationIgnored var onRest: () -> Void = {}
     /// How far two fingers turned the map from north, clockwise from -180 to 180 degrees.
     private(set) var turn = 0.0
+    /// Counts the steps of the map, for what is drawn over it and moves with it.
+    private(set) var moves = 0
 
     /// The map moved, so it may have turned too.
     func moved() {
+        moves += 1
         let turn = map.map { $0.direction.remainder(dividingBy: 360) } ?? 0, clean = abs(turn) < 0.5 ? 0 : turn
         if clean != self.turn { self.turn = clean }
     }
@@ -63,10 +66,28 @@ import SwiftUI
     /// The metres of a point of the screen at `coordinate`.
     func metersPerPoint(at coordinate: Coordinate) -> Double { map?.metersPerPoint(atLatitude: coordinate.latitude) ?? 1 }
     /// The part of the map over the drawer.
-    func view(bottom: CGFloat) -> [Double]? {
-        guard let map, map.bounds.height > top + bottom else { return nil }
-        let view = map.convert(map.bounds.inset(by: UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)), toCoordinateBoundsFrom: map)
+    func view(bottom: CGFloat) -> [Double]? { view(inside: UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)) }
+    func view(inside insets: UIEdgeInsets) -> [Double]? {
+        guard let map, map.bounds.width > insets.left + insets.right, map.bounds.height > insets.top + insets.bottom else { return nil }
+        let view = map.convert(map.bounds.inset(by: insets), toCoordinateBoundsFrom: map)
         return [view.sw.longitude, view.sw.latitude, view.ne.longitude, view.ne.latitude]
+    }
+    /// Where `bounds` lies on a screen that faces north.
+    func rect(of bounds: [Double]) -> CGRect? {
+        guard let map else { return nil }
+        let a = map.convert(CLLocationCoordinate2D(latitude: bounds[3], longitude: bounds[0]), toPointTo: map)
+        let b = map.convert(CLLocationCoordinate2D(latitude: bounds[1], longitude: bounds[2]), toPointTo: map)
+        return CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)
+    }
+    /// The place that stands best for `bounds`: a town in the middle comes before a city at the edge.
+    func label(in bounds: [Double]) -> String? {
+        guard let map, let part = rect(of: bounds) else { return nil }
+        func weight(_ place: any MLNFeature) -> Double {
+            let at = map.convert(place.coordinate, toPointTo: map), size = (place.attribute(forKey: "population_rank") as? NSNumber)?.doubleValue ?? 0
+            return size - 3 * hypot((at.x - part.midX) / part.width, (at.y - part.midY) / part.height)
+        }
+        let place = map.visibleFeatures(in: part, styleLayerIdentifiers: ["places_locality"]).max { weight($0) < weight($1) }
+        return (place?.attribute(forKey: "name:en") ?? place?.attribute(forKey: "name")) as? String
     }
     var position: Coordinate? {
         map?.userLocation?.location.map { Coordinate(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude) }

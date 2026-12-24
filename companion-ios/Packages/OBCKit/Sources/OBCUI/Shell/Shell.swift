@@ -25,12 +25,13 @@ public struct Shell: View {
     /// The planner of the way ahead during a ride. It lies over the plan of the rider, which stays as it is.
     @State private var ridePlan: PlannerSession?
     private let device: DeviceSession
+    @State private var maps: OfflineMaps
     /// The ride is locked: dim, and deaf to touches.
     @State private var isLocked = false
     @Environment(\.accessibilityReduceMotion) private var isStill
     @Environment(\.scenePhase) private var scenePhase
 
-    public init(source: any PlannerDataSource, library: any LibraryStore, device: DeviceSession, reachability: any NetworkReachability) {
+    public init(source: any PlannerDataSource, library: any LibraryStore, maps: OfflineMapStore, device: DeviceSession, reachability: any NetworkReachability) {
         // A ride that ran when iOS closed the app waits on its page.
         var first = FileManager.default.fileExists(atPath: RideLog.phone.file.path) ? Page.record : .home
 #if DEBUG
@@ -38,6 +39,7 @@ public struct Shell: View {
 #endif
         _page = State(initialValue: first)
         self.device = device
+        _maps = State(initialValue: OfflineMaps(store: maps))
         _planner = State(initialValue: PlannerSession(source: source, library: Library(library)))
         _stills = State(initialValue: RouteStills(source: source))
         _reachability = State(initialValue: ReachabilityStore(reachability))
@@ -76,14 +78,18 @@ public struct Shell: View {
         .ignoresSafeArea(.keyboard)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .environment(\.isOnline, reachability.isOnline)
-        .environment(device)
+        .environment(device).environment(maps)
         .task {
             reachability.start()
+            maps.wake()
             device.onLibraryChange { planner.library.changed() }
             device.start()
         }
         .task(id: Trials.shared.filling) { await planner.library.fill(Trials.shared.filling) }
-        .onChange(of: scenePhase) { device.scenePhaseChanged(to: scenePhase) }
+        .onChange(of: scenePhase) {
+            device.scenePhaseChanged(to: scenePhase)
+            if scenePhase == .active { maps.wake() }
+        }
         .onChange(of: planner.library.revision) { device.routes.libraryChanged() }
         .onChange(of: recorder.ride == nil) { ridePlan = nil }
         .onChange(of: staysOn) { UIApplication.shared.isIdleTimerDisabled = staysOn }
@@ -100,8 +106,8 @@ public struct Shell: View {
         }
     }
 
-    /// A phone on the handlebar stays on. A locked one would end a transfer, and the first start of TrailView, which takes minutes.
-    private var staysOn: Bool { device.isBusy || isTrailLoading || page == .record && recorder.ride?.isPaused == false }
+    /// A phone on the handlebar stays on. A locked one would end a transfer, a download, and the first start of TrailView, which takes minutes.
+    private var staysOn: Bool { device.isBusy || maps.isLoading || isTrailLoading || page == .record && recorder.ride?.isPaused == false }
 
     /// Rust behind the bar: while the page changes, both bars are half clear.
     private var ground: some View {

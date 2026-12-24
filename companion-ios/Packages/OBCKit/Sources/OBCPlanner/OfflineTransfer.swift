@@ -7,19 +7,19 @@ actor OfflineTransfer {
     private let pool: URL
     private let total: Int64
     private let session: URLSession
-    private let progress: @Sendable (Int64, Int64, String) -> Void
+    private let step: @Sendable (OfflineStep) -> Void
     private var received: [String: Int64] = [:]
 
     /// `pool` has each object by its SHA-256, except those of the download service, which `service` has.
     init(root: URL, service: URL, pool: URL, total: Int64, session: URLSession,
-         progress: @escaping @Sendable (Int64, Int64, String) -> Void) {
+         step: @escaping @Sendable (OfflineStep) -> Void) {
         self.root = root; self.service = service; self.pool = pool; self.total = total; self.session = session
-        self.progress = progress
+        self.step = step
     }
 
-    private func update(_ key: String, bytes: Int64, limit: Int64, message: String) {
+    private func update(_ key: String, bytes: Int64, limit: Int64) {
         received[key] = max(received[key] ?? 0, min(bytes, limit))
-        progress(received.values.reduce(0, +), total, message)
+        step(.loading(part: total > 0 ? min(1, Double(received.values.reduce(0, +)) / Double(total)) : 0))
     }
 
     func install(_ entry: OfflineBundle.Entry) async throws {
@@ -30,9 +30,8 @@ actor OfflineTransfer {
         let download = root.appending(path: "downloads/\(wire.sha256)")
         let resume = download.appendingPathExtension("resume")
         if !fm.fileExists(atPath: download.path) {
-            let delegate = OfflineDownloadProgress { [weak self] count, waiting in
-                Task { await self?.update(entry.sha256, bytes: count, limit: wire.bytes,
-                    message: waiting ? "Waiting for Wi-Fi…" : "Downloading map…") }
+            let delegate = OfflineDownloadProgress(waits: { [step] in step(.waiting) }) { [weak self] count in
+                Task { await self?.update(entry.sha256, bytes: count, limit: wire.bytes) }
             }
             do {
                 // Resume data is good for one task, so a try after a refused resume starts over.
@@ -49,10 +48,10 @@ actor OfflineTransfer {
                 }
                 defer { try? fm.removeItem(at: temporary) }
                 if let http = response as? HTTPURLResponse, [404, 410].contains(http.statusCode) {
-                    throw OfflineMapFailure.unavailable("This download has expired. Cancel it and select the area again.")
+                    throw OfflineMapFailure.unavailable("There is a newer map now. Remove this one and choose the area again.")
                 }
                 guard let http = response as? HTTPURLResponse, [200, 206].contains(http.statusCode) else {
-                    throw OfflineMapFailure.unavailable("The map download failed. Try again.")
+                    throw PlannerFailure.unavailable
                 }
                 try fm.moveItem(at: temporary, to: download)
                 try? fm.removeItem(at: resume)
@@ -66,7 +65,7 @@ actor OfflineTransfer {
         do { try OfflineMapStore.verify(download, wire) }
         catch is CancellationError { throw CancellationError() }
         catch { try? fm.removeItem(at: download); throw error }
-        update(entry.sha256, bytes: wire.bytes, limit: wire.bytes, message: "Checking map files…")
+        update(entry.sha256, bytes: wire.bytes, limit: wire.bytes)
         if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
         if entry.transport.encoding == "identity" { try fm.moveItem(at: download, to: target) }
         else {
@@ -81,10 +80,11 @@ actor OfflineTransfer {
 }
 
 private final class OfflineDownloadProgress: NSObject, URLSessionDownloadDelegate, Sendable {
-    let update: @Sendable (Int64, Bool) -> Void
-    init(_ update: @escaping @Sendable (Int64, Bool) -> Void) { self.update = update }
+    let waits: @Sendable () -> Void
+    let update: @Sendable (Int64) -> Void
+    init(waits: @escaping @Sendable () -> Void, _ update: @escaping @Sendable (Int64) -> Void) { self.waits = waits; self.update = update }
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {}
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
-                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) { update(totalBytesWritten, false) }
-    func urlSession(_ session: URLSession, taskIsWaitingForConnectivity task: URLSessionTask) { update(0, true) }
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) { update(totalBytesWritten) }
+    func urlSession(_ session: URLSession, taskIsWaitingForConnectivity task: URLSessionTask) { waits() }
 }
