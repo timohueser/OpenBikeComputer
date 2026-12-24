@@ -104,7 +104,7 @@ private struct ExploreStart: View {
     }
 
     private var failed: some View {
-        Empty(title: "No signal", words: "Routes need the internet the first time.") {
+        Empty(title: "This needs a signal", words: "The routes come once, and stay on the phone after that.") {
             Button { withAnimation(.arrive) { model.retry() } } label: { Text("Try again").font(.look(17, .bold)).padding(.horizontal, 22).frame(height: 48) }.buttonStyle(.key(.amber))
         }
         .frame(height: 380)

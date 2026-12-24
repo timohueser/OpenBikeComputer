@@ -279,7 +279,7 @@ struct RecordPage: View {
         guard !others.isEmpty else { return take(way) }
         finding = Task {
             do { take(try await StopFinder.visit(others, on: way, for: rider, model: planner.model)) }
-            catch { withAnimation(.arrive) { stopProblem = "The new way needs a connection" } }
+            catch { withAnimation(.arrive) { stopProblem = "The new way needs a signal" } }
         }
     }
     private func take(_ way: RideWay) {

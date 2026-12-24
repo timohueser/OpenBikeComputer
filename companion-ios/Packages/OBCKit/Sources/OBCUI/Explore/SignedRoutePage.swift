@@ -89,7 +89,7 @@ struct SignedRoutePage: View {
         .foregroundStyle(isWarning ? Look.danger : Look.ink)
     }
 
-    private func save() { withAnimation(.arrive) { if isSaved { library.delete(saved) } else { _ = keep() } } }
+    private func save() { withAnimation(.arrive) { if isSaved { library.delete(saved, words: "Removed from your routes") } else { _ = keep() } } }
     /// The route goes to the library before a ride along it.
     private func keep() -> PlannedRouteRecord {
         if let known = library.store.plannedRoute(saved) { return known }

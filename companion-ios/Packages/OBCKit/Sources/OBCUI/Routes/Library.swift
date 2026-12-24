@@ -8,10 +8,7 @@ import OBCTransport
 @MainActor @Observable
 final class Library {
     /// What the rider deleted last, so that it can come back.
-    enum Deleted: Equatable {
-        case route(PlannedRouteRecord), ride(RideSummary)
-        var name: String { switch self { case .route(let route): route.summary.name; case .ride(let ride): ride.name } }
-    }
+    enum Deleted: Equatable { case route(PlannedRouteRecord), ride(RideSummary) }
 
     @ObservationIgnored private(set) var store: any LibraryStore
     @ObservationIgnored let own: any LibraryStore
@@ -21,10 +18,8 @@ final class Library {
     /// Counts the changes, also those that no list shows.
     private(set) var revision = 0
     private(set) var deleted: Deleted?
-    /// What went wrong with a file.
-    private var problem: String?
-    /// The words of the bar over the tabs.
-    var notice: String? { deleted.map { "\($0.name) deleted" } ?? problem }
+    /// The words of the bar over the tabs: what was deleted, or what went wrong with a file.
+    private(set) var notice: String?
     @ObservationIgnored private var lines: [RideID: [[Coordinate]]] = [:]
 
     /// The files of the rides that were deleted in an earlier run go now: nothing can bring them back any more.
@@ -34,7 +29,7 @@ final class Library {
         read()
     }
     /// Puts other routes and rides in the place of the rider's own ones. Nil shows the own ones.
-    func show(_ other: (any LibraryStore)?) { store = other ?? own; deleted = nil; lines = [:]; changed() }
+    func show(_ other: (any LibraryStore)?) { store = other ?? own; forgetDeleted(); lines = [:]; changed() }
 
     /// Someone changed the files.
     func changed() { read(); revision += 1 }
@@ -54,19 +49,19 @@ final class Library {
 
     func save(_ route: PlannedRouteRecord) {
         store.savePlannedRoute(route)
-        if case .route(let gone) = deleted, gone.id == route.id { deleted = nil }
+        if case .route(let gone) = deleted, gone.id == route.id { forgetDeleted() }
         changed()
     }
     func save(_ ride: RideSummary) { store.saveRideSummary(ride); changed() }
 
-    func delete(_ route: RouteID) {
+    func delete(_ route: RouteID, words: String? = nil) {
         guard let record = store.plannedRoute(route) else { return }
         store.deletePlannedRoute(route)
-        deleted = .route(record); changed()
+        deleted = .route(record); notice = words ?? "\(record.summary.name) deleted"; changed()
     }
     func delete(_ ride: RideSummary) {
         store.markRideDeleted(ride.id)
-        deleted = .ride(ride); changed()
+        deleted = .ride(ride); notice = "\(ride.name) deleted"; changed()
     }
     /// Brings back what was deleted last.
     func undoDelete() {
@@ -75,10 +70,10 @@ final class Library {
         case .ride(let ride): store.unmarkRideDeleted(ride.id)
         case nil: return
         }
-        deleted = nil; changed()
+        forgetDeleted(); changed()
     }
     /// The bar over the tabs has nothing more to say.
-    func forgetDeleted() { deleted = nil; problem = nil }
+    func forgetDeleted() { deleted = nil; notice = nil }
 
     /// Reads a GPX file into the library, with the figures of the planner. The same file again gives the route that is there.
     func add(_ file: URL, with service: any PlannerDataSource) async -> RouteID? {
@@ -100,7 +95,7 @@ final class Library {
             await model.calculateRoute()
             if let record = model.record() { save(record); return read.id }
         }
-        deleted = nil; problem = "No route in \(file.lastPathComponent)"; revision += 1
+        deleted = nil; notice = "No route in \(file.lastPathComponent)"; revision += 1
         return nil
     }
 }

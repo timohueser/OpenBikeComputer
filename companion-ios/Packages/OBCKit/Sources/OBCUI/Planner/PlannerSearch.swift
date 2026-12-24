@@ -154,7 +154,7 @@ final class PlannerSearch {
                 if !isQuiet, stage == .map { onFound() }
             } catch {
                 guard !Task.isCancelled else { return }
-                failure = (error as? Refusal)?.text ?? "Search is not available. Check your connection and try again."
+                failure = (error as? Refusal)?.text ?? "The search did not come through. Check your signal and try again."
                 found = nil
             }
             isBusy = false

@@ -79,11 +79,11 @@ struct RoutesTests {
         let library = Library(store)
         library.save(PlannedRouteRecord(summary: RouteSummary(id: RouteID("r"), name: "Rigi", distanceMeters: 1, elevationGainMeters: 1, pointCount: 0), route: RouteGeometry(name: "Rigi", points: []), bikeType: .gravel))
         library.delete(RouteID("r"))
-        #expect(library.routes.isEmpty && library.deleted?.name == "Rigi")
+        #expect(library.routes.isEmpty && library.notice == "Rigi deleted")
         library.undoDelete()
         #expect(library.routes.map(\.name) == ["Rigi"] && library.deleted == nil)
         library.delete(library.rides[0])
-        #expect(library.rides.isEmpty && library.deleted?.name == "Morning")
+        #expect(library.rides.isEmpty && library.notice == "Morning deleted")
         library.undoDelete()
         #expect(library.rides.map(\.name) == ["Morning"])
     }

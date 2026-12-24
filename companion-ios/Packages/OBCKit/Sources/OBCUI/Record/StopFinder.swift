@@ -29,7 +29,7 @@ final class StopFinder {
         do { return .way(try await visit([stop], on: rider.way, for: rider, model: model)) }
         catch is CancellationError { return nil }
         catch PlannerFailure.noRoad, PlannerFailure.outsideRegion { return .problem("There is no way to this place") }
-        catch { return .problem("The way there needs a connection") }
+        catch { return .problem("The way there needs a signal") }
     }
     /// `way` with `stops`, one after the other.
     static func visit(_ stops: [RideStop], on way: RideWay, for rider: Rider, model: PlannerModel) async throws -> RideWay {

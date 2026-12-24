@@ -111,12 +111,12 @@ public enum PlannerFailure: Error, Equatable, Sendable, LocalizedError {
     case routeTooLong
     public var errorDescription: String? {
         switch self {
-        case .unavailable: "The route service is unavailable. Check your connection and try again."
-        case .invalidData: "The route data could not be read. Try again."
-        case .outsideRegion: "Choose points inside the available map region."
-        case .noRoad: "No route connects these points. Move a point to a nearby road and try again."
-        case .busy: "The route service is busy. Try again in a moment."
-        case .offlineUnavailable: "No usable offline map covers this request, and the online service is unavailable. Check your connection or download this area."
+        case .unavailable: "The route did not come through. Check your signal and try again."
+        case .invalidData: "The route came through damaged. Try again."
+        case .outsideRegion: "There is no map here yet. Move the points into the map."
+        case .noRoad: "No way connects these points. Move a point to a road nearby."
+        case .busy: "Many people plan right now. Try again in a moment."
+        case .offlineUnavailable: "This needs a signal, or an offline map of the area."
         case .routeTooLong: "This route is too long to plan. Plan it in shorter parts."
         }
     }

@@ -40,7 +40,7 @@ struct LongTrailPage: View {
                     }
                     .transition(.opacity)
                 } else if isMissing {
-                    Text("Its stages need the internet.").font(.look(16)).foregroundStyle(Look.inkSoft).padding(Look.edge).padding(.top, 8)
+                    Text("Its stages need a signal.").font(.look(16)).foregroundStyle(Look.inkSoft).padding(Look.edge).padding(.top, 8)
                 }
             }
             .padding(.top, 18).padding(.bottom, 22)

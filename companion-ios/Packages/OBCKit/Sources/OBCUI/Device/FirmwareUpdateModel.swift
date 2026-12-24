@@ -415,7 +415,7 @@ public final class FirmwareUpdateModel {
     /// everything else is the network.
     static func checkFailureMessage(_ error: any Error) -> String {
         guard let manifest = error as? FirmwareManifestError else {
-            return "Couldn't check for updates. Check your connection, then try again."
+            return "Couldn't check for updates. Check your signal, then try again."
         }
         switch manifest {
         case .httpStatus(let status):
@@ -433,7 +433,7 @@ public final class FirmwareUpdateModel {
         case is FirmwareDownloadError:
             return "The download didn't match the published update, so it wasn't sent. Try again."
         default:
-            return "Couldn't download the update. Check your connection, then try again."
+            return "Couldn't download the update. Check your signal, then try again."
         }
     }
 

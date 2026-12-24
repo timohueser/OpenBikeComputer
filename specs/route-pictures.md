@@ -7,7 +7,7 @@ files of a set of covers, the key of a cover, and how a reader finds the cover o
 
 - Version: manifest, cell file `format` `1`. A reader refuses every other `format`.
 - Writers: `route-pictures.mjs` (`builder/web/tests/browser/trailview/`).
-- Readers: the pages that list signed routes and the signed-route detail page.
+- Readers: the pages of the web planner and of the iPhone app that list signed routes or show one.
 - Code authority: `builder/web/tests/browser/trailview/route-pictures.mjs` (the size, camera rule
   version, months, light and `pointsOf` encoding), `builder/web/src/lib/covers/line.ts`
   (the distance and visibility in `eye`).

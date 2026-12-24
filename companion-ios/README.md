@@ -1,9 +1,10 @@
 # iOS companion
 
 The iPhone app. Home shows the latest ride, the year in numbers and the saved routes, and the planner makes a route.
-Record records a ride with the phone. TrailView shows the land around a place or a ride.
-The gear on Home opens the settings, and the device has its page there: it pairs, sends routes, gets rides and updates the firmware.
-The pages for the list of rides and for signed routes are still to come.
+Record records a ride with the phone. Routes lists the planned routes and the rides, and Explore the signed routes of the region.
+TrailView shows the land around a place or a ride.
+The gear on Home opens the settings. The maps that work without a signal have their page there, and so has the device: it pairs,
+sends routes, gets rides and updates the firmware.
 
 The app does not define the wire format: [`specs/ble-interface.md`](../specs/ble-interface.md)
 does, and [`OBCProtocol.md`](OBCProtocol.md) records the iOS-side choices. The same Xcode
@@ -19,7 +20,7 @@ sources are in [`sim/phone/app`](../sim/phone/app/README.md) and it links nothin
 | `store-client/` | The companion's C interface to the Rust v4 store client, packaged in `OBCHost`. |
 | [`PlannerNative/`](PlannerNative/README.md) | Routing through `planner-service`, and the PMTiles reader. |
 | [`PlannerSearch/`](PlannerSearch/README.md) | The search runtime of `planner/search`, in JavaScriptCore. |
-| [`WebAssets/`](WebAssets/README.md) | `prepare.mjs` writes the map styles, the layer pictures, the colours, the icons and the typefaces from the web planner sources. `search.ts` packs its search bar for the app. |
+| [`WebAssets/`](WebAssets/README.md) | `prepare.mjs` writes the map styles, the layer pictures, the colours, the icons and the typefaces from the web planner sources. `search.ts` packs its search bar for the app, and `explore.ts` its Explore page. |
 | `Packages/OBCKit/Sources/OBCUI/Resources/Pictures/` | The picture of the first start: the view `rigi-kulm` of [`home-views.json`](../builder/web/src/lib/trailview/home-views.json) in its evening slot, rendered upright by the TrailView still function at 1320 × 2400 with heading 232 and pitch −10. `StartCaption` holds its credits. |
 | `project.yml`, `project.local.yml` | The XcodeGen project and the personal signing team. |
 
@@ -116,6 +117,10 @@ On a device, accept the Local Network alert (Settings › Privacy & Security ›
   (`planner/search/place-kinds.json`). The ids and names in `PlaceCategory.swift` are a hand copy
   of that table, and no test compares them: a new category goes there too. A category without
   query kinds is lit on the map's own places, not searched.
+- What Explore shows (its shelves, the order, the facts and the names of a route) is the code of the web planner too:
+  `ExploreWords` calls `explore.ts`. JavaScriptCore has no page and no network, so `explore.ts` imports only modules that
+  need neither, and `RouteCatalog` loads the files.
+- iOS leaves a copy of a file from another app in the `Inbox` folder of the app. `Library.add` deletes it.
 - The words of the search (its slots, what a sentence means, what a suggestion completes) are the
   code of the web planner: `SearchWords` calls it in JavaScriptCore. Change the rule there, and only
   the screen here. The service refuses an exact map view with a suggestion, so `search.ts` rounds it.

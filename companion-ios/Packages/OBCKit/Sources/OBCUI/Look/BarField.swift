@@ -27,11 +27,12 @@ struct BarField: View {
             ZStack(alignment: .leading) {
                 if text.isEmpty {
                     Text(stage == .writing ? hint : title).opacity(stage == .writing ? 0.7 : 0.85).transition(.identity).transaction { $0.animation = nil }
+                        .accessibilityAddTraits(.isButton).accessibilityHidden(stage == .writing)
                 }
                 if stage == .writing {
                     TextField("", text: $text).focused($isWriting).submitLabel(.search).autocorrectionDisabled()
                         .tint(Look.amber).selectsAll().onSubmit(submit).accessibilityLabel(label)
-                } else { Text(text) }
+                } else { Text(text).accessibilityAddTraits(.isButton) }
             }
             .font(.look(17)).lineLimit(1)
             Spacer(minLength: 0)

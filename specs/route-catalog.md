@@ -15,7 +15,8 @@ holds the plan that reproduces the route.
   ([obc-data-products.md](obc-data-products.md#route-sources)).
 - Readers: the planner search, online and offline: the web planner
   (`builder/web/src/lib/planner/route-catalog.ts`) and its Explore page
-  (`builder/web/src/pages/Explore.svelte`).
+  (`builder/web/src/pages/Explore.svelte`), and the Explore pages of the iPhone app
+  (`OBCPlanner/Explore/RouteCatalog.swift`, `companion-ios/WebAssets/explore.ts`).
   A reader that draws or lists a record with `credit` shows the credit with it: on its card, and
   among the credits of a map, a 3D view or a list that shows it.
 - Test vectors: [`vectors/signed-routes.json`](vectors/signed-routes.json).
