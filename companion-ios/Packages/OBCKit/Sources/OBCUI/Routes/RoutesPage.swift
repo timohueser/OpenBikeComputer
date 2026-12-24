@@ -62,7 +62,7 @@ struct RoutesPage: View {
                 else if model.showsMap { RoutesMap(model: model, library: library, source: planner.model.service) }
                 else if (isPlanned ? routes.count : rides.count) == 0 { nothing }
                 else if isPlanned { planned(routes) }
-                else { RecordedRides(rides: rides, isSearching: !model.search.isEmpty) { model.open(.ride($0)) } }
+                else { RecordedRides(rides: rides, query: model.query, isSearching: !model.search.isEmpty) { model.open(.ride($0)) } }
             }
             .frame(maxHeight: .infinity).id(model.part).transition(.opacity)
         }
@@ -117,13 +117,17 @@ struct RoutesPage: View {
     // MARK: The planned routes
 
     private func planned(_ routes: [SavedRoute]) -> some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(routes) { route in
-                    Button { model.open(.route(route.id)) } label: { SavedRow(route: route, place: model.search.place(of: route)) }.buttonStyle(MenuPress())
+        ScrollViewReader { reader in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(routes) { route in
+                        Button { model.open(.route(route.id)) } label: { SavedRow(route: route, place: model.search.place(of: route)) }.buttonStyle(MenuPress())
+                    }
                 }
+                .padding(.bottom, 20)
             }
-            .padding(.bottom, 20)
+            // Another query is another list, so it shows its first row. A list keeps the row that it shows.
+            .onChange(of: model.query) { if let first = routes.first { reader.scrollTo(first.id, anchor: .top) } }
         }
         .scrollDismissesKeyboard(.immediately).id(model.order)
     }
@@ -208,12 +212,12 @@ private struct RoutesMap: View {
                 .id(id)
             }
         }
-        .task(id: Shown(text: model.text, filter: model.filter, revision: library.revision)) {
+        .task(id: Shown(query: model.query, revision: library.revision)) {
             lines = isPlanned ? model.routes(library.routes).map { MapLine(id: $0.id.rawValue, points: $0.line) }
                 : model.rides(library.rides).map { MapLine(id: $0.id.rawValue, points: $0.trackPreview?.coordinates ?? []) }
         }
     }
-    private struct Shown: Equatable { let text: String; let filter: RouteFilter; let revision: Int }
+    private struct Shown: Equatable { let query: RoutesModel.Query; let revision: Int }
 
     private func words(_ name: String, _ activity: RouteActivity, _ meters: Double, _ climb: Double, _ date: Date? = nil) -> some View {
         VStack(alignment: .leading, spacing: 5) {

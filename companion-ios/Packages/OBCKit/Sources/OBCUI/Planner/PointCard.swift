@@ -127,6 +127,7 @@ struct PointCard: View {
             switch model.face(of: point) {
             case .start: return model.isLoop ? "Start and finish" : "Start"
             case .marker: return "Leaves the route as it is"
+            case .night(let day): return ["Night \(day)", model.pointDistances[point.id].map { LookNumber.along($0) }].compactMap { $0 }.joined(separator: " · ")
             case .finish, .stop, .shape: return model.pointDistances[point.id].map { LookNumber.along($0) } ?? "On the route"
             }
         }

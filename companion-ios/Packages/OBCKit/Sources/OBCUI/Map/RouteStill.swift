@@ -20,12 +20,12 @@ import SwiftUI
 
     init(source: any PlannerDataSource) { self.source = source }
 
-    /// The name of a picture: the same line at the same place in the same size has the same one.
-    static func name(_ pieces: [[Coordinate]], _ look: StillLook, _ insets: EdgeInsets, _ size: CGSize, dark: Bool) -> String {
+    /// The name of a picture: the same line at the same place in the same size has the same one. `byDay`: each piece is a day, in its colour.
+    static func name(_ pieces: [[Coordinate]], byDay: Bool, _ look: StillLook, _ insets: EdgeInsets, _ size: CGSize, dark: Bool) -> String {
         var hash = SHA256()
         for line in pieces { for at in line { withUnsafeBytes(of: (at.latitude, at.longitude)) { hash.update(bufferPointer: $0) } }; hash.update(data: [0]) }
         withUnsafeBytes(of: insets) { hash.update(bufferPointer: $0) }
-        return hash.finalize().prefix(10).map { String(format: "%02x", $0) }.joined() + "-\(look.rawValue)-\(Int(size.width))x\(Int(size.height))\(dark ? "-dark" : "")"
+        return hash.finalize().prefix(10).map { String(format: "%02x", $0) }.joined() + "-\(look.rawValue)-\(Int(size.width))x\(Int(size.height))\(byDay ? "-days" : "")\(dark ? "-dark" : "")"
     }
 
     func shown(_ name: String) -> UIImage? { shown.object(forKey: name as NSString) }
@@ -37,12 +37,12 @@ import SwiftUI
     }
 
     /// Nil without a signal and without an installed map.
-    func make(_ name: String, pieces: [[Coordinate]], look: StillLook, insets: EdgeInsets, size: CGSize, dark: Bool, online: Bool) async -> UIImage? {
+    func make(_ name: String, pieces: [[Coordinate]], byDay: Bool, look: StillLook, insets: EdgeInsets, size: CGSize, dark: Bool, online: Bool) async -> UIImage? {
         if let task = making[name] { return await task.value }
         guard await turn() else { return nil }
         defer { if let next = waiting.popLast() { next.go.resume(returning: true) } else { turns += 1 } }
         if let known = shown(name) { return known }
-        let task = Task { await picture(name, pieces: pieces, look: look, insets: insets, size: size, dark: dark, online: online) }
+        let task = Task { await picture(name, pieces: pieces, byDay: byDay, look: look, insets: insets, size: size, dark: dark, online: online) }
         making[name] = task
         defer { making[name] = nil }
         return await task.value
@@ -59,7 +59,7 @@ import SwiftUI
         }
     }
 
-    private func picture(_ name: String, pieces: [[Coordinate]], look: StillLook, insets: EdgeInsets, size: CGSize, dark: Bool, online: Bool) async -> UIImage? {
+    private func picture(_ name: String, pieces: [[Coordinate]], byDay: Bool, look: StillLook, insets: EdgeInsets, size: CGSize, dark: Bool, online: Bool) async -> UIImage? {
         let line = pieces.flatMap { $0 }, lats = line.map(\.latitude), lons = line.map(\.longitude)
         let bounds = line.isEmpty ? nil : [lons.min()!, lats.min()!, lons.max()!, lats.max()!]
         guard let release = try? await source.mapRelease(bounds: bounds, allowNetwork: online),
@@ -76,7 +76,7 @@ import SwiftUI
         options.showsLogo = false; options.showsAttribution = false
         let maker = MLNMapSnapshotter(options: options)
         let picture: UIImage? = await withCheckedContinuation { done in
-            maker.start { map, _ in done.resume(returning: map.map { Self.draw(pieces, on: $0, dark: dark) }) }
+            maker.start { map, _ in done.resume(returning: map.map { Self.draw(pieces, byDay: byDay, on: $0, dark: dark) }) }
         }
         // A snapshotter stops when nothing holds it.
         withExtendedLifetime(maker) {}
@@ -86,20 +86,26 @@ import SwiftUI
         return picture
     }
 
-    private nonisolated static func draw(_ pieces: [[Coordinate]], on map: MLNMapSnapshot, dark: Bool) -> UIImage {
+    private nonisolated static func draw(_ pieces: [[Coordinate]], byDay: Bool, on map: MLNMapSnapshot, dark: Bool) -> UIImage {
         let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
         let format = UIGraphicsImageRendererFormat()
         format.scale = map.image.scale; format.opaque = true
         return UIGraphicsImageRenderer(size: map.image.size, format: format).image { context in
             map.image.draw(at: .zero)
-            let path = CGMutablePath()
-            for line in pieces where line.count > 1 { path.addLines(between: line.map { map.point(for: MapGeometry.clLocation($0)) }) }
-            guard !path.isEmpty else { return }
-            for (width, color) in [(MapStroke.width + 3.6, UIColor(Look.panel)), (MapStroke.width, UIColor(Look.route))] {
+            let all = CGMutablePath(), paths = pieces.map { line in
+                let path = CGMutablePath()
+                if line.count > 1 { path.addLines(between: line.map { map.point(for: MapGeometry.clLocation($0)) }) }
+                all.addPath(path)
+                return path
+            }
+            func stroke(_ path: CGPath, _ width: CGFloat, _ color: Color) {
+                guard !path.isEmpty else { return }
                 context.cgContext.addPath(path)
                 context.cgContext.setLineWidth(width); context.cgContext.setLineCap(.round); context.cgContext.setLineJoin(.round)
-                context.cgContext.setStrokeColor(color.resolvedColor(with: traits).cgColor); context.cgContext.strokePath()
+                context.cgContext.setStrokeColor(UIColor(color).resolvedColor(with: traits).cgColor); context.cgContext.strokePath()
             }
+            stroke(all, MapStroke.width + 3.6, Look.panel)
+            if byDay { for (day, path) in paths.enumerated() { stroke(path, MapStroke.width, Look.day(day)) } } else { stroke(all, MapStroke.width, Look.route) }
         }
     }
 }
@@ -113,6 +119,10 @@ struct RouteStill: View {
     let name: String
     /// The place of the marker in the profile of the page.
     let mark: Coordinate?
+    /// Each piece is a day, in its colour.
+    let byDay: Bool
+    /// The chosen day, bright on the quiet line of the others.
+    let lit: DayLine?
     let stills: RouteStills
     @Environment(\.isOnline) private var isOnline
     @Environment(\.colorScheme) private var scheme
@@ -121,22 +131,38 @@ struct RouteStill: View {
 
     private struct Wanted: Hashable { let name: String; let isOnline: Bool }
 
-    init(pieces: [[Coordinate]], look: StillLook, name: String = "", mark: Coordinate? = nil, stills: RouteStills) {
-        self.pieces = pieces; self.look = look; self.name = name; self.mark = mark; self.stills = stills
+    struct DayLine: Equatable { let day: Int; let line: [Coordinate] }
+
+    init(pieces: [[Coordinate]], look: StillLook, name: String = "", mark: Coordinate? = nil, byDay: Bool = false, lit: DayLine? = nil, stills: RouteStills) {
+        self.pieces = pieces; self.look = look; self.name = name; self.mark = mark; self.byDay = byDay; self.lit = lit; self.stills = stills
     }
     init(line: [Coordinate], look: StillLook, stills: RouteStills) { self.init(pieces: [line], look: look, stills: stills) }
 
     var body: some View {
         GeometryReader { area in
             let insets = look.insets(for: pieces.flatMap { $0 }, isLong: isLong(in: area.size.width), in: area.size)
-            let wanted = Wanted(name: RouteStills.name(pieces, look, insets, area.size, dark: scheme == .dark), isOnline: isOnline)
+            let wanted = Wanted(name: RouteStills.name(pieces, byDay: byDay, look, insets, area.size, dark: scheme == .dark), isOnline: isOnline)
             ZStack {
                 Look.tint
                 if let picture = picture ?? stills.shown(wanted.name).map({ (wanted.name, $0) }) {
                     Image(uiImage: picture.image).resizable().scaledToFill().frame(width: area.size.width, height: area.size.height).clipped()
                         .id(picture.name).transition(.opacity)
                 } else if isBare {
-                    BareLine(pieces: pieces, insets: insets, shrink: look.shrink).transition(.opacity)
+                    BareLine(pieces: pieces, byDay: byDay, insets: insets, shrink: look.shrink).transition(.opacity)
+                }
+                if let lit, let frame = MapFrame(pieces.flatMap { $0 }, size: area.size, insets: insets) {
+                    Canvas { context, size in
+                        func stroke(_ lines: [[Coordinate]], _ width: CGFloat, _ color: Color) {
+                            var path = Path()
+                            for line in lines where line.count > 1 { path.addLines(line.map { frame.point($0, in: size) }) }
+                            context.stroke(path, with: .color(Look.panel), style: StrokeStyle(lineWidth: width + 3.6, lineCap: .round, lineJoin: .round))
+                            context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+                        }
+                        // The line of all days is in the picture, so the quiet one lies over it.
+                        stroke(pieces, MapStroke.width, Look.routeOff)
+                        stroke([lit.line], MapStroke.width + 1, Look.day(lit.day))
+                    }
+                    .id(lit.day).transition(.opacity)
                 }
             }
             .preference(key: MarkedPlace.self, value: mark.flatMap { mark in MapFrame(pieces.flatMap { $0 }, size: area.size, insets: insets)?.point(mark, in: area.size) })
@@ -146,7 +172,7 @@ struct RouteStill: View {
                 if image == nil { image = await stills.kept(wanted.name) }
                 if image == nil {
                     withAnimation(.arrive) { isBare = true }
-                    image = await stills.make(wanted.name, pieces: pieces, look: look, insets: insets, size: area.size, dark: scheme == .dark, online: isOnline)
+                    image = await stills.make(wanted.name, pieces: pieces, byDay: byDay, look: look, insets: insets, size: area.size, dark: scheme == .dark, online: isOnline)
                 }
                 guard let image, !Task.isCancelled else { return }
                 stills.show(wanted.name, image)
@@ -165,15 +191,20 @@ struct RouteStill: View {
 /// The picture of a card. All pages use this one size, so the map of a route is drawn once.
 struct CardStill: View {
     let pieces: [[Coordinate]]
+    var byDay = false
     let stills: RouteStills
     /// A smaller place shows the same picture smaller.
     var height = RouteStill.card.height
 
     var body: some View {
         let size = RouteStill.card, scale = height / size.height
-        RouteStill(pieces: pieces, look: .card, stills: stills).frame(width: size.width, height: size.height)
+        RouteStill(pieces: pieces, look: .card, byDay: byDay, stills: stills).frame(width: size.width, height: size.height)
             .scaleEffect(scale).frame(width: size.width * scale, height: height)
     }
+}
+extension CardStill {
+    /// A saved route. Each of its days has its colour.
+    init(route: SavedRoute, stills: RouteStills, height: CGFloat = RouteStill.card.height) { self.init(pieces: route.pieces, byDay: route.dayCount > 1, stills: stills, height: height) }
 }
 extension RouteStill {
     /// Two cards in the width of the screen.
@@ -183,6 +214,7 @@ extension RouteStill {
 /// The line of a route with no map behind it.
 private struct BareLine: View {
     let pieces: [[Coordinate]]
+    let byDay: Bool
     let insets: EdgeInsets
     let shrink: CGFloat
 
@@ -194,9 +226,11 @@ private struct BareLine: View {
             let box = CGRect(x: insets.leading / shrink, y: insets.top / shrink, width: max(20, size.width - (insets.leading + insets.trailing) / shrink),
                              height: max(20, size.height - (insets.top + insets.bottom) / shrink))
             let scale = min(box.width / max(right - left, 1e-6), box.height / max(bottom - top, 1e-6))
-            var path = Path()
-            for line in lines { path.addLines(line.map { CGPoint(x: box.midX + ($0.x - (left + right) / 2) * scale, y: box.midY + ($0.y - (top + bottom) / 2) * scale) }) }
-            context.stroke(path, with: .color(Look.route), style: StrokeStyle(lineWidth: MapStroke.width / shrink, lineCap: .round, lineJoin: .round))
+            for (day, line) in lines.enumerated() {
+                var path = Path()
+                path.addLines(line.map { CGPoint(x: box.midX + ($0.x - (left + right) / 2) * scale, y: box.midY + ($0.y - (top + bottom) / 2) * scale) })
+                context.stroke(path, with: .color(byDay ? Look.day(day) : Look.route), style: StrokeStyle(lineWidth: MapStroke.width / shrink, lineCap: .round, lineJoin: .round))
+            }
         }
     }
 }

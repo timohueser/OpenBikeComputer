@@ -23,6 +23,9 @@ import SwiftUI
     private var here: Coordinate?
     @ObservationIgnored let places = Whereabouts()
 
+    struct Query: Equatable { let text: String; let filter: RouteFilter }
+    /// What the open list shows.
+    var query: Query { Query(text: text, filter: filter) }
     var search: NameSearch { NameSearch(text) }
     var isSearching: Bool { isWriting || !text.isEmpty }
     /// That of the open part.

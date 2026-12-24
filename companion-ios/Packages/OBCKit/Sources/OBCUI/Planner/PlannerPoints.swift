@@ -1,8 +1,8 @@
 import OBCDomain
 import SwiftUI
 
-/// What a point is on the map and in the list.
-enum PointFace: Equatable { case start, finish, stop(Int), shape, marker }
+/// What a point is on the map and in the list. `night` ends a day and has the day's number.
+enum PointFace: Equatable { case start, finish, stop(Int), shape, marker, night(Int) }
 
 /// A point as the list of the plan shows it.
 struct PlanRow: Identifiable, Equatable {
@@ -20,8 +20,9 @@ extension PlannerModel {
         if point.kind == .marker { return .marker }
         if point.id == points.first?.id { return .start }
         if !isLoop, point.id == points.last?.id { return .finish }
+        if let night = nights.firstIndex(where: { $0.id == point.id }) { return .night(night + 1) }
         if point.kind == .shape { return .shape }
-        let stops = points.dropFirst().filter { $0.kind != .shape }
+        let ends = Set(nights.map(\.id)), stops = points.dropFirst().filter { $0.kind != .shape && !ends.contains($0.id) }
         return .stop((stops.firstIndex { $0.id == point.id }.map { stops.distance(from: stops.startIndex, to: $0) } ?? 0) + 1)
     }
 
@@ -40,18 +41,22 @@ extension PlannerModel {
 struct PointBadge: View {
     let face: PointFace
     var isOn = false
+    /// What stands there. A marker shows its sign.
+    var kind: MapPlace.Kind?
 
     var body: some View {
         let ink = isOn ? Look.onAmber : Look.ink, fill = isOn ? Look.amber : Look.panel
         ZStack {
-            if face == .finish { RoundedRectangle(cornerRadius: 5).fill(fill).strokeBorder(ink, lineWidth: 1.5) }
+            if case .night(let day) = face { Circle().fill(Look.day(day - 1)) }
+            else if face == .finish { RoundedRectangle(cornerRadius: 5).fill(fill).strokeBorder(ink, lineWidth: 1.5) }
             else { Circle().fill(fill).strokeBorder(ink, lineWidth: 1.5) }
             switch face {
             case .start: Icon(.play, 13)
             case .finish: Icon(.finish, 16)
             case .stop(let number): Text("\(number)").font(.figures(14))
             case .shape: Icon(.route, 15)
-            case .marker: Icon(.place, 16)
+            case .marker: if let category = kind?.category { Icon(category, 16) } else { Icon(.place, 16) }
+            case .night(let day): Text("\(day)").font(.figures(14)).foregroundStyle(Look.panel)
             }
         }
         .foregroundStyle(ink)

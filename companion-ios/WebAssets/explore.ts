@@ -195,6 +195,9 @@ function heights(record: CatalogRecord, points: Coordinate[]): (number | null)[]
     return !entries || !total ? [] : km.map(at => profileHeight({ step: PROFILE_STEP_M, heights: entries, length: record.length_m }, at / total * record.length_m));
 }
 
+/** A harder path needs the planner to allow it (`specs/route-catalog.md`). */
+const preferenceOf = ({ kind, hardest = 0 }: CatalogRecord) => kind === 'mtb' ? hardest > 2 ? 'technical' : 'balanced' : kind !== 'bicycle' && hardest > 1 ? 'alpine' : 'balanced';
+
 /** A way out, then the same way back, which does not say its far end twice. */
 const outAndBack = <T>(way: T[]) => [...way, ...way.slice(0, -1).reverse()];
 
@@ -223,8 +226,7 @@ export function page({ id, shape, today }: { id: number; shape?: Shape; today: s
         grade, gradeAbout: grade && record.kind !== 'mtb' ? GRADES[record.hardest!] : undefined,
         line: whole(points), heights: whole(high),
         plan: { points: record.loop || isBack ? whole(plan.points).slice(0, -1) : plan.points, turnarounds: turns, isLoop: record.loop || isBack },
-        // A harder path needs the planner to allow it (`specs/route-catalog.md`).
-        preference: record.kind === 'mtb' ? (record.hardest ?? 0) > 2 ? 'technical' : 'balanced' : record.kind !== 'bicycle' && (record.hardest ?? 0) > 1 ? 'alpine' : 'balanced',
+        preference: preferenceOf(record),
         isSnowy,
         facts: [
             isSnowy && season,
@@ -256,6 +258,16 @@ export const trailList = (bike: Bike) => [...trails.values()].filter(trail => ki
 function ownName(stage: string, trail = ''): string {
     return (trail && stage.startsWith(trail) && stage.slice(trail.length).replace(/^[\s,:–-]+/, '')) || stage;
 }
+/** A stage in the direction of its trail: the line, and the points that make the same line. */
+export function stage({ id, backwards }: { id: number; backwards: boolean }) {
+    const record = records.get(id);
+    if (!record?.line_udeg) return null;
+    const points = decodeCoordinates(record.line_udeg), high = heights(record, points), plan = routePlan(record as RouteRecord, backwards), [ascent, descent] = backwards ? [record.descent_m, record.ascent_m] : [record.ascent_m, record.descent_m];
+    return {
+        line: backwards ? points.reverse() : points, heights: backwards ? high.reverse() : high, plan: plan.points, turnarounds: plan.turnarounds,
+        meters: record.length_m, ascent, descent, seconds: record.moving_s, preference: preferenceOf(record),
+    };
+}
 /** The page of a trail, from the file of the whole trail. */
 export function trailFile({ routes: [record] }: { routes: CatalogRecord[] }) {
     // A part outside the ground of the release has no ends.
@@ -265,7 +277,15 @@ export function trailFile({ routes: [record] }: { routes: CatalogRecord[] }) {
         grade: record.kind !== 'bicycle' && record.hardest !== undefined ? gradeName(record.kind, record.hardest) : undefined, heights: record.trail_profile_m ?? [],
         /** Such as "12 of 116": the catalog does not hold every stage. */
         held: count < 2 ? undefined : held < count ? `${held} of ${count}` : String(count),
-        stages: parts.map(part => ({ id: part.id, name: part.name && part.stage !== undefined ? `${part.stage} · ${ownName(part.name, record.name)}` : partLabel(part.stage, partSection(part), part.name) || undefined, meters: part.length_m, ascent: part.ascent_m, seconds: part.moving_s, isMissing: part.missing || !records.get(part.id)?.line_udeg })),
+        stages: parts.map(part => {
+            const own = part.name && ownName(part.name, record.name), ends = own ? own.split(/\s+[–-]\s+/) : [];
+            return {
+                id: part.id, number: part.stage, name: own && part.stage !== undefined ? `${part.stage} · ${own}` : partLabel(part.stage, partSection(part), part.name) || undefined,
+                // The name goes with the trail. It can start with that of another trail: "Nord-Süd-Route, Flüelen – Andermatt".
+                from: ends.length > 1 ? ends[0].split(', ').at(-1) : undefined, to: ends.length > 1 ? ends.at(-1) : undefined,
+                meters: part.length_m, ascent: part.ascent_m, seconds: part.moving_s, isBackwards: !!part.backwards, isMissing: part.missing || !records.get(part.id)?.line_udeg,
+            };
+        }),
         description: shownDescription(record, recordOf), website: record.website, credit: [record.credit, osmCredit(record)].filter(one => !!one).join(' · '),
     };
 }

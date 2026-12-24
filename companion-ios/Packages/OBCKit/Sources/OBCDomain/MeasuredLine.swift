@@ -82,6 +82,13 @@ public struct MeasuredLine: Equatable, Sendable {
         )
     }
 
+    /// Pieces with a gap between each two of them.
+    public init(pieces: [[RoutePoint]]) {
+        let points = Array(pieces.joined())
+        self.init(coordinates: points.map(\.coordinate), elevations: points.map(\.elevationMeters),
+                  pieceStarts: pieces.reduce(into: [0]) { $0.append($0[$0.count - 1] + $1.count) })
+    }
+
     /// A recorded track: each segment start opens a new piece.
     public init(ridePoints: [RidePoint]) {
         self.init(
@@ -155,6 +162,24 @@ public struct MeasuredLine: Equatable, Sendable {
         return mix(a, b, t)
     }
 
+    /// The line between two distances, cut at its gaps.
+    public func lines(from: Double, to: Double) -> [[Coordinate]] {
+        guard vertices.count > 1 else { return [] }
+        let from = max(0, from), to = min(length, to), first = index(at: from), last = index(at: to)
+        var lines = [[coordinate(at: from)]]
+        for index in first..<max(first, last) {
+            if pieceStarts.contains(index + 1) { lines.append([]) }
+            lines[lines.count - 1].append(vertices[index + 1].coordinate)
+        }
+        lines[lines.count - 1].append(coordinate(at: to))
+        return lines.filter { $0.count > 1 }
+    }
+    /// The whole line, cut at its gaps.
+    public var lines: [[Coordinate]] {
+        let starts = [0] + pieceStarts.sorted()
+        return zip(starts, starts.dropFirst() + [vertices.count]).map { vertices[$0..<$1].map(\.coordinate) }.filter { $0.count > 1 }
+    }
+
     // MARK: Projection
 
     /// The distance on the line that is nearest to `point`, and how far the point is from it, in
@@ -201,6 +226,26 @@ public struct MeasuredLine: Equatable, Sendable {
         if isAgainst, window < length { return projection(of: point, near: near, window: length, from: behind) }
         let best = isAgainst ? against : ahead
         return (min(max(best.distance, near - window), near + window), best.error.squareRoot())
+    }
+
+    /// Where the line passes `places`, which come in its order, in metres. On a way that it takes twice, a place counts
+    /// where the line comes to it first after the place before.
+    public func passes(_ places: [Coordinate]) -> [Double] {
+        var along = 0.0
+        return places.map { place in along = pass(of: place, after: along); return along }
+    }
+    private func pass(of place: Coordinate, after start: Double) -> Double {
+        let across = 111_320 * cos(place.latitude * .pi / 180)
+        func way(to at: Coordinate) -> (x: Double, y: Double) { ((at.longitude - place.longitude) * across, (at.latitude - place.latitude) * 111_320) }
+        var found: [(distance: Double, error: Double)] = []
+        for i in index(at: start)..<max(index(at: start), vertices.count - 1) where !pieceStarts.contains(i + 1) {
+            let a = way(to: vertices[i].coordinate), b = way(to: vertices[i + 1].coordinate), x = b.x - a.x, y = b.y - a.y, square = x * x + y * y
+            let share = square > 0 ? min(max(-(a.x * x + a.y * y) / square, 0), 1) : 0
+            found.append((max(start, vertices[i].distance + share * (vertices[i + 1].distance - vertices[i].distance)), hypot(a.x + share * x, a.y + share * y)))
+        }
+        guard let least = found.map(\.error).min(), var at = found.firstIndex(where: { $0.error <= least + Self.besideMeters }) else { return start }
+        while at + 1 < found.count, found[at + 1].error <= found[at].error { at += 1 }
+        return found[at].distance
     }
 
     /// Projection candidates closer to each other than this are one place.

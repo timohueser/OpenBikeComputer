@@ -102,7 +102,7 @@ struct HomePage: View {
             } else if latest != nil {
                 planKey.padding(.horizontal, Look.edge).padding(.top, 16).padding(.bottom, 20)
             }
-        }
+        } more: {}
     }
 
     private var planKey: some View {
@@ -188,8 +188,8 @@ struct RouteCard: View {
         VStack(alignment: .leading, spacing: 3) {
             // One card alone takes the whole width.
             ViewThatFits(in: .horizontal) {
-                RouteStill(line: route.line, look: .card, stills: stills).frame(minWidth: RouteStill.card.width * 1.5).frame(height: RouteStill.card.height)
-                CardStill(pieces: [route.line], stills: stills)
+                RouteStill(pieces: route.pieces, look: .card, byDay: route.dayCount > 1, stills: stills).frame(minWidth: RouteStill.card.width * 1.5).frame(height: RouteStill.card.height)
+                CardStill(route: route, stills: stills)
             }
             .framed().padding(.bottom, 3)
             CardName(name: route.name)

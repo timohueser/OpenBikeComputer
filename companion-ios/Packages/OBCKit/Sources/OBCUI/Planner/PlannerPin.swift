@@ -25,6 +25,8 @@ import UIKit
                 onFace.setStroke(); face.lineWidth = 1.5; face.stroke()
             case .place where !selected:
                 disc(11, fill: amber, line: onFace, width: 1.25)
+            case .night(let day) where !selected:
+                disc(13, fill: color(Look.day(day - 1), traits), line: panel, width: 1.5)
             default:
                 disc(15, fill: selected || pin.kind == .place ? amber : panel, line: onFace, width: 1.5)
             }
@@ -39,7 +41,7 @@ import UIKit
                 let size: CGFloat = selected || pin.kind == .detour ? 16 : 12
                 guard let category = pin.category else { return icon(.place, size) }
                 stroke(Look.path(of: category), in: CGRect(x: 22 - size / 2, y: 22 - size / 2, width: size, height: size), width: size > 12 ? 1.4 : 1.2, onFace, cg)
-            case .night(let day): number(day, onFace)
+            case .night(let day): number(day, selected ? onFace : panel)
             default: if let number = pin.number { Self.number(number, onFace) } else { icon(.place, 17) }
             }
         }

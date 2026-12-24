@@ -11,7 +11,7 @@ struct PlannerDrawer: View {
     /// How much of the drawer is under the keyboard.
     let covered: CGFloat
 
-    static let grip: CGFloat = 18, figures: CGFloat = 48, folded = grip + figures, half: CGFloat = 218
+    static let grip = DrawerHeights.grip, figures: CGFloat = 48, folded = grip + figures, half: CGFloat = 218
     private static let profile: CGFloat = 104, surfaces: CGFloat = 38
     /// All the way up: a start, a finish and every option fit. A longer plan scrolls, so the map keeps its part.
     static let full = folded + profile + surfaces + 1 + 4 + 3 * PointList.rowHeight + 14 + PlanOptions.height + 12
@@ -20,29 +20,19 @@ struct PlannerDrawer: View {
     @State private var facts: CGFloat = 0
     /// A key under the list changes the length of the list.
     @State private var holdsKeys = false
-    @GestureState(resetTransaction: Transaction(animation: .settle)) private var drag: CGFloat = 0
 
     var body: some View {
-        let shape = UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16)
-        VStack(spacing: 0) {
-            Capsule().fill(Look.lineStrong).frame(width: 38, height: 5)
-                .frame(maxWidth: .infinity).frame(height: Self.grip)
-                .accessibilityElement().accessibilityLabel("Drawer").accessibilityAdjustableAction(step)
+        MapDrawer(position: position, heights: heights, rest: rest) { drag in
             ZStack(alignment: .top) {
                 if session.showsCard { PointCard(session: session, more: $facts).transition(.drawer) }
                 else if session.search.stage == .map { SearchResults(session: session).transition(.drawer) }
                 else if !session.model.hasRoute { BlankPlan(session: session).transition(.drawer) }
-                else { route.transition(.drawer) }
+                else { route(isPulled: drag > 0).transition(.drawer) }
             }
         }
-        .frame(height: max(0, heights.height(from: position, drag: drag)), alignment: .top)
-        .clipShape(shape)
         .overlay(alignment: .top) {
             if session.model.isRouting || session.search.isBusy { BusyLine().padding(.horizontal, 16).transition(.opacity.animation(.easeOut(duration: 0.15).delay(0.12))) }
         }
-        .background { shape.fill(Look.parchment).shadow(color: .black.opacity(0.16), radius: 11, y: -4) }
-        .contentShape(shape)
-        .gesture(pull)
     }
 
     private var position: DrawerPosition { session.showsCard ? session.showsFacts ? .full : .half : session.drawer }
@@ -56,23 +46,11 @@ struct PlannerDrawer: View {
         return .init(folded: Self.folded, half: Self.half, full: min(Self.full, room - 6))
     }
 
-    private var pull: some Gesture {
-        DragGesture(minimumDistance: 6, coordinateSpace: .global)
-            .updating($drag) { value, drag, _ in drag = -value.translation.height }
-            .onEnded { value in
-                let next = heights.position(from: position, drag: -value.translation.height, predicted: -value.predictedEndTranslation.height)
-                withAnimation(.settle) { rest(at: next) }
-            }
-    }
     /// A card that goes down closes. The list that goes down lets go of its open point.
-    private func rest(at next: DrawerPosition) {
+    private func rest(_ next: DrawerPosition) {
         let isCard = session.showsCard
         if next == .folded { session.show(nil) }
         if !isCard { session.drawer = next } else { session.showsFacts = next == .full && session.facts?.hasMore == true }
-    }
-    private func step(_ direction: AccessibilityAdjustmentDirection) {
-        let all = DrawerPosition.allCases, index = all.firstIndex(of: position)! + (direction == .increment ? 1 : -1)
-        if all.indices.contains(index) { withAnimation(.settle) { rest(at: all[index]) } }
     }
 
     // MARK: The route
@@ -84,7 +62,8 @@ struct PlannerDrawer: View {
         isFull ? Self.profile : showsPoints ? 0 : Self.half - Self.grip - Self.figures - 4 - (showsSurfaces ? Self.surfaces : 0)
     }
 
-    private var route: some View {
+    /// `isPulled`: a finger has moved the drawer up.
+    private func route(isPulled: Bool) -> some View {
         VStack(spacing: 0) {
             RouteFigures(session: session).padding(.horizontal, Look.edge).frame(height: Self.figures)
             if session.model.routeError != nil {
@@ -103,7 +82,7 @@ struct PlannerDrawer: View {
                 ScrollView {
                     VStack(spacing: 14) {
                         PointList(session: session) { list.scrollTo($0) }
-                        if isFull || drag > 0 {
+                        if isFull || isPulled {
                             PlanOptions(session: session, holdsKeys: $holdsKeys).transition(.opacity)
                         }
                     }

@@ -39,8 +39,9 @@ final class SampleLibrary: LibraryStore {
         mutating func next() -> UInt64 { state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407; return state ^ (state >> 29) }
     }
 
-    /// Fills the library with `routes` planned routes and `rides` rides over `days` days.
-    func fill(routes: Int, rides: Int, days: Double) async throws {
+    /// Fills the library with `routes` planned routes and `rides` rides over `days` days, and with routes along a long trail:
+    /// one for each count of days.
+    func fill(routes: Int, rides: Int, days: Double, trails: [Int]) async throws {
         var dice = Dice(), pages: [RouteActivity: [SignedPage]] = [:]
         let words = ExploreWords(), catalog = RouteCatalog(), today = await ExploreModel.today
         let kinds = [(RouteActivity.hiking, 90), (.touring, 10), (.mtb, 40)]
@@ -56,6 +57,20 @@ final class SampleLibrary: LibraryStore {
         }
         for (index, page) in kinds.flatMap({ pages[$0.0] ?? [] }).shuffled(using: &dice).prefix(routes).enumerated() {
             samples.savePlannedRoute(page.record(id: RouteID("\(Self.mark)\(index)"), addedAt: .now.addingTimeInterval(-Double.random(in: 0..<days, using: &dice) * 86_400)))
+        }
+        try await words.add(await catalog.load(.hiking, near: nil), isMiles: false)
+        var ways: [TrailWay] = []
+        for trail in try await words.trails(.hiking).prefix(8) {
+            if let file = try? await catalog.trail(trail.id), let page = try await words.trailPage(file) { ways.append(try await words.way(page)) }
+        }
+        ways.sort { $0.longest.count > $1.longest.count }
+        for (index, count) in trails.enumerated() {
+            guard let way = ways.first(where: { $0.longest.count >= count && $0.longest.count < 2 * count }) ?? ways.first else { continue }
+            // The longest one goes there and back.
+            let parts = way.longest, stages = count > parts.count ? parts + parts.reversed().map(\.back) : Array(parts.prefix(count))
+            guard let record = PlannedRouteRecord(stages, name: way.name + (count > parts.count ? ", there and back" : ""), bike: way.bike, id: RouteID("\(Self.mark)trail-\(index)"),
+                                                  addedAt: .now.addingTimeInterval(-Double(index + 1) * 40_000)) else { continue }
+            samples.savePlannedRoute(record)
         }
         for index in 0..<rides {
             guard let (page, activity) = pick() else { continue }
@@ -87,8 +102,8 @@ extension Library {
         Trials.shared.isFilling = true
         switch filling {
         case .mine, .new: break
-        case .few: try? await samples.fill(routes: 3, rides: 5, days: 40)
-        case .many: try? await samples.fill(routes: 132, rides: 640, days: 1900)
+        case .few: try? await samples.fill(routes: 2, rides: 5, days: 40, trails: [3])
+        case .many: try? await samples.fill(routes: 129, rides: 640, days: 1900, trails: [3, 8, 16])
         }
         guard !Task.isCancelled else { return }
         Trials.shared.isFilling = false

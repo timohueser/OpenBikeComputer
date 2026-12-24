@@ -38,14 +38,23 @@ struct LiveProfile: View {
     }
 }
 
-/// The heights on a page. The picture over them shows the place of the marker too.
+/// The heights and the ground on a page. The picture over them shows the place of the marker too.
 struct PageProfile: View {
     let line: MeasuredLine
+    /// Empty where nobody knows them.
+    var surfaces: [PlannerSurfaceRun] = []
     @Binding var marker: Double?
     @State private var window: ClosedRange<Double>?
+    @State private var lit: RouteSurface?
+    /// The height of the strip of the surfaces and of their names.
+    static let ground: CGFloat = 10 + 34
 
     var body: some View {
-        LiveProfile(line: line, marker: $marker, window: $window).onChange(of: line.length) { marker = nil; window = nil }
+        VStack(spacing: 0) {
+            LiveProfile(line: line, surfaces: surfaces, lit: lit, strip: surfaces.isEmpty ? 0 : 1, marker: $marker, window: $window)
+            if !surfaces.isEmpty { SurfaceKeys(surfaces: surfaces, window: window ?? 0...max(line.length, 1), lit: $lit).padding(.horizontal, -Look.edge) }
+        }
+        .onChange(of: line.length) { marker = nil; window = nil; lit = nil }
     }
 }
 #endif

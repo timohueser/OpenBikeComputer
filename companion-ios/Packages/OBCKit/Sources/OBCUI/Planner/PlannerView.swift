@@ -111,12 +111,7 @@ struct PlannerView: View {
                 IconKey(glyph: .undo, label: "Undo", style: .key(.plain, .leading)) { withAnimation(.settle) { model.undo() } }.disabled(!model.canUndo)
                 IconKey(glyph: .redo, label: "Redo", style: .key(.plain, .trailing)) { withAnimation(.settle) { model.redo() } }.disabled(!model.canRedo)
             }
-            Button { session.map.showCredits() } label: {
-                Text("© OpenStreetMap").font(.look(11)).foregroundStyle(Look.ink.opacity(0.7))
-                    .padding(.horizontal, 4).padding(.vertical, 1).background(Look.parchment.opacity(0.75), in: RoundedRectangle(cornerRadius: 3))
-                    .frame(height: 24).contentShape(FingerShape(isWide: false))
-            }
-            .buttonStyle(QuietPress())
+            MapCredit(map: session.map)
             Spacer(minLength: 0)
             if let look { lookKey(look).transition(.scale(scale: 0.9, anchor: .bottomTrailing).combined(with: .opacity).animation(.arrive)) }
         }
@@ -236,6 +231,7 @@ private struct PlanMap: View {
             case .start: pin.kind = .start
             case .finish: pin.kind = .finish
             case .stop(let number): pin.kind = .stop; pin.number = number
+            case .night(let day): pin.kind = .night(day)
             case .shape, .marker: pin.kind = .shape
             }
             return pin

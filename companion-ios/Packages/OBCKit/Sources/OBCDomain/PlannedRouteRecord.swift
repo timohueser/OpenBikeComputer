@@ -49,17 +49,6 @@ public struct PlannedRouteRecord: Identifiable, Equatable, Sendable {
     }
 }
 
-/// A day of a route of several days. It starts where the one before it ended.
-public struct RouteDay: Codable, Equatable, Sendable {
-    /// The index of its last point in the points of the route.
-    public let end: Int
-    public let ascent, descent: Double
-    /// The time on the move.
-    public let seconds: TimeInterval?
-
-    public init(end: Int, ascent: Double, descent: Double, seconds: TimeInterval?) { self.end = end; self.ascent = ascent; self.descent = descent; self.seconds = seconds }
-}
-
 /// A planned route in a list: all but its points, which load when a page needs them.
 public struct SavedRoute: Identifiable, Equatable, Sendable {
     public let id: RouteID
@@ -83,9 +72,9 @@ public struct SavedRoute: Identifiable, Equatable, Sendable {
     }
 
     public var dayCount: Int { max(1, days.count) }
-    /// The line of each day, or the whole line of a route of one day.
+    /// The line of each day, or the whole line of a route of one day. A day too short for this line has no points.
     public var pieces: [[Coordinate]] {
-        days.isEmpty ? [line] : zip([0] + days, days).map { $0 < $1 && $1 < line.count ? Array(line[$0...$1]) : [] }.filter { !$0.isEmpty }
+        days.isEmpty ? [line] : zip([0] + days, days).map { $0 < $1 && $1 < line.count ? Array(line[$0...$1]) : [] }
     }
 }
 

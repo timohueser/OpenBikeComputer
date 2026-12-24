@@ -142,7 +142,7 @@ public struct Shell: View {
         case .record: RecordPage(planner: planner, stills: stills, recorder: recorder, isOpen: self.page == .record, isLocked: $isLocked, plan: plan, openRoutes: openRoutes) { homeDetail = nil; homeRoute = nil; go(.home) }
         case .routes:
             RoutesPage(model: routes, planner: planner, stills: stills, isRiding: recorder.ride != nil, go: ride, openPlanner: openPlanner, openRecord: { go(.record) }, openExplore: { go(.explore) })
-        case .explore: ExplorePage(model: explore, planner: planner, stills: stills, isOpen: self.page == .explore, isRiding: recorder.ride != nil, go: ride, openPlanner: openPlanner)
+        case .explore: ExplorePage(model: explore, planner: planner, stills: stills, isOpen: self.page == .explore, isRiding: recorder.ride != nil, go: ride, openPlanner: openPlanner) { routes.part = .planned; routes.steps = [.route($0)]; go(.routes) }
         }
     }
     private func go(_ next: Page) { withAnimation(.page) { page = next; planner.library.forgetDeleted() } }

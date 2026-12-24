@@ -4,11 +4,13 @@ import SwiftUI
 
 /// A page with a picture up to the edges of the screen, words and keys over it, and a drawer over its lower end.
 /// It scrolls only where it does not fit.
-struct CoverPage<Picture: View, Keys: View, Words: View, Drawer: View>: View {
+struct CoverPage<Picture: View, Keys: View, Words: View, Drawer: View, More: View>: View {
     /// The height of the picture under the status bar. With nil it takes what the drawer leaves.
     var height: CGFloat?
     /// The height of the picture with the status bar.
     var whole: CGFloat?
+    /// The least height of such a picture.
+    var least: CGFloat = 340
     var hasDrawer = true
     /// What a tap on the picture does.
     var tap: (() -> Void)?
@@ -17,41 +19,55 @@ struct CoverPage<Picture: View, Keys: View, Words: View, Drawer: View>: View {
     var onHeight: (CGFloat) -> Void = { _ in }
     /// The name and the way back. They stay in a bar once the picture has scrolled away.
     var bar: CoverBar?
+    /// How much of `more` shows before the page scrolls.
+    var peek: CGFloat = 0
+    /// Another number brings the page back to its top.
+    var returns = 0
     @ViewBuilder let picture: Picture
     @ViewBuilder let keys: Keys
     @ViewBuilder let words: Words
     @ViewBuilder let drawer: Drawer
+    /// What stands in the drawer under the first screen.
+    @ViewBuilder let more: More
     /// How far the drawer lies over the picture.
     private let lap: CGFloat = 18
+    private static var top: String { "top" }
     @State private var isPassed = false
 
     var body: some View {
         GeometryReader { area in
             let end = area.safeAreaInsets.top + PageBar.height + lap, height = height ?? whole.map { $0 - area.safeAreaInsets.top }
-            ScrollView {
-                VStack(spacing: -lap) {
-                    cover
-                        .frame(minHeight: height ?? 340, maxHeight: height ?? .infinity)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
-                        .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < end } action: { passed in if bar != nil { withAnimation(.arrive) { isPassed = passed } } }
-                        .background {
-                            picture.overlay { shade }
-                                .overlayPreferenceValue(MarkedPlace.self) { place in if let place { MarkerDot().position(place).transition(.opacity) } }
-                                .padding(.top, -area.safeAreaInsets.top)
-                        }
-                    if hasDrawer {
-                        VStack(alignment: .leading, spacing: 0) { drawer }.frame(maxWidth: .infinity, maxHeight: height == nil ? nil : .infinity, alignment: .topLeading)
-                            .background {
-                                UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16).fill(Look.parchment)
-                                    .shadow(color: .black.opacity(0.25), radius: 12, y: -3)
-                                    // The shadow of the lower edge stays out of sight.
-                                    .padding(.bottom, -30)
+            ScrollViewReader { page in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        VStack(spacing: -lap) {
+                            cover
+                                .frame(minHeight: height ?? least, maxHeight: height ?? .infinity)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
+                                .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < end } action: { passed in if bar != nil { withAnimation(.arrive) { isPassed = passed } } }
+                                .background {
+                                    picture.overlay { shade }
+                                        .overlayPreferenceValue(MarkedPlace.self) { place in if let place { MarkerDot().position(place).transition(.opacity) } }
+                                        .padding(.top, -area.safeAreaInsets.top)
+                                }
+                            if hasDrawer {
+                                VStack(alignment: .leading, spacing: 0) { drawer }.frame(maxWidth: .infinity, maxHeight: height == nil ? nil : .infinity, alignment: .topLeading)
+                                    .background {
+                                        UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16).fill(Look.parchment)
+                                            .shadow(color: .black.opacity(0.25), radius: 12, y: -3)
+                                            // The shadow of the lower edge stays out of sight.
+                                            .padding(.bottom, -30)
+                                    }
                             }
+                        }
+                        .frame(minHeight: area.size.height - peek, alignment: .top)
+                        more.frame(maxWidth: .infinity, alignment: .leading).background(Look.parchment)
                     }
+                    .frame(minHeight: area.size.height, alignment: .top).id(Self.top)
                 }
-                .frame(minHeight: area.size.height, alignment: .top)
+                .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
+                .onChange(of: returns) { withAnimation(.settle) { page.scrollTo(Self.top, anchor: .top) } }
             }
-            .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
         }
         .overlay(alignment: .top) { if isPassed, let bar { PageBar(title: bar.title, back: bar.back).transition(.opacity) } }
         .background { Look.parchment }
@@ -141,10 +157,14 @@ struct RideCover: View {
     let name: String
     /// The place of the marker in the profile.
     var mark: Coordinate?
+    /// Each piece is a day, in its colour.
+    var byDay = false
+    /// The chosen day.
+    var lit: RouteStill.DayLine?
     let stills: RouteStills
 
     var body: some View {
-        RouteStill(pieces: pieces, look: look, name: name, mark: mark, stills: stills).environment(\.colorScheme, .dark)
+        RouteStill(pieces: pieces, look: look, name: name, mark: mark, byDay: byDay, lit: lit, stills: stills).environment(\.colorScheme, .dark)
             .overlay { LinearGradient(stops: [.init(color: .clear, location: 0.42), .init(color: .black.opacity(0.6), location: 0.75)], startPoint: .top, endPoint: .bottom) }
     }
 }

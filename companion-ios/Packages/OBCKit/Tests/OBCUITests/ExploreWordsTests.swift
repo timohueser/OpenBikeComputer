@@ -24,7 +24,9 @@ struct ExploreWordsTests {
     private func words() async throws -> ExploreWords {
         let words = ExploreWords()
         let routes = [Self.route(1, "Lake path", km: 4), Self.route(2, "Ridge round · 14.0 km", km: 14, climb: 900, hardest: 2), Self.route(3, "To the hut", loop: false, km: 5),
-                      Self.route(4, "Stage 2", loop: false, km: 20, more: #", "trail": 9, "trail_stage": 2, "stage": 2"#)]
+                      Self.route(4, "Stage 2", loop: false, km: 20, more: #", "trail": 9, "trail_stage": 2, "stage": 2"#),
+                      // It leads to the start of stage 2, but its own line starts there.
+                      Self.route(5, "Stage 1", loop: false, km: 10, climb: 300, more: #", "trail": 9, "trail_stage": 1, "stage": 1"#)]
         try await words.add(.init(release: Self.release, files: [
             Self.file("routes", #"{"routes": [\#(routes.joined(separator: ","))]}"#),
             Self.file("facts", """
@@ -97,6 +99,24 @@ struct ExploreWordsTests {
         // The same way as a stage of a trail goes one way.
         let stage = try #require(try await words.page(.init(route: 4), today: Self.today))
         #expect(stage.line.count == 3 && !stage.plan.isLoop && stage.plan.points.count == 3 && stage.tag == "One way")
+    }
+
+    @Test func theStagesOfALongTrailAreTheDaysOfARoute() async throws {
+        let words = try await words(), file = Data("""
+            {"routes": [{"id": 9, "kind": "hiking", "name": "Long way", "rank": 3, "loop": false, "length_m": 90000, "ascent_m": 4000, "descent_m": 4000, "stage_count": 4, "parts": [
+              {"id": 7, "stage": 0, "name": "Long way, Spiez – Thun", "missing": true, "end_m": 1, "start_udeg": [1, 2], "end_udeg": [3, 4]},
+              {"id": 5, "stage": 1, "name": "Long way, Thun – Bern", "length_m": 10000, "ascent_m": 300, "end_m": 2, "backwards": true},
+              {"id": 4, "stage": 2, "name": "Long way, Bern – Biel", "length_m": 20000, "ascent_m": 100, "end_m": 3},
+              {"id": 8, "stage": 3, "name": "Long way, Biel – Basel", "missing": true, "end_m": 4, "start_udeg": [1, 2], "end_udeg": [3, 4]}]}]}
+            """.utf8)
+        let page = try #require(try await words.trailPage(file)), way = try await words.way(page)
+        #expect(way.groups.count == 1 && !way.isWhole && way.numbers == "1–2")
+        let record = try #require(PlannedRouteRecord(way.longest, name: "Long way 1–2", bike: way.bike, id: RouteID("trail-9")))
+        // The first stage goes against its own line, so it ends where the second one starts.
+        #expect(record.route.points.count == 5 && record.days.map(\.end) == [2, 4] && record.summary.distanceMeters == 30000 && record.summary.elevationGainMeters == 400)
+        let plan = try #require(record.plan)
+        #expect(plan.routePoints.map(\.kind) == [.start, .via, .night, .via, .finish] && plan.placeNames == ["Thun", "Bern", "Biel"] && plan.days == 2)
+        #expect(record.dayRoutes.map(\.summary.name) == ["Long way 1–2, day 1", "Long way 1–2, day 2"] && record.dayRoutes[1].plan?.routePoints.first?.label == "Bern")
     }
 }
 

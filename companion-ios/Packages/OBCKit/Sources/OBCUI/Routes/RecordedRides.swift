@@ -5,6 +5,7 @@ import SwiftUI
 /// The rides by month. Over a long list stands the year, a bar for each month, and a tap goes to the month.
 struct RecordedRides: View {
     let rides: [RideSummary]
+    let query: RoutesModel.Query
     let isSearching: Bool
     let open: (RideID) -> Void
     /// The row at the top.
@@ -41,6 +42,8 @@ struct RecordedRides: View {
                 .scrollTargetLayout().padding(.bottom, 20)
             }
             .scrollPosition(id: $top, anchor: .top).scrollDismissesKeyboard(.immediately)
+            // Another query is another list, so it shows its first row.
+            .onChange(of: query) { top = items.first?.id }
         }
     }
 

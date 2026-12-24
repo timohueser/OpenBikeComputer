@@ -21,6 +21,8 @@ final class Library {
     /// The words of the bar over the tabs: what was deleted, or what went wrong with a file.
     private(set) var notice: String?
     @ObservationIgnored private var lines: [RideID: [[Coordinate]]] = [:]
+    /// The routes whose ground was looked for. Once is enough until the app starts again.
+    @ObservationIgnored private var grounded: Set<RouteID> = []
 
     /// The files of the rides that were deleted in an earlier run go now: nothing can bring them back any more.
     init(_ store: any LibraryStore) {
@@ -74,6 +76,15 @@ final class Library {
     }
     /// The bar over the tabs has nothing more to say.
     func forgetDeleted() { deleted = nil; notice = nil }
+
+    func canFindGround(of route: PlannedRouteRecord) -> Bool { !grounded.contains(route.id) && route.lacksGround }
+    /// Asks the planner for the ground of a route, and keeps it with the route.
+    func findGround(of route: PlannedRouteRecord, with service: any PlannerDataSource) async {
+        grounded.insert(route.id)
+        guard let found = await route.grounded(by: service), var record = store.plannedRoute(route.id), record.route == route.route else { return }
+        record.route = found.route
+        save(record)
+    }
 
     /// Reads a GPX file into the library, with the figures of the planner. The same file again gives the route that is there.
     func add(_ file: URL, with service: any PlannerDataSource) async -> RouteID? {

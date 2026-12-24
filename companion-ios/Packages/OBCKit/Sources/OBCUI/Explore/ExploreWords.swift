@@ -73,6 +73,11 @@ actor ExploreWords {
         return try call { try $0.call("page", Input(id: id.route, shape: id.shape, today: today)) }
     }
     func line(_ id: Int) throws -> Steps? { try call { try $0.call("line", id) } }
+    /// The stages of the trail that the catalog holds.
+    func way(_ page: TrailPage) throws -> TrailWay {
+        struct Input: Encodable { let id: Int; let backwards: Bool }
+        return TrailWay(page, ways: try page.stages.map { stage in stage.isMissing ? nil : try call { try $0.call("stage", Input(id: stage.id, backwards: stage.isBackwards)) } })
+    }
     /// `file` is that of the whole trail.
     func trailPage(_ file: Data) throws -> TrailPage? {
         try call { try $0.call("trailFile", json: file) }

@@ -34,7 +34,7 @@ struct StartDrawer: View {
     private var follow: some View {
         HStack(spacing: 10) {
             if let route {
-                CardStill(pieces: [route.saved.line], stills: stills, height: 64).frame(width: 64, height: RideKey.height - 12).clipShape(RoundedRectangle(cornerRadius: 3))
+                CardStill(route: route.saved, stills: stills, height: 64).frame(width: 64, height: RideKey.height - 12).clipShape(RoundedRectangle(cornerRadius: 3))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(route.summary.name).font(.look(16, .bold)).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
                     Facts(meters: route.summary.distanceMeters, climb: route.summary.elevationGainMeters).lineLimit(1).minimumScaleFactor(0.7)

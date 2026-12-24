@@ -75,8 +75,13 @@ struct TrailCard: Decodable, Equatable, Identifiable, Sendable {
 struct TrailPage: Decodable, Equatable, Sendable {
     struct Stage: Decodable, Equatable, Identifiable, Sendable {
         let id: Int
+        let number: Int?
         let name: String?
+        /// The places at its ends.
+        let from, to: String?
         let meters, ascent, seconds: Double?
+        /// Its own line goes against the trail.
+        let isBackwards: Bool
         /// The catalog has no line of it.
         let isMissing: Bool
     }
@@ -99,6 +104,10 @@ extension Coordinate {
     init(_ pair: [Double]) { self.init(latitude: pair[1], longitude: pair[0]) }
 }
 
+extension PlannerPreset {
+    init(_ preference: String) { self = Self.allCases.first { $0.preference.rawValue == preference } ?? .balanced }
+}
+
 extension SignedPage {
     var coordinates: [Coordinate] { line.map(Coordinate.init) }
 
@@ -112,12 +121,11 @@ extension SignedPage {
             return PlanPoint(id: "point-\(index)", label: index == 0 ? "Start" : kind == .finish ? "Finish" : PlannerModel.shapeName,
                              coordinate: Coordinate(at), kind: kind, turnaround: plan.turnarounds.contains(index))
         }
-        let preset = PlannerPreset.allCases.first { $0.preference.rawValue == preference } ?? .balanced
         return PlannedRouteRecord(
             summary: RouteSummary(id: id, name: name, distanceMeters: meters, elevationGainMeters: ascent, estimatedDuration: seconds, pointCount: line.count,
                                   trackPreview: TrackPreview.normalizing(line)),
             route: route, bikeType: bike.bikeType ?? .touring, addedAt: addedAt,
-            plan: PlannerPlan(points: points, mode: .route, name: name, bike: bike.rawValue, preset: preset.title, loop: plan.isLoop,
+            plan: PlannerPlan(points: points, mode: .route, name: name, bike: bike.rawValue, preset: PlannerPreset(preference).title, loop: plan.isLoop,
                               routeOrder: points.dropFirst().dropLast(plan.isLoop ? 0 : 1).map(\.id)))
     }
 }

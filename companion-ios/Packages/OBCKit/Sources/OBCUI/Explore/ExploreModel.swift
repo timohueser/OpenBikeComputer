@@ -161,9 +161,9 @@ import SwiftUI
     func back() { withAnimation(.page) { _ = steps.popLast() } }
     func page(_ id: SignedCard.ID) -> SignedPage? { pages[id] }
     func trail(_ id: Int) -> TrailCard? { start?.trails.first { $0.id == id } ?? typed?.trails.first { $0.id == id } ?? starts.values.lazy.flatMap(\.trails).first { $0.id == id } }
-    func trailPage(_ id: Int) async -> TrailPage? {
-        guard let file = try? await catalog.trail(id) else { return nil }
-        return try? await words.trailPage(file)
+    func trailPage(_ id: Int) async -> (TrailPage, TrailWay)? {
+        guard let file = try? await catalog.trail(id), let page = try? await words.trailPage(file), let way = try? await words.way(page) else { return nil }
+        return (page, way)
     }
 
     // MARK: A search

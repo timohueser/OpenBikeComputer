@@ -8,7 +8,11 @@ struct DrawerHeights: Equatable {
     var folded: CGFloat
     var half: CGFloat
     var full: CGFloat
+    /// The room of the grip.
+    static let grip: CGFloat = 18
 
+    /// The positions with a height of their own.
+    var positions: [DrawerPosition] { full > half ? DrawerPosition.allCases : [.folded, .half] }
     subscript(_ position: DrawerPosition) -> CGFloat {
         switch position { case .folded: folded; case .half: half; case .full: max(half, full) }
     }
@@ -24,6 +28,6 @@ struct DrawerHeights: Equatable {
     /// Where the drawer settles: the position nearest to where the flick would carry it.
     func position(from position: DrawerPosition, drag: CGFloat, predicted: CGFloat) -> DrawerPosition {
         let target = self[position] + predicted
-        return DrawerPosition.allCases.min { abs(self[$0] - target) < abs(self[$1] - target) } ?? position
+        return positions.min { abs(self[$0] - target) < abs(self[$1] - target) } ?? position
     }
 }

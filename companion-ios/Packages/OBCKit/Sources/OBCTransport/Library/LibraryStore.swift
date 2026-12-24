@@ -74,6 +74,12 @@ extension LibraryStore {
     /// Every planned route with its points. This decodes each file, so no list uses it.
     public func plannedRoutes() -> [PlannedRouteRecord] { savedRoutes().compactMap { plannedRoute($0.id) } }
 
+    /// The route that a ride follows: a saved one, or one day of it.
+    public func route(toFollow id: RouteID) -> PlannedRouteRecord? {
+        guard let part = id.dayPart else { return plannedRoute(id) }
+        return plannedRoute(part.route)?.day(part.day)
+    }
+
     public func archiveRide(_ ride: Ride) throws -> RideArchiveReceipt? {
         throw RideArchiveError.unsupportedStore
     }

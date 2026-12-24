@@ -40,7 +40,7 @@ final class RideRecorder: NSObject {
     func restore(from library: any LibraryStore) {
         guard ride == nil, let ride = RideRecording(log.read()) else { return }
         self.ride = ride
-        measure(along: ride.own?.record ?? ride.route.flatMap { library.plannedRoute(RouteID($0)) })
+        measure(along: ride.own?.record ?? ride.route.flatMap { library.route(toFollow: RouteID($0)) })
     }
 
     func start(_ activity: RouteActivity, along route: PlannedRouteRecord?) { ask(.start(activity, route)) }

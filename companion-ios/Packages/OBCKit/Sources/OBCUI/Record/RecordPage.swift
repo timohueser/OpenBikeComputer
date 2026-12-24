@@ -150,11 +150,11 @@ struct RecordPage: View {
 
     private func load() {
         let store = planner.library.store, old = picked
-        picked = old.flatMap { store.plannedRoute($0.id) }
+        picked = old.flatMap { store.route(toFollow: $0.id) }
         // The planner gave the route another type.
         if let picked, picked.activity != old?.activity { activity = picked.activity }
         // The rider changed the way ahead in the planner. The record also changes when the route goes to the device.
-        if let old = recorder.route, let new = store.plannedRoute(old.id), new.route != old.route { recorder.follow(new) }
+        if let old = recorder.route, let new = store.route(toFollow: old.id), new.route != old.route { recorder.follow(new) }
     }
     private var routes: [SavedRoute] { planner.library.routes.filter { $0.line.count > 1 } }
     private func pick(_ saved: SavedRoute?) { take(saved.flatMap { planner.library.store.plannedRoute($0.id) }) }

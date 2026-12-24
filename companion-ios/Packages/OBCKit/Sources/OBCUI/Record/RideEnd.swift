@@ -47,7 +47,7 @@ struct RideEnd: View {
                 }
             }
             .padding(.horizontal, Look.edge).padding(.top, 18).padding(.bottom, 16)
-        }
+        } more: {}
         .pullsBack(back)
         .offset(y: -lift)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in

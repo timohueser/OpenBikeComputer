@@ -15,12 +15,12 @@ struct RidePage: View {
     @Environment(\.openTrailView) private var openTrailView
     @Environment(\.isOnline) private var isOnline
     private let pieces: [[Coordinate]]
-    @State private var heights: MeasuredLine?
+    @State private var parts: RouteParts?
     @State private var marker: Double?
     /// The ride as a route. Nil when the recording has a gap that a route would cross.
     @State private var route: RouteGeometry?
     @State private var isRead = false
-    @State private var showsMap = false
+    @State private var mapped: MapStart?
     @State private var isMenuOpen = false
 
     init(ride: RideSummary, pieces: [[Coordinate]]? = nil, planner: PlannerSession, stills: RouteStills, height: CGFloat? = nil, openPlanner: @escaping () -> Void, close: @escaping () -> Void) {
@@ -29,14 +29,14 @@ struct RidePage: View {
     }
 
     var body: some View {
-        let mark = marker.flatMap { heights?.coordinate(at: $0) }
-        CoverPage(height: height, marker: $marker, bar: .init(title: ride.name, back: close)) {
+        let line = parts?.line, mark = marker.flatMap { line?.coordinate(at: $0) }
+        CoverPage(height: height, marker: $marker, bar: .init(title: ride.name, back: close), peek: 46) {
             RideCover(pieces: pieces, look: height == nil ? .page : .cover, name: ride.name, mark: mark, stills: stills)
         } keys: {
             IconKey(glyph: .back, label: "Back", action: close)
             Spacer()
-            IconKey(glyph: .map, label: "Map", style: .key(.plain, .leading)) { withAnimation(.page) { showsMap = true } }.disabled(pieces.isEmpty)
-            IconKey(glyph: .binoculars, label: "TrailView", style: .key(.plain, .trailing)) { if let heights { openTrailView(.init(line: heights, place: mark, day: ride.date)) } }.disabled(heights == nil || !isOnline).padding(.leading, -1)
+            IconKey(glyph: .map, label: "Map", style: .key(.plain, .leading)) { show(.all) }.disabled(parts == nil)
+            IconKey(glyph: .binoculars, label: "TrailView", style: .key(.plain, .trailing)) { if let line { openTrailView(.init(line: line, place: mark, day: ride.date)) } }.disabled(line == nil || !isOnline).padding(.leading, -1)
             IconKey(glyph: .more, label: "More", style: .key(isOn: isMenuOpen)) { withAnimation(.arrive) { isMenuOpen.toggle() } }.padding(.leading, 8)
         } words: {
             HStack(spacing: 7) {
@@ -54,9 +54,9 @@ struct RidePage: View {
                     Figure(value: LookNumber.time(ride.movingTime), unit: "h", name: "Time moving"),
                 ])
                 // The room is there before the points are read, so nothing below moves.
-                if !isRead || heights?.hasElevation == true {
+                if !isRead || line?.hasElevation == true {
                     Group {
-                        if let heights { PageProfile(line: heights, marker: $marker).transition(.opacity) } else { Color.clear }
+                        if let line { PageProfile(line: line, marker: $marker).transition(.opacity) } else { Color.clear }
                     }
                     .frame(height: 128).padding(.top, 12)
                 }
@@ -66,6 +66,8 @@ struct RidePage: View {
                 }
             }
             .padding(.horizontal, Look.edge).padding(.top, 18).padding(.bottom, 20)
+        } more: {
+            if let parts { RouteDetails(parts: parts) { show(.part($0)) }.transition(.opacity) }
         }
         .menu($isMenuOpen, top: 58) { closeMenu in
             let store = planner.library.store, id = ride.id, name = ride.name
@@ -75,13 +77,15 @@ struct RidePage: View {
             ]], close: closeMenu)
         }
         .pullsBack(close)
-        .map($showsMap, of: ride.name, pieces: pieces, mark: mark, source: planner.model.service)
+        .map($mapped, of: ride.name, parts: parts, marker: $marker, source: planner.model.service)
         .task {
             let store = planner.library.store, ride = ride
-            let read = await Task.detached { store.ridePoints(ride.id).map { (MeasuredLine(ridePoints: $0), Ride(summary: ride, points: $0).plannedRoute()) } }.value
-            withAnimation(.arrive) { heights = read?.0; route = read?.1; isRead = true }
+            let read = await Task.detached { store.ridePoints(ride.id).map { (RouteParts(ride, points: $0), Ride(summary: ride, points: $0).plannedRoute()) } }.value
+            withAnimation(.arrive) { parts = read?.0; route = read?.1; isRead = true }
         }
     }
+
+    private func show(_ start: MapStart) { withAnimation(.page) { mapped = start } }
 
     private func change<Value>(_ part: WritableKeyPath<RideSummary, Value>, to value: Value) {
         var ride = ride

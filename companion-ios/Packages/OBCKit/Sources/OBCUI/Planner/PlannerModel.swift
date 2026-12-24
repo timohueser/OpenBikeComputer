@@ -224,7 +224,7 @@ final class PlannerModel {
     var searchPlan: SearchPlan {
         guard let path, hasRoute, routeLine.length > 0 else { return .init(isHiking: activity == .hiking) }
         let points = (points + markers).map { point in
-            let kind = switch face(of: point) { case .start: "start"; case .finish: "finish"; case .stop: "waypoint"; case .shape: "via"; case .marker: "marker" }
+            let kind = switch face(of: point) { case .start: "start"; case .finish: "finish"; case .stop, .night: "waypoint"; case .shape: "via"; case .marker: "marker" }
             return SearchPlan.Point(id: point.id, label: point.place.name, coordinate: [point.place.coordinate.longitude, point.place.coordinate.latitude], kind: kind)
         }
         return .init(isHiking: activity == .hiking, path: path, ends: nights.compactMap { pointDistances[$0.id] }.map { $0 / routeLine.length } + [1], points: points)

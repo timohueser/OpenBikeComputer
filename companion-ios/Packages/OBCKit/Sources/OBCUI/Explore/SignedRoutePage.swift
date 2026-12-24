@@ -17,7 +17,8 @@ struct SignedRoutePage: View {
     let edit: (PlannedRouteRecord) -> Void
     @State private var line: MeasuredLine
     @State private var marker: Double?
-    @State private var showsMap = false
+    @State private var parts: RouteParts?
+    @State private var mapped: MapStart?
     @Environment(\.openTrailView) private var openTrailView
     @Environment(\.isOnline) private var isOnline
 
@@ -39,7 +40,7 @@ struct SignedRoutePage: View {
         } keys: {
             IconKey(glyph: .back, label: "Back") { model.back() }
             Spacer()
-            IconKey(glyph: .map, label: "Map", style: .key(.plain, .leading)) { withAnimation(.page) { showsMap = true } }
+            IconKey(glyph: .map, label: "Map", style: .key(.plain, .leading)) { show(.all) }.disabled(parts == nil)
             IconKey(glyph: .binoculars, label: "TrailView", style: .key(.plain, .trailing)) { openTrailView(.init(line: line, place: mark)) }.disabled(!isOnline).padding(.leading, -1)
         } words: {
             CreditCaption(words: "\(page.tag) · \(page.kind)", credits: ([page.credit] + model.covers.credits).joined(separator: " · "))
@@ -59,10 +60,18 @@ struct SignedRoutePage: View {
                 facts.padding(.top, 14)
             }
             .padding(.horizontal, Look.edge).padding(.top, 18).padding(.bottom, 22)
+        } more: {
+            if let parts { RouteDetails(parts: parts) { show(.part($0)) }.transition(.opacity) }
         }
         .pullsBack { model.back() }
-        .map($showsMap, of: page.name, pieces: [page.coordinates], mark: mark, source: source)
+        .map($mapped, of: page.name, parts: parts, marker: $marker, source: source)
+        .task {
+            let page = page, id = saved, read = await Task.detached { RouteParts(page.record(id: id)) }.value
+            withAnimation(.arrive) { parts = read }
+        }
     }
+
+    private func show(_ start: MapStart) { withAnimation(.page) { mapped = start } }
 
     private var facts: some View {
         VStack(alignment: .leading, spacing: 11) {
@@ -100,19 +109,4 @@ struct SignedRoutePage: View {
     }
 }
 
-/// How far, how high and how long.
-struct RouteFacts: View {
-    let meters: Double
-    /// Nil while the line is not read, or without heights.
-    let ascent, descent: Double?
-    let seconds: Double?
-
-    var body: some View {
-        FigureRow(figures: [
-            Figure(value: LookNumber.length(meters), unit: LookNumber.lengthUnit, name: "Distance"),
-            Figure(value: ascent.map(LookNumber.height) ?? "–", unit: LookNumber.heightUnit, name: "Ascent", mark: .up),
-            Figure(value: descent.map(LookNumber.height) ?? "–", unit: LookNumber.heightUnit, name: "Descent", mark: .downhill),
-        ] + (seconds.map { [Figure(value: LookNumber.time($0), unit: "h", name: "Time")] } ?? []))
-    }
-}
 #endif

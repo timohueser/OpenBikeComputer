@@ -4,7 +4,7 @@ import { cumulative, type Coordinate } from '../../builder/web/src/lib/planner/g
 import { areasAndTimes, embeddedPlace, factMark, kindMark, saysNearest, type Mark } from '../../builder/web/src/lib/planner/search/marks';
 import { searchLine } from '../../builder/web/src/lib/planner/search/plan';
 import { category, contract } from '../../builder/web/src/lib/planner/search/presentation';
-import { routeSegments } from '../../builder/web/src/lib/planner/search/segments';
+import { climbs as climbsOf, routeSegments } from '../../builder/web/src/lib/planner/search/segments';
 import { fill, kindsUnder, NEAREST, openWords, requestOf, sameValue, slotsOf, slotWords, topKind, whereWords, type SlotId, type Slots } from '../../builder/web/src/lib/planner/search/slots';
 import { lookupWords } from '../../builder/web/src/lib/planner/search/suggestions';
 import type { Destination, QueryRequest, Where } from '../../builder/web/src/lib/planner/search/types';
@@ -86,6 +86,9 @@ export function complete({ text: typed, slots, place }: { text: string; slots: s
     const filters = (kind as Mark).set({ where: near });
     return { text: typed.slice(0, span.from) + place.name + typed.slice(span.to), slots: text(fill(slotsIn(slots), when ? (when as Mark).set(filters) : filters)) };
 }
+
+/** The climbs of a line, each with the indices of its foot and its top. `along` and `heights` are in metres. */
+export const climbs = ({ along, heights }: { along: number[]; heights: number[] }) => climbsOf(along, heights);
 
 interface Route { coordinates: Coordinate[]; elevation: (number | null)[]; elapsed: number[]; surfaces: string[] }
 let route: Route | undefined;

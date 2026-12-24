@@ -13,6 +13,8 @@ struct ExplorePage: View {
     /// Takes a saved route to the page that records.
     let go: (PlannedRouteRecord) -> Void
     let openPlanner: () -> Void
+    /// Leads to a saved route.
+    let openRoute: (RouteID) -> Void
     /// The pictures are read when the rider comes here for the first time.
     @State private var wasOpen = false
     @Environment(\.isOnline) private var isOnline
@@ -26,7 +28,7 @@ struct ExplorePage: View {
                 if let page = model.page(id) {
                     SignedRoutePage(id: id, page: page, model: model, library: planner.library, stills: stills, source: planner.model.service, isRiding: isRiding, go: go) { planner.open($0, isSaved: false); openPlanner() }
                 }
-            case .trail(let id): if let trail = model.trail(id) { LongTrailPage(trail: trail, model: model, stills: stills, source: planner.model.service) }
+            case .trail(let id): if let trail = model.trail(id) { LongTrailPage(trail: trail, model: model, library: planner.library, stills: stills, source: planner.model.service, openRoute: openRoute) }
             }
         }
         .onChange(of: isOpen, initial: true) { if isOpen { wasOpen = true } }

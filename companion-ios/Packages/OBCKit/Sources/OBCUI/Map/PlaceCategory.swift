@@ -32,12 +32,15 @@ enum PlaceCategory: String, CaseIterable, Identifiable {
         }
     }
 
-    static func category(for place: MapPlace) -> Self? {
-        switch place.kind.rawValue {
-        case "cafe": .food
-        case "camping": .camp
-        case "town": nil
-        default: Self(rawValue: place.kind.rawValue)
+    static func category(for place: MapPlace) -> Self? { place.kind.category }
+}
+
+extension MapPlace.Kind {
+    var category: PlaceCategory? {
+        switch self {
+        case .cafe: .food
+        case .camping: .camp
+        default: PlaceCategory(rawValue: rawValue)
         }
     }
 }
