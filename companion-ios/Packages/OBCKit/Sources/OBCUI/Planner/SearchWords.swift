@@ -1,5 +1,4 @@
 import Foundation
-import JavaScriptCore
 import OBCDomain
 import OBCPlanner
 
@@ -48,7 +47,7 @@ actor SearchWords {
     /// `isPart` when the place is only the end of a sentence, such as "water near Sar".
     struct Suggestion: Decodable { let body: String; let isPart: Bool }
     struct Completion: Decodable { let text: String; let slots: String }
-    private var script: JSValue?
+    private var script: WebScript?
     /// The line that the script holds.
     private var line: [RoutePoint] = []
 
@@ -98,13 +97,8 @@ actor SearchWords {
     }
 
     private func call<Answer: Decodable>(_ name: String, _ input: some Encodable) throws -> Answer {
-        if script == nil {
-            guard let context = JSContext(), let url = Bundle.module.url(forResource: "search", withExtension: "js", subdirectory: "Map") else { throw PlannerFailure.invalidData }
-            context.evaluateScript(try String(contentsOf: url, encoding: .utf8))
-            script = context.evaluateScript("(name, input) => JSON.stringify(PlannerWords[name](JSON.parse(input)) ?? null)")
-        }
-        let input = String(decoding: try JSONEncoder().encode(input), as: UTF8.self)
-        guard let answer = script?.call(withArguments: [name, input]), answer.isString else { throw PlannerFailure.invalidData }
-        return try JSONDecoder().decode(Answer.self, from: Data(answer.toString().utf8))
+        let script = try script ?? WebScript("search")
+        self.script = script
+        return try script.call(name, input)
     }
 }

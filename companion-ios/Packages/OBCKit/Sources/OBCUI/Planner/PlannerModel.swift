@@ -607,7 +607,7 @@ final class PlannerModel {
             state.legs[id] = leg.drawn.map { .init(mode: .routed, drawn: $0) }
         }
     }
-    static let shapeName = "Shaping point", mapPointName = "Map point"
+    nonisolated static let shapeName = "Shaping point", mapPointName = "Map point"
     private static func newPoint(_ place: MapPlace, kind: PlannerPointKind = .visit, in state: State) -> PlannerPoint {
         let id = (state.points + state.markers).contains { $0.id == place.id } ? UUID().uuidString : place.id
         return .init(place: place, kind: kind, id: id)

@@ -1,9 +1,11 @@
 import Foundation
 import OBCDomain
 
-public struct PlannerRelease: Decodable, Equatable, Sendable {
+public struct PlannerRelease: Codable, Equatable, Sendable {
     public let id: String
     public let region: String
+    /// The region in words. Nil for a map on the phone.
+    public let name: String?
     public let bounds: [Double]
     /// The ground of the release: a grid cell that meets one of these boxes has its route file. Nil for a release
     /// without them, which covers its bounds.
@@ -27,16 +29,20 @@ public struct PlannerRelease: Decodable, Equatable, Sendable {
     public let overlays: URL
     /// The route catalog: a cell file URL with `{activity}` and `{cell}`. Nil when the release has none.
     public let routes: String?
+    /// The facts of the routes by `{cell}`, the long trails by `{cell}`, and one whole trail by `{id}`. Nil when the release has none.
+    public let facts, trails, trail: String?
 
     public init(id: String, region: String, bounds: [Double], basemap: URL, places: URL, glyphs: String,
                 sprites: String, terrain: String, terrain_attribution: String, search: URL, routing: URL, manifest: URL,
                 overlays: URL, routes: String? = nil, attribution: String? = nil,
-                landcover_attribution: String? = nil, downloads: URL? = nil, areas: [[Double]]? = nil) {
+                landcover_attribution: String? = nil, downloads: URL? = nil, areas: [[Double]]? = nil,
+                name: String? = nil, facts: String? = nil, trails: String? = nil, trail: String? = nil) {
         self.id = id; self.region = region; self.bounds = bounds; self.areas = areas; self.basemap = basemap; self.places = places
         self.glyphs = glyphs; self.sprites = sprites; self.terrain = terrain
         self.terrain_attribution = terrain_attribution; self.search = search; self.routing = routing; self.manifest = manifest
         self.overlays = overlays; self.routes = routes; self.attribution = attribution
         self.landcover_attribution = landcover_attribution; self.downloads = downloads
+        self.name = name; self.facts = facts; self.trails = trails; self.trail = trail
     }
 
     public var isLocal: Bool { manifest.isFileURL }

@@ -22,8 +22,9 @@
         "src/**/*.ts",
         "src/**/*.svelte",
         "test-support/**/*.ts",
-        // The iPhone app runs the search of the web planner.
+        // The iPhone app runs the search and the Explore page of the web planner.
         "../../companion-ios/WebAssets/search.ts",
+        "../../companion-ios/WebAssets/explore.ts",
         "vite.config.ts",
         "vite/**/*.ts"
     ],

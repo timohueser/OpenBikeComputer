@@ -491,6 +491,7 @@ triggers = [
   "companion-ios/Packages/OBCKit/Tests/**",
   "companion-ios/WebAssets/prepare.mjs",
   "companion-ios/WebAssets/search.ts",
+  "companion-ios/WebAssets/explore.ts",
   # The web-assets prepare step reads the web map style, colours and icons.
   "builder/web/src/lib/planner/map-style.ts",
   "builder/web/src/lib/planner/surface-data.ts",
@@ -678,8 +679,8 @@ id = "ci.web-build"
 route = "ordinary"
 command = "cd builder/web && npm run check && npm test"
 jobs = ["web"]
-# The type check of the web also reads the search script of the iPhone app.
-triggers = ["planner/search/place-kinds.json", "docs/assets/theme.css", "docs/assets/fonts/**", "builder/web/package.json", "builder/web/package-lock.json", "builder/web/src/**", "companion-ios/WebAssets/search.ts"]
+# The type check of the web also reads the two scripts of the iPhone app.
+triggers = ["planner/search/place-kinds.json", "docs/assets/theme.css", "docs/assets/fonts/**", "builder/web/package.json", "builder/web/package-lock.json", "builder/web/src/**", "companion-ios/WebAssets/search.ts", "companion-ios/WebAssets/explore.ts"]
 
 [[suite]]
 id = "ci.docs"

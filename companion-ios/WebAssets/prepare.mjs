@@ -103,7 +103,7 @@ for (const face of ['next', 'mono']) {
 for (const network of ['cycling', 'hiking', 'mtb']) for (const theme of ['light', 'dark'])
   await cp(new URL(`components/planner/tiles/${network}-${theme}.jpg`, planner), new URL(`${network}-${theme}.jpg`, look));
 
-// The search of the web planner as one script for JavaScriptCore: each module as a CommonJS function.
+// The search and the Explore page of the web planner as one script for JavaScriptCore: each module as a CommonJS function.
 const stubs = { 'settings.svelte': "exports.settings = { units: 'km' };", 'map-data': 'exports.config = {};', download: '' };
 const modules = new Map();
 async function bundle(url) {
@@ -123,12 +123,18 @@ async function bundle(url) {
   }
   return module.id;
 }
-const entry = await bundle(new URL('search.ts', import.meta.url));
+const parts = [];
+for (const name of ['search', 'explore']) parts.push(`${name}: () => load(${await bundle(new URL(`${name}.ts`, import.meta.url))})`);
 const functions = list => list.map(([key, code]) => `${JSON.stringify(key)}: (module, exports) => {${code}\n}`).join(',\n');
-await writeFile(new URL('search.js', maps), `globalThis.PlannerWords = (() => {
+// JavaScriptCore has no URLSearchParams. The text of a search needs only its `get`.
+await writeFile(new URL('rules.js', maps), `globalThis.URLSearchParams ??= class {
+  constructor(text) { this.pairs = new Map(text.split('&').map(pair => pair.split('='))); }
+  get(key) { return this.pairs.get(key) ?? null; }
+};
+globalThis.WebRules = (() => {
 const files = {${functions([...modules.values()].map(({ id, code }) => [id, code]))}}, stubs = {${functions(Object.entries(stubs))}}, done = {};
 const run = (key, body) => { if (!done[key]) { done[key] = { exports: {} }; body(done[key], done[key].exports); } return done[key].exports; };
 const load = id => run(id, files[id]), stub = name => run(name, stubs[name]);
-return load(${entry});
+return { ${parts.join(', ')} };
 })();
 `);
