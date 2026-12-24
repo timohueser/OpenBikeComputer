@@ -25,6 +25,7 @@
     import { calculateLine, routingKey, type RoutingLine } from '../lib/planner/routing';
     import { router } from '../lib/router.svelte';
     import { ROUTES } from '../lib/routes';
+    import { canRide, rideIndoors } from '../lib/trailview/ride/indoor';
     import { deleted } from './routes/fresh.svelte';
     import { deviceState, stateText, waitingWith } from './routes/state';
 
@@ -148,6 +149,7 @@
     ]);
     const more = $derived(plan ? [
         { label: 'Duplicate', run: () => void duplicate() },
+        ...canRide() && plan.trip.bike !== 'hiking' ? [{ label: 'Ride indoors', note: 'On a trainer, in TrailView', disabled: !key, run: () => void act(() => rideIndoors(plan)) }] : [],
         { label: 'Delete', rule: true, danger: true, run: () => void remove(true) },
     ] : []);
 </script>

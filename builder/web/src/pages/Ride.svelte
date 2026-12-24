@@ -26,12 +26,13 @@
     import { photoSample } from '../lib/ride/photos';
     import { fitSport, ridePoints, rideSamples } from '../lib/ride/samples';
     import { router } from '../lib/router.svelte';
-    import { RECORDED } from '../lib/routes';
+    import { INDOOR, RECORDED } from '../lib/routes';
     import { deleted } from './routes/fresh.svelte';
     import { distanceIn, formatAlong, formatClock, formatDistance, formatHeight, formatPercent, formatSpeed } from '../lib/settings/format';
     import { settings } from '../lib/settings/settings.svelte';
 
-    let { library, active }: { library: Library; active: boolean } = $props();
+    /** `indoors`: the rides of `library` are rides on the trainer. */
+    let { library, active, indoors = false }: { library: Library; active: boolean; indoors?: boolean } = $props();
 
     const key = $derived(router.id ?? '');
     let record = $state.raw<RideRecord | null>();
@@ -111,7 +112,8 @@
     // its photo is in the list.
     $effect(() => {
         const target = key, read = samples, urls = new Map<string, string>();
-        if (!read) return void (photos = []);
+        // The only photo of a ride on the trainer is the picture of its cards.
+        if (!read || indoors) return void (photos = []);
         let live = true;
         const load = async () => {
             const records = await library.photos(target);
@@ -139,7 +141,7 @@
     function filesOver(event: DragEvent) {
         if (!active || !event.dataTransfer?.types.includes('Files')) return false;
         event.preventDefault();
-        return !!samples && !document.querySelector('dialog:modal');
+        return !!samples && !indoors && !document.querySelector('dialog:modal');
     }
 
     function drop(event: DragEvent) {
@@ -155,11 +157,11 @@
 
     const rename = (name: string) => act(() => library.saveRide({ ...record!, name }));
 
-    /** The delete happens at once. The recorded tab of Routes, where it leads, has the line with its Undo. */
+    /** The delete happens at once. The tab of Routes where it leads has the line with its Undo. */
     function remove() {
         return act(async () => {
             deleted.entry = { key, name: record?.name ?? key, undo: await library.removeRide(key) };
-            router.replace(RECORDED);
+            router.replace(indoors ? INDOOR : RECORDED);
         });
     }
 
@@ -174,7 +176,7 @@
             download(ride.format === format && !range ? read.file : write(), type, name(), extension);
         };
         return [
-            { label: 'Export FIT file', disabled: !read, run: file('fit', () => writeFitRide({ sport: fitSport(ride!.summary.bike), samples: samplesOf() }) as Uint8Array<ArrayBuffer>) },
+            { label: 'Export FIT file', disabled: !read, run: file('fit', () => writeFitRide({ sport: indoors ? 'indoor' : fitSport(ride!.summary.bike), samples: samplesOf() }) as Uint8Array<ArrayBuffer>) },
             { label: 'Export GPX track', disabled: !read, run: file('gpx', () => writeGpx({ name: name(), points: ridePoints(samplesOf()), waypoints: [] })) },
             { label: 'Export table of the data (CSV)', note: 'One line for each point', disabled: !read,
                 run: () => { if (ride && read) download(rideCsv(samplesOf()), 'text/csv', name(), 'csv'); } },
@@ -194,8 +196,8 @@
     onchange={event => { const files = [...event.currentTarget.files ?? []]; event.currentTarget.value = ''; if (files.length) chosen = files; }} />
 
 <Detail message={record === undefined ? 'Loading…' : record === null ? 'This track is not in the library.' : undefined}
-    name={record?.name ?? ''} nameLabel="Name" onrename={rename} more={[{ label: 'Delete', rule: true, danger: true, run: remove }]} {failure}>
-    {#snippet tags()}<span class="obc-tag ride">{capital(noun)}</span>{/snippet}
+    back={indoors ? { label: 'Indoor', href: INDOOR } : undefined} name={record?.name ?? ''} nameLabel="Name" onrename={rename} more={[{ label: 'Delete', rule: true, danger: true, run: remove }]} {failure}>
+    {#snippet tags()}<span class="obc-tag ride">{indoors ? 'Indoor ride' : capital(noun)}</span>{/snippet}
     {#snippet meta()}
         {#if summary}
             {date} · {formatClock(summary.start)} to {formatClock(summary.start + summary.seconds)}
@@ -204,7 +206,7 @@
     {/snippet}
     {#snippet buttons()}
         <Menu label="Share or export" icon="share" iconOnPhone items={shareOrExport} />
-        <button type="button" class="obc-key obc-amber" disabled={!samples} onclick={() => act(() => rideAgain(library, record!, samples))}><Icon name="repeat" />Go again</button>
+        {#if !indoors}<button type="button" class="obc-key obc-amber" disabled={!samples} onclick={() => act(() => rideAgain(library, record!, samples))}><Icon name="repeat" />Go again</button>{/if}
     {/snippet}
     {#if summary}
         <div class="layout">
@@ -255,7 +257,7 @@
                     </div>
                     <ZoneTimes channel={zoneChannel} unit={sensor.unit} missing={sensor.missing} />
                 {/if}
-                {#if samples}
+                {#if samples && !indoors}
                     <h2>Photos</h2>
                     <div class="photos">
                         {#each photos as photo, i (photo.id)}

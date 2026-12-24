@@ -13,6 +13,8 @@
         section?: Route;
         /** The page stays mounted, hidden, while another page shows. */
         keep?: boolean;
+        /** The page has the whole window: no top bar and no foot. */
+        bare?: boolean;
         load: () => Promise<{ default: Component<PageProps> }>;
     }
 
@@ -34,6 +36,8 @@
         route: { section: 'routes', load: () => initCore().then(() => import('./pages/Route.svelte')) },
         // The page reads and writes GPX and FIT.
         ride: { section: 'routes', load: () => initCore().then(() => import('./pages/Ride.svelte')) },
+        indoor: { section: 'routes', load: () => initCore().then(() => import('./pages/Indoor.svelte')) },
+        trainer: { bare: true, load: () => import('./pages/Trainer.svelte') },
         device: { label: 'Device', load: () => import('./pages/Device.svelte') },
         // The page reads the grid of the map cells.
         area: { load: () => initCore().then(() => import('./pages/Area.svelte')) },
@@ -61,6 +65,8 @@
     // A page enters at its first visit. A failed load keeps its message: the next try is a reload of the page.
     let pages = $state.raw<Partial<Record<Route, { component?: Component<PageProps>; error?: string }>>>({});
     let coversStarted = false;
+    /** A page that could not load gets the bar back, to go on from it. */
+    const bare = $derived(PAGES[current]!.bare && !pages[current]?.error);
     const device = $derived(remembered.device && {
         name: deviceName(remembered.device.serial),
         connected: rememberedReady(),
@@ -96,7 +102,7 @@
 </script>
 
 <div class="shell">
-    <TopBar {links} {device} onsync={() => deviceSync.run()} settings={router.settings} />
+    {#if !bare}<TopBar {links} {device} onsync={() => deviceSync.run()} settings={router.settings} />{/if}
     <div class="pages">
         {#each Object.entries(pages) as [route, page] (route)}
             {#if route === current || (PAGES[route as Route]!.keep && page.component)}
@@ -120,14 +126,14 @@
             </Window>
         {/await}
     {/if}
-    <footer>
+    {#if !bare}<footer>
         <a href={siteBase}>OpenBikeComputer</a>
         <a href={`${siteBase}docs/`}>Docs</a>
         <a href={`${siteBase}blog/`}>Blog</a>
         <a href={`${siteBase}docs/impressum/`}>Impressum</a>
         <a href={`${siteBase}docs/datenschutz/`}>Datenschutz</a>
         <a href={LINKS.licenses}>Licences</a>
-    </footer>
+    </footer>{/if}
 </div>
 
 <style>

@@ -25,11 +25,12 @@
     import TrailViewControl from './TrailViewControl.svelte';
     import TrailViewWindow from './TrailViewWindow.svelte';
     import type { Near } from '../../lib/planner/trailview-first';
-    import { routeColours } from '../../lib/planner/trailview-route';
+    import { routeColours, routeNights } from '../../lib/planner/trailview-route';
     import { hasTrailView } from '../../lib/planner/trailview';
     import { dataLayers } from '../../lib/planner/layers/registry';
     import { SLOPE_ANGLE_ZOOM, slopeLegend } from '../../lib/planner/layers/slope-angle';
     import { WAYS_ZOOM, wayLegend, type WayLayer } from '../../lib/planner/way-layers';
+    import { canRide, rideIndoors } from '../../lib/trailview/ride/indoor';
     import { fineTerrain } from '../../lib/trailview/stream/terrain';
     import { addDays, type DataLayer } from '../../lib/planner/layers/data-layer';
     import { networkShare, networkLegend, routeKindTitles, type OverlayOptions } from '../../lib/planner/route-overlays';
@@ -1280,10 +1281,7 @@
 
     function openTrailView(at: Coordinate, origin: [number, number]) {
         if (mapMode?.kind === 'look') mapMode = null;
-        const nights = multi ? trip.points.filter(p => p.kind === 'night').map(p => ({
-            coordinate: p.coordinate, color: dayColor(p.night!), category: sleepCategory(p.placeKind), label: String(p.night),
-        })) : [];
-        trailView = { at, origin, near: { metresPerPx: map?.metresPerPixel(at[1]) ?? 0, route: showRoute ? coordinates : [], overlay: { colours: routeColours(view.line, days), nights, profile: profileSamples(view.line) } } };
+        trailView = { at, origin, near: { metresPerPx: map?.metresPerPixel(at[1]) ?? 0, route: showRoute ? coordinates : [], overlay: { colours: routeColours(view.line, days), nights: routeNights(trip), profile: profileSamples(view.line) } } };
     }
 
     /** The binoculars without a drag turn the pick on the map on and off. */
@@ -1310,6 +1308,8 @@
             { label: 'Import GPX or plan…', run: pickFiles },
             { label: 'Save a copy…', rule: true, disabled: !trip.points.length, run: saveCopy },
             { label: 'Discard changes', disabled: !session.changed, run: discard },
+            ...hasTrailView(config) && canRide() && trip.bike !== 'hiking' ? [{ label: 'Ride indoors', note: 'On a trainer, in TrailView', rule: true, disabled: coordinates.length < 2,
+                run: () => void rideIndoors(session.snapshot()) }] : [],
         ]}
     />
     {/key}

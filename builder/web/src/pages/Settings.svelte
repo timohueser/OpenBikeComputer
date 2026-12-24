@@ -11,6 +11,7 @@
     import RiderValue from './RiderValue.svelte';
     import { RANGES, readSettings, settings, updateSettings, type Photos, type Units } from '../lib/settings/settings.svelte';
     import { heartRateZones, powerZones } from '../lib/settings/zones';
+    import { indoor } from '../lib/trailview/ride/indoor';
     import { appearance, setLook, type Look } from '../lib/theme.svelte';
 
     let { library }: { library: Library } = $props();
@@ -84,7 +85,7 @@
         busy = true;
         failure = '';
         try {
-            await library.clear();
+            await Promise.all([library.clear(), indoor.clear()]);
             location.reload();
         } catch (error) {
             failure = text(error);
@@ -128,7 +129,7 @@
 {#if confirming}
     <Window title="Delete all?" onClose={() => { confirming = false; failure = ''; }}>
         {#snippet children(close)}
-        <p>Your routes and tracks leave this browser. The device keeps its own, and its tracks come in again at the next connection. Close other tabs of this app first.</p>
+        <p>Your routes, tracks and indoor rides leave this browser. The device keeps its own, and its tracks come in again at the next connection. Close other tabs of this app first.</p>
         {#if failure}<p class="message" role="alert">{failure}</p>{/if}
         <div class="window-buttons">
             <button type="button" class="obc-key obc-quiet" onclick={close}>Cancel</button>
