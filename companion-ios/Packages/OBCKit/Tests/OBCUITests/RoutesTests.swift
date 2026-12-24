@@ -54,6 +54,45 @@ struct RoutesTests {
         #expect(RouteOrder.name.sort([route("Day 10"), route("Day 9"), route("day 2")], here: nil).map(\.name) == ["day 2", "Day 9", "Day 10"])
     }
 
+    // MARK: Filters
+
+    @Test func eachPartOfAFilterHasToFit() {
+        var filter = RouteFilter(activities: [.gravel, .touring], length: .init(low: 20_000, high: 60_000))
+        #expect(filter.fits(.gravel, meters: 20_000, climb: 0) && filter.fits(.touring, meters: 59_999, climb: 0))
+        #expect(!filter.fits(.gravel, meters: 60_000, climb: 0) && !filter.fits(.hiking, meters: 30_000, climb: 0))
+        filter = RouteFilter(climb: .init(low: 500), days: .many)
+        #expect(filter.fits(.road, meters: 1, climb: 500, days: 12) && !filter.fits(.road, meters: 1, climb: 499, days: 12) && !filter.fits(.road, meters: 1, climb: 500, days: 4))
+        #expect(RouteFilter().isEmpty && !filter.isEmpty)
+    }
+    @Test func aFewLongRoutesDoNotStretchTheScale() {
+        let scale = SpanScale(Array(repeating: 12_000, count: 19) + [400_000], unit: 1000, holding: nil)
+        #expect(scale.step == 1000)
+        #expect(scale.bars[12] == 19 && scale.bars[15] == 1)
+        #expect(SpanScale([12_000], unit: 1000, holding: .init(low: 0, high: 60_000)).step == 5000)
+    }
+    @Test func theEndsOfARangeStayApart() {
+        let scale = SpanScale([90_000], unit: 1000, holding: nil), whole = scale.ends(of: nil)
+        #expect(scale.step == 10_000 && whole == 0...16 && scale.span(whole) == nil)
+        let part = SpanScale.moved(SpanScale.moved(whole, isHigh: false, to: 2), isHigh: true, to: 1)
+        #expect(part == 2...3 && scale.span(part) == .init(low: 20_000, high: 30_000) && scale.ends(of: scale.span(part)) == part)
+        #expect(SpanScale.moved(part, isHigh: false, to: 9) == 2...3 && SpanScale.moved(part, isHigh: true, to: 40) == 2...16)
+    }
+    @Test func aRangeInWords() {
+        #expect(RouteFilter.Span(high: 20_000).words(unit: 1000, name: "km") == "Under 20 km")
+        #expect(RouteFilter.Span(low: 20_000).words(unit: 1000, name: "km") == "20 km or more")
+        #expect(RouteFilter.Span(low: 1000, high: 1500).words(unit: 1, name: "m") == "1,000 to 1,500 m")
+    }
+    @Test func aStopFindsItsRouteAndSaysSo() {
+        let at = Coordinate(latitude: 47, longitude: 8)
+        let points = [PlanPoint(id: "a", label: "Start", coordinate: at, kind: .start), PlanPoint(id: "b", label: "Grafenort", coordinate: at, kind: .waypoint),
+                      PlanPoint(id: "c", label: "Shaping point", coordinate: at, kind: .via), PlanPoint(id: "d", label: "Engelberg", coordinate: at, kind: .finish)]
+        let route = PlannedRouteRecord(summary: RouteSummary(id: RouteID("r"), name: "To the monastery", distanceMeters: 1, elevationGainMeters: 1), route: RouteGeometry(points: []),
+                                       plan: PlannerPlan(points: points, routeOrder: ["b", "c"])).saved
+        #expect(route.places == ["Grafenort", "Engelberg"])
+        #expect(NameSearch("graf").fits(route.searchWords) && NameSearch("graf").place(of: route) == "Grafenort")
+        #expect(NameSearch("monast").place(of: route) == nil && !NameSearch("shaping").fits(route.searchWords))
+    }
+
     // MARK: A tap on a map with many lines
 
     private let lines = [MapLine(id: "a", points: [.init(latitude: 47, longitude: 8), .init(latitude: 47, longitude: 9)]),

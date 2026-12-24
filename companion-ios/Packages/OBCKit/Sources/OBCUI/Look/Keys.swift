@@ -144,6 +144,18 @@ private extension View {
     }
 }
 
+/// What a finger pushes along a slider.
+struct SliderKnob: View {
+    static let width: CGFloat = 26
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: Look.radius).fill(Look.key).overlay { RoundedRectangle(cornerRadius: Look.radius).strokeBorder(Look.line) }
+            .overlay { HStack(spacing: 4) { ForEach(0..<2, id: \.self) { _ in Capsule().fill(Look.lineStrong).frame(width: 1.5, height: 12) } } }
+            .background { RoundedRectangle(cornerRadius: Look.radius).fill(Look.ledge).offset(y: 2) }
+            .frame(width: Self.width, height: 30)
+    }
+}
+
 /// What floats over the page: a menu or a panel over the map. It grows out of the key that opened it.
 struct FloatPanel: ViewModifier {
     func body(content: Content) -> some View {

@@ -111,16 +111,14 @@ private struct TrailCalendar: View {
 private struct TimeSlider: View {
     @Binding var minute: Int
     let daylight: ClosedRange<Int>?
-    private static let last = 1435.0, knob: CGFloat = 26
+    private static let last = 1435.0, knob = SliderKnob.width
 
     var body: some View {
         GeometryReader { area in
             let way = area.size.width - Self.knob
             ZStack(alignment: .leading) {
                 Capsule().fill(track).frame(height: 8)
-                RoundedRectangle(cornerRadius: Look.radius).fill(Look.key).overlay { RoundedRectangle(cornerRadius: Look.radius).strokeBorder(Look.line) }
-                    .background { RoundedRectangle(cornerRadius: Look.radius).fill(Look.ledge).offset(y: 2) }
-                    .frame(width: Self.knob, height: 30).offset(x: Double(minute) / Self.last * way)
+                SliderKnob().offset(x: Double(minute) / Self.last * way)
             }
             .frame(maxHeight: .infinity).contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { finger in

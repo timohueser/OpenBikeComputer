@@ -16,6 +16,7 @@ struct RoutesPage: View {
     let openPlanner: () -> Void
     let openRecord: () -> Void
     let openExplore: () -> Void
+    @State private var isFiltering = false
     @State private var isOrdering = false
     @State private var isAdding = false
     @State private var isChoosingFile = false
@@ -35,30 +36,43 @@ struct RoutesPage: View {
         }
     }
 
-    /// A search shows how much it found on each side.
-    private func count(_ part: RoutesModel.Part) -> Int { part == .planned ? model.routes(library.routes).count : model.rides(library.rides).count }
     private var isPlanned: Bool { model.part == .planned }
     private var total: Int { isPlanned ? library.routes.count : library.rides.count }
+    /// A handful fits on the screen.
+    private var isLong: Bool { total > 3 }
 
     private var first: some View {
-        VStack(spacing: 0) {
+        let routes = model.routes(library.routes), rides = model.rides(library.rides)
+        return VStack(spacing: 0) {
             bar.zIndex(2)
-            HStack {
-                TitleTabs(tabs: RoutesModel.Part.allCases.map { .init(value: $0, name: $0.name, count: count($0)) }, open: Bindable(model).part)
-                Spacer(minLength: 0)
-                if isPlanned, !model.showsMap, total > 8 {
-                    IconKey(glyph: .sort, label: "Order", style: .key(isOn: isOrdering), size: 40) { withAnimation(.arrive) { isOrdering.toggle() } }.accessibilityValue(model.order.title)
+            HStack(spacing: -1) {
+                // A search shows how much it found on each side.
+                ViewThatFits(in: .horizontal) { tabs(routes.count, rides.count); tabs(0, 0) }
+                Spacer(minLength: 8)
+                if isLong {
+                    let hasOrder = isPlanned && !model.showsMap
+                    IconKey(glyph: .sliders, label: "Filter", style: .key(.plain, hasOrder ? .leading : .alone, isOn: isFiltering), size: 40) { withAnimation(.arrive) { isFiltering.toggle() } }
+                    if hasOrder { IconKey(glyph: .sort, label: "Order", style: .key(.plain, .trailing, isOn: isOrdering), size: 40) { withAnimation(.arrive) { isOrdering.toggle() } }.accessibilityValue(model.order.title) }
                 }
             }
-            .padding(.horizontal, Look.edge).padding(.top, 8).padding(.bottom, 14)
+            .padding(.horizontal, Look.edge).padding(.top, 8).padding(.bottom, model.filter.isEmpty ? 14 : 10)
+            if !model.filter.isEmpty { FilterChips(filter: Bindable(model).filter).padding(.bottom, 12).transition(.opacity) }
             Group {
                 if total == 0 { empty }
                 else if model.showsMap { RoutesMap(model: model, library: library, source: planner.model.service) }
-                else if isPlanned { planned } else { RecordedRides(rides: model.rides(library.rides), isSearching: !model.search.isEmpty, library: library, stills: stills) { model.open(.ride($0)) } }
+                else if (isPlanned ? routes.count : rides.count) == 0 { nothing }
+                else if isPlanned { planned(routes) }
+                else { RecordedRides(rides: rides, isSearching: !model.search.isEmpty) { model.open(.ride($0)) } }
             }
             .frame(maxHeight: .infinity).id(model.part).transition(.opacity)
         }
         .background { Look.parchment }
+        .menu($isFiltering, top: PageBar.height + 58) { close in
+            let word = isPlanned ? "route" : "ride", count = isPlanned ? routes.count : rides.count, kinds = Set(isPlanned ? library.routes.map(\.activity) : library.rides.map(\.activity))
+            FilterPanel(filter: Bindable(model).filter, kinds: RouteActivity.allCases.filter(kinds.contains), lengths: isPlanned ? library.routes.map(\.meters) : library.rides.map(\.distanceMeters),
+                        climbs: isPlanned ? library.routes.map(\.ascent) : library.rides.map(\.climbMeters), hasDays: isPlanned && library.routes.contains { $0.dayCount > 1 },
+                        show: count == 0 ? "Nothing fits" : "Show \(count.formatted()) \(word)\(count == 1 ? "" : "s")", close: close)
+        }
         .menu($isOrdering, top: PageBar.height + 58) { close in
             MenuPanel(groups: [RouteOrder.allCases.filter { $0 != .nearest || !model.places.isRefused }.map { order in MenuRow(name: order.title, isOn: model.order == order) { model.order(order) } }], close: close)
         }
@@ -70,18 +84,21 @@ struct RoutesPage: View {
             Task { await model.add(file, to: library, with: planner.model.service) }
         }
     }
+    private func tabs(_ routes: Int, _ rides: Int) -> some View {
+        TitleTabs(tabs: RoutesModel.Part.allCases.map { .init(value: $0, name: $0.name, count: $0 == .planned ? routes : rides) }, open: Bindable(model).part)
+    }
 
     // MARK: The bar
 
-    /// A short list needs no search.
     private var bar: some View {
         HStack(spacing: 10) {
-            if library.routes.count > 8 || library.rides.count > 8 || model.isSearching {
-                BarField(stage: model.isWriting ? .writing : model.text.isEmpty ? .idle : .found, text: Bindable(model).text, hint: isPlanned ? "Name of a route" : "Name, month or year", label: "Search \(model.part.name.lowercased())", hasKey: false,
-                         open: model.write, back: model.close, submit: model.submit, close: model.close)
-            } else {
+            if library.routes.isEmpty, library.rides.isEmpty {
                 Text("Routes").font(.look(24, .bold)).foregroundStyle(Look.cream).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
+            } else {
+                BarField(stage: model.isWriting ? .writing : model.text.isEmpty ? .idle : .found, text: Bindable(model).text, title: isPlanned ? "Search routes" : "Search rides",
+                         hint: isPlanned ? "Name or place" : "Name, month or year", label: "Search \(model.part.name.lowercased())", hasKey: false,
+                         open: model.write, back: model.close, submit: model.submit, close: model.close)
             }
             if !model.isWriting, total > 0 {
                 HStack(spacing: 8) {
@@ -99,29 +116,22 @@ struct RoutesPage: View {
 
     // MARK: The planned routes
 
-    @ViewBuilder private var planned: some View {
-        let routes = model.routes(library.routes)
-        if routes.isEmpty { nothing } else {
-            ScrollView {
-                if Trials.shared.planned == .rows {
-                    LazyVStack(spacing: 0) {
-                        ForEach(routes) { route in
-                            Button { model.open(.route(route.id)) } label: {
-                                LineRow(line: .normalizing(route.line), color: Look.route, name: route.name, activity: route.activity, meters: route.meters, climb: route.ascent, side: route.seconds.map { LookNumber.time($0) + " h" } ?? "")
-                            }
-                            .buttonStyle(MenuPress())
-                        }
-                    }
-                    .padding(.bottom, 20)
-                } else {
-                    CardGrid(items: routes, name: \.name) { route in Button { model.open(.route(route.id)) } label: { RouteCard(route: route, stills: stills) }.buttonStyle(TapPress()) }.padding(.bottom, 20)
+    private func planned(_ routes: [SavedRoute]) -> some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(routes) { route in
+                    Button { model.open(.route(route.id)) } label: { SavedRow(route: route, place: model.search.place(of: route)) }.buttonStyle(MenuPress())
                 }
             }
-            .scrollDismissesKeyboard(.immediately).id(model.order)
+            .padding(.bottom, 20)
         }
+        .scrollDismissesKeyboard(.immediately).id(model.order)
     }
     private var nothing: some View {
-        Empty(title: "Nothing found") { Button(action: model.close) { Text("Show all").font(.look(17, .bold)).padding(.horizontal, 22).frame(height: 48) }.buttonStyle(.key()) }
+        let isFiltered = !model.filter.isEmpty
+        return Empty(title: isFiltered ? "Nothing fits" : "Nothing found", words: isFiltered || isPlanned ? nil : "Try a name, a month or a year.") {
+            Button(action: model.showAll) { Text("Show all").font(.look(17, .bold)).padding(.horizontal, 22).frame(height: 48) }.buttonStyle(.key())
+        }
     }
 
     // MARK: The first time
@@ -144,6 +154,41 @@ struct RoutesPage: View {
     }
 }
 
+/// What narrows the list. A tap takes one of them away.
+private struct FilterChips: View {
+    @Binding var filter: RouteFilter
+
+    var body: some View {
+        let units = LengthUnits.shared
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(RouteActivity.allCases.filter(filter.activities.contains), id: \.self) { kind in chip(kind.name, kind.glyph.rawValue) { $0.activities.remove(kind) } }
+                if let length = filter.length { chip(length.words(unit: units.length, name: LookNumber.lengthUnit)) { $0.length = nil } }
+                if let climb = filter.climb { chip(climb.words(unit: units.height, name: LookNumber.heightUnit), "ascent") { $0.climb = nil } }
+                if let days = filter.days { chip(days == .many ? "5 or more days" : days.rawValue) { $0.days = nil } }
+            }
+            .padding(.horizontal, Look.edge).padding(.bottom, 2)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    }
+    private func chip(_ name: String, _ icon: String? = nil, _ drop: @escaping (inout RouteFilter) -> Void) -> some View {
+        ChipKey(label: name, icon: icon, isOn: true, goes: true) { withAnimation(.settle) { drop(&filter) } }.transition(.opacity.combined(with: .scale(scale: 0.9)))
+    }
+}
+
+/// A planned route in the list.
+private struct SavedRow: View {
+    let route: SavedRoute
+    /// The place on its way that the search found.
+    let place: String?
+    @Environment(DeviceSession.self) private var device
+
+    var body: some View {
+        LineRow(line: .normalizing(route.line), days: route.days, color: Look.route, name: route.name, activity: route.activity, meters: route.meters, climb: route.ascent, place: place,
+                isOnDevice: device.routes.state(of: route.id) == .onDevice, side: route.dayCount > 1 ? "\(route.dayCount) days" : route.seconds.map { LookNumber.time($0) + " h" } ?? "")
+    }
+}
+
 /// All routes or all rides on one map.
 private struct RoutesMap: View {
     let model: RoutesModel
@@ -163,12 +208,12 @@ private struct RoutesMap: View {
                 .id(id)
             }
         }
-        .task(id: Shown(text: model.text, revision: library.revision)) {
+        .task(id: Shown(text: model.text, filter: model.filter, revision: library.revision)) {
             lines = isPlanned ? model.routes(library.routes).map { MapLine(id: $0.id.rawValue, points: $0.line) }
                 : model.rides(library.rides).map { MapLine(id: $0.id.rawValue, points: $0.trackPreview?.coordinates ?? []) }
         }
     }
-    private struct Shown: Hashable { let text: String; let revision: Int }
+    private struct Shown: Equatable { let text: String; let filter: RouteFilter; let revision: Int }
 
     private func words(_ name: String, _ activity: RouteActivity, _ meters: Double, _ climb: Double, _ date: Date? = nil) -> some View {
         VStack(alignment: .leading, spacing: 5) {

@@ -39,6 +39,11 @@ struct NameSearch {
         let known = Self.words(text)
         return wanted.allSatisfy { word in known.contains { $0.hasPrefix(word) } }
     }
+    /// The place on the way that a word found, where the name of the route has not all words.
+    func place(of route: SavedRoute) -> String? {
+        guard !isEmpty, !fits("\(route.name) \(route.activity.searchWords)") else { return nil }
+        return route.places.first { place in let known = Self.words(place); return wanted.contains { word in known.contains { $0.hasPrefix(word) } } }
+    }
     private static func words(_ text: String) -> [String] {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US")).split { !$0.isLetter && !$0.isNumber }.map(String.init)
     }
@@ -48,7 +53,7 @@ extension RouteActivity {
     /// The words that find routes and rides of this kind.
     var searchWords: String { "\(name) \(rawValue) \(isOnFoot ? "hike hiking walk" : "ride bike cycling")" }
 }
-extension SavedRoute { var searchWords: String { "\(name) \(activity.searchWords)" } }
+extension SavedRoute { var searchWords: String { ([name, activity.searchWords] + places).joined(separator: " ") } }
 extension RideSummary {
     var searchWords: String { "\(name) \(activity.searchWords) \(date.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "en_GB"))))" }
 }

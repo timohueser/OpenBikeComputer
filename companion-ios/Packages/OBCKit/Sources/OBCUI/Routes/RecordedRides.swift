@@ -6,8 +6,6 @@ import SwiftUI
 struct RecordedRides: View {
     let rides: [RideSummary]
     let isSearching: Bool
-    let library: Library
-    let stills: RouteStills
     let open: (RideID) -> Void
     /// The row at the top.
     @State private var top: String?
@@ -26,7 +24,6 @@ struct RecordedRides: View {
             if rides.count > 8, !isSearching, let shown {
                 YearStrip(months: months, shown: shown) { id in withAnimation(.settle) { top = Item.id(id) } }
             }
-            if rides.isEmpty { Empty(title: "Nothing found", words: "Try a name, a month or a year.") {} }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(items) { item in
@@ -35,10 +32,7 @@ struct RecordedRides: View {
                         case .undated(let rides): title("Without a date", rides)
                         case .ride(let ride): Button { open(ride.id) } label: {
                             let day = ride.date.formatted(.dateTime.weekday(.abbreviated).day().locale(Locale(identifier: "en_GB")))
-                            if Trials.shared.rides == .pictures { RidePicture(ride: ride, day: day, stills: stills) }
-                            else {
-                                LineRow(line: ride.trackPreview, color: ride.activity.isOnFoot ? Look.fern : Look.rust, name: ride.name, activity: ride.activity, meters: ride.distanceMeters, climb: ride.climbMeters, side: day)
-                            }
+                            LineRow(line: ride.trackPreview, color: ride.activity.isOnFoot ? Look.fern : Look.rust, name: ride.name, activity: ride.activity, meters: ride.distanceMeters, climb: ride.climbMeters, side: day)
                         }
                         .buttonStyle(MenuPress())
                         }
@@ -149,48 +143,34 @@ private struct YearStrip: View {
 /// A route or a ride in a list: the shape of its line, its name, and how far and how high.
 struct LineRow: View {
     let line: TrackPreview?
+    /// Where each day ends in the points of `line`. Empty for one day.
+    var days: [Int] = []
     let color: Color
     let name: String
     let activity: RouteActivity
     let meters, climb: Double
+    /// A place that the search found on the way.
+    var place: String?
+    var isOnDevice = false
     /// What stands at the end of the row.
     let side: String
 
     var body: some View {
         HStack(spacing: 12) {
-            LineTile(preview: line, color: color).frame(width: 56, height: 56)
+            LineTile(preview: line, days: days, color: color).frame(width: 56, height: 56)
             VStack(alignment: .leading, spacing: 4) {
                 Text(name).font(.look(16, .bold)).foregroundStyle(Look.ink).lineLimit(2).multilineTextAlignment(.leading)
                 HStack(spacing: 10) {
                     Icon(activity.glyph, 17).foregroundStyle(Look.inkSoft)
                     Facts(meters: meters, climb: climb)
+                    if isOnDevice { Icon(.device, 16).foregroundStyle(DeviceDrawing.green).accessibilityLabel("On the device").accessibilityHidden(false).transition(.opacity) }
                 }
+                if let place { HStack(spacing: 5) { Icon(.place, 14); Text(place).font(.look(14)).lineLimit(1) }.foregroundStyle(Look.inkSoft) }
             }
             Spacer(minLength: 6)
             Text(side).font(.look(14)).foregroundStyle(Look.inkSoft)
         }
         .padding(.horizontal, Look.edge).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-}
-
-/// A ride with its map.
-private struct RidePicture: View {
-    let ride: RideSummary
-    let day: String
-    let stills: RouteStills
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            RouteStill(line: ride.trackPreview?.coordinates ?? [], look: .card, stills: stills).frame(height: 176).framed().padding(.bottom, 5)
-            HStack(alignment: .firstTextBaseline) {
-                Text(ride.name).font(.look(18, .bold)).foregroundStyle(Look.ink).lineLimit(2).multilineTextAlignment(.leading)
-                Spacer(minLength: 12)
-                Text(day).font(.look(14)).foregroundStyle(Look.inkSoft)
-            }
-            HStack(spacing: 10) { Icon(ride.activity.glyph, 18).foregroundStyle(Look.inkSoft); Facts(meters: ride.distanceMeters, climb: ride.climbMeters) }
-        }
-        .padding(.horizontal, Look.edge).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }
@@ -206,6 +186,8 @@ extension TrackPreview {
 /// The shape of a line on a small tile.
 struct LineTile: View {
     let preview: TrackPreview?
+    /// Where each day ends in the points of `preview`. Each day has its colour then.
+    var days: [Int] = []
     let color: Color
 
     var body: some View {
@@ -213,9 +195,14 @@ struct LineTile: View {
             guard let preview, preview.points.count > 1 else { return }
             let room = CGSize(width: size.width - 14, height: size.height - 14), aspect = max(0.01, preview.aspectRatio)
             let width = min(room.width, room.height * aspect), height = width / aspect
-            var path = Path()
-            path.addLines(preview.points.map { CGPoint(x: size.width / 2 + ($0.x - 0.5) * width, y: size.height / 2 + ($0.y - 0.5) * height) })
-            context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+            let points = preview.points.map { CGPoint(x: size.width / 2 + ($0.x - 0.5) * width, y: size.height / 2 + ($0.y - 0.5) * height) }
+            for (index, end) in (days.isEmpty ? [points.count - 1] : days).enumerated() {
+                let start = index == 0 ? 0 : days[index - 1]
+                guard start < end, end < points.count else { continue }
+                var path = Path()
+                path.addLines(Array(points[start...end]))
+                context.stroke(path, with: .color(days.isEmpty ? color : Look.day(index)), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+            }
         }
         .background { Look.tint }.framed().accessibilityHidden(true)
     }

@@ -3,7 +3,7 @@ import OBCDomain
 import OBCPlanner
 import SwiftUI
 
-/// What the Routes page shows: the planned routes or the rides, all of them or those with the words of the rider.
+/// What the Routes page shows: the planned routes or the rides, all of them or those that the rider looks for.
 @MainActor @Observable final class RoutesModel {
     enum Part: String, CaseIterable {
         case planned, recorded
@@ -18,20 +18,23 @@ import SwiftUI
     var showsMap = false
     private(set) var isWriting = false
     var text = ""
+    private var filters: [Part: RouteFilter] = [:]
     private(set) var order = RouteOrder.newest
     private var here: Coordinate?
     @ObservationIgnored let places = Whereabouts()
 
     var search: NameSearch { NameSearch(text) }
     var isSearching: Bool { isWriting || !text.isEmpty }
+    /// That of the open part.
+    var filter: RouteFilter { get { filters[part] ?? .init() } set { filters[part] = newValue } }
 
     func routes(_ all: [SavedRoute]) -> [SavedRoute] {
-        let search = search
-        return order.sort(search.isEmpty ? all : all.filter { search.fits($0.searchWords) }, here: here)
+        let search = search, filter = filters[.planned] ?? .init()
+        return order.sort(all.filter { filter.fits($0.activity, meters: $0.meters, climb: $0.ascent, days: $0.dayCount) && (search.isEmpty || search.fits($0.searchWords)) }, here: here)
     }
     func rides(_ all: [RideSummary]) -> [RideSummary] {
-        let search = search
-        return search.isEmpty ? all : all.filter { search.fits($0.searchWords) }
+        let search = search, filter = filters[.recorded] ?? .init()
+        return all.filter { filter.fits($0.activity, meters: $0.distanceMeters, climb: $0.climbMeters) && (search.isEmpty || search.fits($0.searchWords)) }
     }
 
     func open(_ step: Step) { guard steps.last != step else { return }; isWriting = false; withAnimation(.page) { steps.append(step) } }
@@ -46,11 +49,12 @@ import SwiftUI
     /// The list stays with what the rider wrote.
     func submit() { withAnimation(.settle) { isWriting = false } }
     func close() { withAnimation(.settle) { isWriting = false; text = "" } }
+    func showAll() { withAnimation(.settle) { isWriting = false; text = ""; filter = .init() } }
     func order(_ next: RouteOrder) {
         guard next == .nearest else { return withAnimation(.settle) { order = next } }
         Task { guard let here = await places.find() else { return }; withAnimation(.settle) { self.here = here; order = next } }
     }
     /// A tap on the open tab: back to the lists, then to the whole of them.
-    func home() { if !steps.isEmpty { steps = [] } else if isSearching { close() } else { showsMap = false } }
+    func home() { if !steps.isEmpty { steps = [] } else if isSearching || !filter.isEmpty { showAll() } else { showsMap = false } }
 }
 #endif
