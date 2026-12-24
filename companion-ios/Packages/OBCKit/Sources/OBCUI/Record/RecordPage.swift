@@ -91,6 +91,7 @@ struct RecordPage: View {
                 }
                 .clipped()
             }
+            .unread(ending != nil)
             if let ending {
                 RideEnd(ride: ending.ride, name: ending.name, stills: stills, problem: problem, save: save, discard: { recorder.discard(); end(); return true }) {
                     withAnimation(.page) { self.ending = nil; problem = nil }
@@ -339,7 +340,7 @@ private struct RideNotice: View {
 /// Leads to the settings of the phone, where the rider allows the location.
 struct SettingsKey: View {
     @Environment(\.openURL) private var openURL
-    var body: some View { RideKey(name: "Settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } } }
+    var body: some View { RideKey(name: "Settings") { openURL(.phoneSettings) } }
 }
 
 /// The key that starts the ride, stops it for a while and ends it.

@@ -14,10 +14,12 @@ struct FoundRoutes: View {
             HStack(spacing: 8) {
                 Text(ExploreModel.count(found?.cards.count ?? 0, model.kind)).font(.look(20, .bold)).foregroundStyle(Look.ink).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                Button { withAnimation(.arrive) { isOrdering.toggle() } } label: {
-                    HStack(spacing: 6) { Text(found?.order.name ?? "").font(.look(15, .semibold)).lineLimit(1); Icon(.down, 15).foregroundStyle(Look.inkSoft) }.padding(.horizontal, 12).frame(height: 40)
+                if let found, found.cards.count > 1 {
+                    Button { withAnimation(.arrive) { isOrdering.toggle() } } label: {
+                        HStack(spacing: 6) { Text(found.order.name).font(.look(15, .semibold)).lineLimit(1); Icon(.down, 15).foregroundStyle(Look.inkSoft) }.padding(.horizontal, 12).frame(height: 40)
+                    }
+                    .buttonStyle(.key(isOn: isOrdering)).accessibilityLabel("Order").accessibilityValue(found.order.name)
                 }
-                .buttonStyle(.key(isOn: isOrdering)).accessibilityLabel("Order").accessibilityValue(found?.order.name ?? "")
                 IconKey(glyph: .sliders, label: "Choose", size: 40) { model.open(writing: false) }
             }
             .padding(.horizontal, Look.edge).padding(.top, 10).padding(.bottom, 10)
@@ -40,7 +42,7 @@ struct FoundRoutes: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .menu($isOrdering, top: 54) { close in
-            MenuPanel(groups: [ExploreModel.Order.allCases.map { order in MenuRow(name: order.name, isOn: found?.order == order) { Task { await model.order(order) } } }], close: close)
+            MenuPanel(groups: [ExploreModel.Order.allCases.filter { $0 != .near || !model.places.isRefused }.map { order in MenuRow(name: order.name, isOn: found?.order == order) { Task { await model.order(order) } } }], close: close)
         }
     }
 }
@@ -65,17 +67,18 @@ struct ExploreSearch: View {
         .keyboardRoom($keyboard)
     }
 
-    private var count: Int { model.typed?.count ?? model.draft?.count ?? 0 }
     /// Shows what was found. It tells how many before the tap.
-    private var show: some View {
-        // Words that only names have find these.
-        let named = model.typed.map { $0.words.isEmpty ? $0.routes.count : 0 } ?? 0, count = named > 0 ? named : count
-        return Button { model.submit() } label: {
-            Text(count == 0 ? "Nothing fits" : "Show \(ExploreModel.count(count, model.kind))").font(.look(18, .bold)).contentTransition(.numericText()).frame(maxWidth: .infinity).frame(height: 50)
+    @ViewBuilder private var show: some View {
+        let count = model.typed?.count ?? model.draft?.count ?? 0
+        // Where only a trail has this name, there is nothing to show.
+        if count > 0 || model.typed?.words.isEmpty != true {
+            Button { model.submit() } label: {
+                Text(count == 0 ? "Nothing fits" : "Show \(ExploreModel.count(count, model.kind))").font(.look(18, .bold)).contentTransition(.numericText()).frame(maxWidth: .infinity).frame(height: 50)
+            }
+            .buttonStyle(.key(.amber, ledge: 3)).disabled(count == 0).animation(.arrive, value: count)
+            .padding(.horizontal, Look.edge).padding(.top, 10).padding(.bottom, 12)
+            .overlay(alignment: .top) { Rectangle().fill(Look.line).frame(height: 1) }
         }
-        .buttonStyle(.key(.amber, ledge: 3)).disabled(count == 0).animation(.arrive, value: count)
-        .padding(.horizontal, Look.edge).padding(.top, 10).padding(.bottom, 12)
-        .overlay(alignment: .top) { Rectangle().fill(Look.line).frame(height: 1) }
     }
 
     // MARK: Choices
@@ -126,9 +129,10 @@ struct ExploreSearch: View {
     @ViewBuilder private var meaning: some View {
         if let typed = model.typed {
             VStack(alignment: .leading, spacing: 0) {
-                if !typed.words.isEmpty {
+                let words = (model.draft?.choices.chosen.map(\.label) ?? []) + typed.words
+                if !words.isEmpty {
                     WrapLayout(spacing: 8) {
-                        ForEach(typed.words, id: \.self) { word in
+                        ForEach(words, id: \.self) { word in
                             HStack(spacing: 6) { Icon(.check, 15); Text(word).font(.look(15, .semibold)) }.frame(height: 30).padding(.trailing, 8)
                         }
                     }
@@ -140,7 +144,7 @@ struct ExploreSearch: View {
                     }
                 }
                 ForEach(typed.trails) { trail in
-                    Button { model.open(trail) } label: { named(trail.name, trail.meters, trail.ascent, glyph: .flag) }
+                    Button { model.open(trail) } label: { named(trail.listName, trail.meters, trail.ascent, glyph: .flag) }
                 }
                 ForEach(typed.routes) { route in
                     Button { model.open(route.id) } label: { named(route.name, route.meters, route.ascent, glyph: route.bike.glyph) }

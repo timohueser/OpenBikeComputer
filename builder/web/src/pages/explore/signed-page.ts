@@ -25,7 +25,8 @@ export function readAddress(address: string): { cell: string; zoom: number; box:
     return { cell: match[1], zoom, box: [x / n * 360 - 180, latitude(y + 1), (x + 1) / n * 360 - 180, latitude(y)], id: Number(match[5]) };
 }
 
-const LEVELS = ['', 'Local', 'Regional', 'National', 'International'];
+/** The levels of a signed network, by rank. */
+export const LEVELS = ['', 'Local', 'Regional', 'National', 'International'];
 const KINDS: Record<CatalogRecord['kind'], string> = { hiking: 'hiking route', foot: 'hiking route', bicycle: 'cycling route', mtb: 'mountain bike route' };
 
 /** "National hiking route", or "Hiking route" with no network level. */

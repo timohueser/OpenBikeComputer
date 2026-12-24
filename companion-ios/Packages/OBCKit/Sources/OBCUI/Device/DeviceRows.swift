@@ -17,7 +17,7 @@ struct TroubleSheet: View {
                 case .bluetoothOff: RowText(title: "Bluetooth is off", words: "Turn it on to reach the device.")
                 case .bluetoothDenied:
                     RowText(title: "Bluetooth is not allowed", words: "Allow it in the settings of the iPhone.")
-                    RowKey(name: "Open") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
+                    RowKey(name: "Open") { openURL(.phoneSettings) }
                 case .unpaired:
                     RowText(title: "It no longer knows this phone", words: "Pair it again to send routes and get rides.")
                     RowKey(name: "Pair", tone: .amber) { device.pairing.start() }

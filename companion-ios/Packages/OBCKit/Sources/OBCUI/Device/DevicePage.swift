@@ -81,7 +81,7 @@ private struct NewDevice: View {
         switch pairing.phase {
         case .idle: pairing.start()
         case .searching, .pairing: pairing.cancel()
-        case .failed(.bluetoothDenied): openURL(URL(string: UIApplication.openSettingsURLString)!); pairing.cancel()
+        case .failed(.bluetoothDenied): openURL(.phoneSettings); pairing.cancel()
         case .failed: pairing.start()
         }
     }

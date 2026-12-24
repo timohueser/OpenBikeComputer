@@ -94,6 +94,19 @@ import SwiftUI
     }
 }
 
+/// Shows where the rider is. After a no to the location it leads to the settings of the phone, where a yes is.
+struct PositionKey: View {
+    let map: PlannerMapHandle
+    @Environment(\.openURL) private var openURL
+    var body: some View {
+        IconKey(glyph: .locate, label: "My position", style: .key(.plain, .bottom)) { if map.isRefused { openURL(.phoneSettings) } else { map.locate() } }
+    }
+}
+extension URL {
+    /// The page of this app in the settings of the phone.
+    @MainActor static var phoneSettings: URL { URL(string: UIApplication.openSettingsURLString)! }
+}
+
 /// The compass is there while the map does not face north. It is a view of its own, so a turn moves only the needle.
 struct NorthKey: View {
     let map: PlannerMapHandle

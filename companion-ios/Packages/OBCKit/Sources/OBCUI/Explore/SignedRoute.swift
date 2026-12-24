@@ -61,10 +61,15 @@ struct TrailCard: Decodable, Equatable, Identifiable, Sendable {
     let id: Int
     let bike: RouteActivity
     let name: String
+    /// "International", where another trail has the same name.
+    let level: String?
     let number, grade: String?
     let meters, ascent: Double
     let stages: Int?
     let line: [[[Double]]]
+
+    /// The name in a list.
+    var listName: String { [name, level].compactMap { $0 }.joined(separator: " · ") }
 }
 
 struct TrailPage: Decodable, Equatable, Sendable {

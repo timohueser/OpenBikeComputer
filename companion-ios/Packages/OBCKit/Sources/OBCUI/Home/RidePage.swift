@@ -70,9 +70,7 @@ struct RidePage: View {
             ]], close: closeMenu)
         }
         .pullsBack(close)
-        .overlay {
-            if showsMap { RouteMap(name: ride.name, pieces: pieces, source: planner.model.service) { withAnimation(.page) { showsMap = false } }.transition(.page) }
-        }
+        .map($showsMap, of: ride.name, pieces: pieces, source: planner.model.service)
         .task {
             let store = planner.library.store, ride = ride
             let read = await Task.detached { store.ridePoints(ride.id).map { (MeasuredLine(ridePoints: $0), Ride(summary: ride, points: $0).plannedRoute()) } }.value

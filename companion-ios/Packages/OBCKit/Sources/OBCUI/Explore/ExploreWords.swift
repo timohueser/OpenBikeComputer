@@ -28,6 +28,8 @@ actor ExploreWords {
         var here: [Double]?
         var sort: String?
         var collection: String?
+        /// Finds the routes of this name, whatever the search says.
+        var name: String?
         var text: String?
     }
     struct Shelves: Decodable, Equatable, Sendable { var count = 0; var shelves: [ExploreShelf] = [] }

@@ -33,7 +33,7 @@ import SwiftUI
         return search.isEmpty ? all : all.filter { search.fits($0.searchWords) }
     }
 
-    func open(_ step: Step) { guard steps.last != step else { return }; withAnimation(.page) { steps.append(step) } }
+    func open(_ step: Step) { guard steps.last != step else { return }; isWriting = false; withAnimation(.page) { steps.append(step) } }
     func back() { withAnimation(.page) { _ = steps.popLast() } }
     func write() { withAnimation(.settle) { isWriting = true } }
     /// The list stays with what the rider wrote.

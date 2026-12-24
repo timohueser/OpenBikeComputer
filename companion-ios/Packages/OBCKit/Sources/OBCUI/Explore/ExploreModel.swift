@@ -143,6 +143,7 @@ import SwiftUI
     func open(_ id: SignedCard.ID) {
         Task {
             guard await read(id) != nil, steps.last != .route(id) else { return }
+            isWriting = false
             withAnimation(.page) { steps.append(.route(id)) }
         }
     }
@@ -154,7 +155,7 @@ import SwiftUI
         }
         return pages[id]
     }
-    func open(_ trail: TrailCard) { withAnimation(.page) { steps.append(.trail(trail.id)) } }
+    func open(_ trail: TrailCard) { isWriting = false; withAnimation(.page) { steps.append(.trail(trail.id)) } }
     func back() { withAnimation(.page) { _ = steps.popLast() } }
     func page(_ id: SignedCard.ID) -> SignedPage? { pages[id] }
     func trail(_ id: Int) -> TrailCard? { start?.trails.first { $0.id == id } ?? typed?.trails.first { $0.id == id } ?? starts.values.lazy.flatMap(\.trails).first { $0.id == id } }
@@ -169,14 +170,20 @@ import SwiftUI
     var shown: ExploreWords.Ask? { found?.ask ?? start.map { ask($0.search) } }
     func lines(_ ask: ExploreWords.Ask) async -> [ExploreWords.Line] { (try? await words.lines(ask)) ?? [] }
 
-    /// The page with the words and the choices. It starts with what is chosen already.
+    /// The page with the words and the choices. The words of the rider come back, and they are the whole search. The choices start with
+    /// what is chosen already.
     func open(writing: Bool) {
-        guard let ask = shown else { return }
-        isWriting = writing; text = ""; typed = nil
+        guard var ask = shown else { return }
+        isWriting = writing
         guard draft == nil else { return }
+        let words = writing && ask.collection == nil ? found?.title : nil, title = words == nil && ask.name == nil ? found?.title : nil
+        if words != nil, let start { ask.search = start.search }
+        ask.name = nil; typed = nil
+        if words == nil { text = "" }
         Task {
-            guard let draft = await draft(ask, title: found?.title) else { return }
+            guard let draft = await draft(ask, title: title) else { return }
             withAnimation(.settle) { self.draft = draft }
+            read()
         }
     }
     private func draft(_ ask: ExploreWords.Ask, title: String?) async -> Draft? {
@@ -186,7 +193,7 @@ import SwiftUI
     /// A tap on a choice while the page of the search is open.
     func choose(_ choice: ExploreChoice) {
         guard var ask = draft?.ask else { return }
-        ask.search = choice.search
+        ask.search = choice.search; ask.name = nil
         asking?.cancel()
         asking = Task {
             // The words that the rider wrote before no longer tell the search.
@@ -221,10 +228,12 @@ import SwiftUI
         var ask = draft.ask; ask.text = title
         Task {
             guard let typed = try? await words.typed(ask) else { return }
-            // Words that only the name of a route has find that route.
-            let named = typed.words.isEmpty ? typed.routes : []
-            ask.search = typed.search; ask.text = nil; ask.collection = nil
-            run(Found(title: title, ask: ask, choices: draft.choices, unknown: named.isEmpty ? typed.unknown : []), cards: named.isEmpty ? nil : named)
+            // The page of the search shows what else has this name.
+            guard !typed.words.isEmpty || typed.count > 0 else { isWriting = false; return }
+            ask.text = nil; ask.collection = nil
+            // Words that only names have find the routes of that name.
+            if typed.words.isEmpty { ask.name = title; ask.search = start?.search ?? typed.search } else { ask.name = nil; ask.search = typed.search }
+            run(Found(title: title, ask: ask, choices: draft.choices, unknown: typed.unknown))
         }
     }
     func show(_ shelf: ExploreShelf) { find(shelf.title, collection: shelf.id) }
@@ -247,13 +256,12 @@ import SwiftUI
         found.order = order; found.ask.sort = order == .match ? nil : order.rawValue
         run(found)
     }
-    private func run(_ next: Found, cards named: [SignedCard]? = nil) {
+    private func run(_ next: Found) {
         asking?.cancel()
         var next = next
         asking = Task {
             guard let choices = try? await words.choices(next.ask) else { return }
-            if let named { next.cards = named } else { next.cards = (try? await words.list(next.ask)) ?? [] }
-            next.choices = choices
+            next.cards = (try? await words.list(next.ask)) ?? []; next.choices = choices
             guard !Task.isCancelled else { return }
             withAnimation(.settle) { found = next; draft = nil; isWriting = false; typed = nil; text = title(next) }
         }

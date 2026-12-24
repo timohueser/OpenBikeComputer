@@ -10,7 +10,7 @@ import { fold, scan, suggest, typing } from '../../builder/web/src/lib/ui/search
 import { ridge } from '../../builder/web/src/pages/explore/characteristics';
 import { collections, previews } from '../../builder/web/src/pages/explore/collections';
 import { apply, changes, phraseTable } from '../../builder/web/src/pages/explore/phrases';
-import { bikeOf, heldStages, kindName, osmCredit, partLabel, partSection, shownDescription, stagePart } from '../../builder/web/src/pages/explore/signed-page';
+import { bikeOf, heldStages, kindName, LEVELS, osmCredit, partLabel, partSection, shownDescription, stagePart } from '../../builder/web/src/pages/explore/signed-page';
 import { counts, find, GRADE_TOP, queryParams, readQuery, ROUND_TRIPS, wishesOf, type Loaded, type Query, type Row, type Shape, type Sort, type Wish } from '../../builder/web/src/pages/explore/search';
 import { gradeText, shapesSet } from '../../builder/web/src/pages/explore/slots';
 import { GRADES, hikeGrade, liftAt, parkAt, placeName, ROUTE_WISHES, SHAPE_WORDS, shapeLabel, shortDistance, snowText, WAY_WISHES, wishIcon, wishLabel } from '../../builder/web/src/pages/explore/words';
@@ -46,7 +46,11 @@ function loaded(bike: Bike): Loaded {
 
 // ── A search ────────────────────────────────────────────────────────────────
 
-interface Ask { search: string; today: string; here?: Coordinate; sort?: Sort | 'near'; collection?: string }
+interface Ask {
+    search: string; today: string; here?: Coordinate; sort?: Sort | 'near'; collection?: string;
+    /** Finds the routes of this name, whatever the search says. */
+    name?: string;
+}
 
 /** The search that the app opens with: round trips, and those that are usually free of snow come first. */
 export const opening = ({ bike, today }: { bike: Bike; today: string }) =>
@@ -63,9 +67,15 @@ const card = (row: Row, here?: Coordinate) => ({
 /** Each route once, in its first shape. */
 const once = (rows: Row[]) => rows.filter((row, i) => rows.findIndex(other => other.record.id === row.record.id) === i);
 
-function rowsOf({ search, today, here, sort, collection }: Ask): Row[] {
-    const { query } = readQuery(search, today), order = sort === 'near' ? 'match' : sort ?? 'match';
-    let rows = find(query, loaded(query.activity), order);
+/** Those with a name that has these words, from the start of one of its words. */
+function named<T extends { name?: string; ref?: string }>(all: T[], text: string): T[] {
+    const wanted = fold(text.trim());
+    return wanted.length < 2 ? [] : all.filter(one => fold(`${one.name ?? ''} ${one.ref ?? ''}`).split(/[\s\-–/().]+/).some((_, i, words) => words.slice(i).join(' ').startsWith(wanted)));
+}
+
+function rowsOf({ search, today, here, sort, collection, name }: Ask): Row[] {
+    const { query } = readQuery(search, today), order = sort === 'near' ? 'match' : sort ?? 'match', known = loaded(query.activity);
+    let rows = name ? find({ ...readQuery('', today).query, activity: query.activity, lift: 'helps' }, { ...known, records: named(known.records, name) }, order) : find(query, known, order);
     if (collection) rows = collections(rows, place, order).find(one => one.id === collection)?.rows ?? [];
     return sort === 'near' && here ? [...rows].sort((a, b) => away(a.record, here)! - away(b.record, here)!) : rows;
 }
@@ -158,15 +168,15 @@ export function typed({ text, search, today, here }: Ask & { text: string }) {
     const { query } = readQuery(search, today), known = loaded(query.activity), table = phraseTable(known, () => undefined);
     const parts = scan(text, table), values = parts.flatMap(part => part.kind === 'value' ? [part.value] : []);
     const unknown = parts.flatMap(part => part.kind === 'unknown' ? [text.slice(part.from, part.to)] : []), next = apply(query, values);
-    const wanted = fold(text.trim()), named = <T extends { name?: string; ref?: string }>(all: T[]) =>
-        wanted.length < 2 ? [] : all.filter(one => fold(`${one.name ?? ''} ${one.ref ?? ''}`).split(/[\s\-–/().]+/).some((_, i, words) => words.slice(i).join(' ').startsWith(wanted)));
-    const every = find({ ...readQuery('', today).query, activity: query.activity, lift: 'helps' }, known), routes = new Set(named(known.records).map(record => record.id));
+    const routes = once(rowsOf({ search, today, here, name: text }));
     return {
-        search: queryParams(next, today), words: values.map(value => value.label), unknown, count: once(find(next, known)).length,
+        search: queryParams(next, today), words: values.map(value => value.label), unknown,
+        // Words that only names have find the routes of that name.
+        count: values.length ? once(find(next, known)).length : routes.length,
         choices: suggest(text.slice(typing(text, table)), table).filter(value => changes(query, value) && !values.some(known => known.label === value.label)).slice(0, 5)
             .map((value): Choice => ({ label: value.label, icon: value.icon, search: queryParams(apply(next, [value]), today), isOn: false })),
-        routes: once(every).filter(row => routes.has(row.record.id)).slice(0, 12).map(row => card(row, here)),
-        trails: named([...trails.values()].filter(trail => kinds[query.activity].includes(trail.kind))).slice(0, 5).map(trailCard),
+        routes: routes.slice(0, 12).map(row => card(row, here)),
+        trails: named([...trails.values()].filter(trail => kinds[query.activity].includes(trail.kind)), text).slice(0, 5).map(trailCard),
     };
 }
 
@@ -228,18 +238,20 @@ export function page({ id, shape, today }: { id: number; shape?: Shape; today: s
 // ── Long trails ─────────────────────────────────────────────────────────────
 
 function trailCard(trail: TrailEntry) {
-    return { id: trail.id, bike: bikeOf(trail), name: trail.name ?? trail.ref ?? '', number: trail.ref, meters: trail.length_m, ascent: trail.ascent_m, stages: trail.stage_count,
+    // Two trails can have one name, such as the national and the international Via Alpina.
+    const isShared = [...trails.values()].some(other => other.id !== trail.id && other.kind === trail.kind && other.name === trail.name);
+    return { id: trail.id, bike: bikeOf(trail), name: trail.name ?? trail.ref ?? '', level: (isShared && LEVELS[trail.rank]) || undefined, number: trail.ref, meters: trail.length_m, ascent: trail.ascent_m, stages: trail.stage_count,
         grade: trail.kind !== 'bicycle' && trail.hardest !== undefined ? gradeName(trail.kind, trail.hardest) : undefined, line: trail.far_udeg.map(piece => decodeCoordinates(piece)) };
 }
 /** The long trails, the most important first. */
 export const trailList = (bike: Bike) => [...trails.values()].filter(trail => kinds[bike].includes(trail.kind))
     .sort((a, b) => b.rank - a.rank || b.length_m - a.length_m || a.id - b.id).map(trailCard);
 
-/** The page of a trail, from the file of the whole trail. */
 /** "Altdorf – Engelberg" for the stage "Via Alpina, Altdorf – Engelberg": the page has the name of the trail. */
 function ownName(stage: string, trail = ''): string {
     return (trail && stage.startsWith(trail) && stage.slice(trail.length).replace(/^[\s,:–-]+/, '')) || stage;
 }
+/** The page of a trail, from the file of the whole trail. */
 export function trailFile({ routes: [record] }: { routes: CatalogRecord[] }) {
     // A part outside the ground of the release has no ends.
     const count = record.stage_count ?? 0, held = heldStages(record.parts ?? [], count), parts = (record.parts ?? []).filter(part => !part.missing || part.start_udeg);

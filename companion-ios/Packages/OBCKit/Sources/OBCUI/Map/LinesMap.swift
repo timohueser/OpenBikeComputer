@@ -31,7 +31,7 @@ struct LinesMap<Footer: View>: View {
                 VStack(spacing: 10) {
                     VStack(spacing: -1) {
                         IconKey(glyph: .fit, label: "Show all", style: .key(.plain, .top), action: showAll)
-                        IconKey(glyph: .locate, label: "My position", style: .key(.plain, .bottom)) { map.locate() }
+                        PositionKey(map: map)
                     }
                     NorthKey(map: map)
                 }

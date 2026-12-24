@@ -6,6 +6,13 @@ import SwiftUI
 struct RouteProfile: View, Animatable {
     /// The height of the kilometres under the ground line.
     nonisolated static let scaleHeight: CGFloat = 17
+    /// A point of the screen is never less than this many metres of height.
+    nonisolated static let metersPerPoint = 1.7
+    /// The height on a page that knows its line. A flat route needs less room.
+    nonisolated static func height(of line: MeasuredLine) -> CGFloat {
+        let columns = Columns(line: line, from: 0, to: line.length)
+        return scaleHeight + 20 + min(83, max(24, (columns.high - columns.low) / metersPerPoint))
+    }
     /// A marker at the edge needs more room.
     private static let margin = Look.edge
     let line: MeasuredLine
@@ -145,7 +152,7 @@ struct RouteProfile: View, Animatable {
         func x(_ meters: Double) -> CGFloat { CGFloat((meters - columns.from) / (columns.to - columns.from)) * size.width }
         func y(_ height: Double) -> CGFloat {
             // A flat route stays flat.
-            let span = max(140, columns.high - columns.low)
+            let span = max(columns.high - columns.low, (base - head) * RouteProfile.metersPerPoint)
             return base - 3 - CGFloat((height - columns.low) / span) * (base - head)
         }
         var ticks: [(meters: Double, text: String)] {

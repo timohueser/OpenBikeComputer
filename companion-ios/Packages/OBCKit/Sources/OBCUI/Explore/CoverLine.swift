@@ -34,15 +34,16 @@ struct CoverLine: Decodable, Sendable {
         return joined
     }
 
-    /// The part of the frame that fills a box: as near to the middle of the route as the frame permits.
+    /// The part of the frame that fills a box: as near to the middle of the route as the frame permits. To keep both sides of a wide
+    /// route, it can begin a little above the frame.
     func cut(for box: CGSize) -> CGRect {
-        let scale = max(box.width / Self.frame.width, box.height / Self.frame.height), width = box.width / scale, height = box.height / scale
-        func start(_ places: [CGFloat], _ size: CGFloat, _ shown: CGFloat) -> CGFloat {
-            let middle = places.isEmpty ? size / 2 : (max(places.min()!, 0) + min(places.max()!, size)) / 2
-            return max(0, min(size - shown, middle - shown / 2))
-        }
-        let points = x.indices.compactMap(point)
-        return CGRect(x: start(points.map(\.x), Self.frame.width, width), y: start(points.map(\.y), Self.frame.height, height), width: width, height: height)
+        let points = x.indices.compactMap(point), frame = Self.frame
+        func ends(_ places: [CGFloat], _ size: CGFloat) -> (from: CGFloat, to: CGFloat) { places.isEmpty ? (0, size) : (max(places.min()!, 0), min(places.max()!, size)) }
+        let across = ends(points.map(\.x), frame.width), down = ends(points.map(\.y), frame.height)
+        let full = max(box.width / frame.width, box.height / frame.height), wide = box.width / min(frame.width, across.to - across.from + 32)
+        let scale = min(full, max(wide, box.height / (frame.height * 1.12))), width = box.width / scale, height = box.height / scale
+        func start(_ ends: (from: CGFloat, to: CGFloat), _ size: CGFloat, _ shown: CGFloat) -> CGFloat { max(0, min(size - shown, (ends.from + ends.to - shown) / 2)) }
+        return CGRect(x: start(across, frame.width, width), y: height > frame.height ? frame.height - height : start(down, frame.height, height), width: width, height: height)
     }
 
     /// Draws the line into a box that shows `cut`. `dot` is the radius of the mark at the start.

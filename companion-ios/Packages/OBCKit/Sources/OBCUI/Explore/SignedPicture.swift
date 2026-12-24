@@ -84,7 +84,7 @@ struct TrailCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             CardStill(pieces: trail.pieces, stills: stills).framed().padding(.bottom, 3)
-            CardName(name: trail.name)
+            CardName(name: trail.listName)
             Facts(meters: trail.meters, climb: trail.ascent)
         }
         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())

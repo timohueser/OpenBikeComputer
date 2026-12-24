@@ -47,7 +47,11 @@ final class Library {
         return read
     }
 
-    func save(_ route: PlannedRouteRecord) { store.savePlannedRoute(route); changed() }
+    func save(_ route: PlannedRouteRecord) {
+        store.savePlannedRoute(route)
+        if case .route(let gone) = deleted, gone.id == route.id { deleted = nil }
+        changed()
+    }
     func save(_ ride: RideSummary) { store.saveRideSummary(ride); changed() }
 
     func delete(_ route: RouteID) {

@@ -129,7 +129,7 @@ private struct ExploreStart: View {
         }
         if !start.trails.isEmpty {
             PartTitle(title: "Long trails").padding(.horizontal, Look.edge)
-            CardShelf(items: start.trails, name: \.name) { trail in
+            CardShelf(items: start.trails, name: \.listName) { trail in
                 Button { model.open(trail) } label: { TrailCardView(trail: trail, stills: stills) }.buttonStyle(TapPress())
             }
             .padding(.bottom, 6)

@@ -33,7 +33,8 @@ struct ExploreWordsTests {
                 """),
             Self.file("trails", """
                 {"trails": [{"id": 9, "kind": "hiking", "name": "Long way", "ref": "4", "rank": 3, "loop": false, "length_m": 90000, "ascent_m": 4000, "stage_count": 5,
-                  "far_udeg": [[8000000, 47000000, 100000, 0]]}]}
+                  "far_udeg": [[8000000, 47000000, 100000, 0]]},
+                 {"id": 10, "kind": "hiking", "name": "Long way", "rank": 4, "loop": false, "length_m": 90000, "ascent_m": 4000, "stage_count": 90, "far_udeg": []}]}
                 """),
         ]), isMiles: false)
         return words
@@ -46,7 +47,8 @@ struct ExploreWordsTests {
         #expect(list.map(\.name) == ["Lake path", "Ridge round"])
         #expect(list[0].tag == "Loop" && list[0].isFree == true && list[1].grade == "T3")
         #expect(try #require(list[0].away).rounded(.toNearestOrAwayFromZero) == 11119)
-        #expect(try await words.trails(.hiking).map(\.name) == ["Long way"])
+        // Two trails have one name, so a list tells their levels too.
+        #expect(try await words.trails(.hiking).map(\.listName) == ["Long way · International", "Long way · National"])
         #expect(try await words.lines(.init(search: search, today: Self.today)).map(\.id) == [1, 2])
     }
 
@@ -59,6 +61,17 @@ struct ExploreWordsTests {
         #expect(try await words.list(.init(search: choices.lengths[0].search, today: Self.today)).map(\.name) == ["Lake path"])
         let typed = try await words.typed(.init(search: search, today: Self.today, text: "ridge"))
         #expect(typed.routes.map(\.name) == ["Ridge round"])
+    }
+
+    @Test func aNameFindsItsRouteWhateverIsChosen() async throws {
+        let words = try await words(), search = try await words.opening(.hiking, today: Self.today)
+        // The first search has round trips only.
+        let typed = try await words.typed(.init(search: search, today: Self.today, text: "to the h"))
+        #expect(typed.words.isEmpty && typed.count == 1)
+        #expect(try await words.list(.init(search: search, today: Self.today, sort: "length", name: "to the h")).map(\.name) == ["To the hut"])
+        #expect(try await words.lines(.init(search: search, today: Self.today, name: "to the h")).map(\.id) == [3])
+        // A part inside a word is no name.
+        #expect(try await words.typed(.init(search: search, today: Self.today, text: "xyz")).count == 0)
     }
 
     @Test @MainActor func aSavedRouteIsAPlanOfTheSameLine() async throws {
@@ -93,5 +106,12 @@ struct CoverLineTests {
         let line = CoverLine(x: [800, 940], y: [300, 340], eye: [150, 150])
         #expect(line.cut(for: CGSize(width: 300, height: 200)) == CGRect(x: 0, y: 0, width: 960, height: 640))
         #expect(line.cut(for: CGSize(width: 320, height: 640)) == CGRect(x: 640, y: 0, width: 320, height: 640))
+    }
+    @Test func aWideRouteKeepsBothSides() {
+        let line = CoverLine(x: [70, 890], y: [300, 340], eye: [150, 150]), cut = line.cut(for: CGSize(width: 390, height: 325))
+        #expect(cut.minX < 70 && cut.maxX > 890)
+        // The little that is missing for the height goes over the picture, and never much.
+        #expect(cut.maxY == 640 && cut.minY < 0 && cut.minY > -80)
+        #expect(line.cut(for: CGSize(width: 320, height: 640)).minY > -80)
     }
 }

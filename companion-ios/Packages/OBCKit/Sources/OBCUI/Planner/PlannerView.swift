@@ -73,7 +73,7 @@ struct PlannerView: View {
             VStack(spacing: -1) {
                 IconKey(glyph: .fit, label: "Show the whole route", style: .key(.plain, .top)) { session.fit() }
                     .disabled(!session.model.hasRoute)
-                IconKey(glyph: .locate, label: "My position", style: .key(.plain, .bottom)) { session.map.locate() }
+                PositionKey(map: session.map)
             }
             .fadesOut(session.isUp)
             NorthKey(map: session.map).fadesOut(session.isUp)

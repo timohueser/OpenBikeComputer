@@ -44,12 +44,13 @@ struct Icon: View {
         path = Look.path(of: category); isFilled = false; self.size = size
     }
 
+    private var shape: Path { Path(SVGPath.path(path)).applying(CGAffineTransform(scaleX: size / 24, y: size / 24)) }
+    private var stroke: StrokeStyle { StrokeStyle(lineWidth: 1.7 * size / 24, lineCap: .round, lineJoin: .round) }
+    /// The icon as a letter of a text.
+    var inText: Image { Image(size: CGSize(width: size, height: size)) { $0.stroke(shape, with: .color(.black), style: stroke) }.renderingMode(.template) }
+
     var body: some View {
-        let path = Path(SVGPath.path(path)).applying(CGAffineTransform(scaleX: size / 24, y: size / 24))
-        Group {
-            if isFilled { path.fill() }
-            else { path.stroke(style: StrokeStyle(lineWidth: 1.7 * size / 24, lineCap: .round, lineJoin: .round)) }
-        }
+        Group { if isFilled { shape.fill() } else { shape.stroke(style: stroke) } }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }

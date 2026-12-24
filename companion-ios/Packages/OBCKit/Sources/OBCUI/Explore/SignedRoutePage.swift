@@ -33,6 +33,8 @@ struct SignedRoutePage: View {
         let size = model.pictured.contains(page.id) ? SignedPicture.page : SignedPicture.map
         CoverPage(height: size.height - 50, bar: .init(title: page.name) { model.back() }) {
             Color.clear.overlay(alignment: .bottom) { SignedPicture(route: page.id, name: page.name, size: size, covers: model.covers, stills: stills) }.clipped()
+                // A picture from the air is brighter than a map.
+                .overlay { if size == SignedPicture.page { LinearGradient(stops: [.init(color: .clear, location: 0.38), .init(color: .black.opacity(0.4), location: 0.8)], startPoint: .top, endPoint: .bottom) } }
         } keys: {
             IconKey(glyph: .back, label: "Back") { model.back() }
             Spacer()
@@ -51,16 +53,14 @@ struct SignedRoutePage: View {
                 ])
                 .padding(.top, 14)
                 if line.hasElevation {
-                    RouteProfile(line: line, surfaces: [], lit: nil, from: 0, to: line.length, strip: 0).frame(height: 120).padding(.top, 14)
+                    RouteProfile(line: line, surfaces: [], lit: nil, from: 0, to: line.length, strip: 0).frame(height: RouteProfile.height(of: line)).padding(.top, 14)
                 }
                 facts.padding(.top, 14)
             }
             .padding(.horizontal, Look.edge).padding(.top, 18).padding(.bottom, 22)
         }
         .pullsBack { model.back() }
-        .overlay {
-            if showsMap { RouteMap(name: page.name, pieces: [page.coordinates], source: source) { withAnimation(.page) { showsMap = false } }.transition(.page) }
-        }
+        .map($showsMap, of: page.name, pieces: [page.coordinates], source: source)
     }
 
     private var facts: some View {
@@ -89,7 +89,7 @@ struct SignedRoutePage: View {
         .foregroundStyle(isWarning ? Look.danger : Look.ink)
     }
 
-    private func save() { withAnimation(.arrive) { if isSaved { library.delete(saved); library.forgetDeleted() } else { _ = keep() } } }
+    private func save() { withAnimation(.arrive) { if isSaved { library.delete(saved) } else { _ = keep() } } }
     /// The route goes to the library before a ride along it.
     private func keep() -> PlannedRouteRecord {
         if let known = library.store.plannedRoute(saved) { return known }
@@ -112,43 +112,6 @@ struct RouteFacts: View {
             Figure(value: LookNumber.height(ascent), unit: LookNumber.heightUnit, name: "Ascent", mark: .up),
             Figure(value: descent.map(LookNumber.height) ?? "–", unit: LookNumber.heightUnit, name: "Descent", mark: .downhill),
         ] + (seconds.map { [Figure(value: LookNumber.time($0), unit: "h", name: "Time")] } ?? []))
-    }
-}
-
-/// One route on a map of its own, to look at.
-struct RouteMap: View {
-    let name: String
-    /// A pause of a ride leaves a gap between two.
-    let pieces: [[Coordinate]]
-    let source: any PlannerDataSource
-    let close: () -> Void
-    @State private var map = PlannerMapHandle()
-    @State private var fits = 0
-    @Environment(\.isOnline) private var isOnline
-
-    var body: some View {
-        VStack(spacing: 0) {
-            PageBar(title: name, back: close)
-            MapCanvas(coordinates: Array(pieces.joined()), pins: ends, selectedID: nil, cursor: nil, bottomInset: 0, fitRevision: fits, onSelect: { _ in }, onMapPoint: { _ in },
-                      source: source, isOnline: isOnline, strokes: pieces.map { MapStroke(coordinates: $0, color: Look.route) }, handle: map)
-                .overlay(alignment: .topTrailing) {
-                    VStack(spacing: 10) {
-                        VStack(spacing: -1) {
-                            IconKey(glyph: .fit, label: "Show all", style: .key(.plain, .top)) { fits += 1 }
-                            IconKey(glyph: .locate, label: "My position", style: .key(.plain, .bottom)) { map.locate() }
-                        }
-                        NorthKey(map: map)
-                    }
-                    .padding(12)
-                }
-                .clipped()
-        }
-        .background { Look.parchment }
-    }
-    private var ends: [PlannerMapPin] {
-        guard let first = pieces.first?.first, let last = pieces.last?.last else { return [] }
-        let start = PlannerMapPin(id: "start", title: "Start", coordinate: first, kind: .start)
-        return first.distance(to: last) < 200 ? [start] : [start, PlannerMapPin(id: "finish", title: "Finish", coordinate: last, kind: .finish)]
     }
 }
 #endif

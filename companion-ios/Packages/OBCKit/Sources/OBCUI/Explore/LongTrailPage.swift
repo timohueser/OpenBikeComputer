@@ -32,7 +32,7 @@ struct LongTrailPage: View {
                     Group {
                         let heights = MeasuredLine(coordinates: Array(repeating: Coordinate(latitude: 0, longitude: 0), count: page.heights.count), elevations: page.heights) { _, _ in page.meters / Double(max(1, page.heights.count - 1)) }
                         if heights.hasElevation {
-                            RouteProfile(line: heights, surfaces: [], lit: nil, from: 0, to: heights.length, strip: 0).frame(height: 120).padding(.top, 12).padding(.horizontal, Look.edge)
+                            RouteProfile(line: heights, surfaces: [], lit: nil, from: 0, to: heights.length, strip: 0).frame(height: RouteProfile.height(of: heights)).padding(.top, 12).padding(.horizontal, Look.edge)
                         }
                         if let text = page.description { Text(text).font(.look(16)).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true).padding(.top, 12).padding(.horizontal, Look.edge) }
                         if page.stages.count > 1 { stages(page) }
@@ -46,7 +46,7 @@ struct LongTrailPage: View {
             .padding(.top, 18).padding(.bottom, 22)
         }
         .pullsBack { model.back() }
-        .overlay { if showsMap { RouteMap(name: trail.name, pieces: lines, source: source) { withAnimation(.page) { showsMap = false } }.transition(.page) } }
+        .map($showsMap, of: trail.name, pieces: lines, source: source)
         .task {
             let read = await model.trailPage(trail.id)
             withAnimation(.arrive) { page = read; isMissing = read == nil }

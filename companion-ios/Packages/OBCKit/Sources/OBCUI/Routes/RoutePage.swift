@@ -54,11 +54,7 @@ struct RoutePage: View {
             ]], close: close)
         }
         .pullsBack(close)
-        .overlay {
-            if showsMap, let record {
-                RouteMap(name: route.name, pieces: [record.route.points.map(\.coordinate)], source: planner.model.service) { withAnimation(.page) { showsMap = false } }.transition(.page)
-            }
-        }
+        .map($showsMap, of: route.name, pieces: [record?.route.points.map(\.coordinate) ?? []], source: planner.model.service)
         .task(id: planner.library.revision) {
             let store = planner.library.store, id = route.id
             let read = await Task.detached { store.plannedRoute(id).map { ($0, MeasuredLine(routePoints: $0.route.points)) } }.value

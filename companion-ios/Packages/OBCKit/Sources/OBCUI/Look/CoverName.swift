@@ -14,9 +14,8 @@ struct CoverName: View {
     @FocusState private var isWriting: Bool
 
     var body: some View {
-        // The pencil stands beside the last line.
-        HStack(alignment: .lastTextBaseline, spacing: 4) {
-            if isNaming {
+        if isNaming {
+            HStack(spacing: 4) {
                 TextField("Name", text: $draft).font(.look(size, .bold)).tint(Look.amber).focused($isWriting).submitLabel(.done).autocorrectionDisabled()
                     .padding(.horizontal, 8).frame(height: 46)
                     .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: Look.radius))
@@ -24,13 +23,21 @@ struct CoverName: View {
                     .selectsAll().onAppear { isWriting = true }
                     .onChange(of: isWriting) { if !isWriting { done() } }
                     .onChange(of: draft) { if isLive { take() } }
-            } else {
-                Text(name).font(.look(size, .bold)).tracking(-0.5).lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.leading).accessibilityAddTraits(.isHeader)
+                Button(action: done) { Icon(.check, 20).frame(width: 44, height: 46).contentShape(Rectangle()) }.buttonStyle(QuietPress()).accessibilityLabel("Done")
             }
-            Button { if isNaming { done() } else { draft = name; withAnimation(.arrive) { isNaming = true } } } label: {
-                Icon(isNaming ? .check : .pencil, 20).frame(width: 44, height: 46).contentShape(Rectangle()).alignmentGuide(.lastTextBaseline) { $0[VerticalAlignment.center] + size * 0.35 }
+        } else {
+            Button { draft = name; withAnimation(.arrive) { isNaming = true } } label: {
+                ViewThatFits(in: .vertical) {
+                    // The pencil follows the last word.
+                    Text("\(name)\u{A0}\u{A0}\(Icon(.pencil, 20).inText)").fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .lastTextBaseline, spacing: 10) {
+                        Text(name).lineLimit(2).minimumScaleFactor(0.75)
+                        Icon(.pencil, 20).alignmentGuide(.lastTextBaseline) { $0[.bottom] }
+                    }
+                }
+                .font(.look(size, .bold)).tracking(-0.5).multilineTextAlignment(.leading).frame(maxHeight: size * 2.6).contentShape(Rectangle())
             }
-            .buttonStyle(QuietPress()).accessibilityLabel(isNaming ? "Done" : "Rename")
+            .buttonStyle(QuietPress()).accessibilityLabel(name).accessibilityHint("Renames it").accessibilityAddTraits(.isHeader)
         }
     }
 

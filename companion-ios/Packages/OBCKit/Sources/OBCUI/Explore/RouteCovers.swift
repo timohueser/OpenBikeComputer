@@ -1,4 +1,5 @@
 #if os(iOS)
+import CoreImage.CIFilterBuiltins
 import CryptoKit
 import OBCDomain
 import OBCPlanner
@@ -60,9 +61,19 @@ import SwiftUI
                   let places = try? await disk.data("\(route)-\(key).json", from: Self.url("covers/\(route)/\(key).json")),
                   let line = try? JSONDecoder().decode(CoverLine.self, from: places), line.x.count == line.eye.count, line.y.count == line.eye.count else { return nil }
             let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
+            let cut = line.cut(for: box), zoom = box.width / cut.width
+            let place = CGRect(x: -cut.minX * zoom, y: -cut.minY * zoom, width: CoverLine.frame.width * zoom, height: CoverLine.frame.height * zoom)
+            let ground = UIGraphicsImageRenderer(size: box, format: format).image { context in
+                if place.minY > 0 {
+                    // Above the picture stands its mirror image, which joins it with no edge.
+                    context.cgContext.translateBy(x: 0, y: 2 * place.minY); context.cgContext.scaleBy(x: 1, y: -1)
+                    picture.draw(in: place)
+                    context.cgContext.scaleBy(x: 1, y: -1); context.cgContext.translateBy(x: 0, y: -2 * place.minY)
+                }
+                picture.draw(in: place)
+            }
             let image = UIGraphicsImageRenderer(size: box, format: format).image { context in
-                let cut = line.cut(for: box), zoom = box.width / cut.width
-                picture.draw(in: CGRect(x: -cut.minX * zoom, y: -cut.minY * zoom, width: CoverLine.frame.width * zoom, height: CoverLine.frame.height * zoom))
+                Self.soft(ground, to: place.minY).draw(at: .zero)
                 line.draw(in: context.cgContext, box: box, cut: cut, dot: (row.isEmpty ? 4 : 3) * scale)
             }
             if let data = image.jpegData(compressionQuality: 0.88) { disk.keep(data, as: done) }
@@ -70,6 +81,17 @@ import SwiftUI
         }.value
         if let image { shown.setObject(image, forKey: Self.key(route, size), cost: Int(box.width * box.height * 4)) }
         return image
+    }
+
+    /// Blurs what stands above a picture, more towards the top.
+    private nonisolated static func soft(_ image: UIImage, to height: CGFloat) -> UIImage {
+        guard height > 0, let input = CIImage(image: image) else { return image }
+        let mask = CIFilter.smoothLinearGradient(), blur = CIFilter.maskedVariableBlur(), top = input.extent.maxY
+        (mask.point0, mask.color0) = (CGPoint(x: 0, y: top - 1.7 * height), .black)
+        (mask.point1, mask.color1) = (CGPoint(x: 0, y: top - 0.5 * height), .white)
+        blur.inputImage = input.clampedToExtent(); blur.mask = mask.outputImage?.cropped(to: input.extent); blur.radius = 40
+        guard let output = blur.outputImage?.cropped(to: input.extent), let result = CIContext().createCGImage(output, from: input.extent) else { return image }
+        return UIImage(cgImage: result)
     }
 
     /// The manifest changes with a new set. Without a signal the last one leads to the pictures on the phone.

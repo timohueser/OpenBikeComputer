@@ -53,7 +53,7 @@ struct RoutesPage: View {
         }
         .background { Look.parchment }
         .menu($isOrdering, top: PageBar.height + 66 + 44) { close in
-            MenuPanel(groups: [RouteOrder.allCases.map { order in MenuRow(name: order.title, isOn: model.order == order) { model.order(order) } }], close: close)
+            MenuPanel(groups: [RouteOrder.allCases.filter { $0 != .nearest || !model.places.isRefused }.map { order in MenuRow(name: order.title, isOn: model.order == order) { model.order(order) } }], close: close)
         }
     }
 
