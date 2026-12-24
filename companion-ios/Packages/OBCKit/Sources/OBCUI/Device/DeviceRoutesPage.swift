@@ -6,12 +6,12 @@ import SwiftUI
 /// The routes on the device and on their way there.
 struct DeviceRoutesPage: View {
     let planner: PlannerSession
-    let open: (PlannedRouteRecord) -> Void
+    let open: (SavedRoute) -> Void
     let close: () -> Void
     @Environment(DeviceSession.self) private var device
-    @State private var records: [RouteID: PlannedRouteRecord] = [:]
 
     var body: some View {
+        let records = Dictionary(planner.library.routes.map { ($0.id, $0) }) { first, _ in first }
         VStack(spacing: 0) {
             PageBar(title: "Routes on the device", back: close)
             ScrollView {
@@ -23,16 +23,13 @@ struct DeviceRoutesPage: View {
             }
         }
         .background { Look.parchment }.pullsBack(close)
-        .onChange(of: planner.libraryRevision, initial: true) {
-            records = Dictionary(planner.library.plannedRoutes().map { ($0.id, $0) }) { first, _ in first }
-        }
     }
 }
 
 private struct RouteRow: View {
     let row: DeviceRoutes.Row
-    let record: PlannedRouteRecord?
-    let open: (PlannedRouteRecord) -> Void
+    let record: SavedRoute?
+    let open: (SavedRoute) -> Void
     @Environment(DeviceSession.self) private var device
     /// The phone has no copy of this route, so its removal takes a second tap.
     @State private var isSure = false
@@ -42,7 +39,7 @@ private struct RouteRow: View {
             Button { if let record { open(record) } } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(row.name).font(.look(17, .semibold)).foregroundStyle(Look.ink).lineLimit(1)
-                    if row.state == .onDevice, let record { Facts(meters: record.summary.distanceMeters, climb: record.summary.elevationGainMeters) }
+                    if row.state == .onDevice, let record { Facts(meters: record.meters, climb: record.ascent) }
                     else { Text(words).font(.look(14)).foregroundStyle(isFailed ? Look.danger : Look.inkSoft).contentTransition(.numericText()).fixedSize(horizontal: false, vertical: true) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())

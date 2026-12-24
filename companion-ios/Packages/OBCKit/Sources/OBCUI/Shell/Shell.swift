@@ -19,6 +19,8 @@ public struct Shell: View {
     @State private var planner: PlannerSession
     @State private var reachability: ReachabilityStore
     @State private var recorder = RideRecorder()
+    @State private var explore = ExploreModel()
+    @State private var routes = RoutesModel()
     /// The planner of the way ahead during a ride. It lies over the plan of the rider, which stays as it is.
     @State private var ridePlan: PlannerSession?
     private let device: DeviceSession
@@ -29,9 +31,13 @@ public struct Shell: View {
 
     public init(source: any PlannerDataSource, library: any LibraryStore, device: DeviceSession, reachability: any NetworkReachability) {
         // A ride that ran when iOS closed the app waits on its page.
-        _page = State(initialValue: FileManager.default.fileExists(atPath: RideLog.phone.file.path) ? .record : .home)
+        var first = FileManager.default.fileExists(atPath: RideLog.phone.file.path) ? Page.record : .home
+#if DEBUG
+        if let page = Page.allCases.first(where: { $0.name == UserDefaults.standard.string(forKey: "page") }) { first = page }
+#endif
+        _page = State(initialValue: first)
         self.device = device
-        _planner = State(initialValue: PlannerSession(source: source, library: library))
+        _planner = State(initialValue: PlannerSession(source: source, library: Library(library)))
         _stills = State(initialValue: RouteStills(source: source))
         _reachability = State(initialValue: ReachabilityStore(reachability))
     }
@@ -40,20 +46,22 @@ public struct Shell: View {
         VStack(spacing: 0) {
             ZStack {
                 ForEach(Page.allCases, id: \.self) { item in
+                    let isOpen = item == page, side: CGFloat = item.rawValue < page.rawValue ? -14 : 14
                     content(item)
                         .background { ground }
                         // A map with opacity 0 stops drawing, and what it loads meanwhile never shows. So the
-                        // two pages with a map stay faint, and the open page covers them.
-                        .opacity(item == page ? 1 : [.planner, .record].contains(item) ? 0.01 : 0)
-                        .zIndex(item == page ? 1 : 0)
+                        // pages with a map stay faint, and the open page covers them.
+                        .opacity(isOpen ? 1 : item == .home ? 0 : 0.01)
+                        .zIndex(isOpen ? 1 : 0)
                         // A page comes from the side of its tab.
-                        .offset(x: item == page || isStill ? 0 : item.rawValue < page.rawValue ? -14 : 14)
-                        .allowsHitTesting(item == page)
-                        .accessibilityHidden(item != page)
+                        .offset(x: isOpen || isStill ? 0 : side)
+                        .allowsHitTesting(isOpen)
+                        .accessibilityHidden(!isOpen)
                 }
             }
             .background { ground }
-            TabBar(page: page, ride: recorder.ride, isLocked: isLocked) { if $0 == .home, page == .home { withAnimation(.page) { homeDetail = nil } }; go($0) }.allowsHitTesting(!isLocked).accessibilityHidden(isLocked)
+            .overlay(alignment: .bottom) { if planner.library.deleted != nil { UndoBar(library: planner.library).id(planner.library.revision).transition(.opacity.combined(with: .offset(y: 14))) } }
+            TabBar(page: page, ride: recorder.ride, isLocked: isLocked, open: open).allowsHitTesting(!isLocked).accessibilityHidden(isLocked)
         }
         .background(Look.parchment.ignoresSafeArea())
         .accessibilityHidden(trail != nil)
@@ -67,11 +75,12 @@ public struct Shell: View {
         .environment(device)
         .task {
             reachability.start()
-            device.onLibraryChange { planner.libraryChanged() }
+            device.onLibraryChange { planner.library.changed() }
             device.start()
         }
+        .task(id: Trials.shared.filling) { await planner.library.fill(Trials.shared.filling) }
         .onChange(of: scenePhase) { device.scenePhaseChanged(to: scenePhase) }
-        .onChange(of: planner.libraryRevision) { device.routes.libraryChanged() }
+        .onChange(of: planner.library.revision) { device.routes.libraryChanged() }
         .onChange(of: recorder.ride == nil) { ridePlan = nil }
         .onChange(of: staysOn) { UIApplication.shared.isIdleTimerDisabled = staysOn }
         .onOpenURL { url in
@@ -92,20 +101,38 @@ public struct Shell: View {
         }
     }
 
+    /// A tap on the open tab leads back to its first page.
+    private func open(_ next: Page) {
+        guard next == page else { return go(next) }
+        withAnimation(.page) {
+            switch next {
+            case .home: homeDetail = nil
+            case .explore: if explore.steps.isEmpty { explore.close() } else { explore.steps = [] }
+            case .routes: routes.home()
+            case .planner, .record: break
+            }
+        }
+    }
+
     @ViewBuilder private func content(_ page: Page) -> some View {
         switch page {
-        case .home: HomePage(planner: planner, stills: stills, detail: $homeDetail) { ridePlan = nil; go(.planner) }
+        case .home:
+            HomePage(planner: planner, stills: stills, detail: $homeDetail, isRiding: recorder.ride != nil, go: ride, openPlanner: openPlanner) { routes.part = .planned; routes.steps = []; go(.routes) }
         case .planner:
             ZStack {
                 PlannerView(session: planner).accessibilityHidden(ridePlan != nil)
                 if let ridePlan { PlannerView(session: ridePlan).id(ObjectIdentifier(ridePlan)).background { ground }.transition(.opacity) }
             }
         case .record: RecordPage(planner: planner, stills: stills, recorder: recorder, isOpen: self.page == .record, isLocked: $isLocked, plan: plan) { homeDetail = nil; go(.home) }
-        case .routes: LaterPage(name: "Routes", text: "Your routes and your rides.")
-        case .explore: LaterPage(name: "Explore", text: "Signed routes near you.")
+        case .routes:
+            RoutesPage(model: routes, planner: planner, stills: stills, isRiding: recorder.ride != nil, go: ride, openPlanner: openPlanner, openRecord: { go(.record) }, openExplore: { go(.explore) })
+        case .explore: ExplorePage(model: explore, planner: planner, stills: stills, isOpen: self.page == .explore, isRiding: recorder.ride != nil, go: ride, openPlanner: openPlanner)
         }
     }
-    private func go(_ next: Page) { withAnimation(.page) { page = next } }
+    private func go(_ next: Page) { withAnimation(.page) { page = next; planner.library.forgetDeleted() } }
+    private func openPlanner() { ridePlan = nil; go(.planner) }
+    /// Takes a route to the page that records. The ride starts there, with its own key.
+    private func ride(_ route: PlannedRouteRecord) { recorder.wanted = route; go(.record) }
     private func plan(_ plan: PlannerPlan) {
         ridePlan = PlannerSession(plan, beside: planner) { route in
             if let route { recorder.follow(own: route) }
@@ -169,19 +196,20 @@ private struct TabPress: ButtonStyle {
     }
 }
 
-/// A page that is not there yet.
-struct LaterPage: View {
-    let name: String
-    let text: String
-    var back: (() -> Void)?
+/// What was deleted, and the key that brings it back. It goes by itself.
+private struct UndoBar: View {
+    let library: Library
+
     var body: some View {
-        VStack(spacing: 0) {
-            PageBar(title: name, back: back)
-            VStack(spacing: 6) {
-                Text("Comes later").font(.look(20, .bold)).foregroundStyle(Look.ink)
-                Text(text).font(.look(16)).foregroundStyle(Look.inkSoft).multilineTextAlignment(.center)
-            }
-            .padding(.horizontal, 40).frame(maxWidth: .infinity, maxHeight: .infinity)
+        HStack(spacing: 12) {
+            Text("\(library.deleted?.name ?? "") deleted").font(.look(16, .semibold)).foregroundStyle(Look.ink).lineLimit(2)
+            Spacer(minLength: 0)
+            Button { withAnimation(.settle) { library.undoDelete() } } label: { Text("Undo").font(.look(16, .bold)).padding(.horizontal, 18).frame(height: 44) }.buttonStyle(.key())
+        }
+        .padding(.leading, 14).padding(8).floatPanel().padding(12)
+        .task {
+            guard (try? await Task.sleep(for: .seconds(8))) != nil else { return }
+            withAnimation(.arrive) { library.forgetDeleted() }
         }
     }
 }

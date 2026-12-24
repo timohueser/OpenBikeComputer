@@ -10,6 +10,8 @@ import SwiftUI
 enum StillLook: String {
     /// Fills the top of Home, with words over it.
     case cover
+    /// Fills the top of a page, with a name over it.
+    case page
     /// Stands small in a row.
     case card
 
@@ -17,6 +19,7 @@ enum StillLook: String {
     var insets: EdgeInsets {
         switch self {
         case .cover: EdgeInsets(top: 130, leading: 40, bottom: 196, trailing: 40)
+        case .page: EdgeInsets(top: 128, leading: 40, bottom: 142, trailing: 40)
         case .card: EdgeInsets(top: 20, leading: 24, bottom: 20, trailing: 24)
         }
     }
@@ -32,13 +35,16 @@ enum StillLook: String {
     private let shown = NSCache<NSString, UIImage>()
     /// The pictures that are being made. A second page waits for the same one.
     private var making: [String: Task<UIImage?, Never>] = [:]
+    /// Few are made at once, the one that a page asked for last first.
+    private var turns = 3
+    private var waiting: [(id: UUID, go: CheckedContinuation<Bool, Never>)] = []
 
     init(source: any PlannerDataSource) { self.source = source }
 
     /// The name of a picture: the same line at the same place in the same size has the same one.
-    static func name(_ line: [Coordinate], _ look: StillLook, _ size: CGSize, dark: Bool) -> String {
+    static func name(_ pieces: [[Coordinate]], _ look: StillLook, _ size: CGSize, dark: Bool) -> String {
         var hash = SHA256()
-        for at in line { withUnsafeBytes(of: (at.latitude, at.longitude)) { hash.update(bufferPointer: $0) } }
+        for line in pieces { for at in line { withUnsafeBytes(of: (at.latitude, at.longitude)) { hash.update(bufferPointer: $0) } }; hash.update(data: [0]) }
         withUnsafeBytes(of: look.insets) { hash.update(bufferPointer: $0) }
         return hash.finalize().prefix(10).map { String(format: "%02x", $0) }.joined() + "-\(look.rawValue)-\(Int(size.width))x\(Int(size.height))\(dark ? "-dark" : "")"
     }
@@ -52,16 +58,30 @@ enum StillLook: String {
     }
 
     /// Nil without a signal and without an installed map.
-    func make(_ name: String, line: [Coordinate], look: StillLook, size: CGSize, dark: Bool, online: Bool) async -> UIImage? {
+    func make(_ name: String, pieces: [[Coordinate]], look: StillLook, size: CGSize, dark: Bool, online: Bool) async -> UIImage? {
         if let task = making[name] { return await task.value }
-        let task = Task { await picture(name, line: line, look: look, size: size, dark: dark, online: online) }
+        guard await turn() else { return nil }
+        defer { if let next = waiting.popLast() { next.go.resume(returning: true) } else { turns += 1 } }
+        if let known = shown(name) { return known }
+        let task = Task { await picture(name, pieces: pieces, look: look, size: size, dark: dark, online: online) }
         making[name] = task
         defer { making[name] = nil }
         return await task.value
     }
 
-    private func picture(_ name: String, line: [Coordinate], look: StillLook, size: CGSize, dark: Bool, online: Bool) async -> UIImage? {
-        let lats = line.map(\.latitude), lons = line.map(\.longitude)
+    /// False when nobody waits for the picture any more.
+    private func turn() async -> Bool {
+        if turns > 0 { turns -= 1; return true }
+        let id = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { waiting.append((id, $0)) }
+        } onCancel: {
+            Task { @MainActor in if let at = self.waiting.firstIndex(where: { $0.id == id }) { self.waiting.remove(at: at).go.resume(returning: false) } }
+        }
+    }
+
+    private func picture(_ name: String, pieces: [[Coordinate]], look: StillLook, size: CGSize, dark: Bool, online: Bool) async -> UIImage? {
+        let line = pieces.flatMap { $0 }, lats = line.map(\.latitude), lons = line.map(\.longitude)
         let bounds = line.isEmpty ? nil : [lons.min()!, lats.min()!, lons.max()!, lats.max()!]
         guard let release = try? await source.mapRelease(bounds: bounds, allowNetwork: online),
               let style = try? MapStyle.url(release: release, dark: dark, still: true) else { return nil }
@@ -77,7 +97,7 @@ enum StillLook: String {
         options.showsLogo = false; options.showsAttribution = false
         let maker = MLNMapSnapshotter(options: options)
         let picture: UIImage? = await withCheckedContinuation { done in
-            maker.start { map, _ in done.resume(returning: map.map { Self.draw(line, on: $0, dark: dark) }) }
+            maker.start { map, _ in done.resume(returning: map.map { Self.draw(pieces, on: $0, dark: dark) }) }
         }
         // A snapshotter stops when nothing holds it.
         withExtendedLifetime(maker) {}
@@ -87,15 +107,15 @@ enum StillLook: String {
         return picture
     }
 
-    private nonisolated static func draw(_ line: [Coordinate], on map: MLNMapSnapshot, dark: Bool) -> UIImage {
+    private nonisolated static func draw(_ pieces: [[Coordinate]], on map: MLNMapSnapshot, dark: Bool) -> UIImage {
         let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
         let format = UIGraphicsImageRendererFormat()
         format.scale = map.image.scale; format.opaque = true
         return UIGraphicsImageRenderer(size: map.image.size, format: format).image { context in
             map.image.draw(at: .zero)
-            guard line.count > 1 else { return }
             let path = CGMutablePath()
-            path.addLines(between: line.map { map.point(for: MapGeometry.clLocation($0)) })
+            for line in pieces where line.count > 1 { path.addLines(between: line.map { map.point(for: MapGeometry.clLocation($0)) }) }
+            guard !path.isEmpty else { return }
             for (width, color) in [(MapStroke.width + 3.6, UIColor(Look.panel)), (MapStroke.width, UIColor(Look.route))] {
                 context.cgContext.addPath(path)
                 context.cgContext.setLineWidth(width); context.cgContext.setLineCap(.round); context.cgContext.setLineJoin(.round)
@@ -107,7 +127,8 @@ enum StillLook: String {
 
 /// A route on the map as a picture. It comes in whole; before the first one is made, the bare line stands in its place.
 struct RouteStill: View {
-    let line: [Coordinate]
+    /// No line goes over the gap between two pieces.
+    let pieces: [[Coordinate]]
     let look: StillLook
     let stills: RouteStills
     @Environment(\.isOnline) private var isOnline
@@ -117,16 +138,19 @@ struct RouteStill: View {
 
     private struct Wanted: Hashable { let name: String; let isOnline: Bool }
 
+    init(pieces: [[Coordinate]], look: StillLook, stills: RouteStills) { self.pieces = pieces; self.look = look; self.stills = stills }
+    init(line: [Coordinate], look: StillLook, stills: RouteStills) { self.init(pieces: [line], look: look, stills: stills) }
+
     var body: some View {
         GeometryReader { area in
-            let wanted = Wanted(name: RouteStills.name(line, look, area.size, dark: scheme == .dark), isOnline: isOnline)
+            let wanted = Wanted(name: RouteStills.name(pieces, look, area.size, dark: scheme == .dark), isOnline: isOnline)
             ZStack {
                 Look.tint
                 if let picture = picture ?? stills.shown(wanted.name).map({ (wanted.name, $0) }) {
                     Image(uiImage: picture.image).resizable().scaledToFill().frame(width: area.size.width, height: area.size.height).clipped()
                         .id(picture.name).transition(.opacity)
                 } else if isBare {
-                    BareLine(line: line, insets: look.insets, shrink: look.shrink).transition(.opacity)
+                    BareLine(pieces: pieces, insets: look.insets, shrink: look.shrink).transition(.opacity)
                 }
             }
             .task(id: wanted) {
@@ -135,7 +159,7 @@ struct RouteStill: View {
                 if image == nil { image = await stills.kept(wanted.name) }
                 if image == nil {
                     withAnimation(.arrive) { isBare = true }
-                    image = await stills.make(wanted.name, line: line, look: look, size: area.size, dark: scheme == .dark, online: isOnline)
+                    image = await stills.make(wanted.name, pieces: pieces, look: look, size: area.size, dark: scheme == .dark, online: isOnline)
                 }
                 guard let image, !Task.isCancelled else { return }
                 stills.show(wanted.name, image)
@@ -146,22 +170,40 @@ struct RouteStill: View {
     }
 }
 
+/// The picture of a card. All pages use this one size, so the map of a route is drawn once.
+struct CardStill: View {
+    let pieces: [[Coordinate]]
+    let stills: RouteStills
+    /// A smaller place shows the same picture smaller.
+    var height = RouteStill.card.height
+
+    var body: some View {
+        let size = RouteStill.card, scale = height / size.height
+        RouteStill(pieces: pieces, look: .card, stills: stills).frame(width: size.width, height: size.height)
+            .scaleEffect(scale).frame(width: size.width * scale, height: height)
+    }
+}
+extension RouteStill {
+    /// Two cards in the width of the screen.
+    static let card = { let width = UIScreen.main.bounds.width - 3 * Look.edge; return CGSize(width: (width / 2).rounded(.down), height: (width / 3).rounded()) }()
+}
+
 /// The line of a route with no map behind it.
 private struct BareLine: View {
-    let line: [Coordinate]
+    let pieces: [[Coordinate]]
     let insets: EdgeInsets
     let shrink: CGFloat
 
     var body: some View {
         Canvas { context, size in
-            let across = cos((line.first?.latitude ?? 0) * .pi / 180)
-            let points = line.map { CGPoint(x: $0.longitude * across, y: -$0.latitude) }
+            let across = cos((pieces.first?.first?.latitude ?? 0) * .pi / 180)
+            let lines = pieces.map { $0.map { CGPoint(x: $0.longitude * across, y: -$0.latitude) } }, points = lines.flatMap { $0 }
             guard let left = points.map(\.x).min(), let right = points.map(\.x).max(), let top = points.map(\.y).min(), let bottom = points.map(\.y).max() else { return }
             let box = CGRect(x: insets.leading / shrink, y: insets.top / shrink, width: max(20, size.width - (insets.leading + insets.trailing) / shrink),
                              height: max(20, size.height - (insets.top + insets.bottom) / shrink))
             let scale = min(box.width / max(right - left, 1e-6), box.height / max(bottom - top, 1e-6))
             var path = Path()
-            path.addLines(points.map { CGPoint(x: box.midX + ($0.x - (left + right) / 2) * scale, y: box.midY + ($0.y - (top + bottom) / 2) * scale) })
+            for line in lines { path.addLines(line.map { CGPoint(x: box.midX + ($0.x - (left + right) / 2) * scale, y: box.midY + ($0.y - (top + bottom) / 2) * scale) }) }
             context.stroke(path, with: .color(Look.route), style: StrokeStyle(lineWidth: MapStroke.width / shrink, lineCap: .round, lineJoin: .round))
         }
     }

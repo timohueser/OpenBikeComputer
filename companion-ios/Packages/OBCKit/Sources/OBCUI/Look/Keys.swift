@@ -11,7 +11,7 @@ struct KeyStyle: ButtonStyle {
     /// The chosen one of several keys, or a key whose panel is open, stays down.
     var isOn = false
     var ledge: CGFloat = 2
-    /// On a rust bar the ledge of an amber key is a deeper rust.
+    /// On a rust bar the ledge is a deeper rust.
     var isOnBar = false
     @Environment(\.isEnabled) private var isEnabled
 
@@ -58,7 +58,8 @@ struct KeyStyle: ButtonStyle {
     }
     private var edge: Color {
         switch tone {
-        case .amber: isOnBar ? Look.rustDeep : isEnabled ? Look.rust : Look.amberOffLedge
+        case _ where isOnBar: Look.rustDeep
+        case .amber: isEnabled ? Look.rust : Look.amberOffLedge
         default: isEnabled ? Look.ledge : Look.fill
         }
     }

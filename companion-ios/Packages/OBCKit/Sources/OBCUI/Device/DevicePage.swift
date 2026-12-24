@@ -6,7 +6,7 @@ import SwiftUI
 /// The device: how to connect it, and then its settings and what goes over.
 struct DevicePage: View {
     let planner: PlannerSession
-    let open: (PlannedRouteRecord) -> Void
+    let open: (SavedRoute) -> Void
     let close: () -> Void
     @Environment(DeviceSession.self) private var device
 

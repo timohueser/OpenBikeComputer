@@ -20,7 +20,6 @@ struct RecordPage: View {
     @State private var shot = RecordMap.Shot()
     @State private var follows = true
     @State private var turns = true
-    @State private var routes: [PlannedRouteRecord] = []
     /// The route for the next ride.
     @State private var picked: PlannedRouteRecord?
     /// What the drawer shows in place of the ride or of its start.
@@ -101,8 +100,9 @@ struct RecordPage: View {
         .modifier(RideLock(isLocked: isLocked))
         .onChange(of: isOpen, initial: true) { if isOpen { wasOpen = true; aim(at: stage == .before ? picked : nil) } }
         .onChange(of: recorder.obstacle) { _, obstacle in if obstacle == nil { aim(at: stage == .before ? picked : nil) } }
-        .onChange(of: planner.libraryRevision, initial: true) { load() }
-        .onAppear { recorder.restore(from: planner.library) }
+        .onChange(of: planner.library.revision) { load() }
+        .onAppear { recorder.restore(from: planner.library.store) }
+        .onChange(of: recorder.wanted?.id, initial: true) { if let route = recorder.wanted { recorder.wanted = nil; take(route) } }
         .onChange(of: stage == .before) { _, isBefore in sheet = nil; if !isBefore { turns = true; aim(at: nil) } }
         .onChange(of: preview) { _, preview in
             if let preview, let selected { shot = .init(line: preview.part(from: along, past: selected), revision: shot.revision + 1) }
@@ -147,15 +147,16 @@ struct RecordPage: View {
     }
 
     private func load() {
-        routes = planner.library.plannedRoutes().filter { $0.route.points.count > 1 }
-        let old = picked
-        picked = old.flatMap { old in routes.first { $0.id == old.id } }
+        let store = planner.library.store, old = picked
+        picked = old.flatMap { store.plannedRoute($0.id) }
         // The planner gave the route another type.
         if let picked, picked.activity != old?.activity { activity = picked.activity }
         // The rider changed the way ahead in the planner. The record also changes when the route goes to the device.
-        if let old = recorder.route, let new = routes.first(where: { $0.id == old.id }), new.route != old.route { recorder.follow(new) }
+        if let old = recorder.route, let new = store.plannedRoute(old.id), new.route != old.route { recorder.follow(new) }
     }
-    private func pick(_ route: PlannedRouteRecord?) {
+    private var routes: [SavedRoute] { planner.library.routes.filter { $0.line.count > 1 } }
+    private func pick(_ saved: SavedRoute?) { take(saved.flatMap { planner.library.store.plannedRoute($0.id) }) }
+    private func take(_ route: PlannedRouteRecord?) {
         guard stage == .before else {
             recorder.follow(route)
             return withAnimation(.settle) { sheet = nil }
@@ -301,11 +302,11 @@ struct RecordPage: View {
         withAnimation(.page) { ending = (ride, name) }
     }
     private func save(named name: String) -> Bool {
-        do { try recorder.save(named: name, in: planner.library) } catch {
+        do { try recorder.save(named: name, in: planner.library.store) } catch {
             withAnimation(.arrive) { problem = "The ride could not be saved. Make room on your phone and try again." }
             return false
         }
-        planner.libraryChanged()
+        planner.library.changed()
         end(); saved()
         return true
     }

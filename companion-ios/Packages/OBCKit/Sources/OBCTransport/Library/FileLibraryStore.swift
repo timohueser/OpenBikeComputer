@@ -35,22 +35,34 @@ public struct FileLibraryStore: LibraryStore, Sendable {
 
     // MARK: Planned routes
 
-    public func plannedRoutes() -> [PlannedRouteRecord] {
+    public func savedRoutes() -> [SavedRoute] {
         contents(of: plannedDir)
-            .compactMap { dir -> PlannedRouteRecord? in
-                guard let file: PlannedRouteFile = read(dir.appendingPathComponent("route.json")),
-                    file.version == Self.schemaVersion
-                else { return nil }
-                return file.record
+            .compactMap { dir -> SavedRoute? in
+                if let file: SavedRouteFile = read(dir.appendingPathComponent(Self.listFile)), file.version == SavedRouteFile.version { return file.domain }
+                guard let saved = plannedRoute(in: dir)?.saved else { return nil }
+                write(SavedRouteFile(saved), to: dir.appendingPathComponent(Self.listFile), formatting: [.sortedKeys])
+                return saved
             }
             .sorted { $0.addedAt > $1.addedAt }
     }
 
-    public func savePlannedRoute(_ record: PlannedRouteRecord) {
-        let dir = plannedDir.appendingPathComponent(Self.fileSafe(record.id.rawValue), isDirectory: true)
-        ensure(dir)
-        write(PlannedRouteFile(record), to: dir.appendingPathComponent("route.json"))
+    public func plannedRoute(_ id: RouteID) -> PlannedRouteRecord? { plannedRoute(in: plannedDir(id)) }
+
+    private func plannedRoute(in dir: URL) -> PlannedRouteRecord? {
+        guard let file: PlannedRouteFile = read(dir.appendingPathComponent("route.json")), file.version == Self.schemaVersion else { return nil }
+        return file.record
     }
+
+    /// The file for the list goes first and comes last, so it never tells of another route than the full one.
+    public func savePlannedRoute(_ record: PlannedRouteRecord) {
+        let dir = plannedDir(record.id), list = dir.appendingPathComponent(Self.listFile)
+        ensure(dir)
+        try? FileManager.default.removeItem(at: list)
+        write(PlannedRouteFile(record), to: dir.appendingPathComponent("route.json"))
+        write(SavedRouteFile(record.saved), to: list, formatting: [.sortedKeys])
+    }
+
+    public func deletePlannedRoute(_ id: RouteID) { try? FileManager.default.removeItem(at: plannedDir(id)) }
 
     // MARK: Rides
 
@@ -203,11 +215,17 @@ public struct FileLibraryStore: LibraryStore, Sendable {
         return Set(file.ids.map(RideID.init))
     }
 
-    public func markRideDeleted(_ id: RideID) {
-        var ids = deletedRideIDs()
-        guard ids.insert(id).inserted else { return }
+    public func markRideDeleted(_ id: RideID) { setDeleted(deletedRideIDs().union([id])) }
+    public func unmarkRideDeleted(_ id: RideID) { setDeleted(deletedRideIDs().subtracting([id])) }
+
+    private func setDeleted(_ ids: Set<RideID>) {
+        guard ids != deletedRideIDs() else { return }
         ensure(directory)
         write(DeletedRidesFile(version: Self.schemaVersion, ids: ids.map(\.rawValue).sorted()), to: deletedURL)
+    }
+
+    public func purgeDeletedRides() {
+        for id in deletedRideIDs() { for url in [rideDir(id), rideLineURL(id)] { try? FileManager.default.removeItem(at: url) } }
     }
 
     // MARK: Paths + IO
@@ -217,6 +235,8 @@ public struct FileLibraryStore: LibraryStore, Sendable {
     fileprivate static let rideSchemaVersion = 4
 
     private var plannedDir: URL { directory.appendingPathComponent("planned", isDirectory: true) }
+    private static let listFile = "list.json"
+    private func plannedDir(_ id: RouteID) -> URL { plannedDir.appendingPathComponent(Self.fileSafe(id.rawValue), isDirectory: true) }
     private var ridesDir: URL { directory.appendingPathComponent("rides", isDirectory: true) }
     private var deletedURL: URL { directory.appendingPathComponent("deleted-rides.json") }
 
@@ -332,6 +352,32 @@ private struct PlannedRouteFile: Codable {
             addedAt: addedAt,
             plan: plan?.plan
         )
+    }
+}
+
+/// What a list shows of a route. `route.json` makes it again when it is missing.
+private struct SavedRouteFile: Codable {
+    static let version = 1
+    var version = Self.version
+    var id: String
+    var name: String
+    var meters: Double
+    var ascent: Double
+    var seconds: Double?
+    var activity: RouteActivity
+    var concernsDevice: Bool
+    var addedAt: Date
+    /// The latitude and the longitude of each point in turn, in steps of 0.00001 degrees.
+    var line: [Int]
+
+    init(_ route: SavedRoute) {
+        id = route.id.rawValue; name = route.name; meters = route.meters; ascent = route.ascent; seconds = route.seconds
+        activity = route.activity; concernsDevice = route.concernsDevice; addedAt = route.addedAt
+        line = route.line.flatMap { [Int(($0.latitude * 1e5).rounded()), Int(($0.longitude * 1e5).rounded())] }
+    }
+    var domain: SavedRoute {
+        SavedRoute(id: RouteID(id), name: name, meters: meters, ascent: ascent, seconds: seconds, activity: activity, concernsDevice: concernsDevice, addedAt: addedAt,
+                   line: stride(from: 0, to: line.count - 1, by: 2).map { Coordinate(latitude: Double(line[$0]) / 1e5, longitude: Double(line[$0 + 1]) / 1e5) })
     }
 }
 

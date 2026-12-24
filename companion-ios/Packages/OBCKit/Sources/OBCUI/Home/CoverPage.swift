@@ -27,7 +27,7 @@ struct CoverPage<Picture: View, Keys: View, Words: View, Drawer: View>: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
                         .background { picture.overlay { shade }.padding(.top, -area.safeAreaInsets.top) }
                     if hasDrawer {
-                        VStack(alignment: .leading, spacing: 0) { drawer }.frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 0) { drawer }.frame(maxWidth: .infinity, maxHeight: height == nil ? nil : .infinity, alignment: .topLeading)
                             .background {
                                 UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16).fill(Look.parchment)
                                     .shadow(color: .black.opacity(0.25), radius: 12, y: -3)
@@ -75,7 +75,6 @@ struct StartPicture: View {
 
 /// Where the picture is. The "i" shows whose data it is made of.
 struct StartCaption: View {
-    @State private var showsCredits = false
     private static let credits = """
         TrailView. Data © swisstopo, LGL (dl-de/by-2-0), IGN (Licence Ouverte), Regione Piemonte, BEV and INGV (CC BY 4.0), OpenStreetMap \
         contributors, ESA WorldCover, BKG, BGR, EuroGeoSurveys, ISPRA, Resolve, Price et al. (WSL), NASA, and European Union, Copernicus Land \
@@ -83,11 +82,20 @@ struct StartCaption: View {
         © Airbus Defence and Space GmbH 2014-2018.
         """
 
+    var body: some View { CreditCaption(words: "Rigi Kulm at sunset", credits: Self.credits) }
+}
+
+/// Words over a picture with an "i", which shows whose data the picture is made of.
+struct CreditCaption: View {
+    let words: String
+    let credits: String
+    @State private var showsCredits = false
+
     var body: some View {
         Button { withAnimation(.arrive) { showsCredits.toggle() } } label: {
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 7) { Text("Rigi Kulm at sunset").font(.look(17)); Icon(.info, 17).opacity(0.85) }
-                if showsCredits { Text(Self.credits).font(.look(12)).multilineTextAlignment(.leading).transition(.opacity) }
+                HStack(spacing: 7) { Text(words).font(.look(17)).lineLimit(1).minimumScaleFactor(0.8); Icon(.info, 17).opacity(0.85) }
+                if showsCredits { Text(credits).font(.look(12)).multilineTextAlignment(.leading).transition(.opacity) }
             }
             .padding(.vertical, 4).contentShape(Rectangle())
         }
@@ -95,26 +103,30 @@ struct StartCaption: View {
     }
 }
 
-/// The line of a ride on the dark map. The lower part is darker still, so no name of the map shows through the words.
+/// The line of a ride or a route on the dark map. The lower part is darker still, so no name of the map shows through the words.
 struct RideCover: View {
-    let line: [Coordinate]
+    let pieces: [[Coordinate]]
+    var look = StillLook.page
     let stills: RouteStills
 
     var body: some View {
-        RouteStill(line: line, look: .cover, stills: stills).environment(\.colorScheme, .dark)
+        RouteStill(pieces: pieces, look: look, stills: stills).environment(\.colorScheme, .dark)
             .overlay { LinearGradient(stops: [.init(color: .clear, location: 0.42), .init(color: .black.opacity(0.6), location: 0.75)], startPoint: .top, endPoint: .bottom) }
     }
 }
 
 /// Distance, climb and time in white, for the words over a picture.
-struct CoverFigures: View {
-    let ride: RideSummary
+struct CoverNumbers: View {
+    let meters, climb: Double
+    let seconds: Double?
+    var grade: String?
 
     var body: some View {
         HStack(spacing: 20) {
-            figure(LookNumber.length(ride.distanceMeters), LookNumber.lengthUnit)
-            HStack(spacing: 6) { Icon(.up, 12); figure(LookNumber.height(ride.climbMeters), LookNumber.heightUnit) }
-            figure(LookNumber.time(ride.movingTime), "h")
+            figure(LookNumber.length(meters), LookNumber.lengthUnit)
+            HStack(spacing: 6) { Icon(.up, 12); figure(LookNumber.height(climb), LookNumber.heightUnit) }
+            if let seconds { figure(LookNumber.time(seconds), "h") }
+            if let grade { Text(grade).font(.figures(20)).accessibilityLabel("Grade \(grade)") }
         }
     }
     private func figure(_ value: String, _ unit: String) -> some View {

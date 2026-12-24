@@ -48,7 +48,7 @@ struct RidingDrawer: View {
             RouteProfile(line: line, surfaces: [], lit: nil, from: 0, to: line.length, strip: 0, marker: recorder.progress?.along, isRidden: true)
                 .frame(height: Self.row)
         } else if let route = recorder.route {
-            card(route.summary.name) { RouteStill.small(of: route, stills) }
+            card(route.summary.name) { CardStill(pieces: [route.saved.line], stills: stills, height: 64) }
         } else {
             card(ride.activity.name) { Icon(ride.activity.glyph, 30) }
         }

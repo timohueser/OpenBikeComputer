@@ -14,11 +14,13 @@ import OBCDomain
 public protocol LibraryStore: Sendable {
     // MARK: Planned routes
 
-    /// Every saved planned route, newest first.
-    func plannedRoutes() -> [PlannedRouteRecord]
+    /// Every saved planned route without its points, newest first.
+    func savedRoutes() -> [SavedRoute]
+    func plannedRoute(_ id: RouteID) -> PlannedRouteRecord?
     /// Insert or replace a record under its id: also the write path for renames and for the
     /// uploaded-to-device flip.
     func savePlannedRoute(_ record: PlannedRouteRecord)
+    func deletePlannedRoute(_ id: RouteID)
 
     // MARK: Rides
 
@@ -49,6 +51,10 @@ public protocol LibraryStore: Sendable {
     /// hide these device rides instead of resurrecting them on every sync or reload.
     func deletedRideIDs() -> Set<RideID>
     func markRideDeleted(_ id: RideID)
+    /// The ride is back, unless its files are gone.
+    func unmarkRideDeleted(_ id: RideID)
+    /// Removes the files of the deleted rides. The marks stay, so the device does not send them again.
+    func purgeDeletedRides()
 }
 
 /// Confirmation that the local archive's persistence barriers completed.
@@ -65,6 +71,9 @@ public enum RideArchiveError: Error, Equatable {
 }
 
 extension LibraryStore {
+    /// Every planned route with its points. This decodes each file, so no list uses it.
+    public func plannedRoutes() -> [PlannedRouteRecord] { savedRoutes().compactMap { plannedRoute($0.id) } }
+
     public func archiveRide(_ ride: Ride) throws -> RideArchiveReceipt? {
         throw RideArchiveError.unsupportedStore
     }
@@ -88,8 +97,16 @@ public final class InMemoryLibraryStore: LibraryStore, @unchecked Sendable {
 
     public init() {}
 
-    public func plannedRoutes() -> [PlannedRouteRecord] {
-        lock.withLock { planned.values.sorted { $0.addedAt > $1.addedAt } }
+    public func savedRoutes() -> [SavedRoute] {
+        lock.withLock { planned.values.map(\.saved).sorted { $0.addedAt > $1.addedAt } }
+    }
+
+    public func plannedRoute(_ id: RouteID) -> PlannedRouteRecord? {
+        lock.withLock { planned[id] }
+    }
+
+    public func deletePlannedRoute(_ id: RouteID) {
+        lock.withLock { planned[id] = nil }
     }
 
     public func savePlannedRoute(_ record: PlannedRouteRecord) {
@@ -141,5 +158,13 @@ public final class InMemoryLibraryStore: LibraryStore, @unchecked Sendable {
 
     public func markRideDeleted(_ id: RideID) {
         lock.withLock { _ = deleted.insert(id) }
+    }
+
+    public func unmarkRideDeleted(_ id: RideID) {
+        lock.withLock { _ = deleted.remove(id) }
+    }
+
+    public func purgeDeletedRides() {
+        lock.withLock { for id in deleted { summaries[id] = nil; points[id] = nil } }
     }
 }

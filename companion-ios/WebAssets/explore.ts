@@ -10,10 +10,10 @@ import { fold, scan, suggest, typing } from '../../builder/web/src/lib/ui/search
 import { ridge } from '../../builder/web/src/pages/explore/characteristics';
 import { collections, previews } from '../../builder/web/src/pages/explore/collections';
 import { apply, changes, phraseTable } from '../../builder/web/src/pages/explore/phrases';
-import { bikeOf, kindName, osmCredit, shownDescription, stagePart } from '../../builder/web/src/pages/explore/signed-page';
+import { bikeOf, heldStages, kindName, osmCredit, partLabel, partSection, shownDescription, stagePart } from '../../builder/web/src/pages/explore/signed-page';
 import { counts, find, GRADE_TOP, queryParams, readQuery, ROUND_TRIPS, wishesOf, type Loaded, type Query, type Row, type Shape, type Sort, type Wish } from '../../builder/web/src/pages/explore/search';
 import { gradeText, shapesSet } from '../../builder/web/src/pages/explore/slots';
-import { GRADES, hikeGrade, liftAt, parkAt, placeName, ROUTE_WISHES, SHAPE_WORDS, shapeLabel, snowText, WAY_WISHES, wishIcon, wishLabel } from '../../builder/web/src/pages/explore/words';
+import { GRADES, hikeGrade, liftAt, parkAt, placeName, ROUTE_WISHES, SHAPE_WORDS, shapeLabel, shortDistance, snowText, WAY_WISHES, wishIcon, wishLabel } from '../../builder/web/src/pages/explore/words';
 import { PROFILE_STEP_M, rangeText, splitDay, type Range } from '../../builder/web/src/pages/routes/filter';
 
 type Bike = Query['activity'];
@@ -92,14 +92,17 @@ export const lines = (ask: Ask) => once(rowsOf(ask)).map(({ record }) => {
     return { id: record.id, line: simplify(line, 0.02).map(at => line[at]) };
 });
 
-/** The routes for the cover of a day: with a picture of their own, near, and free of snow. They change from day to day. */
+/** How long a route is usually free of snow, in the 183 steps of a year. Where nobody knows it, half of them. */
+const season = (row: Row) => { const free = facts.get(row.record.id)?.snow_free; return !free ? 91 : free.length ? (free[1] - free[0] + 183) % 183 : 0; };
+
+/** The routes for the cover of a day: near, and free of snow, or in winter those with the least of it. They change from day to day. */
 export function picks({ today, here, bike }: { today: string; here?: Coordinate; bike: Bike }) {
-    const rows = once(rowsOf({ search: opening({ bike, today }), today })).filter(row => row.length_m > 3000 && row.record.name);
-    const free = rows.filter(row => row.met.length), from = free.length > 5 ? free : rows;
-    const near = here ? from.filter(row => away(row.record, here)! < 30_000) : [], pool = near.length > 5 ? near : from;
+    const rows = once(rowsOf({ search: opening({ bike, today }), today })).filter(row => row.length_m > 3000 && row.record.name), free = rows.filter(row => row.met.length);
+    const from = free.length > 11 ? free : [...rows].sort((a, b) => season(b) - season(a)).slice(0, Math.max(24, rows.length >> 2));
+    const near = here ? from.filter(row => away(row.record, here)! < 30_000) : [], pool = near.length > 11 ? near : from;
     // A day moves each route to another place of the order.
     const day = Math.floor(Date.parse(today) / 86_400_000), place = (row: Row) => (Math.abs(row.record.id) * 7919 + day * 104_729) % 100_003;
-    return pool.sort((a, b) => place(a) - place(b)).slice(0, 12).map(row => card(row, here));
+    return pool.sort((a, b) => place(a) - place(b)).slice(0, 24).map(row => card(row, here));
 }
 
 // ── The choices of a search ─────────────────────────────────────────────────
@@ -126,14 +129,14 @@ export function choices({ search, today }: Ask) {
     const wish = (id: Wish): Choice => {
         const isOn = query.wishes[id] === 'must', { [id]: _, ...rest } = query.wishes;
         const wishes = isOn ? id === 'snow' ? { ...rest, snow: 'nice' as const } : rest : { ...rest, [id]: 'must' as const };
-        return { label: wishLabel(id, place, true), icon: wishIcon(id, place), search: text({ wishes }), isOn, count: met.get(id) ?? undefined };
+        return { label: wishLabel(id, place, true), icon: id === 'ridge' ? 'ridge' : wishIcon(id, place), search: text({ wishes }), isOn, count: met.get(id) ?? undefined };
     };
     const via = wishesOf(query, 'must').filter(id => id.startsWith('via:'));
     const known = [...via, ...WAY_WISHES, ...ROUTE_WISHES].filter(id => hiking || !['ridge', 'alpine', 'official'].includes(id)).map(wish).filter(one => one.isOn || one.count !== undefined);
     const top = query.grade[1];
     const chosen: Choice[] = [
         ...shapes.length && !round ? [{ label: shapes.map(one => shapeLabel(one, bike)).join(', '), search: text({ shapes: [...ROUND_TRIPS] }), isOn: true }] : [],
-        ...query.length ? [{ label: rangeText(query.length, formatDistance), search: text({ length: undefined }), isOn: true }] : [],
+        ...query.length ? [{ label: rangeText(query.length, shortDistance), search: text({ length: undefined }), isOn: true }] : [],
         ...query.climb ? [{ label: `${rangeText(query.climb, formatHeight)} climb`, search: text({ climb: undefined }), isOn: true }] : [],
         ...gradeText(query) ? [{ label: gradeText(query)!, search: text({ grade: [0, GRADE_TOP] }), isOn: true }] : [],
         ...known.filter(one => one.isOn),
@@ -160,7 +163,7 @@ export function typed({ text, search, today, here }: Ask & { text: string }) {
     const every = find({ ...readQuery('', today).query, activity: query.activity, lift: 'helps' }, known), routes = new Set(named(known.records).map(record => record.id));
     return {
         search: queryParams(next, today), words: values.map(value => value.label), unknown, count: once(find(next, known)).length,
-        choices: suggest(text.slice(typing(text, table)), table).filter(value => changes(query, value)).slice(0, 5)
+        choices: suggest(text.slice(typing(text, table)), table).filter(value => changes(query, value) && !values.some(known => known.label === value.label)).slice(0, 5)
             .map((value): Choice => ({ label: value.label, icon: value.icon, search: queryParams(apply(next, [value]), today), isOn: false })),
         routes: once(every).filter(row => routes.has(row.record.id)).slice(0, 12).map(row => card(row, here)),
         trails: named([...trails.values()].filter(trail => kinds[query.activity].includes(trail.kind))).slice(0, 5).map(trailCard),
@@ -185,21 +188,21 @@ const outAndBack = <T>(way: T[]) => [...way, ...way.slice(0, -1).reverse()];
 export function page({ id, shape, today }: { id: number; shape?: Shape; today: string }) {
     const record = records.get(id);
     if (!record?.line_udeg) return null;
-    const every = { ...readQuery('', today).query, activity: bikeOf(record), lift: 'helps' as const };
+    const every = { ...readQuery('', today).query, activity: bikeOf(record), lift: 'helps' as const, wishes: { snow: 'nice' as const } };
     const rows = find(every, { records: [record], factsOf: one => facts.get(one), place }), row = rows.find(one => one.shape === shape) ?? rows[0];
     // A stage of a trail goes one way.
     const isStage = !shape && !record.loop, reverse = !!row.reverse, about = row.facts, inOrder = <T>(all: T[]) => reverse ? [...all].reverse() : all;
     const isBack = !isStage && row.shape === 'back', whole = <T>(way: T[]) => isBack ? outAndBack(inOrder(way)) : inOrder(way);
-    const points = decodeCoordinates(record.line_udeg), high = heights(record, points), plan = routePlan(record as RouteRecord, reverse), highest = Math.max(...high.map(one => one ?? -Infinity));
+    const points = decodeCoordinates(record.line_udeg), high = heights(record, points), plan = routePlan(record as RouteRecord, reverse);
     // A plan that comes back to its start is a loop, which does not repeat the start. On a way out and back it turns at both ends.
     const last = plan.points.length - 1, turns = isBack ? [0, ...plan.turnarounds, last, ...plan.turnarounds.map(at => 2 * last - at)] : plan.turnarounds;
     const { part, long } = stagePart(record, recordOf), names = (about?.places ?? []).map(([one]) => placeName(place(one)));
     const lift = row.shape === 'liftUp' || row.shape === 'liftDown', park = place(parkAt(about, place) ?? ''), stop = place(liftAt(about) ?? ''), grade = isStage ? record.hardest === undefined || record.kind === 'bicycle' ? undefined : gradeName(record.kind, record.hardest) : hikeGrade(row);
     const passes = names.length > 5 ? `${names.slice(0, 5).join(', ')} and ${names.length - 5} more` : names.join(', ');
     const access = lift ? { icon: 'lift', text: `${place(about?.lift_ends?.[0] ?? '')?.name ?? 'A lift'}: ${row.shape === 'liftUp' ? 'ride up, then walk down' : 'walk up, then ride down'}` }
-        : record.made ? { icon: 'flag', text: record.made.start } : park ? { icon: 'car', text: `${park.name ?? 'Car park'} at the route` }
+        : record.made ? { icon: /park/i.test(record.made.start) ? 'car' : 'flag', text: record.made.start } : park ? { icon: 'car', text: `${park.name ?? 'Car park'} at the route` }
             : stop ? { icon: 'lift', text: `${stop.name ?? 'A lift'} stops at the route` } : about && { icon: 'car', text: 'No car park at the route' };
-    const snow = snowText(about?.snow_free);
+    const snow = snowText(about?.snow_free), isSnowy = !!snow && !row.met.includes('snow'), season = snow && { icon: 'snow', text: isSnowy ? `Expect snow today. ${snow}` : snow };
     return {
         ...card(row), shape: shape ?? row.shape, ...isStage ? { tag: 'One way', meters: record.length_m, ascent: record.ascent_m, descent: record.descent_m, seconds: record.moving_s } : {},
         kind: kindName(record), part: part || undefined, trail: long && (long.name ?? long.ref) ? { id: long.trail ?? long.id, name: long.name ?? long.ref } : undefined,
@@ -208,10 +211,11 @@ export function page({ id, shape, today }: { id: number; shape?: Shape; today: s
         plan: { points: record.loop || isBack ? whole(plan.points).slice(0, -1) : plan.points, turnarounds: turns, isLoop: record.loop || isBack },
         // A harder path needs the planner to allow it (`specs/route-catalog.md`).
         preference: record.kind === 'mtb' ? (record.hardest ?? 0) > 2 ? 'technical' : 'balanced' : record.kind !== 'bicycle' && (record.hardest ?? 0) > 1 ? 'alpine' : 'balanced',
+        isSnowy,
         facts: [
+            isSnowy && season,
             access,
-            snow && { icon: 'snow', text: snow },
-            highest > -Infinity && { icon: 'mountain', text: `Highest point ${formatHeight(highest)}` },
+            !isSnowy && season,
             passes && { icon: 'pin', text: passes },
             about && ridge({ record, facts: about }) && { icon: 'ascent', text: `${formatDistance(about.ridge_m!)} on ridges` },
             about && { icon: 'paved', text: about.paved_pct > 0 ? `${about.paved_pct} % paved` : 'Nothing paved' },
@@ -233,11 +237,14 @@ export const trailList = (bike: Bike) => [...trails.values()].filter(trail => ki
 
 /** The page of a trail, from the file of the whole trail. */
 export function trailFile({ routes: [record] }: { routes: CatalogRecord[] }) {
-    const parts = record.parts ?? [];
+    // A part outside the ground of the release has no ends.
+    const count = record.stage_count ?? 0, held = heldStages(record.parts ?? [], count), parts = (record.parts ?? []).filter(part => !part.missing || part.start_udeg);
     return {
         id: record.id, bike: bikeOf(record), name: record.name ?? record.ref ?? '', kind: kindName(record), meters: record.length_m, ascent: record.ascent_m, descent: record.descent_m, seconds: record.moving_s,
         grade: record.kind !== 'bicycle' && record.hardest !== undefined ? gradeName(record.kind, record.hardest) : undefined, heights: record.trail_profile_m ?? [],
-        stages: parts.map(part => ({ id: part.id, number: part.stage, name: part.name, meters: part.length_m, ascent: part.ascent_m, seconds: part.moving_s, isMissing: part.missing || !records.get(part.id)?.line_udeg })),
+        /** Such as "12 of 116": the catalog does not hold every stage. */
+        held: count < 2 ? undefined : held < count ? `${held} of ${count}` : String(count),
+        stages: parts.map(part => ({ id: part.id, name: part.name && part.stage !== undefined ? `${part.stage} · ${part.name}` : partLabel(part.stage, partSection(part), part.name) || undefined, meters: part.length_m, ascent: part.ascent_m, seconds: part.moving_s, isMissing: part.missing || !records.get(part.id)?.line_udeg })),
         description: shownDescription(record, recordOf), website: record.website, credit: [record.credit, osmCredit(record)].filter(one => !!one).join(' · '),
     };
 }

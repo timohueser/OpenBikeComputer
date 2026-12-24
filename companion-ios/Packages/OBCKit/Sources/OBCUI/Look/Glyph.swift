@@ -4,10 +4,11 @@ import SwiftUI
 enum Glyph: String, CaseIterable {
     case search, down, close, plus, undo, redo, fit, locate, layers, place, pencil, trash, flag, route, sync, loop, grip
     case check, road, gravel, touring, mtb, hiking, arrow, warning, back, chevron
+    case more, share, sliders, snow, mountain
     case clock, globe, phone, info, gear, binoculars, eye, calendar, sun, weather, rain, lock
     case up = "triangle-up", downhill = "triangle-down"
     // Only the app has these.
-    case play, pause, finish, points, eyeOff, skip, device, travel, map, sound, heart
+    case play, pause, finish, points, eyeOff, skip, device, travel, map, sound, heart, bookmark, ridge
 
     var own: String? {
         switch self {
@@ -20,7 +21,9 @@ enum Glyph: String, CaseIterable {
         case .travel: "M12 3.5 19 20l-7-3.4L5 20Z"
         case .device: "M8 3h8a2.5 2.5 0 0 1 2.5 2.5v13a2.5 2.5 0 0 1-2.5 2.5h-8a2.5 2.5 0 0 1-2.5-2.5v-13a2.5 2.5 0 0 1 2.5-2.5ZM8.8 6.6h6.4v7.6h-6.4ZM10.5 17.8h3"
         case .sound: "M4 9.500h3.500L12.500 5v14l-5-4.500H4ZM16 9a4.500 4.500 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11"
+        case .bookmark: "M7 4h10a1 1 0 0 1 1 1v15l-6-4.300L6 20V5a1 1 0 0 1 1-1Z"
         case .heart: "M12 20C5 15.500 3 12 3 9a4.500 4.500 0 0 1 9-1.500A4.500 4.500 0 0 1 21 9c0 3-2 6.500-9 11Z"
+        case .ridge: "m3 17.500 4.500-7 3.500 4L15.500 7l2.500 4.500 3 5.500"
         default: nil
         }
     }

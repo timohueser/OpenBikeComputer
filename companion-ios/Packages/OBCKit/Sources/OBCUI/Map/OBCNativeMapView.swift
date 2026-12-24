@@ -9,7 +9,13 @@ struct MapStroke: Equatable {
     var coordinates: [Coordinate]
     var color: Color
     var isCased = true
+    var width: CGFloat = Self.width
+    /// One of many: a hair from afar, and as wide as `width` close up.
+    var isOneOfMany = false
     static let width: CGFloat = 4.6
+
+    /// The lines of one look share a layer.
+    fileprivate func looks(as other: Self) -> Bool { color == other.color && isCased == other.isCased && width == other.width && isOneOfMany == other.isOneOfMany }
 }
 
 /// The basemap with lines on it. Its sources change only at rest.
@@ -25,6 +31,8 @@ final class OBCNativeMapView: MLNMapView {
     private let noticeText = UILabel()
     private var availability = NativeMapLoadState.loading
     private var strokes: [MapStroke]?
+    /// The layers of the lines, the lowest first.
+    private var drawn: [(id: String, lines: [MapStroke])] = []
     /// MapLibre keeps the line pattern of a layer id that a solid line held, so each draw takes new ids.
     private var strokeGeneration = 0
     private var refreshViewport: (() -> Void)?
@@ -177,41 +185,51 @@ final class OBCNativeMapView: MLNMapView {
         installPOIImages(style)
         guard force || strokes != lines else { return }
         strokes = lines
-        strokeGeneration += 1
-        for layer in style.layers where layer.identifier.hasPrefix("obc-line-") { style.removeLayer(layer) }
-        for source in style.sources where source.identifier.hasPrefix("obc-line-") { style.removeSource(source) }
         var groups: [[MapStroke]] = []
         for line in lines where line.coordinates.count > 1 {
-            if let index = groups.firstIndex(where: { group in
-                let first = group[0]
-                return first.color == line.color && first.isCased == line.isCased
-            }) { groups[index].append(line) } else { groups.append([line]) }
+            if let index = groups.firstIndex(where: { $0[0].looks(as: line) }) { groups[index].append(line) } else { groups.append([line]) }
         }
+        // A layer whose lines stay is only coloured anew: a new source shows nothing for a moment.
+        var kept = 0
+        while !force, kept < min(groups.count, drawn.count), groups[kept].map(\.coordinates) == drawn[kept].lines.map(\.coordinates), groups[kept][0].isCased == drawn[kept].lines[0].isCased { kept += 1 }
+        for (id, _) in drawn[kept...] {
+            for name in [id, id + "-case"] { if let layer = style.layer(withIdentifier: name) { style.removeLayer(layer) } }
+            if let source = style.source(withIdentifier: id) { style.removeSource(source) }
+        }
+        drawn.removeSubrange(kept...)
         for (index, group) in groups.enumerated() {
-            let line = group[0]
-            let shapes = group.map { stroke -> MLNPolyline in
-                var coordinates = MapGeometry.clLocations(stroke.coordinates)
-                return MLNPolyline(coordinates: &coordinates, count: UInt(coordinates.count))
-            }
-            let shape = MLNShapeCollection(shapes: shapes)
-            let id = "obc-line-\(strokeGeneration)-\(index)"
-            let source = MLNShapeSource(identifier: id, shape: shape, options: [.simplificationTolerance: 0.375])
-            style.addSource(source)
-            if line.isCased {
-                let casing = MLNLineStyleLayer(identifier: id + "-case", source: source)
-                casing.lineColor = NSExpression(forConstantValue: UIColor(Look.panel).resolvedColor(with: traitCollection))
-                casing.lineWidth = NSExpression(forConstantValue: MapStroke.width + 3.6)
-                casing.lineJoin = NSExpression(forConstantValue: "round")
-                casing.lineCap = NSExpression(forConstantValue: "round")
-                style.addLayer(casing)
-            }
-            let layer = MLNLineStyleLayer(identifier: id, source: source)
-            layer.lineColor = NSExpression(forConstantValue: UIColor(line.color).resolvedColor(with: traitCollection))
-            layer.lineWidth = NSExpression(forConstantValue: MapStroke.width)
+            if index < kept { drawn[index].lines = group } else { drawn.append((add(group, to: style), group)) }
+            paint(drawn[index].id, as: group[0], in: style)
+        }
+    }
+
+    private func add(_ group: [MapStroke], to style: MLNStyle) -> String {
+        strokeGeneration += 1
+        let id = "obc-line-\(strokeGeneration)"
+        let shapes = group.map { stroke -> MLNPolyline in
+            var coordinates = MapGeometry.clLocations(stroke.coordinates)
+            return MLNPolyline(coordinates: &coordinates, count: UInt(coordinates.count))
+        }
+        let source = MLNShapeSource(identifier: id, shape: MLNShapeCollection(shapes: shapes), options: [.simplificationTolerance: 0.375])
+        style.addSource(source)
+        for name in group[0].isCased ? [id + "-case", id] : [id] {
+            let layer = MLNLineStyleLayer(identifier: name, source: source)
             layer.lineJoin = NSExpression(forConstantValue: "round")
             layer.lineCap = NSExpression(forConstantValue: "round")
             style.addLayer(layer)
         }
+        return id
+    }
+    private func paint(_ id: String, as line: MapStroke, in style: MLNStyle) {
+        func paint(_ name: String, _ color: Color, _ width: CGFloat, afar: CGFloat) {
+            guard let layer = style.layer(withIdentifier: name) as? MLNLineStyleLayer else { return }
+            layer.lineColor = NSExpression(forConstantValue: UIColor(color).resolvedColor(with: traitCollection))
+            layer.lineWidth = line.isOneOfMany
+                ? NSExpression(format: "mgl_interpolate:withCurveType:parameters:stops:($zoomLevel, 'linear', nil, %@)", [7: afar, 12: width] as NSDictionary)
+                : NSExpression(forConstantValue: width)
+        }
+        paint(id + "-case", Look.panel, line.width * 1.35 + 2, afar: 1.8)
+        paint(id, line.color, line.width, afar: 1.1)
     }
 
     /// The mapped place that a finger touches at `point`.

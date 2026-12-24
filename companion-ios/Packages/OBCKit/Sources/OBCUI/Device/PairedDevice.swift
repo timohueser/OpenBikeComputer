@@ -9,7 +9,7 @@ struct PairedDevice: View {
 
     let name: String
     let planner: PlannerSession
-    let open: (PlannedRouteRecord) -> Void
+    let open: (SavedRoute) -> Void
     let close: () -> Void
     @Environment(DeviceSession.self) private var device
     @State private var inner: Inner?

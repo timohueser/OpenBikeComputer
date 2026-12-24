@@ -6,44 +6,19 @@ struct PlannerBar: View {
     let session: PlannerSession
     @Binding var isMenuOpen: Bool
     @Environment(DeviceSession.self) private var device
-    @FocusState private var isWriting: Bool
 
     var body: some View {
         let search = session.search
         HStack(spacing: 10) {
             if let ride = session.ride, !search.isOn {
-                fieldKey(.back, "Back to the ride") { ride(nil) }.foregroundStyle(Look.cream).padding(.leading, -11).padding(.trailing, -10)
+                Button { withAnimation(.settle) { ride(nil) } } label: { Icon(.back, 19).frame(width: 44, height: 46).contentShape(Rectangle()) }
+                    .buttonStyle(QuietPress()).accessibilityLabel("Back to the ride").foregroundStyle(Look.cream).padding(.leading, -11).padding(.trailing, -10).transition(.opacity)
             }
-            HStack(spacing: 0) {
-                if search.isListing { fieldKey(.back, "Back") { search.leaveList(); if !search.isOn { session.closeSearch() } } }
-                else { Icon(.search, 20).frame(width: 44) }
-                ZStack(alignment: .leading) {
-                    if search.text.isEmpty {
-                        Text(search.isListing ? "Ask, such as “\(hint)”" : "Search").opacity(search.isListing ? 0.7 : 0.85)
-                            .transition(.identity).transaction { $0.animation = nil }
-                    }
-                    if search.isListing {
-                        TextField("", text: Bindable(search).text).focused($isWriting).submitLabel(.search).autocorrectionDisabled()
-                            .tint(Look.amber).selectsAll().onSubmit(submit).accessibilityLabel("Find a place or ask about the route")
-                    } else { Text(search.text) }
-                }
-                .font(.look(17)).lineLimit(1)
-                Spacer(minLength: 0)
-                if search.stage == .map { fieldKey(.close, "Close the search") { session.closeSearch() } }
-                else if search.isListing, !search.text.isEmpty {
-                    fieldKey(.close, "Clear") { search.text = ""; isWriting = true }.opacity(0.8)
-                    Button(action: submit) { Icon(.arrow, 20).frame(width: 36, height: 34) }
-                        .buttonStyle(KeyStyle(tone: .amber, isOnBar: true)).padding(.trailing, 5).padding(.bottom, 2).accessibilityLabel("Search")
-                        .transition(.scale(scale: 0.7).combined(with: .opacity).animation(.arrive))
-                }
-            }
-            .foregroundStyle(Look.cream)
-            .frame(height: 46)
-            .background(Look.rustDeep, in: RoundedRectangle(cornerRadius: Look.radius))
-            .contentShape(Rectangle())
-            .onTapGesture { if search.stage != .list(.find) { withAnimation(.settle) { session.openSearch() } } }
-            .accessibilityElement(children: .contain).accessibilityIdentifier("planner.search")
-            .animation(.arrive, value: search.text.isEmpty)
+            BarField(stage: search.isListing ? .writing : search.stage == .map ? .found : .idle, text: Bindable(search).text, hint: "Ask, such as “\(hint)”",
+                     label: "Find a place or ask about the route", takesKeys: search.stage == .list(.find),
+                     open: { withAnimation(.settle) { session.openSearch() } }, back: { search.leaveList(); if !search.isOn { session.closeSearch() } },
+                     submit: { withAnimation(.settle) { search.submit() } }, close: { session.closeSearch() })
+                .accessibilityIdentifier("planner.search")
 
             if !search.isOn {
                 Group { if session.ride == nil { saveKeys } else { rideKey } }.transition(.move(edge: .trailing).combined(with: .opacity))
@@ -51,18 +26,10 @@ struct PlannerBar: View {
         }
         .padding(.horizontal, Look.edge).padding(.bottom, 5).frame(height: PageBar.height)
         .background(Look.rust.ignoresSafeArea(edges: .top))
-        .onChange(of: search.stage) { _, stage in
-            isMenuOpen = false
-            isWriting = stage == .list(.find)
-        }
+        .onChange(of: search.stage) { isMenuOpen = false }
     }
 
     private var hint: String { session.model.hasRoute ? "climbs over 300 m" : "campsites near me" }
-    private func submit() { withAnimation(.settle) { session.search.submit() } }
-    private func fieldKey(_ glyph: Glyph, _ label: String, action: @escaping () -> Void) -> some View {
-        Button { withAnimation(.settle) { action() } } label: { Icon(glyph, 19).frame(width: 44, height: 46).contentShape(Rectangle()) }
-            .buttonStyle(QuietPress()).accessibilityLabel(label).transition(.opacity)
-    }
 
     /// Takes the plan into the ride.
     private var rideKey: some View {

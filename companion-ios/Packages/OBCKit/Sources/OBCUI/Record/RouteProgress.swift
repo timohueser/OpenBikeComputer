@@ -47,10 +47,10 @@ struct RouteProgress: Equatable, Sendable {
     }
 }
 
-extension [PlannedRouteRecord] {
+extension [SavedRoute] {
     /// The route with the nearest start comes first.
     func nearest(to here: Coordinate?) -> Self {
         guard let here else { return self }
-        return map { ($0, $0.route.points.first?.coordinate.distance(to: here) ?? .infinity) }.sorted { $0.1 < $1.1 }.map(\.0)
+        return map { ($0, $0.line.first?.distance(to: here) ?? .infinity) }.sorted { $0.1 < $1.1 }.map(\.0)
     }
 }

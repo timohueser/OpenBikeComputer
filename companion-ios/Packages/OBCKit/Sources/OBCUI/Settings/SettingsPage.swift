@@ -5,10 +5,10 @@ import SwiftUI
 
 /// The settings of the app, and the way to the device.
 struct SettingsPage: View {
-    private enum Inner { case device, licences }
+    private enum Inner { case device, tryOuts, licences }
 
     let planner: PlannerSession
-    let open: (PlannedRouteRecord) -> Void
+    let open: (SavedRoute) -> Void
     let close: () -> Void
     @Environment(DeviceSession.self) private var device
     @State private var inner: Inner?
@@ -23,7 +23,10 @@ struct SettingsPage: View {
                             Row { RowText(title: "Units"); UnitKeys(isMiles: LengthUnits.shared.isMiles) { LengthUnits.shared.isMiles = $0 } }
                             link(device.name ?? "Connect an OpenBikeComputer", device.name.map { _ in device.words }, .device)
                         }
-                        RowSheet { link("Licences", nil, .licences) }
+                        RowSheet {
+                            link("Try-outs", "Designs to choose from, for now", .tryOuts)
+                            link("Licences", nil, .licences)
+                        }
                         Text("Version \(Self.version) · Map data © OpenStreetMap").font(.look(14)).foregroundStyle(Look.inkSoft)
                     }
                     .padding(.horizontal, Look.edge).padding(.vertical, 16)
@@ -33,6 +36,7 @@ struct SettingsPage: View {
             .offset(x: inner == nil ? 0 : -14).accessibilityHidden(inner != nil)
             switch inner {
             case .device: DevicePage(planner: planner, open: open, close: back).transition(.page).zIndex(1)
+            case .tryOuts: TryOutsPage(close: back).transition(.page).zIndex(1)
             case .licences: LicencesPage(close: back).transition(.page).zIndex(1)
             case nil: EmptyView()
             }

@@ -34,7 +34,7 @@ enum Look {
     static let edge: CGFloat = 14
 
     static func path(_ glyph: Glyph) -> String { glyph.own ?? tokens.icons[glyph.rawValue]! }
-    static func path(named name: String) -> String { tokens.icons[name] ?? path(.route) }
+    static func path(named name: String) -> String { tokens.icons[name] ?? path(Glyph(rawValue: name) ?? .route) }
     static func path(of category: PlaceCategory) -> String { tokens.places[category.rawValue]! }
     static func surface(_ surface: RouteSurface) -> Color { let hex = hex(tokens.surfaces[surface.rawValue]!); return Color(day: hex, tent: hex) }
 
@@ -59,9 +59,9 @@ enum Look {
     static func picture(of network: RouteNetwork, dark: Bool) -> UIImage {
         UIImage(contentsOfFile: folder.appending(path: "\(network.rawValue)-\(dark ? "dark" : "light").jpg").path)!
     }
-    static func wordFont(_ size: CGFloat) -> UIFont {
+    static func wordFont(_ size: CGFloat, _ weight: Font.LookWeight = .regular) -> UIFont {
         registeredFonts
-        return UIFontMetrics(forTextStyle: .body).scaledFont(for: UIFont(name: "AtkinsonHyperlegibleNext-Regular", size: size) ?? .systemFont(ofSize: size))
+        return UIFontMetrics(forTextStyle: .body).scaledFont(for: UIFont(name: "AtkinsonHyperlegibleNext-Regular" + weight.rawValue, size: size) ?? .systemFont(ofSize: size))
     }
     static func numberFont(_ size: CGFloat) -> UIFont {
         registeredFonts

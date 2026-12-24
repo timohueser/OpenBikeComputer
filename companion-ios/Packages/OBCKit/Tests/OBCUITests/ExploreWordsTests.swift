@@ -55,7 +55,7 @@ struct ExploreWordsTests {
         let choices = try await words.choices(.init(search: search, today: Self.today))
         #expect(choices.lengths.map(\.label) == ["< 5", "5 – 10", "10 – 20", "20 +"] && choices.chosen.isEmpty)
         let short = try await words.choices(.init(search: choices.lengths[0].search, today: Self.today))
-        #expect(short.lengths[0].isOn && short.chosen.map(\.label) == ["Under 5.0\u{a0}km"] && short.chosen[0].search == search)
+        #expect(short.lengths[0].isOn && short.chosen.map(\.label) == ["Under 5\u{a0}km"] && short.chosen[0].search == search)
         #expect(try await words.list(.init(search: choices.lengths[0].search, today: Self.today)).map(\.name) == ["Lake path"])
         let typed = try await words.typed(.init(search: search, today: Self.today, text: "ridge"))
         #expect(typed.routes.map(\.name) == ["Ridge round"])

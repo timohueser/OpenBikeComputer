@@ -10,6 +10,8 @@ import SwiftUI
     @ObservationIgnored var top: CGFloat = 0
     /// The rider moved the map with a finger.
     @ObservationIgnored var onMove: () -> Void = {}
+    /// The map stands still again.
+    @ObservationIgnored var onRest: () -> Void = {}
     /// How far two fingers turned the map from north, clockwise from -180 to 180 degrees.
     private(set) var turn = 0.0
 
@@ -21,7 +23,7 @@ import SwiftUI
     /// The map came to rest. A new position of the rider can stop the snap to north on its way.
     func rested() {
         moved()
-        if let map, turn != 0, abs(turn) < map.toleranceForSnappingToNorth { faceNorth() }
+        if let map, turn != 0, abs(turn) < map.toleranceForSnappingToNorth { faceNorth() } else { onRest() }
     }
     /// The map is on its way to north, and follows the rider again after it.
     @ObservationIgnored private(set) var isTurning = false

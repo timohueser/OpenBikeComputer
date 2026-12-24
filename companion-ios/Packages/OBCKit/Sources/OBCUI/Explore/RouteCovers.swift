@@ -1,5 +1,6 @@
 #if os(iOS)
 import CryptoKit
+import OBCDomain
 import OBCPlanner
 import SwiftUI
 
@@ -27,6 +28,20 @@ import SwiftUI
 
     private static func key(_ route: Int, _ size: CGSize) -> NSString { "\(route)-\(Int(size.width))x\(Int(size.height))" as NSString }
     func shown(_ route: Int, _ size: CGSize) -> UIImage? { shown.object(forKey: Self.key(route, size)) }
+
+    func hasPicture(_ route: Int) async -> Bool {
+        guard let line = try? await words.line(route), let live = await set(), let cell = await cell(line.cell, live) else { return false }
+        return cell.routes[String(route)] == Self.hash("\(live.look)|\(line.steps.map(String.init).joined(separator: ","))")
+    }
+    /// The line of a route for a map.
+    func line(_ route: Int) async -> [Coordinate]? {
+        guard let steps = try? await words.line(route)?.steps else { return nil }
+        var at = (0, 0)
+        return stride(from: 0, to: steps.count - 1, by: 2).map { i in
+            at = (at.0 + steps[i], at.1 + steps[i + 1])
+            return Coordinate(latitude: Double(at.1) / 1e6, longitude: Double(at.0) / 1e6)
+        }
+    }
 
     /// The picture of a route for a box of `size` points. Nil when it has none, or without a signal.
     func picture(of route: Int, size: CGSize) async -> UIImage? {

@@ -49,6 +49,8 @@ struct SignedPage: Decodable, Equatable, Sendable {
     let heights: [Double?]
     let plan: Plan
     let preference: String
+    /// There is usually snow on it today.
+    let isSnowy: Bool
     let facts: [Fact]
     let description, website: String?
     let credit: String
@@ -68,7 +70,6 @@ struct TrailCard: Decodable, Equatable, Identifiable, Sendable {
 struct TrailPage: Decodable, Equatable, Sendable {
     struct Stage: Decodable, Equatable, Identifiable, Sendable {
         let id: Int
-        let number: Int?
         let name: String?
         let meters, ascent, seconds: Double?
         /// The catalog has no line of it.
@@ -81,6 +82,8 @@ struct TrailPage: Decodable, Equatable, Sendable {
     let seconds: Double?
     let grade: String?
     let heights: [Double?]
+    /// How many stages the catalog holds, such as "12 of 116".
+    let held: String?
     let stages: [Stage]
     let description, website: String?
     let credit: String

@@ -7,13 +7,13 @@ import SwiftUI
 struct WayPanel: View {
     let next: [(need: WayPlaces.Need, meters: Double?)]
     let hasWay: Bool
-    let routes: [PlannedRouteRecord]
+    let routes: [SavedRoute]
     let stills: RouteStills
     let isFollowing: Bool
     let open: (WayPlaces.Need) -> Void
     let changeRest: () -> Void
     let newRoute: () -> Void
-    let pick: (PlannedRouteRecord?) -> Void
+    let pick: (SavedRoute?) -> Void
     let close: () -> Void
 
     var body: some View {

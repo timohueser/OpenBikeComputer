@@ -32,6 +32,7 @@ public final class DeviceRoutes {
     /// The device told which routes are on it.
     var isKnown: Bool { scope != nil }
     @ObservationIgnored private var catalog: [RouteCatalogEntry] = []
+    /// The routes of the library that are on a device or shall go there.
     @ObservationIgnored private var records: [PlannedRouteRecord] = []
     /// What an upload of each wanted route would send now.
     @ObservationIgnored private var checksums: [RouteID: UInt32] = [:]
@@ -110,8 +111,11 @@ public final class DeviceRoutes {
             }
         }
         // A copy whose answer never came is known by its content, so it is not sent a second time.
-        for entry in catalog where entry.crc32 != 0 && !records.contains(where: { $0.link(in: scope) == entry.id }) {
-            guard let record = records.first(where: { $0.link(in: scope) == nil && RouteObjectCodec.payloadCRC(for: $0) == entry.crc32 }) else { continue }
+        let unknown = catalog.filter { entry in entry.crc32 != 0 && !records.contains { $0.link(in: scope) == entry.id } }
+        guard !unknown.isEmpty else { return }
+        let all = library.plannedRoutes()
+        for entry in unknown {
+            guard let record = all.first(where: { $0.link(in: scope) == nil && RouteObjectCodec.payloadCRC(for: $0) == entry.crc32 }) else { continue }
             change(record.id) {
                 $0.deviceLink = DeviceRouteLink(scope: scope, objectID: entry.id); $0.uploadedCRC32 = entry.crc32; $0.goesToDevice = true
             }
@@ -188,13 +192,13 @@ public final class DeviceRoutes {
     // MARK: The library
 
     private func read() {
-        records = library.plannedRoutes()
+        records = library.savedRoutes().filter(\.concernsDevice).compactMap { library.plannedRoute($0.id) }
         checksums = Dictionary(uniqueKeysWithValues: records.filter(\.goesToDevice).map { ($0.id, RouteObjectCodec.payloadCRC(for: $0)) })
     }
 
     /// The planner can have saved the route a moment ago, so each change starts from the library.
     private func change(_ id: RouteID, _ edit: (inout PlannedRouteRecord) -> Void) {
-        guard var record = library.plannedRoutes().first(where: { $0.id == id }) else { return }
+        guard var record = library.plannedRoute(id) else { return }
         let old = record
         edit(&record)
         guard record != old else { return }

@@ -10,7 +10,6 @@ struct PlannerView: View {
     @State private var panel: Panel?
     /// How far the keyboard reaches over the bottom edge of this page.
     @State private var keyboard: CGFloat = 0
-    @State private var bottomEdge: CGFloat = 0
     @Environment(\.isOnline) private var isOnline
 
     var body: some View {
@@ -50,11 +49,7 @@ struct PlannerView: View {
         .task(id: session.model.release?.id) { await session.model.loadActivities() }
         .onChange(of: session.model.activity, initial: true) { _, activity in withAnimation(.arrive) { session.layers.follow(activity) } }
         .onChange(of: panel) { session.rename() }
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottomEdge = $0 }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-            withAnimation(.settle) { keyboard = max(0, bottomEdge - frame.minY) }
-        }
+        .keyboardRoom($keyboard)
     }
 
     private var isRenamingPoint: Bool { if case .point = session.renaming { true } else { false } }

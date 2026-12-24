@@ -44,3 +44,32 @@ public struct PlannedRouteRecord: Identifiable, Equatable, Sendable {
         self.plan = plan
     }
 }
+
+/// A planned route in a list: all but its points, which load when a page needs them.
+public struct SavedRoute: Identifiable, Equatable, Sendable {
+    public let id: RouteID
+    public let name: String
+    public let meters, ascent: Double
+    public let seconds: TimeInterval?
+    public let activity: RouteActivity
+    /// The rider wants it on the device, or the device has a copy.
+    public let concernsDevice: Bool
+    public let addedAt: Date
+    /// Enough of the points for a picture, in steps of 0.00001 degrees.
+    public let line: [Coordinate]
+
+    public init(id: RouteID, name: String, meters: Double, ascent: Double, seconds: TimeInterval? = nil, activity: RouteActivity, concernsDevice: Bool = false, addedAt: Date, line: [Coordinate]) {
+        self.id = id; self.name = name; self.meters = meters; self.ascent = ascent; self.seconds = seconds
+        self.activity = activity; self.concernsDevice = concernsDevice; self.addedAt = addedAt; self.line = line
+    }
+}
+
+extension PlannedRouteRecord {
+    public var saved: SavedRoute {
+        let preview = summary.trackPreview ?? .normalizing(route.points.map(\.coordinate))
+        func step(_ degrees: Double) -> Double { (degrees * 1e5).rounded() / 1e5 }
+        return SavedRoute(id: id, name: summary.name, meters: summary.distanceMeters, ascent: summary.elevationGainMeters, seconds: summary.estimatedDuration, activity: activity,
+                          concernsDevice: goesToDevice || deviceLink != nil, addedAt: addedAt,
+                          line: preview.coordinates.map { Coordinate(latitude: step($0.latitude), longitude: step($0.longitude)) })
+    }
+}

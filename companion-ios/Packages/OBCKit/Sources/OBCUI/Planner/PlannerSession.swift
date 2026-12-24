@@ -18,15 +18,11 @@ final class PlannerSession {
     let search: PlannerSearch
     let map = PlannerMapHandle()
     let layers = MapLayers()
-    @ObservationIgnored let library: any LibraryStore
+    @ObservationIgnored let library: Library
     @ObservationIgnored private let draft: PlannerDraft?
     @ObservationIgnored private var draftTask: Task<Void, Never>?
     /// Takes the plan into the ride that is being recorded, or nil when the rider leaves it. Such a plan does not go to the library.
     @ObservationIgnored let ride: ((PlannedRouteRecord?) -> Void)?
-    /// Counts the changes of the library, so Home reads it again.
-    private(set) var libraryRevision = 0
-    /// Another page changed a ride.
-    func libraryChanged() { libraryRevision += 1 }
 
     var drawer = DrawerPosition.half
     var half = Half.profile
@@ -61,7 +57,7 @@ final class PlannerSession {
     /// The rider saved while the route was on its way.
     @ObservationIgnored private var savesNextRoute = false
 
-    convenience init(source: any PlannerDataSource, library: any LibraryStore) {
+    convenience init(source: any PlannerDataSource, library: Library) {
         let draft = PlannerDraft()
         self.init(source: source, library: library, draft: draft, ride: nil)
         if let draft = draft.read() { model.restore(draft.plan, as: draft.id, saved: draft.isSaved) }
@@ -70,7 +66,7 @@ final class PlannerSession {
         self.init(source: planner.model.service, library: planner.library, draft: nil, ride: ride)
         model.restore(plan, as: RouteID(UUID().uuidString), saved: false)
     }
-    private init(source: any PlannerDataSource, library: any LibraryStore, draft: PlannerDraft?, ride: ((PlannedRouteRecord?) -> Void)?) {
+    private init(source: any PlannerDataSource, library: Library, draft: PlannerDraft?, ride: ((PlannedRouteRecord?) -> Void)?) {
         model = PlannerModel(service: source)
         search = PlannerSearch(model: model)
         self.library = library; self.draft = draft; self.ride = ride
@@ -123,12 +119,13 @@ final class PlannerSession {
 
     func newRoute() { model.newRoute(); reset(); map.leaveUnmapped() }
 
-    func open(_ record: PlannedRouteRecord) {
+    /// A route that is not in the library opens as a plan to save.
+    func open(_ record: PlannedRouteRecord, isSaved: Bool = true) {
         guard record.id != model.routeID else { return }
         guard var plan = record.plan ?? PlannerPlan.keptLine(record.route.points, waypoints: record.route.waypoints) else { return }
         plan.name = record.summary.name
         if record.plan == nil { plan.bike = RouteActivity(record.bikeType).rawValue }
-        model.open(plan, as: record.id)
+        model.open(plan, as: record.id, saved: isSaved)
         reset()
     }
 
@@ -150,9 +147,26 @@ final class PlannerSession {
         savesNextRoute = model.isRouting
         guard model.canSave else { return }
         if let ride { return ride(model.record()) }
-        library.savePlan(model)
+        library.store.savePlan(model)
         model.markSaved()
-        libraryRevision += 1
+        library.changed()
+    }
+
+    /// Gives a saved route another name, also where it is the open plan.
+    func rename(_ route: RouteID, to name: String) {
+        if var record = library.store.plannedRoute(route) {
+            record.summary.name = name; record.plan?.name = name
+            library.save(record)
+        }
+        guard route == model.routeID else { return }
+        let wasSaved = model.isSaved
+        model.rename(name)
+        if wasSaved { model.markSaved() }
+    }
+    /// The open plan stays, and can be saved again.
+    func delete(_ route: RouteID) {
+        library.delete(route)
+        if route == model.routeID { model.markUnsaved() }
     }
 
     /// Saves the plan and hands it to the device, which gets it now or at its next visit.

@@ -14,13 +14,14 @@ struct ExploreChoice: Decodable, Equatable, Identifiable, Sendable {
 }
 
 struct ExploreChoices: Decodable, Equatable, Sendable {
+    static let none = Self(chosen: [], lengths: [], climbs: [], grades: [], shapes: [], wishes: [])
     var chosen, lengths, climbs, grades, shapes, wishes: [ExploreChoice]
 }
 
 /// The Explore page of the web planner as its own script (`WebAssets/explore.ts`). It holds the routes of the catalog; only it
 /// reads the text of a search.
 actor ExploreWords {
-    struct Ask: Encodable, Equatable, Sendable {
+    struct Ask: Encodable, Hashable, Sendable {
         var search: String
         /// The day in the order of ISO, for the snow.
         var today: String

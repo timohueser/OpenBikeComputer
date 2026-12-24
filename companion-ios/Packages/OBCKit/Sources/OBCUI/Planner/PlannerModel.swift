@@ -354,6 +354,8 @@ final class PlannerModel {
     /// The library holds this plan as it is.
     var isSaved: Bool { state == savedState }
     func markSaved() { savedState = state; onEdit() }
+    /// The library has lost this plan.
+    func markUnsaved() { savedState = nil; onEdit() }
     /// Opens a saved route, or a draft that is not saved, in place of the plan. Undo brings the plan back.
     func open(_ plan: PlannerPlan, as id: RouteID, saved: Bool = true) {
         var next = Self.state(plan)

@@ -34,7 +34,7 @@ struct StartDrawer: View {
     private var follow: some View {
         HStack(spacing: 10) {
             if let route {
-                RouteStill.small(of: route, stills).frame(width: 64, height: RideKey.height - 12).clipShape(RoundedRectangle(cornerRadius: 3))
+                CardStill(pieces: [route.saved.line], stills: stills, height: 64).frame(width: 64, height: RideKey.height - 12).clipShape(RoundedRectangle(cornerRadius: 3))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(route.summary.name).font(.look(16, .bold)).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
                     Facts(meters: route.summary.distanceMeters, climb: route.summary.elevationGainMeters).lineLimit(1).minimumScaleFactor(0.7)
@@ -50,27 +50,20 @@ struct StartDrawer: View {
     }
 }
 
-extension RouteStill {
-    /// The picture of the card on Home, made smaller, so the map is drawn once.
-    static func small(of route: PlannedRouteRecord, _ stills: RouteStills) -> some View {
-        RouteStill(line: route.route.points.map(\.coordinate), look: .card, stills: stills).frame(width: 171, height: 108).scaleEffect(64 / 108)
-    }
-}
-
 /// The saved routes, two in the width.
 struct RoutePicker: View {
     @ScaledMetric(relativeTo: .body) private var words = 44.0
     var title = "Follow a route"
-    let routes: [PlannedRouteRecord]
+    let routes: [SavedRoute]
     let stills: RouteStills
     let isFollowing: Bool
     /// How many rows show before the rider scrolls.
     var rows = 2.0
-    let pick: (PlannedRouteRecord?) -> Void
+    let pick: (SavedRoute?) -> Void
     var close: (() -> Void)?
 
     var body: some View {
-        let row = 108 + words + 14, all = Double((routes.count + 1) / 2)
+        let row = RouteStill.card.height + words + 16, all = Double((routes.count + 1) / 2)
         VStack(spacing: 4) {
             HStack {
                 Text(title).font(.look(20, .bold)).foregroundStyle(Look.ink).accessibilityAddTraits(.isHeader)
@@ -82,7 +75,7 @@ struct RoutePicker: View {
             }
             .frame(height: 44).padding(.horizontal, Look.edge)
             ScrollView {
-                LazyVGrid(columns: [GridItem(spacing: Look.edge), GridItem()], spacing: 14) {
+                LazyVGrid(columns: CardName.columns, spacing: 16) {
                     ForEach(routes) { route in Button { pick(route) } label: { RouteCard(route: route, stills: stills) }.buttonStyle(TapPress()) }
                 }
                 .padding(.horizontal, Look.edge)

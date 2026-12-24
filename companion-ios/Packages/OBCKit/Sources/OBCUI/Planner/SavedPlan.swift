@@ -6,7 +6,7 @@ extension LibraryStore {
     /// Saves the plan under its route. A route that is saved again keeps its date and its copy on the device,
     /// which reads out of date until the next upload.
     @MainActor func savePlan(_ model: PlannerModel) {
-        if let record = model.record(over: plannedRoutes().first { $0.id == model.routeID }) { savePlannedRoute(record) }
+        if let record = model.record(over: plannedRoute(model.routeID)) { savePlannedRoute(record) }
     }
 }
 

@@ -174,12 +174,11 @@ struct RecordProgressTests {
         #expect(planned(nil).activity == .touring)
     }
     @Test func theRouteWithTheNearestStartIsFirst() {
-        func route(_ name: String, _ north: Double) -> PlannedRouteRecord {
-            let points = [at(north), at(north + 500)].map { RoutePoint(coordinate: $0) }
-            return PlannedRouteRecord(name, name: name, points: points)
+        func route(_ name: String, _ north: Double) -> SavedRoute {
+            SavedRoute(id: RouteID(name), name: name, meters: 500, ascent: 0, activity: .gravel, addedAt: .distantPast, line: [at(north), at(north + 500)])
         }
         let routes = [route("far", 9000), route("near", 300), route("middle", 2000)]
-        #expect(routes.nearest(to: at(0)).map(\.summary.name) == ["near", "middle", "far"])
-        #expect(routes.nearest(to: nil).map(\.summary.name) == ["far", "near", "middle"])
+        #expect(routes.nearest(to: at(0)).map(\.name) == ["near", "middle", "far"])
+        #expect(routes.nearest(to: nil).map(\.name) == ["far", "near", "middle"])
     }
 }

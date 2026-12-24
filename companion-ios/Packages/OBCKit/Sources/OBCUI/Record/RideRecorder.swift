@@ -40,7 +40,7 @@ final class RideRecorder: NSObject {
     func restore(from library: any LibraryStore) {
         guard ride == nil, let ride = RideRecording(log.read()) else { return }
         self.ride = ride
-        measure(along: ride.own?.record ?? ride.route.flatMap { id in library.plannedRoutes().first { $0.id.rawValue == id } })
+        measure(along: ride.own?.record ?? ride.route.flatMap { library.plannedRoute(RouteID($0)) })
     }
 
     func start(_ activity: RouteActivity, along route: PlannedRouteRecord?) { ask(.start(activity, route)) }
@@ -97,6 +97,9 @@ final class RideRecorder: NSObject {
         change { $0.take(way.detours, along: along); return .detours(way.detours, along: along) }
         withAnimation(.settle) { measure(along: route) }
     }
+
+    /// The route that another page chose for the ride. The page that records takes it.
+    var wanted: PlannedRouteRecord?
 
     func pause() { change { $0.pause(); return .pause }; stop() }
     private func change(_ step: (inout RideRecording) -> RideEvent) {

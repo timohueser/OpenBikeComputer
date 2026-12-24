@@ -43,7 +43,8 @@ struct FigureRow: View {
                     Rectangle().fill(Look.line).frame(width: 1, height: 38)
                     Spacer(minLength: 6).frame(maxWidth: 12)
                 }
-                figure
+                // All keep their size before the gaps grow, so no number is smaller than the one beside it.
+                figure.layoutPriority(1)
             }
         }
     }
