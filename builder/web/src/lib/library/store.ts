@@ -71,16 +71,17 @@ export class Library {
     /** Another tab changed the version of the database; each later call fails. */
     private outdated = false;
 
-    /** Without `factory`, `open` reads `indexedDB`, so a browser that blocks storage gives a rejected promise. */
-    constructor(private factory?: IDBFactory) {
+    /** Without `factory`, `open` reads `indexedDB`, so a browser that blocks storage gives a rejected promise. Libraries
+     * with another `name` share no record. */
+    constructor(private factory?: IDBFactory, private readonly name = 'obc-library') {
         // Storage may be blocked. Notifications carry keys only, never rider data.
-        try { if (!factory) this.channel = new BroadcastChannel('obc-library'); } catch { /* local changes only */ }
+        try { if (!factory) this.channel = new BroadcastChannel(name); } catch { /* local changes only */ }
     }
 
     private open(): Promise<IDBDatabase> {
         if (this.outdated) return Promise.reject(Object.assign(new Error('The app was updated in another tab. Reload the page.'), { name: OUTDATED }));
         return this.database ??= new Promise<IDBDatabase>((resolve, reject) => {
-            const request = (this.factory ?? indexedDB).open('obc-library', 6);
+            const request = (this.factory ?? indexedDB).open(this.name, 6);
             // A database of an earlier version keeps the records of each store that is still in `STORES`.
             request.onupgradeneeded = event => {
                 const db = request.result;
@@ -232,6 +233,16 @@ export class Library {
                 } catch (error) { fail(error); }
             };
             return () => next;
+        });
+    }
+
+    /** Stores a route as it is, over an earlier state of it and with its name: the trainer rides such a copy. */
+    keepRoute(route: RouteRecord): Promise<void> {
+        const record = structuredClone(route);
+        return this.write(['routes'], (tx, _, changed) => {
+            putRoute(tx, record);
+            changed('routes', record.id);
+            return () => {};
         });
     }
 
@@ -426,6 +437,17 @@ export class Library {
             };
             return () => added;
         }, 'strict');
+    }
+
+    /** Stores a ride with its file, over an earlier state of the same ride: a ride on the trainer is kept while it goes on. */
+    keepRide(ride: RideRecord, file: Blob): Promise<void> {
+        const record = structuredClone(ride);
+        return this.write(['rides', 'ride-keys', 'ride-files'], (tx, _, changed) => {
+            putRide(tx, record);
+            tx.objectStore('ride-files').put(file, record.key);
+            changed('rides', record.key);
+            return () => {};
+        });
     }
 
     /** Removes a ride, its file, its cover and its photos, and adds its key to the deleted rides. Its Undo puts them back

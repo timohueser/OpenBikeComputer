@@ -54,15 +54,15 @@ export function wantsPicture(item: CoverItem, cover: CoverRecord | undefined, da
     return !cover?.image && !map?.none && (map?.tries ?? 0) < MAX_TRIES && !map?.[dark ? 'dark' : 'light'];
 }
 
-let asked: ((id: string, place: Place) => void) | undefined;
+let asked: ((id: string, place: Place, home?: Library) => void) | undefined;
 /** The asks that come before a job starts. */
-const early: [string, Place][] = [];
+const early: [string, Place, Library?][] = [];
 
 /** Asks for the cover of a route or a ride, if it has none for its line, and for a card also for the map picture. The
- * newest ask comes first. */
-export function wantCover(id: string, place: Place): void {
-    if (asked) asked(id, place);
-    else early.push([id, place]);
+ * newest ask comes first. `home` holds the record, else the library of the job. */
+export function wantCover(id: string, place: Place, home?: Library): void {
+    if (asked) asked(id, place, home);
+    else early.push([id, place, home]);
 }
 
 /**
@@ -81,7 +81,7 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
     // `asks` holds the ids that a card, a page or the job asked for, until their work ends, and whether a card asked.
     // `rows` holds the waiting ids that only rows asked for, the oldest first. Only such an id leaves the queue unasked.
     const queue: string[] = [], asks = new Map<string, boolean>(), rows = new Set<string>();
-    const parked = new Set<string>(), settling = new Map<string, ReturnType<typeof setTimeout>>(), stops: (() => void)[] = [];
+    const homes = new Map<string, Library>(), parked = new Set<string>(), settling = new Map<string, ReturnType<typeof setTimeout>>(), stops: (() => void)[] = [];
     // A phone gets no covers, as a browser with no WebGPU: its cards show the map picture.
     let engine: Promise<Renderer | undefined> | undefined, off = !('gpu' in navigator) || matchMedia('(pointer: coarse)').matches, busy = false, stopped = false;
     let rendering: AbortController | undefined, drawing: AbortController | undefined, retry: ReturnType<typeof setTimeout> | undefined;
@@ -95,7 +95,8 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
         for (const end of stops) end();
         if (asked === want) asked = undefined;
     };
-    const want = (id: string, place: Place) => {
+    const want = (id: string, place: Place, home = library) => {
+        homes.set(id, home);
         // A row asks for the cover only, so with covers off it has nothing to ask for.
         if (place === 'row' && off) return;
         rows.delete(id);
@@ -164,8 +165,8 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
     /** The work for one record, inside the lock. `stay` puts the record first in the queue again; `park` keeps it until
      * the planner closes TrailView. */
     async function work(id: string): Promise<'next' | 'stay' | 'park'> {
-        const item = await library.coverItem(id);
-        let cover = await library.cover(id);
+        const home = homes.get(id)!, item = await home.coverItem(id);
+        let cover = await home.cover(id);
         // A record that is gone.
         if (!item?.summary) return 'next';
         if (!off && !settled(item, cover)) {
@@ -173,35 +174,35 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
             if (!loaded) off = true;
             else if (loaded.trailViewOpen()) return 'park';
             else {
-                const outcome = await render(loaded, id, item, cover);
+                const outcome = await render(loaded, home, id, item, cover);
                 if (outcome !== 'next') return outcome;
-                cover = await library.cover(id);
+                cover = await home.cover(id);
             }
         }
         const coverless = off || (settled(item, cover) && cover!.state !== 'done');
-        return !!asks.get(id) && coverless && wantsPicture(item, cover, appearance.dark) ? draw(id, item, cover) : 'next';
+        return !!asks.get(id) && coverless && wantsPicture(item, cover, appearance.dark) ? draw(home, id, item, cover) : 'next';
     }
 
     /** One cover. */
-    async function render(loaded: Renderer, id: string, item: CoverItem, old: CoverRecord | undefined): Promise<'next' | 'stay'> {
+    async function render(loaded: Renderer, home: Library, id: string, item: CoverItem, old: CoverRecord | undefined): Promise<'next' | 'stay'> {
         const key = coverKey(item), tries = old?.lineKey === key ? old.tries : 0, controller = rendering = new AbortController();
         const line = Array.from({ length: item.summary!.line.length / 2 }, (_, i) => [item.summary!.line[2 * i], item.summary!.line[2 * i + 1]] as [number, number]);
         try {
             const view = await loaded.view(line, when(item));
             if (!view) {
-                await library.saveCover({ id, lineKey: key, state: 'none', tries: 0, ...old?.map && { map: old.map } });
+                await home.saveCover({ id, lineKey: key, state: 'none', tries: 0, ...old?.map && { map: old.map } });
                 return 'next';
             }
             if (controller.signal.aborted) return 'stay';
-            const { image, points, credits } = await loaded.still({ view, width: WIDTH, height: HEIGHT, line, sideLight: !('key' in item) }, controller.signal);
-            await library.saveCover({ id, lineKey: key, state: 'done', image, points: pack(points!), credits, tries: 0 });
+            const { image, points, credits } = await loaded.still({ view, width: WIDTH, height: HEIGHT, line, sideLight: !outside(item) }, controller.signal);
+            await home.saveCover({ id, lineKey: key, state: 'done', image, points: pack(points!), credits, tries: 0 });
             return 'next';
         } catch (error) {
             const name = error instanceof Error ? error.name : '';
             if (name === 'aborted' || name === 'hidden') return 'stay';
             console.info(`Cover of ${id}:`, error);
             // The cover of an earlier line and the map picture stay.
-            await library.saveCover({ ...old, id, lineKey: key, state: tries + 1 >= MAX_TRIES ? 'failed' : 'waiting', tries: tries + 1 });
+            await home.saveCover({ ...old, id, lineKey: key, state: tries + 1 >= MAX_TRIES ? 'failed' : 'waiting', tries: tries + 1 });
             if (name === 'timeout') off = true;
             // After a lost device, the next still asks for a new one.
             return name === 'device-lost' ? 'stay' : 'next';
@@ -211,7 +212,7 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
     }
 
     /** The map picture of the theme. */
-    async function draw(id: string, item: CoverItem, old: CoverRecord | undefined): Promise<'next' | 'stay'> {
+    async function draw(home: Library, id: string, item: CoverItem, old: CoverRecord | undefined): Promise<'next' | 'stay'> {
         const key = lineKey(item), dark = appearance.dark, controller = drawing = new AbortController();
         const map: MapPicture = old?.map?.lineKey === key ? old.map : { lineKey: key, tries: 0 };
         // A record with a picture and no cover waits for a cover.
@@ -223,13 +224,13 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
             const made = await make(item.summary!, dark, controller.signal);
             const next: MapPicture = made === 'none' ? { lineKey: key, tries: 0, none: true }
                 : { ...map, tries: 0, points: made.points, credits: made.credits, [dark ? 'dark' : 'light']: made.image };
-            await library.saveCover({ ...cover, map: next });
+            await home.saveCover({ ...cover, map: next });
             return 'next';
         } catch (error) {
             const name = error instanceof Error ? error.name : '';
             if (name === 'aborted' || name === 'hidden') return 'stay';
             console.info(`Map picture of ${id}:`, error);
-            await library.saveCover({ ...cover, map: { ...map, tries: map.tries + 1 } });
+            await home.saveCover({ ...cover, map: { ...map, tries: map.tries + 1 } });
             return 'next';
         } finally {
             drawing = undefined;
@@ -252,16 +253,19 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
         target.addEventListener(event, listener);
         stops.push(() => target.removeEventListener(event, listener));
     }
-    for (const [id, place] of early.splice(0)) want(id, place);
+    for (const [id, place, home] of early.splice(0)) want(id, place, home);
     return stop;
 }
 
+/** Whether the record is a ride at its place. A ride on the trainer was not there: its cover has the light of a route. */
+const outside = (item: CoverItem) => 'key' in item && !item.indoor;
+
 /** The time of a cover: the middle of a ride, or the day of the last change of a route at 10:00, sunny. */
 function when(item: CoverItem): Pick<View, 'date' | 'time' | 'weather'> {
-    const ride = 'key' in item, at = ride ? new Date((item.summary.start + item.summary.seconds / 2) * 1000) : new Date(item.updatedAt);
+    const at = new Date('key' in item ? (item.summary.start + item.summary.seconds / 2) * 1000 : item.updatedAt);
     // Swedish writes a date and a time as YYYY-MM-DD HH:MM.
     const [date, time] = new Intl.DateTimeFormat('sv-SE', { timeZone: TIME_ZONE, dateStyle: 'short', timeStyle: 'short' }).format(at).split(' ');
-    return { date, time: ride ? time : '10:00', weather: 'sunny' };
+    return { date, time: outside(item) ? time : '10:00', weather: 'sunny' };
 }
 
 /** Undefined with no WebGPU or a software renderer, which loads no engine. */

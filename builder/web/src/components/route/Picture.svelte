@@ -86,7 +86,7 @@
             const key = coverKey(item);
             if (key === checked) return;
             checked = key;
-            if (!settled(item, stored)) wantCover(target, 'page');
+            if (!settled(item, stored)) wantCover(target, 'page', library);
         };
         void load();
         const stop = library.onChange((store, key) => { if (key === target && store !== 'state') void load(); }, true);

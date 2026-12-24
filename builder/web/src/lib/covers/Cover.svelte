@@ -69,7 +69,7 @@
             const key = coverKey(nextItem);
             if (key === checked) return;
             checked = key;
-            if (!settled(nextItem, nextCover) || (place === 'card' && wantsPicture(nextItem, nextCover, dark))) wantCover(target, place);
+            if (!settled(nextItem, nextCover) || (place === 'card' && wantsPicture(nextItem, nextCover, dark))) wantCover(target, place, library);
         };
         reload = () => { checked = undefined; void load(); };
         void load();
