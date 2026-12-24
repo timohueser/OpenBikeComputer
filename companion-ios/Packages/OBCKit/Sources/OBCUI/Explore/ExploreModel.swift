@@ -113,6 +113,8 @@ import SwiftUI
             var known = Set<Int>()
             start.deck = (start.picks + start.few + (start.deck.isEmpty ? start.shelves.flatMap(\.cards) : start.deck)).filter { known.insert($0.route).inserted }
             await prepare(start)
+            // A run that was stopped found no pictures.
+            try Task.checkCancellation()
             starts[kind] = start
             guard kind == self.kind else { return }
             withAnimation(.arrive) {

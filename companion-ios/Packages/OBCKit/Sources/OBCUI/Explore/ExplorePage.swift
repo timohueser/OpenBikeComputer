@@ -217,10 +217,15 @@ struct Empty<Action: View>: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            if let line { LineTile(preview: .example, color: line).frame(width: 112, height: 112).padding(.bottom, 14) }
+            if let line {
+                // Two such pages beside each other begin at the same height.
+                Spacer(minLength: 0).frame(maxHeight: 84).layoutPriority(1)
+                LineTile(preview: .example, color: line).frame(width: 112, height: 112).padding(.bottom, 14)
+            }
             Text(title).font(.look(22, .bold)).foregroundStyle(Look.ink).accessibilityAddTraits(.isHeader)
             if let words { Text(words).font(.look(16)).foregroundStyle(Look.inkSoft) }
             action.padding(.top, 14)
+            if line != nil { Spacer(minLength: 0) }
         }
         .multilineTextAlignment(.center).padding(.horizontal, 36).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
