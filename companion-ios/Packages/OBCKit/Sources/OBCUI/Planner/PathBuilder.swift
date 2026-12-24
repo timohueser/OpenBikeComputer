@@ -24,8 +24,9 @@ struct PlannerSurfaceRun: Equatable, Sendable {
 /// Joins routed runs and drawn or straight legs into one path. A piece that starts away from the
 /// end of the path joins it with a straight line.
 struct PathBuilder {
-    /// The speed of a line the router did not plan, as the web planner assumes.
-    static let lineSpeed = 15 / 3.6
+    /// All times are at its speed.
+    let activity: RouteActivity
+    private var metersPerSecond: Double { activity.speed / 3.6 }
     private var points: [RoutePoint] = [], elapsed: [Double] = [], indices: [Int] = [], surfaces: [RouteSurface] = []
     private var distance = 0.0, ascent = 0.0, seconds = 0.0
 
@@ -33,10 +34,13 @@ struct PathBuilder {
         PlannedPath(points: points, distance: distance, ascent: ascent, seconds: seconds, pointIndices: indices, elapsed: elapsed, surfaces: surfaces)
     }
 
+    init(activity: RouteActivity) { self.activity = activity }
+
     mutating func append(_ run: PlannedPath) {
-        let start = join(run.points, elapsed: run.elapsed, surfaces: run.surfaces)
+        let pace = activity.serviceSpeed / activity.speed
+        let start = join(run.points, elapsed: run.elapsed.map { $0 * pace }, surfaces: run.surfaces)
         indices += run.pointIndices.dropFirst(indices.isEmpty ? 0 : 1).map { start + $0 }
-        distance += run.distance; ascent += run.ascent; seconds += run.seconds
+        distance += run.distance; ascent += run.ascent; seconds += run.seconds * pace
     }
 
     /// A drawn or straight leg. Its end points take the nearest known elevation, so the leg adds no
@@ -47,7 +51,7 @@ struct PathBuilder {
         let tail = inner.last?.elevationMeters ?? head
         let line = [RoutePoint(coordinate: from, elevationMeters: head)] + inner + [RoutePoint(coordinate: to, elevationMeters: ridden ? tail : nil)]
         let measured = MeasuredLine(routePoints: line)
-        let times = measured.vertices.map { ridden ? $0.distance / Self.lineSpeed : 0 }
+        let times = measured.vertices.map { ridden ? $0.distance / metersPerSecond : 0 }
         let start = join(line, elapsed: times, surfaces: Array(repeating: .unknown, count: line.count - 1))
         if indices.isEmpty { indices.append(start) }
         indices.append(start + line.count - 1)
@@ -60,7 +64,7 @@ struct PathBuilder {
         let repeats = points.last?.coordinate == piece.first?.coordinate
         if !repeats, let last = points.last, let first = piece.first {
             let gap = last.coordinate.routeDistance(to: first.coordinate)
-            distance += gap; seconds += gap / Self.lineSpeed
+            distance += gap; seconds += gap / metersPerSecond
         }
         if repeats, points[points.count - 1].elevationMeters == nil { points[points.count - 1] = piece[0] }
         let start = points.count - (repeats ? 1 : 0), base = seconds

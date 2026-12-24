@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import OBCDomain
+import OBCPlanner
 import OBCTransport
 
 /// The saved routes and the rides, which all pages share. It reads the lists once for each change.
@@ -20,6 +21,10 @@ final class Library {
     /// Counts the changes, also those that no list shows.
     private(set) var revision = 0
     private(set) var deleted: Deleted?
+    /// What went wrong with a file.
+    private var problem: String?
+    /// The words of the bar over the tabs.
+    var notice: String? { deleted.map { "\($0.name) deleted" } ?? problem }
     @ObservationIgnored private var lines: [RideID: [[Coordinate]]] = [:]
 
     /// The files of the rides that were deleted in an earlier run go now: nothing can bring them back any more.
@@ -72,5 +77,30 @@ final class Library {
         }
         deleted = nil; changed()
     }
-    func forgetDeleted() { deleted = nil }
+    /// The bar over the tabs has nothing more to say.
+    func forgetDeleted() { deleted = nil; problem = nil }
+
+    /// Reads a GPX file into the library, with the figures of the planner. The same file again gives the route that is there.
+    func add(_ file: URL, with service: any PlannerDataSource) async -> RouteID? {
+        let read = await Task.detached {
+            // Another app opens its file only while we ask for it.
+            let isAsked = file.startAccessingSecurityScopedResource()
+            defer {
+                if isAsked { file.stopAccessingSecurityScopedResource() }
+                // iOS puts a copy from another app here, and leaves it to us.
+                let inbox = URL.documentsDirectory.appending(path: "Inbox")
+                if file.deletingLastPathComponent().resolvingSymlinksInPath().path == inbox.resolvingSymlinksInPath().path { try? FileManager.default.removeItem(at: file) }
+            }
+            return (try? Data(contentsOf: file)).flatMap { GPXReader.plan($0, named: file.deletingPathExtension().lastPathComponent) }
+        }.value
+        if let read, routes.contains(where: { $0.id == read.id }) { return read.id }
+        if let read {
+            let model = PlannerModel(service: service)
+            model.open(read.plan, as: read.id, saved: false)
+            await model.calculateRoute()
+            if let record = model.record() { save(record); return read.id }
+        }
+        deleted = nil; problem = "No route in \(file.lastPathComponent)"; revision += 1
+        return nil
+    }
 }

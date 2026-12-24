@@ -27,19 +27,16 @@ struct CoverName: View {
             }
         } else {
             Button { draft = name; withAnimation(.arrive) { isNaming = true } } label: {
-                ViewThatFits(in: .vertical) {
-                    // The pencil follows the last word.
-                    Text("\(name)\u{A0}\u{A0}\(Icon(.pencil, 20).inText)").fixedSize(horizontal: false, vertical: true)
-                    HStack(alignment: .lastTextBaseline, spacing: 10) {
-                        Text(name).lineLimit(2).minimumScaleFactor(0.75)
-                        Icon(.pencil, 20).alignmentGuide(.lastTextBaseline) { $0[.bottom] }
-                    }
-                }
-                .font(.look(size, .bold)).tracking(-0.5).multilineTextAlignment(.leading).frame(maxHeight: size * 2.6).contentShape(Rectangle())
+                // The pencil follows the last word.
+                Text("\(short)\u{A0}\u{A0}\(Icon(.pencil, 20).inText)").font(.look(size, .bold)).tracking(-0.5).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.leading)
+                    .frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(QuietPress()).accessibilityLabel(name).accessibilityHint("Renames it").accessibilityAddTraits(.isHeader)
         }
     }
+
+    /// The name, with room for the pencil in the second line.
+    private var short: String { name.count > 46 ? name.prefix(45).trimmingCharacters(in: .whitespaces) + "…" : name }
 
     private func take() {
         let new = draft.trimmingCharacters(in: .whitespacesAndNewlines)

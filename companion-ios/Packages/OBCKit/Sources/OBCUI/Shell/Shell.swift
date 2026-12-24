@@ -62,7 +62,7 @@ public struct Shell: View {
             }
             .background { ground }
             .overlay(alignment: .bottom) {
-                ZStack { if planner.library.deleted != nil { UndoBar(library: planner.library).id(planner.library.revision).transition(.opacity.combined(with: .offset(y: 14))) } }
+                ZStack { if let words = planner.library.notice { NoticeBar(words: words, canUndo: planner.library.deleted != nil, library: planner.library).id(planner.library.revision).transition(.opacity.combined(with: .offset(y: 14))) } }
                     .animation(.settle, value: planner.library.revision)
             }
             TabBar(page: page, ride: recorder.ride, isLocked: isLocked, open: open).allowsHitTesting(!isLocked).unread(isLocked)
@@ -88,6 +88,12 @@ public struct Shell: View {
         .onChange(of: recorder.ride == nil) { ridePlan = nil }
         .onChange(of: staysOn) { UIApplication.shared.isIdleTimerDisabled = staysOn }
         .onOpenURL { url in
+            if url.isFileURL {
+                // The rider comes from another app, so nothing of this one stays in the way.
+                trail = nil; isLocked = false; go(.routes)
+                Task { await routes.add(url, to: planner.library, with: planner.model.service) }
+                return
+            }
             guard PairingModel.accepts(url), !isLocked else { return }
             trail = nil; homeDetail = .device; homeRoute = nil; go(.home)
             if device.name == nil { device.pairing.start() }
@@ -201,16 +207,19 @@ private struct TabPress: ButtonStyle {
     }
 }
 
-/// What was deleted, and the key that brings it back. It goes by itself.
-private struct UndoBar: View {
+/// What was deleted, with the key that brings it back, or what went wrong with a file. It goes by itself.
+private struct NoticeBar: View {
+    let words: String
+    let canUndo: Bool
     let library: Library
     @Environment(\.accessibilityVoiceOverEnabled) private var isRead
 
     var body: some View {
         HStack(spacing: 12) {
-            Text("\(library.deleted?.name ?? "") deleted").font(.look(16, .semibold)).foregroundStyle(Look.ink).lineLimit(2)
-            Spacer(minLength: 0)
-            Button { withAnimation(.settle) { library.undoDelete() } } label: { Text("Undo").font(.look(16, .bold)).padding(.horizontal, 18).frame(height: 44) }.buttonStyle(.key())
+            Text(words).font(.look(16, .semibold)).foregroundStyle(Look.ink).lineLimit(2).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            if canUndo {
+                Button { withAnimation(.settle) { library.undoDelete() } } label: { Text("Undo").font(.look(16, .bold)).padding(.horizontal, 18).frame(height: 44) }.buttonStyle(.key())
+            }
         }
         .padding(.leading, 14).padding(8).floatPanel().padding(12)
         .task {

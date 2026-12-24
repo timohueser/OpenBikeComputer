@@ -101,15 +101,15 @@ struct SignedRoutePage: View {
 
 /// How far, how high and how long.
 struct RouteFacts: View {
-    let meters, ascent: Double
-    /// Nil until the line is read.
-    let descent: Double?
+    let meters: Double
+    /// Nil while the line is not read, or without heights.
+    let ascent, descent: Double?
     let seconds: Double?
 
     var body: some View {
         FigureRow(figures: [
             Figure(value: LookNumber.length(meters), unit: LookNumber.lengthUnit, name: "Distance"),
-            Figure(value: LookNumber.height(ascent), unit: LookNumber.heightUnit, name: "Ascent", mark: .up),
+            Figure(value: ascent.map(LookNumber.height) ?? "–", unit: LookNumber.heightUnit, name: "Ascent", mark: .up),
             Figure(value: descent.map(LookNumber.height) ?? "–", unit: LookNumber.heightUnit, name: "Descent", mark: .downhill),
         ] + (seconds.map { [Figure(value: LookNumber.time($0), unit: "h", name: "Time")] } ?? []))
     }

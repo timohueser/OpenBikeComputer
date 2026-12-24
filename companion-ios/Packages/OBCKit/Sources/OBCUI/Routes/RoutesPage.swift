@@ -3,6 +3,7 @@ import OBCDomain
 import OBCPlanner
 import OBCTransport
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// What the rider planned, and what the rider recorded.
 struct RoutesPage: View {
@@ -16,6 +17,8 @@ struct RoutesPage: View {
     let openRecord: () -> Void
     let openExplore: () -> Void
     @State private var isOrdering = false
+    @State private var isAdding = false
+    @State private var isChoosingFile = false
 
     private var library: Library { planner.library }
 
@@ -55,6 +58,13 @@ struct RoutesPage: View {
         .menu($isOrdering, top: PageBar.height + 66 + 44) { close in
             MenuPanel(groups: [RouteOrder.allCases.filter { $0 != .nearest || !model.places.isRefused }.map { order in MenuRow(name: order.title, isOn: model.order == order) { model.order(order) } }], close: close)
         }
+        .menu($isAdding, top: PageBar.height) { close in
+            MenuPanel(groups: [[MenuRow(name: "Plan a route", glyph: .route, action: plan), MenuRow(name: "Open a GPX file", glyph: .file) { isChoosingFile = true }]], close: close)
+        }
+        .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: [UTType(filenameExtension: "gpx"), .xml].compactMap { $0 }) { chosen in
+            guard case .success(let file) = chosen else { return }
+            Task { await model.add(file, to: library, with: planner.model.service) }
+        }
     }
 
     // MARK: The bar
@@ -73,7 +83,7 @@ struct RoutesPage: View {
                 HStack(spacing: 8) {
                     IconKey(glyph: .map, label: "Map", style: KeyStyle(isOn: model.showsMap, isOnBar: true)) { withAnimation(.arrive) { model.showsMap.toggle() } }
                         .accessibilityAddTraits(model.showsMap ? .isSelected : [])
-                    if isPlanned { IconKey(glyph: .plus, label: "New route", style: KeyStyle(tone: .amber, isOnBar: true), action: plan).transition(.scale(scale: 0.8).combined(with: .opacity)) }
+                    if isPlanned { IconKey(glyph: .plus, label: "New route", style: KeyStyle(tone: .amber, isOn: isAdding, isOnBar: true)) { withAnimation(.arrive) { isAdding.toggle() } }.transition(.scale(scale: 0.8).combined(with: .opacity)) }
                 }
                 .padding(.bottom, 2).transition(.move(edge: .trailing).combined(with: .opacity))
             }
@@ -134,6 +144,7 @@ struct RoutesPage: View {
                 VStack(spacing: 12) {
                     wide("Plan a route", .amber, plan)
                     wide("Explore", .plain, openExplore)
+                    Button { isChoosingFile = true } label: { Text("Open a GPX file").font(.look(16, .semibold)).underline().frame(height: 44).contentShape(Rectangle()) }.buttonStyle(QuietPress()).foregroundStyle(Look.ink)
                 }
             }
         } else {

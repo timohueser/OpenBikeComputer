@@ -116,7 +116,7 @@ struct PlannerModelTests {
         func leg(_ from: RoutePoint, _ to: RoutePoint) -> PlannedPath {
             PlannedPath(points: [from, to], distance: 750, ascent: 30, seconds: 180, pointIndices: [0, 1], elapsed: [0, 180])
         }
-        var path = PathBuilder()
+        var path = PathBuilder(activity: .touring)
         path.append(leg(at(0, 370), at(1, 400)))
         path.append(from: at(1, 0).coordinate, to: at(5, 0).coordinate, inner: [], ridden: false)
         path.append(leg(at(5, 1800), at(6, 1830)))
@@ -262,10 +262,10 @@ struct PlannerModelTests {
         await source.finish(1)
         await second.value
         let accepted = model.routePoints
-        #expect(model.canSave && model.stats.seconds == 1)
+        #expect(model.canSave && model.stats.seconds == 19.0 / 25, "the service rides 19 km/h, and a road bike 25 km/h")
         await source.finish(0)
         await first.value
-        #expect(model.routePoints == accepted && model.stats.seconds == 1)
+        #expect(model.routePoints == accepted && model.stats.seconds == 19.0 / 25)
         model.setActivity(.touring)
         // The old line stays until the answer, but it cannot be saved as the changed plan.
         #expect(!model.canSave && model.routePoints == accepted)
@@ -320,7 +320,7 @@ struct PlannerModelTests {
         #expect(model.lines(on: .gravel) == [Array(model.geometry[1...])])
         #expect(model.stats.ascentMeters == 100 && model.stats.descentMeters == 40)
         let half = model.stats(from: 0, to: middle / 2), rest = model.stats(from: middle, to: length)
-        #expect(half.ascentMeters == 50 && half.descentMeters == 0 && half.seconds == 300)
+        #expect(half.ascentMeters == 50 && half.descentMeters == 0 && abs(half.seconds - 300 * 19 / 21) < 0.001, "a gravel bike rides 21 km/h")
         #expect(rest.ascentMeters == 0 && rest.descentMeters == 40)
         #expect(SurfaceKeys.shares(of: model.surfaces, in: 0...middle).map(\.surface) == [.paved])
     }

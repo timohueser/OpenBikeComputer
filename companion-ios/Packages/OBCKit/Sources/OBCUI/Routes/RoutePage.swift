@@ -36,7 +36,7 @@ struct RoutePage: View {
             CoverName(name: route.name) { planner.rename(route.id, to: $0) }
         } drawer: {
             VStack(alignment: .leading, spacing: 0) {
-                RouteFacts(meters: route.meters, ascent: route.ascent, descent: descent, seconds: route.seconds)
+                RouteFacts(meters: route.meters, ascent: line?.hasElevation == false ? nil : route.ascent, descent: descent, seconds: route.seconds)
                 TileRow(tiles: tiles).padding(.top, 14)
                 Group {
                     if let line, line.hasElevation { RouteProfile(line: line, surfaces: [], lit: nil, from: 0, to: line.length, strip: 0).transition(.opacity) }

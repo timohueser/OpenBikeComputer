@@ -78,17 +78,21 @@ struct FigureRow: View {
 struct Facts: View {
     let meters: Double
     let climb: Double
+    /// A line without heights has no climb to tell.
+    private var climbs: Bool { climb >= 0.5 }
 
     var body: some View {
         HStack(spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 2) { Text(LookNumber.length(meters)); Text(LookNumber.lengthUnit).font(.figures(11)) }
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Icon(.up, 9).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 }
-                Text(LookNumber.height(climb)); Text(LookNumber.heightUnit).font(.figures(11))
+            if climbs {
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Icon(.up, 9).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 }
+                    Text(LookNumber.height(climb)); Text(LookNumber.heightUnit).font(.figures(11))
+                }
             }
         }
         .font(.figures(14)).foregroundStyle(Look.ink)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(LookNumber.distance(meters)), \(LookNumber.height(climb)) \(LookNumber.heightUnit) of climb")
+        .accessibilityLabel(LookNumber.distance(meters) + (climbs ? ", \(LookNumber.height(climb)) \(LookNumber.heightUnit) of climb" : ""))
     }
 }

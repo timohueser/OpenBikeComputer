@@ -131,10 +131,9 @@ final class PlannerModel {
         isRouting = hasRoute; routeError = nil
         defer { if revision == routingRevision { isRouting = false } }
         do {
-            let selected = try await currentRelease()
-            guard revision == routingRevision else { return }
-            guard hasRoute else { return }
-            let result = try await path(key, preference: key.preset.preference, release: selected)
+            // Without a route the release comes early, so the first one has less to wait for.
+            guard hasRoute else { _ = try await currentRelease(); return }
+            let result = try await path(key, preference: key.preset.preference)
             try Task.checkCancellation()
             guard revision == routingRevision else { return }
             path = result; routed = plan
@@ -156,10 +155,10 @@ final class PlannerModel {
     }
 
     /// Consecutive routed legs are one request, so a shaping point keeps its road direction. Every other
-    /// leg is its line: the drawn line, or a straight one.
-    private func path(_ key: RoutingKey, preference: RoutePreference, release: PlannerRelease) async throws -> PlannedPath {
+    /// leg is its line: the drawn line, or a straight one. Such a leg needs no signal.
+    private func path(_ key: RoutingKey, preference: RoutePreference) async throws -> PlannedPath {
         let nodes = key.coordinates
-        var path = PathBuilder()
+        var path = PathBuilder(activity: key.activity)
         var leg = 0
         while leg < key.legs.count {
             if let special = key.legs[leg] {
@@ -172,7 +171,7 @@ final class PlannerModel {
             while end < key.legs.count, key.legs[end] == nil { end += 1 }
             let turns = key.turnarounds.filter { $0 > leg && $0 < end }.map { $0 - leg }
             path.append(try await service.route(points: Array(nodes[leg...end]), turnarounds: turns, activity: key.activity,
-                                                preference: preference, release: release))
+                                                preference: preference, release: currentRelease()))
             leg = end
         }
         return path.result
@@ -254,7 +253,7 @@ final class PlannerModel {
     /// The activities whose Balanced profile the release lists. All of them while the release is unknown.
     private(set) var activities = RouteActivity.allCases
     func loadActivities() async {
-        guard let release, let profiles = try? await service.profiles(release: release) else { return }
+        guard let release = try? await currentRelease(), let profiles = try? await service.profiles(release: release) else { return }
         activities = RouteActivity.allCases.filter { profiles.contains(RoutePreference.balanced.profile(for: $0)) }
     }
     var preset: PlannerPreset { state.preset }

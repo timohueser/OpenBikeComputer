@@ -103,6 +103,15 @@ targets:
         # TrailView loads its page from the app itself, at 127.0.0.1.
         NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
         UIUserInterfaceStyle: Light
+        # Other apps offer OBC for a GPX file. It arrives in `Shell.onOpenURL`.
+        LSSupportsOpeningDocumentsInPlace: true
+        CFBundleDocumentTypes:
+          - { CFBundleTypeName: GPX route, CFBundleTypeRole: Viewer, LSHandlerRank: Alternate, LSItemContentTypes: [com.topografix.gpx] }
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.topografix.gpx
+            UTTypeDescription: GPX route
+            UTTypeConformsTo: [public.xml]
+            UTTypeTagSpecification: { public.filename-extension: [gpx], public.mime-type: [application/gpx+xml] }
         # Every page has a dark top.
         UIStatusBarStyle: UIStatusBarStyleLightContent
         UIViewControllerBasedStatusBarAppearance: false

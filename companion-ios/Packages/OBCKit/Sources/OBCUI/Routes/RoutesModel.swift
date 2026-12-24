@@ -1,5 +1,6 @@
 #if os(iOS)
 import OBCDomain
+import OBCPlanner
 import SwiftUI
 
 /// What the Routes page shows: the planned routes or the rides, all of them or those with the words of the rider.
@@ -35,6 +36,12 @@ import SwiftUI
 
     func open(_ step: Step) { guard steps.last != step else { return }; isWriting = false; withAnimation(.page) { steps.append(step) } }
     func back() { withAnimation(.page) { _ = steps.popLast() } }
+    /// Puts the route of a GPX file into the library and shows it.
+    func add(_ file: URL, to library: Library, with service: any PlannerDataSource) async {
+        guard let route = await library.add(file, with: service) else { return }
+        part = .planned
+        open(.route(route))
+    }
     func write() { withAnimation(.settle) { isWriting = true } }
     /// The list stays with what the rider wrote.
     func submit() { withAnimation(.settle) { isWriting = false } }
