@@ -10,15 +10,13 @@ public struct Waypoint: Identifiable, Equatable, Sendable {
     /// Cumulative distance from the route start, in metres.
     public let distanceAlongMeters: Double
     public let coordinate: Coordinate
-    /// What this waypoint is, mapped from the source file's `<sym>` or `<type>`. `nil` means
-    /// generic: a hand-placed point, or the fallback for a symbol with no mapping.
+    /// What this waypoint is. `nil` means generic, such as a hand-placed point.
     public var category: WaypointCategory?
     /// Signed lateral distance from the route line, in metres: positive is right of the
-    /// direction of travel, negative is left, `0` is on-route. Fixed at import by the same
+    /// direction of travel, negative is left, `0` is on-route. Fixed by the same
     /// projection that yields `distanceAlongMeters` (`obcr-route.md`), because a riding device
     /// cannot re-measure it from the decimated geometry it keeps.
     public var lateralOffsetMeters: Double
-    public var provenance: WaypointProvenance?
 
     public var id: Int { index }
 
@@ -29,8 +27,7 @@ public struct Waypoint: Identifiable, Equatable, Sendable {
         distanceAlongMeters: Double,
         coordinate: Coordinate,
         category: WaypointCategory? = nil,
-        lateralOffsetMeters: Double = 0,
-        provenance: WaypointProvenance? = nil
+        lateralOffsetMeters: Double = 0
     ) {
         self.index = index
         self.name = name
@@ -39,16 +36,5 @@ public struct Waypoint: Identifiable, Equatable, Sendable {
         self.coordinate = coordinate
         self.category = category
         self.lateralOffsetMeters = lateralOffsetMeters
-        self.provenance = provenance
-    }
-}
-
-public struct WaypointProvenance: Codable, Equatable, Sendable {
-    public let store: Data
-    public let object: UInt64
-    public let revision: UInt64
-    public let ordinal: UInt16
-    public init(store: Data, object: UInt64, revision: UInt64, ordinal: UInt16) {
-        self.store = store; self.object = object; self.revision = revision; self.ordinal = ordinal
     }
 }

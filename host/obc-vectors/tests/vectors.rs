@@ -92,7 +92,7 @@ fn fixtures_match_the_spec_builders() {
         names,
         [
             "command-set-clock.bin",
-            "config-v1.bin",
+            "config-v2.bin",
             "landmark-section-v16.bin",
             "peak-section-v17.bin",
             "place-train-v15.bin",

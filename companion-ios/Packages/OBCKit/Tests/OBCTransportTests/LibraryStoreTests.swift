@@ -3,7 +3,7 @@ import OBCDomain
 import OBCTransport
 
 /// The file-backed library store: the canonical models round-trip across instances (that is,
-/// app relaunches), import bytes stay byte-exact, and the synced-ride set survives a delete.
+/// app relaunches), and a deleted ride stays deleted.
 final class LibraryStoreTests: XCTestCase {
     private func pointsURL(in directory: URL, id: String) throws -> URL {
         let ride = directory.appendingPathComponent("rides/\(id)")
@@ -17,8 +17,6 @@ final class LibraryStoreTests: XCTestCase {
     private func makeRecord(
         id: String = "imported-1",
         name: String = "Schwarzwald Tour",
-        sourceFileName: String = "Schwarzwald Tour.gpx",
-        sourceFileData: Data = Data("<gpx>original import bytes</gpx>".utf8),
         addedAt: Date = Date(timeIntervalSince1970: 1_000)
     ) -> PlannedRouteRecord {
         let points = [
@@ -26,24 +24,21 @@ final class LibraryStoreTests: XCTestCase {
             RoutePoint(coordinate: Coordinate(latitude: 48.1, longitude: 8.1), elevationMeters: 620, surface: 3, elevationIncomplete: true),
             RoutePoint(coordinate: Coordinate(latitude: 48.2, longitude: 8.05)),
         ]
-        let route = ImportedRoute(
-            name: name, creator: "komoot", points: points,
+        let route = RouteGeometry(
+            name: name, points: points,
             waypoints: [
                 Waypoint(index: 0, name: "Bakery", note: "coffee", distanceAlongMeters: 1_200,
-                         coordinate: Coordinate(latitude: 48.05, longitude: 8.02),
-                         provenance: WaypointProvenance(store: Data(repeating: 1, count: 16), object: 2, revision: 3, ordinal: 4))
+                         coordinate: Coordinate(latitude: 48.05, longitude: 8.02))
             ]
         )
         let summary = RouteSummary(
             id: RouteID(id), name: name,
             distanceMeters: 24_000, elevationGainMeters: 800,
-            estimatedDuration: 5_400, pointCount: points.count, source: .gpx,
+            estimatedDuration: 5_400, pointCount: points.count,
             trackPreview: TrackPreview.normalizing(points.map(\.coordinate))
         )
         return PlannedRouteRecord(
             summary: summary, route: route,
-            sourceFileName: sourceFileName,
-            sourceFileData: sourceFileData,
             addedAt: addedAt,
             plan: PlannerPlan.keptLine(points)
         )
@@ -63,7 +58,7 @@ final class LibraryStoreTests: XCTestCase {
                     Coordinate(latitude: 47.0, longitude: 7.0),
                     Coordinate(latitude: 47.1, longitude: 7.2),
                 ]),
-                bikeType: .touring,
+                activity: .touring,
                 trip: RideTrip(key: 42, dayIndex: 1, dayCount: 3, name: "Alpen Traverse"),
                 zoneLimits: RideZoneLimits(maxHeartRate: 185, ftpWatts: 250)
             ),
@@ -97,7 +92,6 @@ final class LibraryStoreTests: XCTestCase {
         // A second instance over the same directory = the app relaunched.
         let relaunched = FileLibraryStore(directory: dir).plannedRoutes()
         XCTAssertEqual(relaunched, [newer, older], "newest first, every field intact")
-        XCTAssertEqual(relaunched.first?.sourceFileData, newer.sourceFileData, "original bytes byte-exact")
         // Without the preview coordinates a relaunched route drops to the grid preview.
         XCTAssertEqual(
             relaunched.first?.summary.trackPreview?.coordinates,
@@ -119,48 +113,6 @@ final class LibraryStoreTests: XCTestCase {
         let reloaded = FileLibraryStore(directory: dir).plannedRoutes()
         XCTAssertEqual(reloaded.count, 1)
         XCTAssertEqual(reloaded.first, record)
-    }
-
-    func testReplaceImportRewritesSourceSidecar() {
-        // A re-import reuses the id, so the sidecar already exists: the new bytes must replace it.
-        let (store, dir) = makeFileStore()
-        store.savePlannedRoute(makeRecord(sourceFileName: "trip.gpx",
-                                          sourceFileData: Data("<gpx>v1</gpx>".utf8)))
-        store.savePlannedRoute(makeRecord(sourceFileName: "trip.gpx",
-                                          sourceFileData: Data("<gpx>v2 replaced</gpx>".utf8)))
-
-        let reloaded = FileLibraryStore(directory: dir).plannedRoutes()
-        XCTAssertEqual(reloaded.count, 1)
-        XCTAssertEqual(reloaded.first?.sourceFileData, Data("<gpx>v2 replaced</gpx>".utf8))
-    }
-
-    func testReplaceImportWithFormatChangeSweepsStaleSidecar() {
-        // A format change moves the sidecar's extension. The old-extension file must be swept,
-        // or `plannedRoutes()` can read the stale one.
-        let (store, dir) = makeFileStore()
-        store.savePlannedRoute(makeRecord(sourceFileName: "trip.gpx",
-                                          sourceFileData: Data("<gpx>from gpx</gpx>".utf8)))
-        store.savePlannedRoute(makeRecord(sourceFileName: "trip.tcx",
-                                          sourceFileData: Data("<tcx>from tcx</tcx>".utf8)))
-
-        let reloaded = FileLibraryStore(directory: dir).plannedRoutes()
-        XCTAssertEqual(reloaded.first?.sourceFileData, Data("<tcx>from tcx</tcx>".utf8))
-        let recordDir = dir.appendingPathComponent("planned/imported-1")
-        let sidecars = ((try? FileManager.default.contentsOfDirectory(atPath: recordDir.path)) ?? [])
-            .filter { $0.hasPrefix("source.") }
-        XCTAssertEqual(sidecars, ["source.tcx"])
-    }
-
-    func testDeletePlannedRouteRemovesRecordAndSourceFile() {
-        let (store, dir) = makeFileStore()
-        let record = makeRecord()
-        store.savePlannedRoute(record)
-        store.deletePlannedRoute(record.id)
-
-        XCTAssertTrue(store.plannedRoutes().isEmpty)
-        let planned = dir.appendingPathComponent("planned")
-        let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: planned.path)) ?? []
-        XCTAssertTrue(leftovers.isEmpty)
     }
 
     func testUnreadableRecordIsSkippedNotFatal() {
@@ -194,6 +146,38 @@ final class LibraryStoreTests: XCTestCase {
         json.removeValue(forKey: "deviceStoreID")
         try JSONSerialization.data(withJSONObject: json).write(to: file)
         XCTAssertNil(store.plannedRoutes().first?.deviceLink)
+    }
+
+    /// A file that does not say whether the route goes to the device belongs to one that was sent there.
+    func testARouteOnTheDeviceStaysThere() throws {
+        let (store, dir) = makeFileStore()
+        var record = makeRecord()
+        record.deviceLink = DeviceRouteLink(
+            serial: "OBC-24-000317", storeID: "111111111111111111111111dead0001", objectID: DeviceObjectID(9))
+        store.savePlannedRoute(record)
+        store.savePlannedRoute(makeRecord(id: "imported-2"))
+        for id in ["imported-1", "imported-2"] {
+            let file = dir.appendingPathComponent("planned/\(id)/route.json")
+            var json = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+            json.removeValue(forKey: "goesToDevice")
+            try JSONSerialization.data(withJSONObject: json).write(to: file)
+        }
+        let kept = Dictionary(uniqueKeysWithValues: store.plannedRoutes().map { ($0.id.rawValue, $0.goesToDevice) })
+        XCTAssertEqual(kept, ["imported-1": true, "imported-2": false])
+    }
+
+    func testARideWithoutAnActivityIsStillARide() throws {
+        let (store, dir) = makeFileStore()
+        let ride = makeRide()
+        try store.saveRide(ride)
+        let file = dir.appendingPathComponent("rides/ride-1/summary.json")
+        var json = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        var summary = try XCTUnwrap(json["summary"] as? [String: Any])
+        XCTAssertNotNil(summary.removeValue(forKey: "activity"))
+        json["summary"] = summary
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        XCTAssertEqual(store.rideSummaries().map(\.activity), [.road])
+        XCTAssertEqual(store.ridePoints(ride.id), ride.points)
     }
 
     func testAPlanThatNoLongerDecodesLeavesItsRoute() throws {
@@ -272,9 +256,6 @@ final class LibraryStoreTests: XCTestCase {
         try store.saveRide(moved)
         XCTAssertEqual(store.rideMapLine(ride.id)?.pieces, [moved.points.map(\.coordinate)])
 
-        store.deleteRide(ride.id)
-        XCTAssertNil(store.rideMapLine(ride.id))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.appendingPathComponent("ride-lines/ride-1.json").path))
     }
 
     /// A line cached by another build of the simplifier rebuilds from the points.
@@ -356,46 +337,12 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: summary), summaryBytes)
     }
 
-    func testSyncedIDsSurviveRideDeleteAndRelaunch() throws {
-        let (store, dir) = makeFileStore()
-        let ride = makeRide()
-        try store.saveRide(ride)
-        store.markRideSynced(ride.id)
-        store.deleteRide(ride.id)
-
-        let relaunched = FileLibraryStore(directory: dir)
-        XCTAssertTrue(relaunched.rideSummaries().isEmpty)
-        // The marker outlives the ride: a deleted ride must not come back as new on the next sync.
-        XCTAssertEqual(relaunched.syncedRideIDs(), [ride.id])
-    }
-
     func testDeletedTombstonesSurviveRelaunch() throws {
         let (store, dir) = makeFileStore()
         let ride = makeRide()
-        try store.saveRide(ride)
         store.markRideDeleted(ride.id)
-        store.deleteRide(ride.id)
 
-        // The tombstone keeps the device's copy out of the merged list after a relaunch.
         XCTAssertEqual(FileLibraryStore(directory: dir).deletedRideIDs(), [ride.id])
-    }
-
-    func testTrashedRideMarksSurviveRelaunchAndKeepTheFiles() throws {
-        let (store, dir) = makeFileStore()
-        let kept = makeRide()
-        let recovered = makeRide(id: "ride-2", name: "Second")
-        try store.saveRide(kept)
-        try store.saveRide(recovered)
-        let trashedAt = Date(timeIntervalSince1970: 1_700_000_000)
-        store.markRideTrashed(kept.id, at: trashedAt)
-        store.markRideTrashed(recovered.id, at: trashedAt.addingTimeInterval(60))
-        store.unmarkRideTrashed(recovered.id)
-
-        let relaunched = FileLibraryStore(directory: dir)
-        XCTAssertEqual(relaunched.trashedRideIDs(), [kept.id: trashedAt])
-        // Trash is a mark, not a move: the files stay readable, which makes Recover instant.
-        XCTAssertEqual(Set(relaunched.rideSummaries().map(\.id)), [kept.id, recovered.id])
-        XCTAssertEqual(relaunched.ridePoints(kept.id), kept.points)
     }
 
     func testAwkwardIDsStayDistinctOnDisk() throws {
@@ -418,8 +365,7 @@ final class LibraryStoreTests: XCTestCase {
         let ride = makeRide()
 
         store.savePlannedRoute(record)
-        store.saveRide(ride)
-        store.markRideSynced(ride.id)
+        _ = try? store.archiveRide(ride)
         XCTAssertEqual(store.plannedRoutes(), [record])
         XCTAssertEqual(store.rideSummaries(), [ride.summary])
         XCTAssertEqual(store.ridePoints(ride.id), ride.points)
@@ -430,20 +376,8 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertEqual(store.rideSummaries(), [renamed])
         XCTAssertEqual(store.ridePoints(ride.id), ride.points, "a rename never touches points")
 
-        let trashedAt = Date(timeIntervalSince1970: 1_700_000_000)
-        store.markRideTrashed(ride.id, at: trashedAt)
-        XCTAssertEqual(store.trashedRideIDs(), [ride.id: trashedAt])
-        XCTAssertEqual(store.rideSummaries(), [renamed], "trash is a mark, not a move")
-        store.unmarkRideTrashed(ride.id)
-        XCTAssertTrue(store.trashedRideIDs().isEmpty)
-
-        store.deletePlannedRoute(record.id)
+        XCTAssertEqual(store.syncedRideIDs(), [ride.id])
         store.markRideDeleted(ride.id)
-        store.deleteRide(ride.id)
-        XCTAssertTrue(store.plannedRoutes().isEmpty)
-        XCTAssertTrue(store.rideSummaries().isEmpty)
-        XCTAssertNil(store.ridePoints(ride.id), "the tracklog dies with the ride")
-        XCTAssertEqual(store.syncedRideIDs(), [ride.id], "the synced marker survives the delete")
-        XCTAssertEqual(store.deletedRideIDs(), [ride.id], "the tombstone survives the delete")
+        XCTAssertEqual(store.deletedRideIDs(), [ride.id])
     }
 }

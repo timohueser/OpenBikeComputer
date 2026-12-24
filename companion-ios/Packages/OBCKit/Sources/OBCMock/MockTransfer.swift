@@ -8,7 +8,7 @@ import OBCTransport
 /// with no wire protocol. An actor, so `cancel()` and `resume()` cannot race the pump loop.
 ///
 /// Restart semantics match the real path: a drop stops with the stream open and toggles the
-/// link to `.outOfRange`; `resume()` restores the link and starts over, from byte 0 for a
+/// link to `.outOfRange`; `resume()` starts over on the restored link, from byte 0 for a
 /// single upload, or from the last fully-landed ride of a download batch. A cancel finishes
 /// the stream terminally.
 actor MockTransfer {
@@ -95,12 +95,11 @@ actor MockTransfer {
         if !running { complete() }  // if the pump already parked (post-drop), finish now
     }
 
-    /// Restore the link and restart: rides that fully landed stay landed, and everything past
-    /// the last segment boundary is re-sent. `didDrop` stays set, so the drop point fires once.
+    /// The link is back: rides that fully landed stay landed, and everything past the last segment
+    /// boundary is re-sent. `didDrop` stays set, so the drop point fires once.
     func resume() async {
-        guard !canceled, !finished, committed < total else { return }
+        guard didDrop, !running, !canceled, !finished, committed < total else { return }
         committed = segments.prefix(nextSegment).reduce(0) { $0 + $1.byteCount }
-        if didDrop { linkChange(.connected) }
         await pump()
     }
 

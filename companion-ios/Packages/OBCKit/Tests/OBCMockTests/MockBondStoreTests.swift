@@ -8,7 +8,6 @@ final class MockBondStoreTests: XCTestCase {
     func testPairingScenariosBootUnbonded() {
         let unbonded: [Scenario] = [
             .noDevice, .pairingTimeout, .pairingRejected, .bluetoothOff, .permissionDenied,
-            .onboarding, .onboardingNearby, .onboardingUpdate, .onboardingUpdateNeeded,
         ]
         for scenario in Scenario.allCases {
             XCTAssertEqual(
@@ -16,15 +15,6 @@ final class MockBondStoreTests: XCTestCase {
                 "\(scenario) bond bit"
             )
         }
-    }
-
-    func testControlPicksUpTheBondBitFromPresets() {
-        let control = MockControl(scenario: .noDevice)
-        XCTAssertFalse(control.bonded)
-        control.apply(.happyPath)
-        XCTAssertTrue(control.bonded)
-        control.apply(.pairingTimeout)
-        XCTAssertFalse(control.bonded)
     }
 
     func testStoreIsALiveViewOntoTheControl() {
@@ -44,15 +34,11 @@ final class MockBondStoreTests: XCTestCase {
         XCTAssertNil(store.load())
     }
 
-    /// Scenario boots never `save`: the store serves the control's live identity, and `apply()`
-    /// drops any saved name with the rest of the knobs.
+    /// Scenario boots never `save`: the store serves the control's live identity.
     func testScenarioBootsServeTheLiveIdentityUntilASave() {
         let control = MockControl(scenario: .happyPath)
         let store = MockBondStore(control: control)
         XCTAssertEqual(store.load(), BondRecord(deviceName: control.deviceInfo.name))
 
-        control.bondedName = "Stale"
-        control.apply(.happyPath)
-        XCTAssertEqual(store.load(), BondRecord(deviceName: control.deviceInfo.name))
     }
 }

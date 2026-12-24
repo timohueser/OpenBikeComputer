@@ -13,20 +13,9 @@ use crate::common::VecSink;
 const KOMOOT: &[u8] =
     include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/sources/route-import/komoot-schwarzwald.gpx"));
 
-/// The `OBCMock` duplicate SwiftPM needs inside its own target directory.
-const KOMOOT_SWIFT: &[u8] = include_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../companion-ios/Packages/OBCKit/Sources/OBCMock/Fixtures/sample-import.gpx"
-));
-
 /// `<wpt>` elements in the source, counted off the raw bytes rather than restated.
 fn wpt_elements(gpx: &[u8]) -> usize {
     gpx.windows(5).filter(|w| *w == b"<wpt ").count()
-}
-
-#[test]
-fn the_canonical_komoot_export_and_its_swift_duplicate_are_the_same_bytes() {
-    assert_eq!(KOMOOT, KOMOOT_SWIFT, "the duplicate has drifted from fixtures/sources/route-import/");
 }
 
 /// Every `<wpt>` the export carries reaches the file, under its own name and category, in ride

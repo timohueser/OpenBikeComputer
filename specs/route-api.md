@@ -141,8 +141,7 @@ points and the same profile follows the line.
 | `profile` | A profile ID from `GET /v1/region` |
 
 The service rejects unknown fields. The body limit is 64 KiB for both requests. The web planner
-simplifies an imported track within 3 m. The companion planner simplifies its shape line within
-10 m and rounds to six decimals. The service simplifies the received line within 10 m.
+simplifies an imported track within 3 m. The service simplifies the received line within 10 m.
 
 The answer is `{"points": [...], "turnarounds": [...]}`:
 

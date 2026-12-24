@@ -67,7 +67,6 @@ final class RustStoreClient {
         return obc_client_deadline(handle, &value) ? value : nil
     }
     var reads: UInt32 { obc_client_reads(handle) }
-    var transfer: RequestID? { RequestID(rawValue: obc_client_transfer(handle)) }
 
     static func checksum(_ bytes: Data) -> UInt32 {
         bytes.withUnsafeBytes { obc_client_crc32($0.baseAddress?.assumingMemoryBound(to: UInt8.self), $0.count) }

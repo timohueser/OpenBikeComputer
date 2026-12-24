@@ -37,15 +37,14 @@ request and stream record at the link.
 
 - Routes are OBCR v5 files. The device stores the OBCR bytes verbatim and never parses XML.
 - Ride bytes are recorded samples plus an OBRF footer. The phone decodes them to `Ride` before
-  archiving or exporting GPX.
-- Route, ride and trip catalogs are v4 `LIST` entries. Catalog flag bit 3 (`assistantAccepted`)
+  archiving.
+- Route and ride catalogs are v4 `LIST` entries. Catalog flag bit 3 (`assistantAccepted`)
   marks an accepted Assistant route; the decoder accepts it and rejects undefined flag bits.
-- Trips reference route objects (`ble-interface.md` §7.7). Upload the stages first and the trip
-  last. Deleting a trip does not implicitly delete its routes.
+- The app sends no trips (`ble-interface.md` §7.7): a plan of several days goes as one route.
 - Firmware images are signed OBCU containers carried as update objects. A completed upload carries
   its store, object and revision into `REQUEST_INSTALL`. The rider confirms on the device.
 
-The wire codecs are under `OBCTransport/Codecs/`; interchange-file parsing is in `OBCFormats`.
+The wire codecs are under `OBCTransport/Codecs/`.
 
 ## Ride archives
 
@@ -53,13 +52,11 @@ The wire codecs are under `OBCTransport/Codecs/`; interchange-file parsing is in
 The coordinator sends ARCHIVE_RIDE; **only the matching ARCHIVE_RIDE response confirms proof**.
 Rides stay on the device until the user deletes them.
 
-## Names and imports
+## Names
 
-- **The device name lives in Config.** Renaming is a `Config` object write; there is no rename
-  command (`ble-interface.md` §7.3). The app truncates the UTF-8 name to the 48-byte cap only at a
-  Character boundary.
-- **The phone accepts GPX and TCX.** Either decodes into `ImportedRoute`, which is encoded as OBCR
-  before upload. `RouteSource` and the import UI expose the same two-format boundary.
+**The device name lives in Config.** Renaming is a `Config` object write; there is no rename
+command (`ble-interface.md` §7.3). The app truncates the UTF-8 name to the 48-byte cap only at a
+Character boundary.
 
 ## Swift targets
 

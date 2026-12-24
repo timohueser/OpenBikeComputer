@@ -442,28 +442,28 @@ settings_table! {
         clock: DateTime = DateTime::DEFAULT, since(19), sanitize_with(sanitize_clock);
         /// Local time's offset from UTC, in minutes (`+02:00` → `120`).
         utc_offset_min: i16 = 0, since(19), range(UTC_OFFSET_MIN, UTC_OFFSET_MAX);
-        fix_interval_s: u16 = 1, since(19), range(FIX_INTERVAL_MIN, FIX_INTERVAL_MAX);
+        fix_interval_s: u16 = 1, since(19), ble_writable, range(FIX_INTERVAL_MIN, FIX_INTERVAL_MAX);
         /// GPS low-power mode.
-        power_saver: bool = false, since(19);
+        power_saver: bool = false, since(19), ble_writable;
         /// The rider's ordered Statistics-grid field selection.
-        stat_fields: StatFieldList = StatFieldList::DEFAULT, since(19);
+        stat_fields: StatFieldList = StatFieldList::DEFAULT, since(19), ble_writable;
         /// Seconds the Statistics grid dwells on each page before auto-cycling to the next.
-        stat_cycle_s: u16 = STAT_CYCLE_DEFAULT, since(19), range(STAT_CYCLE_MIN, STAT_CYCLE_MAX);
+        stat_cycle_s: u16 = STAT_CYCLE_DEFAULT, since(19), ble_writable, range(STAT_CYCLE_MIN, STAT_CYCLE_MAX);
         /// The user-facing device name; empty means the factory `OBC-XXXX`. Written by the companion
         /// app over BLE, not by any on-device screen.
         device_name: DeviceName = DeviceName::EMPTY, since(19), ble_writable;
         /// The Bluetooth radio switch. Off stops advertising and drops any live connection. It is
         /// device-only because a phone that switched the radio off could not switch it back on.
         ble_enabled: bool = true, since(19);
-        climb_mode: ClimbMode = ClimbMode::Auto, since(19);
-        idle_return: IdleReturn = IdleReturn::S30, since(19);
+        climb_mode: ClimbMode = ClimbMode::Auto, since(19), ble_writable;
+        idle_return: IdleReturn = IdleReturn::S30, since(19), ble_writable;
         /// Show the small floating `HH:MM` clock on the Map.
-        map_clock: bool = true, since(19);
-        map_scale_bar: bool = true, since(19);
+        map_clock: bool = true, since(19), ble_writable;
+        map_scale_bar: bool = true, since(19), ble_writable;
         /// The current bike type. Loading a route sets it to the route's type.
-        bike_type: BikeType = BikeType::Road, since(19);
-        waypoint_mode: WaypointMode = WaypointMode::Approach, since(19);
-        language: Language = Language::En, since(19);
+        bike_type: BikeType = BikeType::Road, since(19), ble_writable;
+        waypoint_mode: WaypointMode = WaypointMode::Approach, since(19), ble_writable;
+        language: Language = Language::En, since(19), ble_writable;
         /// One slot per quantity; an empty slot is "no sensor saved". Written by the Sensors screen
         /// on pair and forget; the board's central manager reconnects to a present slot's address
         /// whenever the radio is on.
@@ -477,31 +477,29 @@ settings_table! {
         ///
         /// Provisional: the switch exists to judge contours on glass, and is expected to be removed
         /// whichever way that judgement goes.
-        map_contours: bool = true, since(19);
-        brightness: u8 = BRIGHTNESS_MAX, since(19), range(0, BRIGHTNESS_MAX);
+        map_contours: bool = true, since(19), ble_writable;
+        brightness: u8 = BRIGHTNESS_MAX, since(19), ble_writable, range(0, BRIGHTNESS_MAX);
         /// Find a Place search filter, shared by all categories and the paged browser.
-        find_hide_closed: bool = true, since(21);
-        find_results: FindResults = FindResults::Four, since(21);
+        find_hide_closed: bool = true, since(21), ble_writable;
+        find_results: FindResults = FindResults::Four, since(21), ble_writable;
         /// Map icon switches are independent of Find a Place filters.
-        map_peaks: bool = true, since(22);
-        map_landmarks: bool = true, since(22);
-        map_pois: bool = true, since(22);
+        map_peaks: bool = true, since(22), ble_writable;
+        map_landmarks: bool = true, since(22), ble_writable;
+        map_pois: bool = true, since(22), ble_writable;
         /// Bit positions follow PoiCategory::ALL, not the wire category IDs.
-        map_poi_categories: u8 = 0x7f, since(22), range(0, 0x7f);
-        theme: Theme = Theme::Light, since(23);
+        map_poi_categories: u8 = 0x7f, since(22), ble_writable, range(0, 0x7f);
+        theme: Theme = Theme::Light, since(23), ble_writable;
         /// The rider's maximum heart rate (bpm) and FTP (W), which the effort zones are taken
         /// from. `0` is not set, and then that metric has no zones.
-        max_hr: u8 = 0, since(24), sanitize_with(crate::effort::sanitize_max_hr);
-        ftp_w: u16 = 0, since(24), sanitize_with(crate::effort::sanitize_ftp);
-        sound: SoundLevel = SoundLevel::Loud, since(25);
+        max_hr: u8 = 0, since(24), ble_writable, sanitize_with(crate::effort::sanitize_max_hr);
+        ftp_w: u16 = 0, since(24), ble_writable, sanitize_with(crate::effort::sanitize_ftp);
+        sound: SoundLevel = SoundLevel::Loud, since(25), ble_writable;
         /// A click on every button gesture.
-        key_tones: bool = false, since(25);
+        key_tones: bool = false, since(25), ble_writable;
         setup: SetupStep = SetupStep::Done, since(26);
     }
 
     pub const DEFAULT;
-
-    pub fn adopt_ble_fields;
 
     /// Clamp every field into its valid range, applied after a decode. One line per `range` or
     /// `sanitize_with` row; a field with neither marker is deliberately never clamped, and its doc
@@ -618,6 +616,7 @@ const _: () = {
 mod tests {
     use super::*;
     use crate::settings_table::SAVED_SENSOR_LEN;
+    use crate::stat_fields::StatField;
 
     /// `Settings::DEFAULT` names every per-type default variant literally, so pin each against its
     /// type's own `Default`. Every field whose type has a `Default` belongs here, above all the
@@ -842,7 +841,7 @@ mod tests {
     }
 
     /// One table over every declared field: the fixture moves every row off its default, that
-    /// value round-trips through the codec, and `adopt_ble_fields` pulls across exactly the
+    /// value round-trips through the codec, and the Config object carries exactly the
     /// `ble_writable` rows. The per-field walk is generated from the table itself, so a new row is
     /// covered the moment it is declared.
     #[test]
@@ -852,11 +851,71 @@ mod tests {
         assert_eq!(decode(&encode(&other)), Some(other), "every field round-trips through the codec");
 
         let mut adopted = base;
-        adopted.adopt_ble_fields(&other);
+        adopted.adopt_ble_config(&other.ble_config());
         // Hand-written, like the offset literals: the fields the phone owns. Deriving this from the
-        // table's own `ble_writable` markers would restate the token that generates
-        // `adopt_ble_fields` and could never fail.
-        Settings::assert_field_table(&base, &other, &adopted, &["units", "device_name"]);
+        // table's own `ble_writable` markers would restate the token that generates the Config
+        // object and could never fail.
+        #[rustfmt::skip]
+        Settings::assert_field_table(&base, &other, &adopted, &[
+            "units", "fix_interval_s", "power_saver", "stat_fields", "stat_cycle_s", "device_name", "climb_mode",
+            "idle_return", "map_clock", "map_scale_bar", "bike_type", "waypoint_mode", "language", "map_contours",
+            "brightness", "find_hide_closed", "find_results", "map_peaks", "map_landmarks", "map_pois",
+            "map_poi_categories", "theme", "max_hr", "ftp_w", "sound", "key_tones",
+        ]);
+    }
+
+    /// The Config object as `specs/ble-interface.md` §7.3 lays it out, against the vector that the
+    /// app decodes too.
+    #[test]
+    fn the_config_object_matches_its_vector() {
+        let bytes = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../specs/vectors/config-v2.bin"));
+        let stat_fields =
+            StatFieldList::decode(3, &[StatField::WaypointList, StatField::HrGraph, StatField::Kj].map(|f| f as u8));
+        let mut settings = Settings::DEFAULT;
+        settings.adopt_ble_config(bytes);
+        assert_eq!(
+            settings,
+            Settings {
+                units: Units::Imperial,
+                fix_interval_s: 30,
+                power_saver: true,
+                stat_fields,
+                stat_cycle_s: 12,
+                device_name: DeviceName::from_str_lossy("OBC Tourer"),
+                climb_mode: ClimbMode::Manual,
+                idle_return: IdleReturn::Never,
+                map_clock: false,
+                map_scale_bar: false,
+                bike_type: BikeType::Touring,
+                waypoint_mode: WaypointMode::Always,
+                language: Language::De,
+                map_contours: false,
+                brightness: 2,
+                find_hide_closed: false,
+                find_results: FindResults::Six,
+                map_peaks: false,
+                map_landmarks: false,
+                map_pois: false,
+                map_poi_categories: 0b100_0001,
+                theme: Theme::Dark,
+                max_hr: 185,
+                ftp_w: 250,
+                sound: SoundLevel::Quiet,
+                key_tones: true,
+                ..Settings::DEFAULT
+            }
+        );
+        assert_eq!(&settings.ble_config(), bytes);
+    }
+
+    #[test]
+    fn a_short_config_object_leaves_the_rest_alone_and_wild_bytes_are_clamped() {
+        let own = every_field_set();
+        let mut settings = own;
+        settings.adopt_ble_config(&[Units::Metric as u8, 0xFF, 0xFF, 0, 9]);
+        let units_and_power =
+            Settings { units: Units::Metric, fix_interval_s: FIX_INTERVAL_MAX, power_saver: false, ..own };
+        assert_eq!(settings, units_and_power, "a field that is cut off keeps its value");
     }
 
     #[test]
@@ -1024,8 +1083,6 @@ mod tests {
             }
 
             pub const DEFAULT;
-
-            pub fn adopt_ble_fields;
 
             fn sanitize;
 

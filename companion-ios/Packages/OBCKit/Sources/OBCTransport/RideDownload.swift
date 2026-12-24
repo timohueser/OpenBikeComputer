@@ -18,7 +18,7 @@ public struct DownloadedRide: Equatable, Sendable {
 
 /// A running ride sync: the batch's `TransferHandle` plus the rides as they land. Each ride is
 /// yielded as soon as its bytes are complete and CRC-verified, so a drop mid-batch keeps every
-/// ride already yielded and `handle.resume()` continues into both streams.
+/// ride already yielded, and the restart continues into both streams.
 public struct RideDownload: Sendable {
     public let handle: TransferHandle
     /// One element per requested ride, in transfer order. It finishes when the batch completes

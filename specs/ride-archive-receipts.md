@@ -85,15 +85,15 @@ These guarantees depend on the filesystem and storage device honoring the reques
 
 For device sources, sync compares the entire source tuple with the current complete archive. A
 different revision or different verified content remains eligible for download. Old download markers
-and missing archives cannot suppress it. Explicit phone deletion and trash records can exclude a
-ride from a download, but they cannot supply an archive source or receipt.
+and missing archives cannot suppress it. A ride that the rider deleted on the phone is excluded from
+a download, but its mark cannot supply an archive source or receipt.
 
 The downloaded flag is part of the archive manifest. Sync does not write a second success marker. An
 in-memory preview can record a completed local sync, but it returns no durable receipt. The iOS
 coordinator sends each new durable receipt through ARCHIVE_RIDE. Before deciding that no new
 download is needed, it also revalidates matching existing archives and sends their receipts.
-Reconnect runs this receipt reconciliation without downloading missing rides. Explicit sync can
-download missing or replaced sources. Both paths use the same coordinator task and identity gate.
+Each connection runs one sync, and the rider can start another one. Both use the same coordinator
+task and identity gate.
 
 The transfer client serializes receipts with other object operations. It checks cancellation after
 queue admission and the exact StoreId before sending. Only a matching opcode and RequestId can

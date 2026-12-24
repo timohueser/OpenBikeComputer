@@ -231,15 +231,14 @@ mod tests {
     }
 
     #[test]
-    fn factory_ride_uses_the_complete_app_route_and_marks_its_synthetic_sensors() {
-        let input = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../companion-ios/Packages/OBCKit/Sources/OBCFormats/Resources/grimsel-pass.gpx");
+    fn factory_ride_uses_the_complete_track_and_marks_its_synthetic_sensors() {
+        let input =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/sources/sim-grimsel/tracks/grimsel-climb.gpx");
         let track = Track::load(&input).unwrap();
         let bytes = build_ride(&track, 1_767_258_000, "Grimsel Pass", DEFAULT_LIMITS, true).unwrap();
         let footer = decode_footer(bytes[bytes.len() - FOOTER_LEN..].try_into().unwrap()).unwrap();
-        assert_eq!(track.points.len(), 3_003);
-        assert_eq!(footer.point_count, 3_003);
-        assert_eq!(bytes.len(), 60_214);
+        assert_eq!(footer.point_count as usize, track.points.len());
+        assert_eq!(bytes.len(), track.points.len() * RECORD_LEN + FOOTER_LEN);
         assert!(footer.is_demo);
         assert_eq!(footer.name(), "Grimsel Pass");
         assert_eq!(footer.start_time, 1_767_258_000);

@@ -8,23 +8,11 @@ import SwiftUI
 struct MapStroke: Equatable {
     var coordinates: [Coordinate]
     var color: Color
-    var width: CGFloat = 3.4
-    var cased = true
-    var casingColor: Color = OBCTheme.routeCasing
-    var dash: [CGFloat] = []
+    var isCased = true
+    static let width: CGFloat = 4.6
 }
 
-struct MapPin: Equatable {
-    var coordinate: Coordinate
-    var color: Color = OBCTheme.ink
-    var label = ""
-    var square = false
-    var size: CGFloat = 10
-    var symbol: String?
-    var photo: Bool?
-}
-
-/// One native renderer for previews, planning, and editing. Sources change only at rest.
+/// The basemap with lines on it. Its sources change only at rest.
 @MainActor
 final class OBCNativeMapView: MLNMapView {
     var onFirstLayout: (() -> Void)?
@@ -43,13 +31,14 @@ final class OBCNativeMapView: MLNMapView {
 
     init() {
         super.init(frame: .zero, styleURL: Bundle.module.url(forResource: "blank", withExtension: "json", subdirectory: "Map")!)
-        isRotateEnabled = false
         isPitchEnabled = false
+        // `NorthKey` is the compass.
+        showsCompassView = false
         logoView.isHidden = true
-        noticeText.font = .preferredFont(forTextStyle: .caption1)
+        noticeText.font = Look.wordFont(13)
         noticeText.adjustsFontForContentSizeCategory = true
-        noticeText.textColor = UIColor(OBCTheme.ink)
-        notice.backgroundColor = UIColor(OBCTheme.surface)
+        noticeText.textColor = UIColor(Look.ink)
+        notice.backgroundColor = UIColor(Look.panel)
         notice.layer.cornerRadius = 5; notice.clipsToBounds = true
         noticeText.numberOfLines = 0
         noticeText.isAccessibilityElement = false
@@ -76,19 +65,18 @@ final class OBCNativeMapView: MLNMapView {
         }
     }
 
-    func load(release: PlannerRelease? = nil, dark: Bool, online: Bool = true, source: any PlannerDataSource = PlannerService.shared,
-              revision: Int = 0) {
+    func load(source: any PlannerDataSource, dark: Bool, online: Bool) {
         let visible = visibleCoordinateBounds
         let bounds = [visible.sw.longitude, visible.sw.latitude, visible.ne.longitude, visible.ne.latitude]
-        let key = "\(release?.id ?? "active")-\(dark)-\(online)-\(revision)-\(source.supportsOffline ? bounds.description : "")"
+        let key = "\(dark)-\(online)-\(source.supportsOffline ? bounds.description : "")"
         guard key != styleKey else { return }
         styleKey = key
         refreshViewport = { [weak self] in
-            self?.load(release: release, dark: dark, online: online, source: source, revision: revision)
+            self?.load(source: source, dark: dark, online: online)
         }
         retry = { [weak self] in
             self?.styleKey = nil
-            self?.load(release: release, dark: dark, online: online, source: source, revision: revision)
+            self?.load(source: source, dark: dark, online: online)
         }
         loading?.cancel()
         if !online && !source.supportsOffline {
@@ -103,17 +91,14 @@ final class OBCNativeMapView: MLNMapView {
                 let selected: PlannerRelease
                 if source.supportsOffline {
                     selected = try await source.mapRelease(bounds: OfflineMap.valid(bounds) ? bounds : nil, allowNetwork: online)
-                } else if let release { selected = release } else { selected = try await source.release() }
+                } else { selected = try await source.release() }
                 try Task.checkCancellation()
-                let url = try Self.styleURL(release: selected, dark: dark)
+                let url = try MapStyle.url(release: selected, dark: dark)
                 guard let self else { return }
                 self.selectedRelease = selected
                 if self.styleURL != url || self.availability == .failed { self.availability = .loading; self.styleURL = url }
                 else { self.updateCoverageStatus() }
-                if abs(self.centerCoordinate.latitude) < 0.01, abs(self.centerCoordinate.longitude) < 0.01 {
-                    self.setCenter(CLLocationCoordinate2D(latitude: (selected.bounds[1] + selected.bounds[3]) / 2,
-                        longitude: (selected.bounds[0] + selected.bounds[2]) / 2), zoomLevel: 8, animated: false)
-                }
+                if abs(self.centerCoordinate.latitude) < 0.01, abs(self.centerCoordinate.longitude) < 0.01 { self.showRelease() }
             } catch is CancellationError {} catch {
                 // The drawn track stays visible when the basemap cannot load.
                 guard !Task.isCancelled else { return }
@@ -130,19 +115,27 @@ final class OBCNativeMapView: MLNMapView {
         noticeText.text = text; notice.accessibilityLabel = text
         notice.isHidden = text == nil; setNeedsLayout()
     }
-    func updateCoverageStatus() {
+    /// Nothing that shows lies in the region of the release.
+    var isOutside: Bool {
         let bounds = visibleCoordinateBounds
-        let outside = selectedRelease.map { release in
+        return selectedRelease.map { release in
             bounds.ne.longitude < release.bounds[0] || bounds.sw.longitude > release.bounds[2]
                 || bounds.ne.latitude < release.bounds[1] || bounds.sw.latitude > release.bounds[3]
         } ?? false
+    }
+    func showRelease() {
+        guard let area = selectedRelease?.bounds else { return }
+        setCenter(CLLocationCoordinate2D(latitude: (area[1] + area[3]) / 2, longitude: (area[0] + area[2]) / 2), zoomLevel: 8, animated: false)
+    }
+    func updateCoverageStatus() {
+        let bounds = visibleCoordinateBounds
         if availability == .ready, selectedRelease?.isLocal == true {
             let covered = selectedRelease.map { release in
                 bounds.sw.longitude >= release.bounds[0] && bounds.sw.latitude >= release.bounds[1]
                     && bounds.ne.longitude <= release.bounds[2] && bounds.ne.latitude <= release.bounds[3]
             } ?? false
             showNotice(covered ? "Offline map" : "Offline map · Part of this area is not downloaded.")
-        } else { showNotice(availability.message(outsideRegion: outside)) }
+        } else { showNotice(availability.message(outsideRegion: isOutside)) }
     }
 
     func didFinishLoadingMap() {
@@ -159,64 +152,20 @@ final class OBCNativeMapView: MLNMapView {
 
     func stop() { loading?.cancel(); loading = nil; delegate = nil }
 
-    private static func styleURL(release: PlannerRelease, dark: Bool) throws -> URL {
-        let directory = FileManager.default.temporaryDirectory.appending(path: "OBCMapStyles")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appending(path: "\(release.id)-\(release.isLocal ? "local" : "online")-\(dark ? "dark" : "light").json")
-        let template = Bundle.module.url(forResource: dark ? "dark" : "light", withExtension: "json", subdirectory: "Map")!
-        var data = try JSONSerialization.jsonObject(with: Data(contentsOf: template)) as! [String: Any]
-        data["glyphs"] = release.glyphs
-        data["sprite"] = release.sprites + (dark ? "/dark" : "/light")
-        var sources = data["sources"] as! [String: [String: Any]]
-        sources["basemap"]?["url"] = release.basemap.absoluteString
-        sources["places"]?["url"] = release.places.absoluteString
-        sources["places"]?["attribution"] = release.attribution ?? ""
-        // A release without a land cover credit drops that part of the credit line.
-        let landcover = release.landcover_attribution.map { ($0, "__LANDCOVER_ATTRIBUTION__") } ?? ("", " · __LANDCOVER_ATTRIBUTION__")
-        let credit = (sources["basemap"]?["attribution"] as? String)?
-            .replacingOccurrences(of: "__ATTRIBUTION__", with: release.attribution ?? "")
-            .replacingOccurrences(of: landcover.1, with: landcover.0)
-        sources["basemap"]?["attribution"] = credit
-        sources["terrain"]?["tiles"] = [release.terrain]
-        if release.isLocal {
-            sources["terrain"]?.removeValue(forKey: "tiles")
-            sources["terrain"]?["url"] = release.terrain
-        }
-        sources["terrain"]?["bounds"] = release.bounds
-        sources["terrain"]?["attribution"] = release.terrain_attribution
-        // Each network layer draws one layer of the tiles; the planner map shows one network at a time.
-        sources["networks"] = ["type": "vector", "url": release.overlays.absoluteString]
-        data["layers"] = (data["layers"] as! [[String: Any]]).flatMap { layer -> [[String: Any]] in
-            guard layer["source"] as? String == "networks" else { return [layer] }
-            return ["cycling", "hiking"].map { network in
-                var copy = layer
-                copy["id"] = "\(layer["id"]!)-\(network)"
-                copy["source-layer"] = network
-                copy["layout"] = (layer["layout"] as? [String: Any] ?? [:]).merging(["visibility": "none"]) { $1 }
-                return copy
-            }
-        }
-        data["sources"] = sources
-        try JSONSerialization.data(withJSONObject: data).write(to: url, options: .atomic)
-        return url
-    }
-
     private func installPOIImages(_ style: MLNStyle) {
         // The shared web style creates these images at runtime; they are absent from its sprite atlas.
         guard style.image(forName: "poi-camp-light") == nil else { return }
+        for category in PlaceCategory.allCases {
+            style.setImage(PlannerPin.place(category, radius: 12, icon: 13, traitCollection), forName: "lit-\(category.rawValue)")
+        }
         for dark in [false, true] {
             let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
-            let surface = UIColor(OBCTheme.surface).resolvedColor(with: traits)
-            let ink = UIColor(OBCTheme.ink).resolvedColor(with: traits)
-            let outline = UIColor(OBCTheme.secondary).resolvedColor(with: traits)
-            for category in PlannerPreviewPlaceCategory.allCases {
-                let image = UIGraphicsImageRenderer(size: CGSize(width: 28, height: 28)).image { _ in
-                    let circle = UIBezierPath(ovalIn: CGRect(x: 1, y: 1, width: 26, height: 26))
-                    surface.setFill(); circle.fill()
-                    outline.setStroke(); circle.lineWidth = 1.5; circle.stroke()
-                    let symbol = UIImage(systemName: category.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))?
-                        .withTintColor(ink, renderingMode: .alwaysOriginal)
-                    if let symbol { symbol.draw(at: CGPoint(x: 14 - symbol.size.width / 2, y: 14 - symbol.size.height / 2)) }
+            let halo = UIColor(Look.panel).resolvedColor(with: traits), ink = UIColor(Look.ink).resolvedColor(with: traits)
+            for category in PlaceCategory.allCases {
+                let image = UIGraphicsImageRenderer(size: CGSize(width: 22, height: 22)).image { context in
+                    let box = CGRect(x: 3, y: 3, width: 16, height: 16), path = Look.path(of: category)
+                    PlannerPin.stroke(path, in: box, width: 4, halo, context.cgContext)
+                    PlannerPin.stroke(path, in: box, width: 1.4, ink, context.cgContext)
                 }
                 style.setImage(image, forName: "poi-\(category.rawValue)-\(dark ? "dark" : "light")")
             }
@@ -235,7 +184,7 @@ final class OBCNativeMapView: MLNMapView {
         for line in lines where line.coordinates.count > 1 {
             if let index = groups.firstIndex(where: { group in
                 let first = group[0]
-                return first.color == line.color && first.width == line.width && first.cased == line.cased && first.casingColor == line.casingColor && first.dash == line.dash
+                return first.color == line.color && first.isCased == line.isCased
             }) { groups[index].append(line) } else { groups.append([line]) }
         }
         for (index, group) in groups.enumerated() {
@@ -248,148 +197,47 @@ final class OBCNativeMapView: MLNMapView {
             let id = "obc-line-\(strokeGeneration)-\(index)"
             let source = MLNShapeSource(identifier: id, shape: shape, options: [.simplificationTolerance: 0.375])
             style.addSource(source)
-            if line.cased {
+            if line.isCased {
                 let casing = MLNLineStyleLayer(identifier: id + "-case", source: source)
-                casing.lineColor = NSExpression(forConstantValue: UIColor(line.casingColor).resolvedColor(with: traitCollection))
-                casing.lineWidth = NSExpression(forConstantValue: line.width + 3.6)
+                casing.lineColor = NSExpression(forConstantValue: UIColor(Look.panel).resolvedColor(with: traitCollection))
+                casing.lineWidth = NSExpression(forConstantValue: MapStroke.width + 3.6)
                 casing.lineJoin = NSExpression(forConstantValue: "round")
                 casing.lineCap = NSExpression(forConstantValue: "round")
                 style.addLayer(casing)
             }
             let layer = MLNLineStyleLayer(identifier: id, source: source)
             layer.lineColor = NSExpression(forConstantValue: UIColor(line.color).resolvedColor(with: traitCollection))
-            layer.lineWidth = NSExpression(forConstantValue: line.width)
+            layer.lineWidth = NSExpression(forConstantValue: MapStroke.width)
             layer.lineJoin = NSExpression(forConstantValue: "round")
             layer.lineCap = NSExpression(forConstantValue: "round")
-            if !line.dash.isEmpty { layer.lineDashPattern = NSExpression(forConstantValue: line.dash) }
             style.addLayer(layer)
         }
     }
 
-    func fit(_ points: [Coordinate], bottom: CGFloat = 0, animated: Bool = false) {
-        guard !points.isEmpty, bounds.width > 0, bounds.height > bottom + 80 else { return }
+    /// The mapped place that a finger touches at `point`.
+    func place(at point: CGPoint) -> MapPlace? {
+        let features = visibleFeatures(in: CGRect(x: point.x - 10, y: point.y - 10, width: 20, height: 20),
+                                       styleLayerIdentifiers: ["planner-poi-highlight", "planner-poi-icons", "highlighted-place-icons"])
+        guard let feature = features.first as? MLNPointFeature, let kind = feature.attributes["kind"] as? String else { return nil }
+        func text(_ key: String) -> String? { feature.attributes[key] as? String }
+        let coordinate = Coordinate(latitude: text("lat").flatMap(Double.init) ?? feature.coordinate.latitude,
+                                    longitude: text("lon").flatMap(Double.init) ?? feature.coordinate.longitude)
+        return MapPlace(id: NativePlaceKind.source(for: feature.identifier) ?? "\(kind)-\(coordinate.latitude)-\(coordinate.longitude)",
+                        name: text("name:en") ?? text("name") ?? NativePlaceKind.entries[kind]?.label ?? "Place", coordinate: coordinate,
+                        kind: NativePlaceKind.kind(for: kind), label: NativePlaceKind.label(of: kind), hours: text("opening_hours"),
+                        website: text("website"), phone: text("phone"), description: text("description"), detailsLoaded: feature.attributes["description"] != nil)
+    }
+
+    func fit(_ points: [Coordinate], top: CGFloat = 0, bottom: CGFloat = 0, animated: Bool = false) {
+        guard !points.isEmpty, bounds.width > 0, bounds.height > top + bottom + 80 else { return }
         let region = MapGeometry.boundingRegion(for: points)
         let sw = CLLocationCoordinate2D(latitude: region.center.latitude - region.span.latitudeDelta / 2,
                                        longitude: region.center.longitude - region.span.longitudeDelta / 2)
         let ne = CLLocationCoordinate2D(latitude: region.center.latitude + region.span.latitudeDelta / 2,
                                        longitude: region.center.longitude + region.span.longitudeDelta / 2)
         setVisibleCoordinateBounds(MLNCoordinateBounds(sw: sw, ne: ne),
-                                   edgePadding: UIEdgeInsets(top: 30, left: 24, bottom: bottom + 30, right: 24),
+                                   edgePadding: UIEdgeInsets(top: top + 30, left: 24, bottom: bottom + 30, right: 24),
                                    animated: animated, completionHandler: nil)
     }
 }
-
-struct OBCMapView: UIViewRepresentable {
-    var lines: [MapStroke]
-    var pins: [MapPin] = []
-    var interactive = true
-    var bottomInset: CGFloat = 0
-    var fitRevision = 0
-    var release: PlannerRelease?
-    var online = true
-    var showsScale = false
-    var onTap: ((Coordinate, CGPoint, OBCNativeMapView) -> Void)?
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.obcPlannerSource) private var plannerSource
-
-    func makeUIView(context: Context) -> OBCNativeMapView {
-        let map = OBCNativeMapView()
-        map.delegate = context.coordinator
-        map.onFirstLayout = { [weak map, weak coordinator = context.coordinator] in
-            guard let map, let coordinator else { return }
-            map.fit(coordinator.parent.fitPoints, bottom: coordinator.parent.bottomInset)
-        }
-        map.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped)))
-        return map
-    }
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-    func updateUIView(_ map: OBCNativeMapView, context: Context) {
-        let coordinator = context.coordinator
-        coordinator.parent = self
-        map.isUserInteractionEnabled = interactive
-        map.showsScale = showsScale
-        map.load(release: release, dark: colorScheme == .dark, online: online, source: plannerSource)
-        map.draw(lines)
-        coordinator.updatePins(map)
-        let geometry = lines.map(\.coordinates)
-        if coordinator.fitRevision != fitRevision || (!interactive && coordinator.geometry != geometry) {
-            coordinator.geometry = geometry
-            coordinator.fitRevision = fitRevision
-            map.fit(fitPoints, bottom: bottomInset)
-        }
-    }
-    static func dismantleUIView(_ map: OBCNativeMapView, coordinator: Coordinator) { map.stop() }
-    private var fitPoints: [Coordinate] { lines.flatMap(\.coordinates) + pins.map(\.coordinate) }
-
-    @MainActor final class Coordinator: NSObject, @preconcurrency MLNMapViewDelegate {
-        var parent: OBCMapView
-        var fitRevision = -1
-        var geometry: [[Coordinate]] = []
-        private var pins: [MapPin] = []
-        private var appearance: UIUserInterfaceStyle?
-        init(_ parent: OBCMapView) { self.parent = parent }
-        func updatePins(_ map: OBCNativeMapView) {
-            guard pins != parent.pins || appearance != map.traitCollection.userInterfaceStyle else { return }
-            appearance = map.traitCollection.userInterfaceStyle
-            pins = parent.pins
-            map.removeAnnotations(map.annotations ?? [])
-            map.addAnnotations(pins.map { pin in
-                let annotation = NativePin()
-                annotation.pin = pin
-                annotation.coordinate = MapGeometry.clLocation(pin.coordinate)
-                annotation.title = pin.label.isEmpty ? "Route point" : pin.label
-                return annotation
-            })
-        }
-        func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
-            (mapView as? OBCNativeMapView)?.updateCoverageStatus()
-        }
-        func mapViewDidFinishLoadingMap(_ mapView: MLNMapView) {
-            (mapView as? OBCNativeMapView)?.didFinishLoadingMap()
-        }
-        func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
-            (mapView as? OBCNativeMapView)?.didFailLoadingMap()
-        }
-        func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
-            (mapView as? OBCNativeMapView)?.draw(parent.lines, force: true)
-        }
-        func mapView(_ mapView: MLNMapView, viewFor annotation: any MLNAnnotation) -> MLNAnnotationView? {
-            guard let annotation = annotation as? NativePin else { return nil }
-            let view = mapView.dequeueReusableAnnotationView(withIdentifier: "point") ?? MLNAnnotationView(reuseIdentifier: "point")
-            view.annotation = annotation
-            let pin = annotation.pin
-            let drawing: AnyView
-            if let highlighted = pin.photo { drawing = AnyView(PhotoPin(highlighted: highlighted)) }
-            else if !pin.label.isEmpty { drawing = AnyView(WaypointPinBadge(label: pin.label)) }
-            else if let symbol = pin.symbol {
-                drawing = AnyView(Image(systemName: symbol).font(.system(.caption2, weight: .semibold))
-                    .foregroundStyle(pin.color).frame(width: 20, height: 20)
-                    .background(Circle().fill(OBCTheme.surface)).overlay(Circle().strokeBorder(OBCTheme.hairlineStrong)))
-            } else if pin.square {
-                drawing = AnyView(RoundedRectangle(cornerRadius: 2).fill(pin.color).frame(width: pin.size, height: pin.size)
-                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(OBCTheme.surface, lineWidth: 2)))
-            } else {
-                drawing = AnyView(Circle().fill(pin.color).frame(width: pin.size, height: pin.size)
-                    .overlay(Circle().strokeBorder(OBCTheme.surface, lineWidth: 2)))
-            }
-            let renderer = ImageRenderer(content: drawing.environment(\.colorScheme, mapView.traitCollection.userInterfaceStyle == .dark ? .dark : .light))
-            renderer.scale = mapView.traitCollection.displayScale
-            let image = renderer.uiImage
-            view.subviews.forEach { $0.removeFromSuperview() }
-            let imageView = UIImageView(image: image)
-            view.frame.size = image?.size ?? .zero
-            imageView.frame = view.bounds
-            view.addSubview(imageView)
-            view.isUserInteractionEnabled = false
-            return view
-        }
-        @objc func tapped(_ recognizer: UITapGestureRecognizer) {
-            guard let map = recognizer.view as? OBCNativeMapView else { return }
-            let point = recognizer.location(in: map), coordinate = map.convert(point, toCoordinateFrom: map)
-            parent.onTap?(Coordinate(latitude: coordinate.latitude, longitude: coordinate.longitude), point, map)
-        }
-    }
-}
-
-private final class NativePin: MLNPointAnnotation { var pin = MapPin(coordinate: Coordinate(latitude: 0, longitude: 0)) }
 #endif

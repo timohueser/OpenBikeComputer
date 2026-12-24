@@ -23,8 +23,6 @@ target/
 *.gpx
 !host/obc-vectors/src/route-source.gpx
 !specs/vectors/*.gpx
-!companion-ios/Packages/OBCKit/Sources/OBCMock/Fixtures/sample-import.gpx
-!companion-ios/Packages/OBCKit/Sources/OBCFormats/Resources/grimsel-pass.gpx
 !fixtures/sources/route-import/*.gpx
 
 # The simulator's stores and settings. `obc sim` writes them at the repo root.

@@ -26,7 +26,7 @@ final class RideCodecTests: XCTestCase {
             distanceMeters: 58_200, movingTime: 10_260,
             averageSpeedMps: 5.67, climbMeters: 812,
             trackPreview: TrackPreview.normalizing(points.map(\.coordinate)),
-            bikeType: .mtb, trip: RideTrip(key: 7, dayIndex: 2, dayCount: 4, name: "Kettle Moraine")
+            activity: .mtb, trip: RideTrip(key: 7, dayIndex: 2, dayCount: 4, name: "Kettle Moraine")
         )
         return Ride(summary: summary, points: points)
     }

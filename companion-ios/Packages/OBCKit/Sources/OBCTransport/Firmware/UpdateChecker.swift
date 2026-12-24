@@ -60,21 +60,16 @@ public struct UpdateCheckRecord: Equatable, Sendable, Codable {
     }
 }
 
-/// Persistence seam for the check: the cached answer plus the pre-release opt-in. Phone-local
-/// preferences, never on the wire.
+/// Persistence seam for the cached answer. It stays on the phone, never on the wire.
 public protocol UpdateCheckStore: Sendable {
     func loadCheck() -> UpdateCheckRecord?
     func saveCheck(_ record: UpdateCheckRecord)
-    /// The developer opt-in: also consider the pre-release channel.
-    func loadIncludePrereleases() -> Bool
-    func saveIncludePrereleases(_ include: Bool)
 }
 
-/// The persistent store uses two keys in `UserDefaults`. `@unchecked` because `UserDefaults` is
+/// The persistent store uses one key in `UserDefaults`. `@unchecked` because `UserDefaults` is
 /// documented thread-safe but the SDK does not annotate it `Sendable`.
 public struct UserDefaultsUpdateCheckStore: UpdateCheckStore, @unchecked Sendable {
     private static let checkKey = "obc.firmwareUpdateCheck"
-    private static let prereleaseKey = "obc.firmwareIncludePrereleases"
     private let defaults: UserDefaults
 
     public init(defaults: UserDefaults = .standard) {
@@ -92,29 +87,19 @@ public struct UserDefaultsUpdateCheckStore: UpdateCheckStore, @unchecked Sendabl
         guard let data = try? JSONEncoder().encode(record) else { return }
         defaults.set(data, forKey: Self.checkKey)
     }
-
-    public func loadIncludePrereleases() -> Bool { defaults.bool(forKey: Self.prereleaseKey) }
-
-    public func saveIncludePrereleases(_ include: Bool) {
-        defaults.set(include, forKey: Self.prereleaseKey)
-    }
 }
 
 /// An in-memory store, the default for tests, so no run leaks its cached answer into the next.
 public final class InMemoryUpdateCheckStore: UpdateCheckStore, @unchecked Sendable {
     private let lock = NSLock()
     private var record: UpdateCheckRecord?
-    private var includePrereleases: Bool
 
-    public init(record: UpdateCheckRecord? = nil, includePrereleases: Bool = false) {
+    public init(record: UpdateCheckRecord? = nil) {
         self.record = record
-        self.includePrereleases = includePrereleases
     }
 
     public func loadCheck() -> UpdateCheckRecord? { lock.withLock { record } }
     public func saveCheck(_ record: UpdateCheckRecord) { lock.withLock { self.record = record } }
-    public func loadIncludePrereleases() -> Bool { lock.withLock { includePrereleases } }
-    public func saveIncludePrereleases(_ include: Bool) { lock.withLock { includePrereleases = include } }
 }
 
 /// Why a downloaded container was thrown away. Nothing that fails here is ever handed to the
@@ -130,34 +115,28 @@ public enum FirmwareDownloadError: Error, Equatable, Sendable {
 /// lives in the injected ``UpdateCheckStore``, so it is trivially `Sendable` and safe to hold from
 /// a `@MainActor` view model.
 public struct UpdateChecker: Sendable {
-    /// The stable channel. Overridable so a test never touches the network.
+    /// The published releases. Overridable so a test never touches the network.
     public static let manifestURL = URL(string: "https://updates.openbikecomputer.com/fw/manifest.json")!
-    /// The pre-release channel, consulted only behind the dev opt-in.
-    public static let prereleaseManifestURL =
-        URL(string: "https://updates.openbikecomputer.com/fw/prerelease/manifest.json")!
     /// How long a cached answer counts as fresh. Six hours: the screen answers instantly from the
     /// cache and a check that just ran is not repeated on every appear, while a rider who opens
     /// the screen the next day gets a real one.
     public static let freshness: TimeInterval = 6 * 60 * 60
 
     private let manifestURL: URL
-    private let prereleaseURL: URL
     private let fetcher: any ManifestFetching
     private let store: any UpdateCheckStore
 
     public init(
         manifestURL: URL = UpdateChecker.manifestURL,
-        prereleaseURL: URL = UpdateChecker.prereleaseManifestURL,
         fetcher: any ManifestFetching = URLSessionManifestFetcher(),
         store: any UpdateCheckStore = UserDefaultsUpdateCheckStore()
     ) {
         self.manifestURL = manifestURL
-        self.prereleaseURL = prereleaseURL
         self.fetcher = fetcher
         self.store = store
     }
 
-    // MARK: Cache and the developer opt-in
+    // MARK: Cache
 
     /// The last answer, if there is one.
     public func cachedCheck() -> UpdateCheckRecord? { store.loadCheck() }
@@ -169,53 +148,26 @@ public struct UpdateChecker: Sendable {
         return age >= 0 && age < freshness
     }
 
-    /// Also consider the pre-release channel. A developer switch, off by default.
-    public var includePrereleases: Bool { store.loadIncludePrereleases() }
-
-    public func setIncludePrereleases(_ include: Bool) { store.saveIncludePrereleases(include) }
-
     // MARK: The check
 
-    /// Fetch the manifests and cache the answer.
+    /// Fetch the manifest and cache the answer.
     ///
     /// A 404 means "nothing published" and is recorded as a cached nil release, not thrown. A
     /// malformed manifest is thrown, because that one means something is wrong at the publishing
     /// end and hiding it would hide it forever.
-    ///
-    /// With the pre-release opt-in on, both channels are fetched and the newer of the two is the
-    /// answer; a 404 on either is simply that channel having nothing. A pre-release channel that
-    /// fails any other way is swallowed and the stable answer stands: the loudness belongs to the
-    /// stable channel, which every rider is on, and letting an opt-in channel's outage take down
-    /// the check would be the wrong trade.
     @discardableResult
     public func check(now: Date = Date()) async throws -> UpdateCheckRecord {
-        var newest = try await fetch(manifestURL)
-        // `try?` flattens the optional, so a 404 and a failed fetch land in the same place: the
-        // stable answer, unchanged.
-        if includePrereleases, let pre = try? await fetch(prereleaseURL) {
-            newest = newer(newest, pre)
-        }
-        let record = UpdateCheckRecord(release: newest, checkedAt: now)
+        let record = UpdateCheckRecord(release: try await fetch(manifestURL), checkedAt: now)
         store.saveCheck(record)
         return record
     }
 
-    /// One channel: nil for a 404, a parsed release for a 2xx, and a throw for anything else.
+    /// Nil for a 404, a parsed release for a 2xx, and a throw for anything else.
     private func fetch(_ url: URL) async throws -> FirmwareRelease? {
         let (status, body) = try await fetcher.get(url)
         if status == 404 { return nil }
         guard (200..<300).contains(status) else { throw FirmwareManifestError.httpStatus(status) }
         return try parseFirmwareManifest(body)
-    }
-
-    /// Pick the newer of two candidate releases. Both parsed clean, because the manifest parser
-    /// rejects a version it cannot read, so the comparison can only be nil in a case that cannot
-    /// arise; if it somehow did, the stable channel wins.
-    private func newer(_ stable: FirmwareRelease?, _ pre: FirmwareRelease?) -> FirmwareRelease? {
-        guard let stable else { return pre }
-        guard let pre else { return stable }
-        guard let order = FirmwareVersion.compare(pre.version, stable.version) else { return stable }
-        return order > 0 ? pre : stable
     }
 
     // MARK: The download

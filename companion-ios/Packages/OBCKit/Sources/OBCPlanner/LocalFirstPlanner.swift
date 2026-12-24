@@ -78,15 +78,6 @@ public actor LocalFirstPlanner: PlannerDataSource {
         catch { throw try fallbackError(error) }
     }
 
-    public func shape(line: [Coordinate], profile: String) async throws -> PlannedShape {
-        for map in try await installed() where line.allSatisfy({ covers(map.bounds, $0) }) {
-            do { return try await source(map).shape(line: line, profile: profile) }
-            catch { try cancellation(error) }
-        }
-        do { return try await online.shape(line: line, profile: profile) }
-        catch { throw try fallbackError(error) }
-    }
-
     public func search(_ query: PlannerSearchQuery, release: PlannerRelease) async throws -> [PlannerPlace] {
         for map in try await installed() where coversSearch(map, query) {
             do {
@@ -101,6 +92,26 @@ public actor LocalFirstPlanner: PlannerDataSource {
         }
         do { return try await online.search(query, release: remoteRelease(release)) }
         catch { throw try fallbackError(error) }
+    }
+
+    /// A sentence goes to the service, which understands it. A map on the phone answers everything else in its area, and it
+    /// looks for the names in a sentence when there is no connection.
+    public func ask(_ question: PlannerQuestion, release: PlannerRelease) async throws -> PlannerAnswer {
+        let maps = try await installed()
+        if !question.isSentence, let answer = try await ask(question, maps.filter { $0.contains(question.bounds) }) { return answer }
+        do { return try await online.ask(question, release: remoteRelease(release)) }
+        catch {
+            let error = try fallbackError(error)
+            if let answer = try await ask(question, maps.filter { intersects($0.bounds, question.bounds) }) { return answer }
+            throw error
+        }
+    }
+    private func ask(_ question: PlannerQuestion, _ maps: [OfflineMap]) async throws -> PlannerAnswer? {
+        for map in maps {
+            do { let source = try await source(map); return try await source.ask(question, release: source.release()) }
+            catch { try cancellation(error) }
+        }
+        return nil
     }
 
     public func profiles(release: PlannerRelease) async throws -> [String]? {
@@ -135,23 +146,7 @@ public actor LocalFirstPlanner: PlannerDataSource {
             return covers(map.bounds, Coordinate(latitude: (view[1] + view[3]) / 2,
                                                  longitude: (view[0] + view[2]) / 2))
         }
-        guard map.contains(view), query.route.allSatisfy({ covers(map.bounds, $0) }) else { return false }
-        guard !query.kinds.isEmpty else { return true }
-        let box: [Double], radius: Double
-        if query.alongRoute && !query.route.isEmpty {
-            // Cover the whole corridor conservatively, including section searches.
-            let xs = query.route.map(\.longitude), ys = query.route.map(\.latitude)
-            box = [xs.min()!, ys.min()!, xs.max()!, ys.max()!]
-            radius = query.radiusMeters ?? (query.toMeters == query.fromMeters ? 3_000 : 1_000)
-        } else if let meters = query.radiusMeters {
-            let x = (view[0] + view[2]) / 2, y = (view[1] + view[3]) / 2
-            box = [x, y, x, y]; radius = meters
-        } else { return true }
-        guard radius.isFinite, radius >= 0 else { return false }
-        // Match the search resolver's latitude scale; the outer latitude bounds every segment.
-        let dy = radius / 111_200
-        let dx = dy / cos(max(abs(box[1]), abs(box[3])) * .pi / 180)
-        return map.contains([box[0] - dx, box[1] - dy, box[2] + dx, box[3] + dy])
+        return map.contains(view)
     }
     private func covers(_ box: [Double], _ point: Coordinate) -> Bool {
         point.longitude >= box[0] && point.longitude <= box[2] && point.latitude >= box[1] && point.latitude <= box[3]

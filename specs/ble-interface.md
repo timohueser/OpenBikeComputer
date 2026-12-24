@@ -10,7 +10,7 @@ and encryption are §8. The QR link that starts pairing is §9.
   commands, Config and trip objects.
 - Readers: the companion app (`OBCTransport` and `OBCDomain` in `companion-ios/Packages/OBCKit`);
   the device for commands, Config and trip objects (`firmware/obc-route/src/trip.rs`).
-- Test vectors: [`specs/vectors/`](vectors/) (`ride-v6.bin`, `trip-v3.bin`, `config-v1.bin`,
+- Test vectors: [`specs/vectors/`](vectors/) (`ride-v6.bin`, `trip-v3.bin`, `config-v2.bin`,
   `status-command-result.bin`, `command-set-clock.bin`), built by `host/obc-vectors` and read by
   both `cargo test` and `swift test`.
 - Related: [protocol v4](flat-store-protocol.md) (object transfers, §3.5–§3.6),
@@ -250,16 +250,54 @@ Crosses GATT on the `config` characteristic (§3.3), whole-blob on both read and
 encoded size **128 bytes**.
 
 ```
-Config v1:
-  name_len         u16  ≤ 48 (UTF-8 bytes; matches the OBCR route-name cap)
-  name             name_len bytes, UTF-8 — THE device name (rename = write Config with a
-                   changed name; there is no separate rename command)
+Config v2 (89 bytes, little-endian; a switch is 0 = off · 1 = on):
   units            u8   0 = metric · 1 = imperial
+  fix_interval_s   u16  1..=120
+  power_saver      u8   switch
+  stat_count       u8   ≤ 12, the used entries of stat_fields
+  stat_fields      12 × u8, the fields of the Stats screen in order (ids below), 0 past the count
+  stat_cycle_s     u16  2..=20, seconds until the Stats screen turns its page
+  name_len         u8   ≤ 48
+  name             48 bytes, UTF-8, 0 past name_len — THE device name (rename = write Config with
+                   a changed name); empty = the factory name
+  climb_mode       u8   0 = off · 1 = manual · 2 = auto
+  idle_return      u8   0 = 15 s · 1 = 30 s · 2 = 1 min · 3 = 5 min · 4 = never
+  map_clock        u8   switch
+  map_scale_bar    u8   switch
+  bike_type        u8   0 = road · 1 = gravel · 2 = mountain bike · 3 = touring
+  waypoint_mode    u8   0 = off · 1 = on approach · 2 = always
+  language         u8   0 = English · 1 = German · 2 = French · 3 = Spanish
+  map_contours     u8   switch
+  brightness       u8   0..=4
+  hide_closed      u8   switch, Find a place
+  find_results     u8   0 = 2 · 1 = 4 · 2 = 6 places
+  map_peaks        u8   switch
+  map_landmarks    u8   switch
+  map_places       u8   switch over all of place_kinds
+  place_kinds      u8   bit 0 water · 1 campsites · 2 lodging · 3 resupply · 4 pharmacies ·
+                        5 bike shops · 6 trains
+  theme            u8   0 = light · 1 = dark
+  max_hr           u8   120..=220 bpm, 0 = not set
+  ftp_w            u16  50..=600 W, 0 = not set
+  sound            u8   0 = off · 1 = quiet · 2 = loud
+  key_tones        u8   switch
   [future fields append here; readers MUST ignore unknown trailing bytes]
+
+Stats fields: 0 speed · 1 average speed · 2 ridden · 3 to go · 4 climbed · 5 to climb · 6 grade ·
+  7 elevation · 8 moving time · 9 clock · 10 next waypoint · 11 waypoint list · 12 heart rate ·
+  13 power · 14 cadence · 15 next water · 16 next campsite · 17 next lodging · 18 next resupply ·
+  19 next pharmacy · 20 next bike shop · 21 time to go · 22 arrival · 23 trip to go · 24 energy ·
+  25 heart rate graph · 26 power graph
 ```
 
+These are the settings that the firmware marks `ble_writable` (`firmware/obc-app/src/settings.rs`),
+each packed as in its stored blob. The Bluetooth switch, the bond and the saved sensors stay on the
+device: a phone that switched the radio off could not switch it on again.
+
 The append-only rule is the version mechanism: fields are never reordered or resized, only
-appended, and absent trailing fields mean "device default".
+appended. A write that ends early changes only the fields it holds. The device clamps a value out
+of range and reads an unknown choice as its default. A phone writes the whole object, so it reads
+it again first.
 
 The Config object carries **no firmware-version field**: the running image's version is the DIS
 Firmware Revision String (§3.1).
