@@ -318,6 +318,7 @@ private struct PlannedRouteFile: Codable {
     var addedAt: Date
     /// The planner plan, in the `specs/planner-plan.md` shape.
     var plan: PlanDTO?
+    var days: [RouteDay]?
 
     init(_ record: PlannedRouteRecord) {
         version = 1
@@ -331,6 +332,7 @@ private struct PlannedRouteFile: Codable {
         goesToDevice = record.goesToDevice
         addedAt = record.addedAt
         plan = record.plan.map(PlanDTO.init)
+        days = record.days.isEmpty ? nil : record.days
     }
 
     var record: PlannedRouteRecord {
@@ -350,14 +352,15 @@ private struct PlannedRouteFile: Codable {
             uploadedCRC32: uploadedCRC32,
             goesToDevice: goesToDevice ?? (link != nil),
             addedAt: addedAt,
-            plan: plan?.plan
+            plan: plan?.plan,
+            days: days ?? []
         )
     }
 }
 
 /// What a list shows of a route. `route.json` makes it again when it is missing.
 private struct SavedRouteFile: Codable {
-    static let version = 1
+    static let version = 2
     var version = Self.version
     var id: String
     var name: String
@@ -369,15 +372,18 @@ private struct SavedRouteFile: Codable {
     var addedAt: Date
     /// The latitude and the longitude of each point in turn, in steps of 0.00001 degrees.
     var line: [Int]
+    var days: [Int]
+    var places: [String]
 
     init(_ route: SavedRoute) {
         id = route.id.rawValue; name = route.name; meters = route.meters; ascent = route.ascent; seconds = route.seconds
         activity = route.activity; concernsDevice = route.concernsDevice; addedAt = route.addedAt
         line = route.line.flatMap { [Int(($0.latitude * 1e5).rounded()), Int(($0.longitude * 1e5).rounded())] }
+        days = route.days; places = route.places
     }
     var domain: SavedRoute {
         SavedRoute(id: RouteID(id), name: name, meters: meters, ascent: ascent, seconds: seconds, activity: activity, concernsDevice: concernsDevice, addedAt: addedAt,
-                   line: stride(from: 0, to: line.count - 1, by: 2).map { Coordinate(latitude: Double(line[$0]) / 1e5, longitude: Double(line[$0 + 1]) / 1e5) })
+                   line: stride(from: 0, to: line.count - 1, by: 2).map { Coordinate(latitude: Double(line[$0]) / 1e5, longitude: Double(line[$0 + 1]) / 1e5) }, days: days, places: places)
     }
 }
 

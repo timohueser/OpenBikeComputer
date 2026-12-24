@@ -56,6 +56,10 @@ struct RouteAnswer: Decodable {
 /// The surface of an edge, in the order of `specs/route-api.md`.
 public enum RouteSurface: String, Decodable, CaseIterable, Sendable {
     case unknown = "Unknown", paved = "Paved", compacted = "Compacted", gravel = "Gravel", dirt = "Dirt", rough = "Rough"
+
+    /// `RoutePoint.surface` counts them in the same order.
+    public var number: UInt8 { UInt8(Self.allCases.firstIndex(of: self)!) }
+    public init(number: UInt8) { self = Int(number) < Self.allCases.count ? Self.allCases[Int(number)] : .unknown }
 }
 
 /// Coordinates from integer microdegree pairs, longitude first: the first pair absolute, each later pair the

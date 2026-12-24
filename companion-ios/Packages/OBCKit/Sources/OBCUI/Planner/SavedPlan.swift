@@ -23,6 +23,6 @@ extension PlannerModel {
         return PlannedRouteRecord(
             summary: summary, route: route, bikeType: activity.bikeType ?? saved?.bikeType ?? .touring,
             deviceLink: saved?.deviceLink, uploadedCRC32: saved?.uploadedCRC32, goesToDevice: saved?.goesToDevice ?? false,
-            addedAt: saved?.addedAt ?? .now, plan: exportPlan())
+            addedAt: saved?.addedAt ?? .now, plan: exportPlan(), days: routeDays)
     }
 }

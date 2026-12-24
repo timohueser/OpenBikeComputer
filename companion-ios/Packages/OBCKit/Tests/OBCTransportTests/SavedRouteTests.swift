@@ -25,6 +25,22 @@ struct SavedRouteTests {
         store.savePlannedRoute(renamed)
         #expect(store.savedRoutes().last?.name == "Lake at noon" && store.savedRoutes().last?.concernsDevice == true)
     }
+    @Test func aRouteOfSeveralDaysKeepsThemAndItsGround() throws {
+        var route = record("a", "Tour")
+        route.route.points = route.route.points.enumerated().map { RoutePoint(coordinate: $1.coordinate, elevationMeters: 500, surface: $0 == 2 ? 3 : 1) }
+        route.days = [RouteDay(end: 1, ascent: 30, descent: 10, seconds: 300), RouteDay(end: 3, ascent: 50, descent: 70, seconds: 600)]
+        route.plan = PlannerPlan(points: [
+            PlanPoint(id: "start", label: "Start", coordinate: route.route.points[0].coordinate, kind: .start),
+            PlanPoint(id: "night-1", label: "Hut", coordinate: route.route.points[1].coordinate, kind: .night, night: 1),
+            PlanPoint(id: "finish", label: "Village", coordinate: route.route.points[3].coordinate, kind: .finish),
+        ], routeOrder: ["night-1"])
+        store.savePlannedRoute(route)
+        #expect(store.plannedRoute(route.id) == route)
+        let saved = try #require(store.savedRoutes().first)
+        #expect(saved == route.saved && saved.dayCount == 2 && saved.places == ["Hut", "Village"])
+        // The night belongs to both days, so the drawn line has no hole.
+        #expect(saved.pieces.count == 2 && saved.pieces[0].last == saved.pieces[1].first && saved.pieces[1].last == saved.line.last)
+    }
     @Test func aMissingListFileComesBack() throws {
         let route = record("a", "Lake")
         store.savePlannedRoute(route)

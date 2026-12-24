@@ -42,6 +42,14 @@ public struct PlannerPlan: Codable, Equatable, Sendable {
     }
 
     public var markers: [PlanPoint] { points.filter { $0.kind == .marker } }
+
+    /// What a point is called that the rider only tapped on the map.
+    public static let mapPointName = "Map point"
+    private static let unnamed: Set = ["", "Start", "Finish", mapPointName]
+    /// The names of its places. Points that only shape the line have none.
+    public var placeNames: [String] {
+        points.filter { $0.kind != .via && $0.kind != .pass && !Self.unnamed.contains($0.label) }.map(\.label).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+    }
 }
 
 public struct PlanPoint: Codable, Equatable, Sendable {

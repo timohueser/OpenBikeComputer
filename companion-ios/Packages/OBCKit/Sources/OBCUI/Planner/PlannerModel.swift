@@ -313,9 +313,21 @@ final class PlannerModel {
             Waypoint(index: 0, name: $0.name, note: $0.note, distanceAlongMeters: 0, coordinate: $0.coordinate,
                      category: WaypointCategory(placeKind: $0.kind.rawValue))
         }, along: routePoints)
-        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines), surfaces = path?.surfaces ?? []
         return RouteGeometry(name: title.isEmpty ? routeTitle : title,
-                             points: routePoints, waypoints: waypoints)
+                             points: routePoints.enumerated().map { index, point in
+                                 RoutePoint(coordinate: point.coordinate, elevationMeters: point.elevationMeters, surface: index > 0 && index <= surfaces.count ? surfaces[index - 1].number : 0)
+                             }, waypoints: waypoints)
+    }
+    /// The days along the line. A plan of one day has none.
+    var routeDays: [RouteDay] {
+        guard let path, !nights.isEmpty, path.pointIndices.count == routed.route.count else { return [] }
+        let known = Dictionary(zip(routed.route, path.pointIndices).map { ($0.id, $1) }, uniquingKeysWith: { a, _ in a })
+        let ends = nights.compactMap { known[$0.id] } + [path.points.count - 1]
+        return zip([0] + ends, ends).map { start, end in
+            let day = stats(from: routeLine.vertices[start].distance, to: routeLine.vertices[end].distance)
+            return RouteDay(end: end, ascent: day.ascentMeters, descent: day.descentMeters, seconds: day.seconds)
+        }
     }
 
     /// The plan behind the line, in the `specs/planner-plan.md` shape. Nights take the IDs `night-N`.
@@ -608,7 +620,7 @@ final class PlannerModel {
             state.legs[id] = leg.drawn.map { .init(mode: .routed, drawn: $0) }
         }
     }
-    nonisolated static let shapeName = "Shaping point", mapPointName = "Map point"
+    nonisolated static let shapeName = "Shaping point", mapPointName = PlannerPlan.mapPointName
     private static func newPoint(_ place: MapPlace, kind: PlannerPointKind = .visit, in state: State) -> PlannerPoint {
         let id = (state.points + state.markers).contains { $0.id == place.id } ? UUID().uuidString : place.id
         return .init(place: place, kind: kind, id: id)

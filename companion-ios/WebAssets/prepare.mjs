@@ -91,10 +91,11 @@ const { ICON_PATHS } = await evaluate('icon.mjs', icon.match(/<script[^>]*module
 const surface = await readFile(new URL('lib/planner/surface-data.ts', planner), 'utf8');
 const { surfaceBarColors } = await evaluate('surface.mjs', surface.match(/export const surfaceBarColors.*/)[0]);
 const grade = await readFile(new URL('lib/planner/grade-data.ts', planner), 'utf8');
+const { dayColor } = await evaluate('days.mjs', await readFile(new URL('lib/planner/day-colors.ts', planner), 'utf8'));
 const { gradeBands } = await evaluate('grade.mjs', grade.match(/const band = [\s\S]*?\n\];/)[0]);
 await writeFile(new URL('look.json', look), JSON.stringify({
   light: colors(':root {'), dark: colors(':root[data-theme="dark"]'), icons: ICON_PATHS, surfaces: surfaceBarColors,
-  grades: gradeBands.map(({ color, dark }) => [color, dark]),
+  grades: gradeBands.map(({ color, dark }) => [color, dark]), days: [1, 2, 3, 4].map(day => [dayColor(day), dayColor(day, 'dark')]),
   places: Object.fromEntries(categoryIds.map(id => [id, placeCategories[id].icon])),
 }));
 for (const face of ['next', 'mono']) {

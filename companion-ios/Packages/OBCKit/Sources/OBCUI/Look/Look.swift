@@ -6,7 +6,7 @@ import SwiftUI
 enum Look {
     private struct Tokens: Decodable {
         let light, dark, icons, places, surfaces: [String: String]
-        let grades: [[String]]
+        let grades, days: [[String]]
     }
     private static let folder = Bundle.module.resourceURL!.appending(path: "Look")
     private static let tokens = try! JSONDecoder().decode(Tokens.self, from: Data(contentsOf: folder.appending(path: "look.json")))
@@ -41,6 +41,9 @@ enum Look {
     /// The colour of a band of `RouteGrade`.
     static func grade(_ band: Int) -> Color { grades[band] }
     private static let grades = tokens.grades.map { Color(day: hex($0[0]), tent: hex($0[1])) }
+    /// The colour of a day of a route, from 0. They come round again after a few days.
+    static func day(_ index: Int) -> Color { days[index % days.count] }
+    private static let days = tokens.days.map { Color(day: hex($0[0]), tent: hex($0[1])) }
 
     private static func color(_ name: String) -> Color {
         let day = tokens.light[name]!

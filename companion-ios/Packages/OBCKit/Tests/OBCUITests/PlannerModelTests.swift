@@ -323,6 +323,20 @@ struct PlannerModelTests {
         #expect(half.ascentMeters == 50 && half.descentMeters == 0 && abs(half.seconds - 300 * 19 / 21) < 0.001, "a gravel bike rides 21 km/h")
         #expect(rest.ascentMeters == 0 && rest.descentMeters == 40)
         #expect(SurfaceKeys.shares(of: model.surfaces, in: 0...middle).map(\.surface) == [.paved])
+        // Each saved point has the ground that leads to it.
+        #expect(model.record()?.route.points.map { RouteSurface(number: $0.surface) } == [.unknown, .paved, .gravel])
+    }
+
+    @Test func aSavedTripKnowsWhereEachDayEnds() async throws {
+        let model = PlannerModel.sample(PlannerTestSource(), over: [cafe, camping])
+        await model.calculateRoute()
+        let trip = try #require(model.record())
+        #expect(trip.days.map(\.end) == [2, 3] && trip.route.points[2].coordinate == camping.coordinate)
+        #expect(abs(trip.days.compactMap(\.seconds).reduce(0, +) - model.stats.seconds) < 0.001)
+        #expect(trip.saved.dayCount == 2 && trip.saved.places == ["Freiburg", "Valley café", "Forest campsite", "Titisee"])
+        let day = PlannerModel.sample(PlannerTestSource(), over: [cafe])
+        await day.calculateRoute()
+        #expect(day.record()?.days == [])
     }
 
     @Test func anOpenedRouteIsSavedUntilItChangesAndUndoBringsTheOldPlanBack() {

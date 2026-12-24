@@ -21,6 +21,8 @@ public struct PlannedRouteRecord: Identifiable, Equatable, Sendable {
     public var addedAt: Date
     /// The planner plan the line was made from. Nil for a route that was never planned.
     public var plan: PlannerPlan?
+    /// Empty for a route of one day.
+    public var days: [RouteDay]
 
     public var id: RouteID { summary.id }
 
@@ -32,7 +34,8 @@ public struct PlannedRouteRecord: Identifiable, Equatable, Sendable {
         uploadedCRC32: UInt32? = nil,
         goesToDevice: Bool = false,
         addedAt: Date = Date(),
-        plan: PlannerPlan? = nil
+        plan: PlannerPlan? = nil,
+        days: [RouteDay] = []
     ) {
         self.summary = summary
         self.route = route
@@ -42,7 +45,19 @@ public struct PlannedRouteRecord: Identifiable, Equatable, Sendable {
         self.goesToDevice = goesToDevice
         self.addedAt = addedAt
         self.plan = plan
+        self.days = days
     }
+}
+
+/// A day of a route of several days. It starts where the one before it ended.
+public struct RouteDay: Codable, Equatable, Sendable {
+    /// The index of its last point in the points of the route.
+    public let end: Int
+    public let ascent, descent: Double
+    /// The time on the move.
+    public let seconds: TimeInterval?
+
+    public init(end: Int, ascent: Double, descent: Double, seconds: TimeInterval?) { self.end = end; self.ascent = ascent; self.descent = descent; self.seconds = seconds }
 }
 
 /// A planned route in a list: all but its points, which load when a page needs them.
@@ -57,10 +72,20 @@ public struct SavedRoute: Identifiable, Equatable, Sendable {
     public let addedAt: Date
     /// Enough of the points for a picture, in steps of 0.00001 degrees.
     public let line: [Coordinate]
+    /// Where each day ends in `line`. Empty for a route of one day.
+    public let days: [Int]
+    /// The names of the places on its way, for a search.
+    public let places: [String]
 
-    public init(id: RouteID, name: String, meters: Double, ascent: Double, seconds: TimeInterval? = nil, activity: RouteActivity, concernsDevice: Bool = false, addedAt: Date, line: [Coordinate]) {
+    public init(id: RouteID, name: String, meters: Double, ascent: Double, seconds: TimeInterval? = nil, activity: RouteActivity, concernsDevice: Bool = false, addedAt: Date, line: [Coordinate], days: [Int] = [], places: [String] = []) {
         self.id = id; self.name = name; self.meters = meters; self.ascent = ascent; self.seconds = seconds
-        self.activity = activity; self.concernsDevice = concernsDevice; self.addedAt = addedAt; self.line = line
+        self.activity = activity; self.concernsDevice = concernsDevice; self.addedAt = addedAt; self.line = line; self.days = days; self.places = places
+    }
+
+    public var dayCount: Int { max(1, days.count) }
+    /// The line of each day, or the whole line of a route of one day.
+    public var pieces: [[Coordinate]] {
+        days.isEmpty ? [line] : zip([0] + days, days).map { $0 < $1 && $1 < line.count ? Array(line[$0...$1]) : [] }.filter { !$0.isEmpty }
     }
 }
 
@@ -68,8 +93,11 @@ extension PlannedRouteRecord {
     public var saved: SavedRoute {
         let preview = summary.trackPreview ?? .normalizing(route.points.map(\.coordinate))
         func step(_ degrees: Double) -> Double { (degrees * 1e5).rounded() / 1e5 }
+        // The preview takes its points at even steps.
+        let share = Double(preview.coordinates.count - 1) / Double(max(1, route.points.count - 1))
         return SavedRoute(id: id, name: summary.name, meters: summary.distanceMeters, ascent: summary.elevationGainMeters, seconds: summary.estimatedDuration, activity: activity,
                           concernsDevice: goesToDevice || deviceLink != nil, addedAt: addedAt,
-                          line: preview.coordinates.map { Coordinate(latitude: step($0.latitude), longitude: step($0.longitude)) })
+                          line: preview.coordinates.map { Coordinate(latitude: step($0.latitude), longitude: step($0.longitude)) },
+                          days: days.map { Int((Double($0.end) * share).rounded()) }, places: plan?.placeNames ?? [])
     }
 }
