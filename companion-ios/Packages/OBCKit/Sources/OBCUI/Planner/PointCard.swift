@@ -97,7 +97,7 @@ struct PointCard: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { more = $0 }
                 }
                 .scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden)
-                .accessibilityHidden(!session.showsFacts)
+                .unread(!session.showsFacts)
             }
         }
         .padding(.horizontal, Look.edge)

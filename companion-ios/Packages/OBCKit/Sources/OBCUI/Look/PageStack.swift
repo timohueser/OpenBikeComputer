@@ -18,7 +18,7 @@ struct PageStack<Step: Hashable, Root: View, Inner: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     private func level(_ page: some View, isTop: Bool) -> some View {
-        page.offset(x: isTop || isStill ? 0 : -14).accessibilityElement(children: isTop ? .contain : .ignore).accessibilityHidden(!isTop)
+        page.offset(x: isTop || isStill ? 0 : -14).unread(!isTop)
     }
 }
 #endif

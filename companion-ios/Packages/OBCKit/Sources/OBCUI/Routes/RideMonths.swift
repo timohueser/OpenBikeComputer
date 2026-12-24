@@ -60,10 +60,9 @@ enum RouteOrder: String, CaseIterable {
 
     /// With no place of the rider, the nearest are the newest.
     func sort(_ routes: [SavedRoute], here: Coordinate?) -> [SavedRoute] {
-        func away(_ route: SavedRoute) -> Double { here.flatMap { here in route.line.first.map { here.distance(to: $0) } } ?? .infinity }
-        return switch self {
+        switch self {
         case .newest: routes
-        case .nearest: here == nil ? routes : routes.map { ($0, away($0)) }.sorted { $0.1 < $1.1 }.map(\.0)
+        case .nearest: routes.nearest(to: here)
         case .longest: routes.sorted { $0.meters > $1.meters }
         case .climb: routes.sorted { $0.ascent > $1.ascent }
         case .name: routes.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }

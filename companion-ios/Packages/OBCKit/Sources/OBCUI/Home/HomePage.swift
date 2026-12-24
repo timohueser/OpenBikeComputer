@@ -7,11 +7,13 @@ import SwiftUI
 /// one picture and one question.
 struct HomePage: View {
     /// A page that lies over Home.
-    enum Detail: Equatable { case ride(RideID), route(RouteID), statistics(onFoot: Bool), settings, device }
+    enum Detail: Equatable { case ride(RideID), statistics(onFoot: Bool), settings, device }
 
     let planner: PlannerSession
     let stills: RouteStills
     @Binding var detail: Detail?
+    /// The page of a route, over Home or over the routes of the device.
+    @Binding var route: RouteID?
     let isRiding: Bool
     /// Takes a route to the page that records.
     let go: (PlannedRouteRecord) -> Void
@@ -24,20 +26,22 @@ struct HomePage: View {
 
     var body: some View {
         ZStack {
-            home.offset(x: detail == nil || isRide ? 0 : -14).accessibilityElement(children: detail == nil ? .contain : .ignore).accessibilityHidden(detail != nil)
-            switch detail {
-            case .ride(let id):
-                if let ride = rides.first(where: { $0.id == id }) {
-                    RidePage(ride: ride, planner: planner, stills: stills, height: cover, openPlanner: openPlanner, close: close).transition(.opacity).zIndex(1)
+            ZStack {
+                home.offset(x: detail == nil || isRide ? 0 : -14).unread(detail != nil)
+                switch detail {
+                case .ride(let id):
+                    if let ride = rides.first(where: { $0.id == id }) {
+                        RidePage(ride: ride, planner: planner, stills: stills, height: cover, openPlanner: openPlanner, close: close).transition(.opacity).zIndex(1)
+                    }
+                case .statistics(let onFoot): StatisticsPage(rides: rides, onFoot: onFoot, close: close).transition(.page).zIndex(1)
+                case .settings: SettingsPage(planner: planner, open: { open($0.id) }, close: close).transition(.page).zIndex(1)
+                case .device: DevicePage(planner: planner, open: { open($0.id) }, close: close).transition(.page).zIndex(1)
+                case nil: EmptyView()
                 }
-            case .route(let id):
-                if let route = routes.first(where: { $0.id == id }) {
-                    RoutePage(route: route, planner: planner, stills: stills, isRiding: isRiding, go: go, openPlanner: openPlanner, close: close).transition(.page).zIndex(1)
-                }
-            case .statistics(let onFoot): StatisticsPage(rides: rides, onFoot: onFoot, close: close).transition(.page).zIndex(1)
-            case .settings: SettingsPage(planner: planner, open: open, close: close).transition(.page).zIndex(1)
-            case .device: DevicePage(planner: planner, open: open, close: close).transition(.page).zIndex(1)
-            case nil: EmptyView()
+            }
+            .offset(x: route == nil ? 0 : -14).unread(route != nil)
+            if let route = routes.first(where: { $0.id == route }) {
+                RoutePage(route: route, planner: planner, stills: stills, isRiding: isRiding, go: go, openPlanner: openPlanner) { open(nil) }.transition(.page).zIndex(1)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -53,7 +57,7 @@ struct HomePage: View {
 
     private var home: some View {
         CoverPage(hasDrawer: !rides.isEmpty || !routes.isEmpty, tap: latest.map { latest in { show(.ride(latest.ride.id)) } }, onHeight: { cover = $0 }) {
-            if let latest { RideCover(pieces: latest.pieces, look: .cover, stills: stills) } else { StartPicture() }
+            if let latest { RideCover(pieces: latest.pieces, look: .cover, name: latest.ride.name, stills: stills) } else { StartPicture() }
         } keys: {
             Spacer()
             if device.connection == .connected, let name = device.name {
@@ -92,7 +96,7 @@ struct HomePage: View {
                 .frame(height: 38).padding(.horizontal, Look.edge).padding(.top, 14).padding(.bottom, 10)
                 // The rest is one tap away.
                 CardShelf(items: Array(routes.prefix(8)), name: \.name, fills: true) { route in
-                    Button { show(.route(route.id)) } label: { RouteCard(route: route, stills: stills) }.buttonStyle(TapPress())
+                    Button { open(route.id) } label: { RouteCard(route: route, stills: stills) }.buttonStyle(TapPress())
                 }
                 .padding(.bottom, 14)
             } else if latest != nil {
@@ -107,10 +111,7 @@ struct HomePage: View {
             .buttonStyle(.key(.amber, ledge: 3)).compositingGroup()
     }
 
-    private func open(_ route: SavedRoute) {
-        guard let route = planner.library.store.plannedRoute(route.id) else { return }
-        planner.open(route); openPlanner()
-    }
+    private func open(_ next: RouteID?) { withAnimation(.page) { route = next } }
     private func plan() { planner.newRoute(); openPlanner() }
     private func show(_ next: Detail) { withAnimation(.page) { detail = next } }
     private func close() { withAnimation(.page) { detail = nil } }

@@ -236,6 +236,10 @@ export const trailList = (bike: Bike) => [...trails.values()].filter(trail => ki
     .sort((a, b) => b.rank - a.rank || b.length_m - a.length_m || a.id - b.id).map(trailCard);
 
 /** The page of a trail, from the file of the whole trail. */
+/** "Altdorf – Engelberg" for the stage "Via Alpina, Altdorf – Engelberg": the page has the name of the trail. */
+function ownName(stage: string, trail = ''): string {
+    return (trail && stage.startsWith(trail) && stage.slice(trail.length).replace(/^[\s,:–-]+/, '')) || stage;
+}
 export function trailFile({ routes: [record] }: { routes: CatalogRecord[] }) {
     // A part outside the ground of the release has no ends.
     const count = record.stage_count ?? 0, held = heldStages(record.parts ?? [], count), parts = (record.parts ?? []).filter(part => !part.missing || part.start_udeg);
@@ -244,7 +248,7 @@ export function trailFile({ routes: [record] }: { routes: CatalogRecord[] }) {
         grade: record.kind !== 'bicycle' && record.hardest !== undefined ? gradeName(record.kind, record.hardest) : undefined, heights: record.trail_profile_m ?? [],
         /** Such as "12 of 116": the catalog does not hold every stage. */
         held: count < 2 ? undefined : held < count ? `${held} of ${count}` : String(count),
-        stages: parts.map(part => ({ id: part.id, name: part.name && part.stage !== undefined ? `${part.stage} · ${part.name}` : partLabel(part.stage, partSection(part), part.name) || undefined, meters: part.length_m, ascent: part.ascent_m, seconds: part.moving_s, isMissing: part.missing || !records.get(part.id)?.line_udeg })),
+        stages: parts.map(part => ({ id: part.id, name: part.name && part.stage !== undefined ? `${part.stage} · ${ownName(part.name, record.name)}` : partLabel(part.stage, partSection(part), part.name) || undefined, meters: part.length_m, ascent: part.ascent_m, seconds: part.moving_s, isMissing: part.missing || !records.get(part.id)?.line_udeg })),
         description: shownDescription(record, recordOf), website: record.website, credit: [record.credit, osmCredit(record)].filter(one => !!one).join(' · '),
     };
 }

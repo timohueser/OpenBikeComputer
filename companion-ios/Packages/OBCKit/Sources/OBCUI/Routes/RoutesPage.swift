@@ -32,13 +32,17 @@ struct RoutesPage: View {
         }
     }
 
+    /// A search shows how much it found on each side.
+    private func name(_ part: RoutesModel.Part) -> String {
+        model.search.isEmpty ? part.name : "\(part.name) · \(part == .planned ? model.routes(library.routes).count : model.rides(library.rides).count)"
+    }
     private var isPlanned: Bool { model.part == .planned }
     private var total: Int { isPlanned ? library.routes.count : library.rides.count }
 
     private var first: some View {
         VStack(spacing: 0) {
             bar.zIndex(2)
-            JoinedKeys(items: RoutesModel.Part.allCases.map { part in .init(name: part.name, isOn: model.part == part) { withAnimation(.arrive) { model.part = part } } }, height: 44)
+            JoinedKeys(items: RoutesModel.Part.allCases.map { part in .init(name: name(part), isOn: model.part == part) { withAnimation(.arrive) { model.part = part } } }, height: 44)
                 .padding(.horizontal, Look.edge).padding(.top, 12).padding(.bottom, 10)
             Group {
                 if total == 0 { empty }

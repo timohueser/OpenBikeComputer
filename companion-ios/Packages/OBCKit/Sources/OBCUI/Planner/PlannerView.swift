@@ -32,7 +32,7 @@ struct PlannerView: View {
                         .frame(height: area.size.height, alignment: .bottom)
                         if let panel { panelLayer(panel).zIndex(panel == .menu ? 2 : 0) }
                     }
-                    .accessibilityHidden(session.search.isListing)
+                    .unread(session.search.isListing)
                     if case .list(let slot) = session.search.stage {
                         SearchPage(session: session, slot: slot).safeAreaPadding(.bottom, keyboard).padding(.top, SlotRow.height)
                             .transition(.opacity.combined(with: .offset(y: -18)).animation(.arrive)).zIndex(1)
@@ -181,7 +181,7 @@ struct PlannerView: View {
 
 private extension View {
     /// Gone for the eye, the finger and VoiceOver, with its place kept.
-    func fadesOut(_ isGone: Bool) -> some View { opacity(isGone ? 0 : 1).accessibilityHidden(isGone) }
+    func fadesOut(_ isGone: Bool) -> some View { opacity(isGone ? 0 : 1).unread(isGone) }
 }
 
 /// The small shape of the heights of the route.

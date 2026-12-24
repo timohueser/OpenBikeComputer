@@ -23,8 +23,8 @@ struct RoutePage: View {
     @Environment(\.isOnline) private var isOnline
 
     var body: some View {
-        CoverPage {
-            RideCover(pieces: [route.line], stills: stills)
+        CoverPage(bar: .init(title: route.name, back: close)) {
+            RideCover(pieces: [route.line], name: route.name, stills: stills)
         } keys: {
             IconKey(glyph: .back, label: "Back", action: close)
             Spacer()
@@ -47,12 +47,11 @@ struct RoutePage: View {
             .padding(.horizontal, Look.edge).padding(.top, 18).padding(.bottom, 22)
         }
         .menu($isMenuOpen, top: 58) { close in
-            VStack(alignment: .leading, spacing: 0) {
-                let store = planner.library.store, id = route.id
-                ShareLink(item: GPXFile(name: route.name) { store.plannedRoute(id).map { GPXFile.text(of: $0.route, name: $0.summary.name) } }, preview: SharePreview(route.name)) { MenuLabel(name: "Share as GPX", glyph: .share) }
-                Button { close(); self.close(); withAnimation(.settle) { planner.delete(id) } } label: { MenuLabel(name: "Delete", glyph: .trash, isDanger: true) }
-            }
-            .buttonStyle(MenuPress()).frame(width: 236).clipShape(RoundedRectangle(cornerRadius: 6)).floatPanel()
+            let store = planner.library.store, id = route.id
+            MenuPanel(groups: [[
+                MenuRow(name: "Share as GPX", glyph: .share) { GPXFile.share(route.name) { store.plannedRoute(id).map { GPXFile.text(of: $0.route, name: $0.summary.name) } } },
+                MenuRow(name: "Delete", glyph: .trash, isDanger: true) { self.close(); planner.delete(id) },
+            ]], close: close)
         }
         .pullsBack(close)
         .overlay {

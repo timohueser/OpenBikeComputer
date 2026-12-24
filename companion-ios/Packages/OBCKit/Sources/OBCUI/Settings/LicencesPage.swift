@@ -37,7 +37,7 @@ struct LicencesPage: View {
                 }
             }
             .background { Look.parchment }.pullsBack(close)
-            .offset(x: shown == nil ? 0 : -14).accessibilityHidden(shown != nil)
+            .offset(x: shown == nil ? 0 : -14).unread(shown != nil)
             if let shown {
                 VStack(spacing: 0) {
                     PageBar(title: shown.title, back: back)

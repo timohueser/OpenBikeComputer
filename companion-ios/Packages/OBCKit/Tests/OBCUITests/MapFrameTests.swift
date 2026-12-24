@@ -27,4 +27,15 @@ struct MapFrameTests {
         #expect(frame.zoom == MapFrame.closest)
         #expect(MapFrame([], size: size, insets: .init()) == nil)
     }
+
+    @Test func aLineGoesUpBesideTheKeysButNotUnderThem() {
+        func top(_ places: [(Double, Double)]) -> CGFloat {
+            StillLook.page.insets(for: places.map { Coordinate(latitude: $0.0, longitude: $0.1) }, isLong: false, in: size).top
+        }
+        let narrow = top([(46.7, 8.0), (46.9, 8.05)]), toTheCorner = top([(46.7, 8.0), (46.9, 8.4)])
+        #expect(narrow < toTheCorner)
+        // A name of two lines takes from the picture, not from the keys.
+        let line = [Coordinate(latitude: 46.7, longitude: 8.0), Coordinate(latitude: 46.9, longitude: 8.05)]
+        #expect(StillLook.page.insets(for: line, isLong: true, in: size).bottom > StillLook.page.insets(for: line, isLong: false, in: size).bottom)
+    }
 }

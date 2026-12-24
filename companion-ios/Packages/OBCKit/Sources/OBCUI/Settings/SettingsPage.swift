@@ -33,7 +33,7 @@ struct SettingsPage: View {
                 }
             }
             .background { Look.parchment }.pullsBack(close)
-            .offset(x: inner == nil ? 0 : -14).accessibilityHidden(inner != nil)
+            .offset(x: inner == nil ? 0 : -14).unread(inner != nil)
             switch inner {
             case .device: DevicePage(planner: planner, open: open, close: back).transition(.page).zIndex(1)
             case .tryOuts: TryOutsPage(close: back).transition(.page).zIndex(1)

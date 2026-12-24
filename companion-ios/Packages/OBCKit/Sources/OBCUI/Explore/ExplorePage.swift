@@ -49,7 +49,7 @@ struct ExplorePage: View {
                     .transition(.opacity)
                 }
                 else {
-                    ExploreStart(model: model, stills: stills).opacity(model.found == nil ? 1 : 0).accessibilityHidden(model.found != nil)
+                    ExploreStart(model: model, stills: stills).opacity(model.found == nil ? 1 : 0).unread(model.found != nil)
                     if model.found != nil { FoundRoutes(model: model, stills: stills).background { Look.parchment }.transition(.opacity.combined(with: .offset(y: 10))) }
                 }
                 if model.draft != nil { ExploreSearch(model: model, stills: stills).transition(.opacity.combined(with: .offset(y: -14))).zIndex(1) }

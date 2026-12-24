@@ -14,7 +14,8 @@ struct CoverName: View {
     @FocusState private var isWriting: Bool
 
     var body: some View {
-        HStack(spacing: 4) {
+        // The pencil stands beside the last line.
+        HStack(alignment: .lastTextBaseline, spacing: 4) {
             if isNaming {
                 TextField("Name", text: $draft).font(.look(size, .bold)).tint(Look.amber).focused($isWriting).submitLabel(.done).autocorrectionDisabled()
                     .padding(.horizontal, 8).frame(height: 46)
@@ -27,7 +28,7 @@ struct CoverName: View {
                 Text(name).font(.look(size, .bold)).tracking(-0.5).lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.leading).accessibilityAddTraits(.isHeader)
             }
             Button { if isNaming { done() } else { draft = name; withAnimation(.arrive) { isNaming = true } } } label: {
-                Icon(isNaming ? .check : .pencil, 20).frame(width: 44, height: 46).contentShape(Rectangle())
+                Icon(isNaming ? .check : .pencil, 20).frame(width: 44, height: 46).contentShape(Rectangle()).alignmentGuide(.lastTextBaseline) { $0[VerticalAlignment.center] + size * 0.35 }
             }
             .buttonStyle(QuietPress()).accessibilityLabel(isNaming ? "Done" : "Rename")
         }

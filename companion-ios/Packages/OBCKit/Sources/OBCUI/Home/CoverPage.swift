@@ -11,20 +11,25 @@ struct CoverPage<Picture: View, Keys: View, Words: View, Drawer: View>: View {
     /// What a tap on the picture does.
     var tap: (() -> Void)?
     var onHeight: (CGFloat) -> Void = { _ in }
+    /// The name and the way back. They stay in a bar once the picture has scrolled away.
+    var bar: CoverBar?
     @ViewBuilder let picture: Picture
     @ViewBuilder let keys: Keys
     @ViewBuilder let words: Words
     @ViewBuilder let drawer: Drawer
     /// How far the drawer lies over the picture.
     private let lap: CGFloat = 18
+    @State private var isPassed = false
 
     var body: some View {
         GeometryReader { area in
+            let end = area.safeAreaInsets.top + PageBar.height + lap
             ScrollView {
                 VStack(spacing: -lap) {
                     cover
                         .frame(minHeight: height ?? 340, maxHeight: height ?? .infinity)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
+                        .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < end } action: { passed in if bar != nil { withAnimation(.arrive) { isPassed = passed } } }
                         .background { picture.overlay { shade }.padding(.top, -area.safeAreaInsets.top) }
                     if hasDrawer {
                         VStack(alignment: .leading, spacing: 0) { drawer }.frame(maxWidth: .infinity, maxHeight: height == nil ? nil : .infinity, alignment: .topLeading)
@@ -40,6 +45,7 @@ struct CoverPage<Picture: View, Keys: View, Words: View, Drawer: View>: View {
             }
             .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
         }
+        .overlay(alignment: .top) { if isPassed, let bar { PageBar(title: bar.title, back: bar.back).transition(.opacity) } }
         .background { Look.parchment }
     }
 
@@ -62,6 +68,11 @@ struct CoverPage<Picture: View, Keys: View, Words: View, Drawer: View>: View {
                                .init(color: .clear, location: 0.48), .init(color: .black.opacity(0.72), location: 1)],
                        startPoint: .top, endPoint: .bottom)
     }
+}
+
+struct CoverBar {
+    let title: String
+    let back: () -> Void
 }
 
 /// The land before the first ride: Rigi Kulm in TrailView. It is part of the app, so the first start needs no signal.
@@ -107,10 +118,12 @@ struct CreditCaption: View {
 struct RideCover: View {
     let pieces: [[Coordinate]]
     var look = StillLook.page
+    /// The name over it. One of two lines leaves less room.
+    let name: String
     let stills: RouteStills
 
     var body: some View {
-        RouteStill(pieces: pieces, look: look, stills: stills).environment(\.colorScheme, .dark)
+        RouteStill(pieces: pieces, look: look, name: name, stills: stills).environment(\.colorScheme, .dark)
             .overlay { LinearGradient(stops: [.init(color: .clear, location: 0.42), .init(color: .black.opacity(0.6), location: 0.75)], startPoint: .top, endPoint: .bottom) }
     }
 }

@@ -28,8 +28,8 @@ struct RidePage: View {
     }
 
     var body: some View {
-        CoverPage(height: height) {
-            RideCover(pieces: pieces, look: height == nil ? .page : .cover, stills: stills)
+        CoverPage(height: height, bar: .init(title: ride.name, back: close)) {
+            RideCover(pieces: pieces, look: height == nil ? .page : .cover, name: ride.name, stills: stills)
         } keys: {
             IconKey(glyph: .back, label: "Back", action: close)
             Spacer()
@@ -63,12 +63,11 @@ struct RidePage: View {
             .padding(.horizontal, Look.edge).padding(.top, 18).padding(.bottom, 20)
         }
         .menu($isMenuOpen, top: 58) { closeMenu in
-            VStack(alignment: .leading, spacing: 0) {
-                let store = planner.library.store, id = ride.id, name = ride.name
-                ShareLink(item: GPXFile(name: name) { store.ridePoints(id).map { GPXFile.text(of: $0, name: name) } }, preview: SharePreview(name)) { MenuLabel(name: "Share as GPX", glyph: .share) }
-                Button { closeMenu(); close(); withAnimation(.settle) { planner.library.delete(ride) } } label: { MenuLabel(name: "Delete", glyph: .trash, isDanger: true) }
-            }
-            .buttonStyle(MenuPress()).frame(width: 236).clipShape(RoundedRectangle(cornerRadius: 6)).floatPanel()
+            let store = planner.library.store, id = ride.id, name = ride.name
+            MenuPanel(groups: [[
+                MenuRow(name: "Share as GPX", glyph: .share) { GPXFile.share(name) { store.ridePoints(id).map { GPXFile.text(of: $0, name: name) } } },
+                MenuRow(name: "Delete", glyph: .trash, isDanger: true) { close(); planner.library.delete(ride) },
+            ]], close: closeMenu)
         }
         .pullsBack(close)
         .overlay {

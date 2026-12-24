@@ -22,7 +22,7 @@ struct MenuPanel: View {
             ForEach(Array(groups.enumerated()), id: \.offset) { index, rows in
                 if index > 0 { Rectangle().fill(Look.line).frame(height: 1) }
                 ForEach(rows) { row in
-                    Button { close(); withAnimation(.settle) { row.action() } } label: { MenuLabel(name: row.name, glyph: row.glyph, isOn: row.isOn, isDanger: row.isDanger) }
+                    Button { close(); row.action() } label: { MenuLabel(name: row.name, glyph: row.glyph, isOn: row.isOn, isDanger: row.isDanger) }
                         .accessibilityAddTraits(row.isOn == true ? .isSelected : [])
                 }
             }

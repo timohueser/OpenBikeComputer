@@ -17,7 +17,7 @@ struct DeviceRoutesPage: View {
             ScrollView {
                 RowSheet {
                     ForEach(device.routes.rows) { row in RouteRow(row: row, record: row.route.flatMap { records[$0] }, open: open).transition(.opacity) }
-                    if device.routes.rows.isEmpty { Row { RowText(title: "No routes", words: "Send one from the planner.") } }
+                    if device.routes.rows.isEmpty { Row { RowText(title: "No routes", words: "Send one from its page or from the planner.") } }
                 }
                 .padding(.horizontal, Look.edge).padding(.vertical, 16).animation(.arrive, value: device.routes.rows)
             }
@@ -44,7 +44,7 @@ private struct RouteRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
-            .buttonStyle(QuietPress()).disabled(record == nil).accessibilityHint(record == nil ? "" : "Opens it in the planner")
+            .buttonStyle(QuietPress()).disabled(record == nil).accessibilityHint(record == nil ? "" : "Opens its page")
             if isFailed, let id = row.route { RowKey(name: "Try again") { device.routes.send(id) } }
             if isSure {
                 RowKey(name: "Remove it") { device.routes.remove(row) }.transition(.opacity)

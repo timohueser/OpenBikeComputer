@@ -13,6 +13,7 @@ public struct Shell: View {
 
     @State private var page: Page
     @State private var homeDetail: HomePage.Detail?
+    @State private var homeRoute: RouteID?
     @State private var trail: TrailOpening?
     @State private var isTrailLoading = false
     @State private var stills: RouteStills
@@ -56,15 +57,18 @@ public struct Shell: View {
                         // A page comes from the side of its tab.
                         .offset(x: isOpen || isStill ? 0 : side)
                         .allowsHitTesting(isOpen)
-                        .accessibilityHidden(!isOpen)
+                        .unread(!isOpen)
                 }
             }
             .background { ground }
-            .overlay(alignment: .bottom) { if planner.library.deleted != nil { UndoBar(library: planner.library).id(planner.library.revision).transition(.opacity.combined(with: .offset(y: 14))) } }
-            TabBar(page: page, ride: recorder.ride, isLocked: isLocked, open: open).allowsHitTesting(!isLocked).accessibilityHidden(isLocked)
+            .overlay(alignment: .bottom) {
+                ZStack { if planner.library.deleted != nil { UndoBar(library: planner.library).id(planner.library.revision).transition(.opacity.combined(with: .offset(y: 14))) } }
+                    .animation(.settle, value: planner.library.revision)
+            }
+            TabBar(page: page, ride: recorder.ride, isLocked: isLocked, open: open).allowsHitTesting(!isLocked).unread(isLocked)
         }
         .background(Look.parchment.ignoresSafeArea())
-        .accessibilityHidden(trail != nil)
+        .unread(trail != nil)
         .overlay {
             if let trail { TrailViewPage(trail, isLoading: $isTrailLoading) { withAnimation(.page) { self.trail = nil } }.transition(.opacity) }
         }
@@ -85,7 +89,7 @@ public struct Shell: View {
         .onChange(of: staysOn) { UIApplication.shared.isIdleTimerDisabled = staysOn }
         .onOpenURL { url in
             guard PairingModel.accepts(url), !isLocked else { return }
-            trail = nil; homeDetail = .device; go(.home)
+            trail = nil; homeDetail = .device; homeRoute = nil; go(.home)
             if device.name == nil { device.pairing.start() }
         }
     }
@@ -106,7 +110,7 @@ public struct Shell: View {
         guard next == page else { return go(next) }
         withAnimation(.page) {
             switch next {
-            case .home: homeDetail = nil
+            case .home: homeDetail = nil; homeRoute = nil
             case .explore: if explore.steps.isEmpty { explore.close() } else { explore.steps = [] }
             case .routes: routes.home()
             case .planner, .record: break
@@ -117,13 +121,13 @@ public struct Shell: View {
     @ViewBuilder private func content(_ page: Page) -> some View {
         switch page {
         case .home:
-            HomePage(planner: planner, stills: stills, detail: $homeDetail, isRiding: recorder.ride != nil, go: ride, openPlanner: openPlanner) { routes.part = .planned; routes.steps = []; go(.routes) }
+            HomePage(planner: planner, stills: stills, detail: $homeDetail, route: $homeRoute, isRiding: recorder.ride != nil, go: ride, openPlanner: openPlanner, openRoutes: openRoutes)
         case .planner:
             ZStack {
-                PlannerView(session: planner).accessibilityHidden(ridePlan != nil)
+                PlannerView(session: planner).unread(ridePlan != nil)
                 if let ridePlan { PlannerView(session: ridePlan).id(ObjectIdentifier(ridePlan)).background { ground }.transition(.opacity) }
             }
-        case .record: RecordPage(planner: planner, stills: stills, recorder: recorder, isOpen: self.page == .record, isLocked: $isLocked, plan: plan) { homeDetail = nil; go(.home) }
+        case .record: RecordPage(planner: planner, stills: stills, recorder: recorder, isOpen: self.page == .record, isLocked: $isLocked, plan: plan, openRoutes: openRoutes) { homeDetail = nil; homeRoute = nil; go(.home) }
         case .routes:
             RoutesPage(model: routes, planner: planner, stills: stills, isRiding: recorder.ride != nil, go: ride, openPlanner: openPlanner, openRecord: { go(.record) }, openExplore: { go(.explore) })
         case .explore: ExplorePage(model: explore, planner: planner, stills: stills, isOpen: self.page == .explore, isRiding: recorder.ride != nil, go: ride, openPlanner: openPlanner)
@@ -131,6 +135,7 @@ public struct Shell: View {
     }
     private func go(_ next: Page) { withAnimation(.page) { page = next; planner.library.forgetDeleted() } }
     private func openPlanner() { ridePlan = nil; go(.planner) }
+    private func openRoutes() { routes.part = .planned; routes.steps = []; go(.routes) }
     /// Takes a route to the page that records. The ride starts there, with its own key.
     private func ride(_ route: PlannedRouteRecord) { recorder.wanted = route; go(.record) }
     private func plan(_ plan: PlannerPlan) {
@@ -199,6 +204,7 @@ private struct TabPress: ButtonStyle {
 /// What was deleted, and the key that brings it back. It goes by itself.
 private struct UndoBar: View {
     let library: Library
+    @Environment(\.accessibilityVoiceOverEnabled) private var isRead
 
     var body: some View {
         HStack(spacing: 12) {
@@ -208,7 +214,7 @@ private struct UndoBar: View {
         }
         .padding(.leading, 14).padding(8).floatPanel().padding(12)
         .task {
-            guard (try? await Task.sleep(for: .seconds(8))) != nil else { return }
+            guard (try? await Task.sleep(for: .seconds(isRead ? 60 : 8))) != nil else { return }
             withAnimation(.arrive) { library.forgetDeleted() }
         }
     }
@@ -227,7 +233,7 @@ struct PageBar: View {
                 Button(action: back) { Icon(.back, 22).frame(width: 44, height: 46).contentShape(Rectangle()) }
                     .buttonStyle(QuietPress()).accessibilityLabel("Back").padding(.leading, -11)
             }
-            Text(title).font(.look(24, .bold)).accessibilityAddTraits(.isHeader)
+            Text(title).font(.look(24, .bold)).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
         }
         .foregroundStyle(Look.cream)

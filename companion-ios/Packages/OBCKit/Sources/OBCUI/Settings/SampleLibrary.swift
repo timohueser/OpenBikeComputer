@@ -43,7 +43,8 @@ final class SampleLibrary: LibraryStore {
     func fill(routes: Int, rides: Int, days: Double) async throws {
         var dice = Dice(), pages: [RouteActivity: [SignedPage]] = [:]
         let words = ExploreWords(), catalog = RouteCatalog(), today = await ExploreModel.today
-        for (kind, most) in [(RouteActivity.hiking, 60), (.touring, 10), (.mtb, 30)] {
+        let kinds = [(RouteActivity.hiking, 90), (.touring, 10), (.mtb, 40)]
+        for (kind, most) in kinds {
             try await words.add(await catalog.load(kind, near: nil), isMiles: false)
             let cards = try await words.list(.init(search: try await words.opening(kind, today: today), today: today)).shuffled(using: &dice)
             for card in cards.prefix(min(most, routes + rides)) { if let page = try await words.page(card.id, today: today) { pages[kind, default: []].append(page) } }
@@ -53,11 +54,8 @@ final class SampleLibrary: LibraryStore {
             guard let page = pages[kind]?.randomElement(using: &dice) else { return nil }
             return (page, kind == .hiking ? .hiking : kind == .touring ? .touring : [.mtb, .gravel, .gravel, .touring, .road].randomElement(using: &dice)!)
         }
-        for index in 0..<routes {
-            guard let (page, activity) = pick() else { continue }
-            var record = page.record(id: RouteID("\(Self.mark)\(index)"), addedAt: .now.addingTimeInterval(-Double.random(in: 0..<days, using: &dice) * 86_400))
-            record.plan?.bike = activity.rawValue
-            samples.savePlannedRoute(record)
+        for (index, page) in kinds.flatMap({ pages[$0.0] ?? [] }).shuffled(using: &dice).prefix(routes).enumerated() {
+            samples.savePlannedRoute(page.record(id: RouteID("\(Self.mark)\(index)"), addedAt: .now.addingTimeInterval(-Double.random(in: 0..<days, using: &dice) * 86_400)))
         }
         for index in 0..<rides {
             guard let (page, activity) = pick() else { continue }

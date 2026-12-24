@@ -24,7 +24,7 @@ struct RideEnd: View {
 
     var body: some View {
         CoverPage {
-            RideCover(pieces: pieces, stills: stills)
+            RideCover(pieces: pieces, name: name, stills: stills)
         } keys: {
             IconKey(glyph: .back, label: "Back to the ride", action: back)
             Spacer()

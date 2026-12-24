@@ -6,27 +6,6 @@ import OBCPlanner
 import OBCTransport
 import SwiftUI
 
-/// How a page shows a route as a picture.
-enum StillLook: String {
-    /// Fills the top of Home, with words over it.
-    case cover
-    /// Fills the top of a page, with a name over it.
-    case page
-    /// Stands small in a row.
-    case card
-
-    /// The room for what stands over the picture.
-    var insets: EdgeInsets {
-        switch self {
-        case .cover: EdgeInsets(top: 130, leading: 40, bottom: 196, trailing: 40)
-        case .page: EdgeInsets(top: 128, leading: 40, bottom: 142, trailing: 40)
-        case .card: EdgeInsets(top: 20, leading: 24, bottom: 20, trailing: 24)
-        }
-    }
-    /// A small picture is a larger one made smaller, so its names stay small too.
-    var shrink: CGFloat { self == .card ? 1.6 : 1 }
-}
-
 /// Makes the pictures of routes on the map. They stay on disk, so a page shows them at once.
 @MainActor final class RouteStills {
     private let source: any PlannerDataSource
@@ -42,10 +21,10 @@ enum StillLook: String {
     init(source: any PlannerDataSource) { self.source = source }
 
     /// The name of a picture: the same line at the same place in the same size has the same one.
-    static func name(_ pieces: [[Coordinate]], _ look: StillLook, _ size: CGSize, dark: Bool) -> String {
+    static func name(_ pieces: [[Coordinate]], _ look: StillLook, _ insets: EdgeInsets, _ size: CGSize, dark: Bool) -> String {
         var hash = SHA256()
         for line in pieces { for at in line { withUnsafeBytes(of: (at.latitude, at.longitude)) { hash.update(bufferPointer: $0) } }; hash.update(data: [0]) }
-        withUnsafeBytes(of: look.insets) { hash.update(bufferPointer: $0) }
+        withUnsafeBytes(of: insets) { hash.update(bufferPointer: $0) }
         return hash.finalize().prefix(10).map { String(format: "%02x", $0) }.joined() + "-\(look.rawValue)-\(Int(size.width))x\(Int(size.height))\(dark ? "-dark" : "")"
     }
 
@@ -58,12 +37,12 @@ enum StillLook: String {
     }
 
     /// Nil without a signal and without an installed map.
-    func make(_ name: String, pieces: [[Coordinate]], look: StillLook, size: CGSize, dark: Bool, online: Bool) async -> UIImage? {
+    func make(_ name: String, pieces: [[Coordinate]], look: StillLook, insets: EdgeInsets, size: CGSize, dark: Bool, online: Bool) async -> UIImage? {
         if let task = making[name] { return await task.value }
         guard await turn() else { return nil }
         defer { if let next = waiting.popLast() { next.go.resume(returning: true) } else { turns += 1 } }
         if let known = shown(name) { return known }
-        let task = Task { await picture(name, pieces: pieces, look: look, size: size, dark: dark, online: online) }
+        let task = Task { await picture(name, pieces: pieces, look: look, insets: insets, size: size, dark: dark, online: online) }
         making[name] = task
         defer { making[name] = nil }
         return await task.value
@@ -80,7 +59,7 @@ enum StillLook: String {
         }
     }
 
-    private func picture(_ name: String, pieces: [[Coordinate]], look: StillLook, size: CGSize, dark: Bool, online: Bool) async -> UIImage? {
+    private func picture(_ name: String, pieces: [[Coordinate]], look: StillLook, insets: EdgeInsets, size: CGSize, dark: Bool, online: Bool) async -> UIImage? {
         let line = pieces.flatMap { $0 }, lats = line.map(\.latitude), lons = line.map(\.longitude)
         let bounds = line.isEmpty ? nil : [lons.min()!, lats.min()!, lons.max()!, lats.max()!]
         guard let release = try? await source.mapRelease(bounds: bounds, allowNetwork: online),
@@ -88,7 +67,7 @@ enum StillLook: String {
         // With no line the picture shows the land of the release.
         let area = release.bounds, middle = Coordinate(latitude: (area[1] + area[3]) / 2, longitude: (area[0] + area[2]) / 2)
         let full = CGSize(width: size.width * look.shrink, height: size.height * look.shrink)
-        guard let frame = MapFrame(line.isEmpty ? [middle] : line, size: full, insets: look.insets) else { return nil }
+        guard let frame = MapFrame(line.isEmpty ? [middle] : line, size: full, insets: insets) else { return nil }
         let camera = MLNMapCamera()
         camera.centerCoordinate = MapGeometry.clLocation(frame.center)
         let options = MLNMapSnapshotOptions(styleURL: style, camera: camera, size: full)
@@ -130,6 +109,8 @@ struct RouteStill: View {
     /// No line goes over the gap between two pieces.
     let pieces: [[Coordinate]]
     let look: StillLook
+    /// The name that stands over the picture.
+    let name: String
     let stills: RouteStills
     @Environment(\.isOnline) private var isOnline
     @Environment(\.colorScheme) private var scheme
@@ -138,19 +119,20 @@ struct RouteStill: View {
 
     private struct Wanted: Hashable { let name: String; let isOnline: Bool }
 
-    init(pieces: [[Coordinate]], look: StillLook, stills: RouteStills) { self.pieces = pieces; self.look = look; self.stills = stills }
+    init(pieces: [[Coordinate]], look: StillLook, name: String = "", stills: RouteStills) { self.pieces = pieces; self.look = look; self.name = name; self.stills = stills }
     init(line: [Coordinate], look: StillLook, stills: RouteStills) { self.init(pieces: [line], look: look, stills: stills) }
 
     var body: some View {
         GeometryReader { area in
-            let wanted = Wanted(name: RouteStills.name(pieces, look, area.size, dark: scheme == .dark), isOnline: isOnline)
+            let insets = look.insets(for: pieces.flatMap { $0 }, isLong: isLong(in: area.size.width), in: area.size)
+            let wanted = Wanted(name: RouteStills.name(pieces, look, insets, area.size, dark: scheme == .dark), isOnline: isOnline)
             ZStack {
                 Look.tint
                 if let picture = picture ?? stills.shown(wanted.name).map({ (wanted.name, $0) }) {
                     Image(uiImage: picture.image).resizable().scaledToFill().frame(width: area.size.width, height: area.size.height).clipped()
                         .id(picture.name).transition(.opacity)
                 } else if isBare {
-                    BareLine(pieces: pieces, insets: look.insets, shrink: look.shrink).transition(.opacity)
+                    BareLine(pieces: pieces, insets: insets, shrink: look.shrink).transition(.opacity)
                 }
             }
             .task(id: wanted) {
@@ -159,7 +141,7 @@ struct RouteStill: View {
                 if image == nil { image = await stills.kept(wanted.name) }
                 if image == nil {
                     withAnimation(.arrive) { isBare = true }
-                    image = await stills.make(wanted.name, pieces: pieces, look: look, size: area.size, dark: scheme == .dark, online: isOnline)
+                    image = await stills.make(wanted.name, pieces: pieces, look: look, insets: insets, size: area.size, dark: scheme == .dark, online: isOnline)
                 }
                 guard let image, !Task.isCancelled else { return }
                 stills.show(wanted.name, image)
@@ -167,6 +149,11 @@ struct RouteStill: View {
             }
         }
         .accessibilityHidden(true)
+    }
+
+    /// The name takes two lines, beside its pencil.
+    private func isLong(in width: CGFloat) -> Bool {
+        look != .card && (name as NSString).size(withAttributes: [.font: Look.wordFont(31, .bold)]).width > width - 2 * Look.edge - (look == .page ? 48 : 0)
     }
 }
 

@@ -11,13 +11,17 @@ struct LongTrailPage: View {
     let source: any PlannerDataSource
     @State private var page: TrailPage?
     @State private var isMissing = false
+    @State private var showsMap = false
+    /// The fine lines of the stages.
+    @State private var lines: [[Coordinate]] = []
 
     var body: some View {
-        CoverPage(height: 290) {
-            RideCover(pieces: trail.pieces, stills: stills)
+        CoverPage(height: SignedPicture.map.height - 50, bar: .init(title: trail.name) { model.back() }) {
+            RideCover(pieces: trail.pieces, name: trail.name, stills: stills)
         } keys: {
             IconKey(glyph: .back, label: "Back") { model.back() }
             Spacer()
+            IconKey(glyph: .map, label: "Map") { withAnimation(.page) { showsMap = true } }.disabled(lines.isEmpty)
         } words: {
             Text(page?.kind ?? "Long trail").font(.look(17)).opacity(0.9).contentTransition(.opacity)
             Text(trail.name).font(.look(30, .bold)).tracking(-0.6).lineLimit(2).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
@@ -42,9 +46,13 @@ struct LongTrailPage: View {
             .padding(.top, 18).padding(.bottom, 22)
         }
         .pullsBack { model.back() }
+        .overlay { if showsMap { RouteMap(name: trail.name, pieces: lines, source: source) { withAnimation(.page) { showsMap = false } }.transition(.page) } }
         .task {
             let read = await model.trailPage(trail.id)
             withAnimation(.arrive) { page = read; isMissing = read == nil }
+            var found: [[Coordinate]] = []
+            for stage in read?.stages ?? [] where !stage.isMissing { if let line = await model.covers.line(stage.id) { found.append(line) } }
+            lines = found.isEmpty ? trail.pieces : found
         }
     }
 

@@ -9,8 +9,12 @@ struct SignedPicture: View {
     static let card = RouteStill.card
     static let wide = CGSize(width: width - 2 * Look.edge, height: ((width - 2 * Look.edge) / 1.5).rounded())
     static let page = CGSize(width: width, height: (width / 1.2).rounded())
+    /// The map on a page whose route has no picture. The line needs room between the keys and the name.
+    static let map = CGSize(width: width, height: width.rounded())
 
     let route: Int
+    /// The name that stands over the map of a page.
+    var name = ""
     let size: CGSize
     let covers: RouteCovers
     let stills: RouteStills
@@ -23,7 +27,9 @@ struct SignedPicture: View {
             if let image = image ?? covers.shown(route, size) {
                 Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
             } else if let line {
-                if size == Self.card { CardStill(pieces: [line], stills: stills) } else { RouteStill(line: line, look: .card, stills: stills) }
+                if size == Self.card { CardStill(pieces: [line], stills: stills) }
+                else if size == Self.map { RideCover(pieces: [line], name: name, stills: stills) }
+                else { RouteStill(line: line, look: .card, stills: stills) }
             } else if let small = covers.shown(route, Self.card) ?? covers.shown(route, Self.wide) {
                 // The small one stands in until the large one is there.
                 Image(uiImage: small).resizable().scaledToFill()

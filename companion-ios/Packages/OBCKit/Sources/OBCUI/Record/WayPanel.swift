@@ -14,6 +14,7 @@ struct WayPanel: View {
     let changeRest: () -> Void
     let newRoute: () -> Void
     let pick: (SavedRoute?) -> Void
+    let openAll: () -> Void
     let close: () -> Void
 
     var body: some View {
@@ -34,7 +35,7 @@ struct WayPanel: View {
                 }
             }
             .padding(.horizontal, Look.edge)
-            if !routes.isEmpty { RoutePicker(title: "Your routes", routes: routes, stills: stills, isFollowing: isFollowing, rows: 1, pick: pick).padding(.top, 2) }
+            if !routes.isEmpty { RoutePicker(title: "Your routes", routes: routes, stills: stills, isFollowing: isFollowing, rows: 1, pick: pick, openAll: openAll).padding(.top, 2) }
         }
         .padding(.top, 8).padding(.bottom, routes.isEmpty ? 16 : 0)
     }

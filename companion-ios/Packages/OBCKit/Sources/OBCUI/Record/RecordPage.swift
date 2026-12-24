@@ -14,6 +14,7 @@ struct RecordPage: View {
     @Binding var isLocked: Bool
     /// Opens the planner for the way ahead of the rider.
     let plan: (PlannerPlan) -> Void
+    let openRoutes: () -> Void
     let saved: () -> Void
     @AppStorage("record.activity") private var activity = RouteActivity.touring
     @State private var map = PlannerMapHandle()
@@ -125,7 +126,7 @@ struct RecordPage: View {
             case .way:
                 let next = WayPlaces.Need.allCases.map { need in (need, ahead(need).first?.meters) }
                 WayPanel(next: next, hasWay: recorder.way != nil, routes: routes.nearest(to: map.position), stills: stills, isFollowing: recorder.way != nil,
-                         open: open, changeRest: planRest, newRoute: { if let rider { plan(from: rider) } }, pick: pick, close: close).transition(.drawer)
+                         open: open, changeRest: planRest, newRoute: { if let rider { plan(from: rider) } }, pick: pick, openAll: openRoutes, close: close).transition(.drawer)
             case .places(let need):
                 StopList(title: need.title(onWay: recorder.route != nil), places: listed, answers: finder.answers, length: length, chosen: $chosen, go: go, close: close).transition(.drawer)
             case .place(let place):
@@ -135,7 +136,7 @@ struct RecordPage: View {
                 PlannedStop(stop: stop, meters: end - along, problem: stopProblem, remove: { remove(stop) }, close: close).transition(.drawer)
             }
         } else if sheet == .way {
-            RoutePicker(routes: routes.nearest(to: map.position), stills: stills, isFollowing: route != nil, pick: pick, close: close).transition(.drawer)
+            RoutePicker(routes: routes.nearest(to: map.position), stills: stills, isFollowing: route != nil, pick: pick, openAll: openRoutes, close: close).transition(.drawer)
         } else if let ride = recorder.ride {
             RidingDrawer(ride: ride, recorder: recorder, stills: stills, isLocked: isLocked, unlock: { lock(false) }, finish: finish)
                 .transition(.drawer)

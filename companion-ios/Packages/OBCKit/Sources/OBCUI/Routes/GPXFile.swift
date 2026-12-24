@@ -1,23 +1,29 @@
-import CoreTransferable
 import Foundation
 import OBCDomain
-import UniformTypeIdentifiers
+#if os(iOS)
+import UIKit
+#endif
 
-/// A route or a ride as a GPX 1.1 file. The text is made when the rider picks where it goes.
-struct GPXFile: Transferable, Sendable {
-    let name: String
-    let text: @Sendable () -> String?
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(exportedContentType: UTType(importedAs: "com.topografix.gpx", conformingTo: .xml)) { file in
-            guard let text = file.text() else { throw CocoaError(.fileReadUnknown) }
-            // A folder of its own, so two files with the same name do not overwrite each other.
-            let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = folder.appending(path: fileName(for: file.name))
-            try Data(text.utf8).write(to: url, options: .atomic)
-            return SentTransferredFile(url)
+/// A route or a ride as a GPX 1.1 file.
+enum GPXFile {
+#if os(iOS)
+    /// Writes the file, then asks the rider where it goes. A `ShareLink` in a menu would close with the menu.
+    @MainActor static func share(_ name: String, text: @escaping @Sendable () -> String?) {
+        Task {
+            guard let file = await Task.detached(operation: { text().flatMap { try? write($0, name: name) } }).value else { return }
+            let window = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+            window?.rootViewController?.present(UIActivityViewController(activityItems: [file], applicationActivities: nil), animated: true)
         }
+    }
+#endif
+
+    private static func write(_ text: String, name: String) throws -> URL {
+        // A folder of its own, so two files with the same name do not overwrite each other.
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: fileName(for: name))
+        try Data(text.utf8).write(to: file, options: .atomic)
+        return file
     }
 
     /// `name` as a file name that every file system accepts: path separators, reserved characters and control characters

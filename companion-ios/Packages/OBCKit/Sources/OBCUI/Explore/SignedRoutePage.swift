@@ -30,8 +30,9 @@ struct SignedRoutePage: View {
     private var isSaved: Bool { library.routes.contains { $0.id == saved } }
 
     var body: some View {
-        CoverPage(height: SignedPicture.page.height - 50) {
-            Color.clear.overlay(alignment: .bottom) { SignedPicture(route: page.id, size: SignedPicture.page, covers: model.covers, stills: stills) }.clipped()
+        let size = model.pictured.contains(page.id) ? SignedPicture.page : SignedPicture.map
+        CoverPage(height: size.height - 50, bar: .init(title: page.name) { model.back() }) {
+            Color.clear.overlay(alignment: .bottom) { SignedPicture(route: page.id, name: page.name, size: size, covers: model.covers, stills: stills) }.clipped()
         } keys: {
             IconKey(glyph: .back, label: "Back") { model.back() }
             Spacer()

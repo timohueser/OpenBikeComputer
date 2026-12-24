@@ -61,6 +61,8 @@ import SwiftUI
     @ObservationIgnored private let catalog = RouteCatalog()
     @ObservationIgnored private var starts: [RouteActivity: Start] = [:]
     @ObservationIgnored private var pages: [SignedCard.ID: SignedPage] = [:]
+    /// The routes of the pages that have a picture from the air.
+    @ObservationIgnored private(set) var pictured: Set<Int> = []
     @ObservationIgnored private var isMiles = false
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var asking: Task<Void, Never>?
@@ -145,7 +147,11 @@ import SwiftUI
         }
     }
     func read(_ id: SignedCard.ID) async -> SignedPage? {
-        if pages[id] == nil { pages[id] = try? await words.page(id, today: Self.today) }
+        if pages[id] == nil {
+            guard let page = try? await words.page(id, today: Self.today) else { return nil }
+            if await covers.hasPicture(id.route) { pictured.insert(id.route) }
+            pages[id] = page
+        }
         return pages[id]
     }
     func open(_ trail: TrailCard) { withAnimation(.page) { steps.append(.trail(trail.id)) } }

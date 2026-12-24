@@ -60,6 +60,8 @@ struct RoutePicker: View {
     /// How many rows show before the rider scrolls.
     var rows = 2.0
     let pick: (SavedRoute?) -> Void
+    /// Opens the page with all of them, where the rider can search.
+    let openAll: () -> Void
     var close: (() -> Void)?
 
     var body: some View {
@@ -75,10 +77,14 @@ struct RoutePicker: View {
             }
             .frame(height: 44).padding(.horizontal, Look.edge)
             ScrollView {
-                LazyVGrid(columns: CardName.columns, spacing: 16) {
-                    ForEach(routes) { route in Button { pick(route) } label: { RouteCard(route: route, stills: stills) }.buttonStyle(TapPress()) }
+                let isLong = routes.count > 10
+                VStack(spacing: 16) {
+                    LazyVGrid(columns: CardName.columns, spacing: 16) {
+                        ForEach(isLong ? Array(routes.prefix(8)) : routes) { route in Button { pick(route) } label: { RouteCard(route: route, stills: stills) }.buttonStyle(TapPress()) }
+                    }
+                    if isLong { Button(action: openAll) { Text("All \(routes.count) routes").font(.look(17, .bold)).frame(maxWidth: .infinity).frame(height: 50) }.buttonStyle(.key()) }
                 }
-                .padding(.horizontal, Look.edge)
+                .padding(.horizontal, Look.edge).padding(.bottom, isLong ? 12 : 0)
             }
             .scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden)
             // The next row shows a little, so the rider sees that there is more.
