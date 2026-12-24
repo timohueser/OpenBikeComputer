@@ -38,6 +38,8 @@ pub enum Sport {
     Gravel,
     Mtb,
     Bike,
+    /// A ride on a trainer through a virtual place: no service may count it as a ride of that place.
+    Indoor,
     Foot,
     Other,
     /// The file has no `session`, as after a power loss.
@@ -56,6 +58,8 @@ impl Sport {
             (Some(CYCLING | E_BIKING), Some(46 | 11 | 49)) => Sport::Gravel,
             // mountain, downhill, e_bike_mountain
             (Some(CYCLING | E_BIKING), Some(8 | 9 | 47)) => Sport::Mtb,
+            // virtual_activity
+            (Some(CYCLING | E_BIKING), Some(58)) => Sport::Indoor,
             (Some(CYCLING | E_BIKING), _) => Sport::Bike,
             // running, walking, hiking
             (Some(1 | 11 | 17), _) => Sport::Foot,
@@ -70,6 +74,7 @@ impl Sport {
             Sport::Gravel => (2, 46),
             Sport::Mtb => (2, 8),
             Sport::Bike => (2, 0),
+            Sport::Indoor => (2, 58),
             Sport::Foot => (17, 0),
             Sport::Other | Sport::Unknown => (0, 0),
         }
@@ -502,7 +507,8 @@ mod tests {
     /// A ride of 1 to 40 samples on the steps that FIT stores, with pauses and with each sensor
     /// value present or absent.
     fn any_ride(rng: &mut Rng) -> Ride {
-        let sports = [Sport::Road, Sport::Gravel, Sport::Mtb, Sport::Bike, Sport::Foot, Sport::Other, Sport::Unknown];
+        let sports =
+            [Sport::Road, Sport::Gravel, Sport::Mtb, Sport::Bike, Sport::Indoor, Sport::Foot, Sport::Other, Sport::Unknown];
         let mut time = 1_600_000_000 + rng.below(100_000_000) as i64;
         let samples = (0..1 + rng.below(40))
             .map(|i| {
@@ -521,7 +527,7 @@ mod tests {
                 }
             })
             .collect();
-        Ride { sport: sports[rng.below(7) as usize], samples }
+        Ride { sport: sports[rng.below(8) as usize], samples }
     }
 
     #[test]
