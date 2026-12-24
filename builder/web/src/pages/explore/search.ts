@@ -1,7 +1,6 @@
 /** The day-hike search of the Explore page: a query, the ways to reach each route of the loaded cells, the rows of each
  * shape, the limits, the wishes, the order, the counts and the suggestions for an empty list. */
-import { kilometres, kmPerDegree, nearestOnLine, type Coordinate } from '../../lib/planner/geo';
-import { tileRow } from '../../lib/planner/place-index';
+import { kilometres, kmPerDegree, nearestOnLine, tileRow, type Coordinate } from '../../lib/planner/geo';
 import { decodeCoordinates } from '../../lib/planner/route-answer';
 import { MAX_CELLS, type Box } from '../../lib/planner/route-catalog';
 import type { CatalogFacts, CatalogRecord, FactsPlace } from '../../lib/planner/signed-routes';

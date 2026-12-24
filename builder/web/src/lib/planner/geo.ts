@@ -13,6 +13,13 @@ export function kilometres(a: Point, b: Point): number {
     return 6371 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
 }
 
+/** The fractional Web Mercator tile column of a longitude and row of a latitude at `zoom`. */
+export const tileColumn = (lon: number, zoom: number) => (lon + 180) / 360 * 2 ** zoom;
+export const tileRow = (lat: number, zoom: number) => {
+    const rad = lat * RAD;
+    return (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * 2 ** zoom;
+};
+
 // Coordinate arrays are never changed after they are built, so each array's distances are computed once.
 // Development and test builds freeze a measured array and its pairs, so an in-place edit throws.
 const distances = new WeakMap<Coordinate[], readonly number[]>();

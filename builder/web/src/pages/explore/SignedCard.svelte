@@ -6,7 +6,7 @@
     import { formatDistance, formatHeight } from '../../lib/settings/format';
     import type { Figure } from '../../lib/ui/figure';
 
-    type About = Pick<CatalogRecord, 'kind' | 'rank' | 'hardest' | 'length_m' | 'ascent_m' | 'made'>;
+    type About = Pick<CatalogRecord, 'kind' | 'hardest' | 'length_m' | 'ascent_m'>;
 
     /** The length and the climb of a route. */
     export const signedFigures = (record: About): Figure[] =>
@@ -15,14 +15,6 @@
     export const gradeOf = (record: About) => record.kind !== 'bicycle' && record.hardest !== undefined ? gradeName(record.kind, record.hardest) : undefined;
     /** The figure of a grade. */
     export const gradeFigure = (grade: string): Figure => ({ text: grade, label: 'Path' });
-
-    const LEVELS = ['', 'Local', 'Regional', 'National', 'International'];
-    const KINDS: Record<CatalogRecord['kind'], string> = { hiking: 'hiking route', foot: 'hiking route', bicycle: 'cycling route', mtb: 'mountain bike route' };
-
-    /** "National hiking route", or "Hiking route" with no network level. */
-    export const kindName = (record: About) =>
-        record.made ? 'Generated from marked hiking trails' :
-        LEVELS[record.rank] ? `${LEVELS[record.rank]} ${KINDS[record.kind]}` : KINDS[record.kind].replace(/^./, first => first.toUpperCase());
 </script>
 
 <script lang="ts">
@@ -34,7 +26,7 @@
     import HikeFacts from './HikeFacts.svelte';
     import type { Row } from './search';
     import SignedPicture from './SignedPicture.svelte';
-    import { shownDescription, stagePart } from './signed-page';
+    import { kindName, shownDescription, stagePart } from './signed-page';
     import { accessText, hikeFigures, hikeGrade } from './words';
 
     let { item, row, href, oncover, onplan, ontrail, onclose }: {

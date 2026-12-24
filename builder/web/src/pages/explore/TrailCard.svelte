@@ -3,7 +3,7 @@
      of the trail. -->
 <script module lang="ts">
     import type { CatalogRecord, TrailEntry, TrailPart } from '../../lib/planner/signed-routes';
-    import { gradeFigure, gradeOf, kindName, signedFigures } from './SignedCard.svelte';
+    import { gradeFigure, gradeOf, signedFigures } from './SignedCard.svelte';
     import { stageCount, ridingOrder, defaultStretch, loopStart, moveHandle } from './strip';
 
     /** The tags of a row of the far list. A far file does not say which stages the catalog holds. */
@@ -18,6 +18,7 @@
     import { routeColor } from '../../lib/planner/route-colors';
     import type { TrailItem } from '../routes/filter';
     import RouteCard from '../routes/RouteCard.svelte';
+    import { kindName } from './signed-page';
     import SignedPicture from './SignedPicture.svelte';
     import StageStrip from './StageStrip.svelte';
     import { catalog } from '../../lib/planner/route-catalog';

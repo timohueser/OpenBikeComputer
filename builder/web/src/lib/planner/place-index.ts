@@ -1,7 +1,7 @@
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import type { Place } from './editor';
-import { kilometres, kmPerDegree, routeDistance, type Coordinate } from './geo';
+import { kilometres, kmPerDegree, routeDistance, tileColumn, tileRow, type Coordinate } from './geo';
 import { openArchive } from './layers/archive';
 import type { TilePlace } from './place-groups';
 import { placeCategories, poiKinds, type PlaceCategory } from './poi-kinds';
@@ -25,13 +25,6 @@ export function poiPlace(id: string | number | undefined, kind: string, name: un
         category: known.category, description: '',
     };
 }
-
-/** The fractional Web Mercator tile column of a longitude and row of a latitude at `zoom`. */
-export const tileColumn = (lon: number, zoom: number) => (lon + 180) / 360 * 2 ** zoom;
-export const tileRow = (lat: number, zoom: number) => {
-    const rad = lat * Math.PI / 180;
-    return (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * 2 ** zoom;
-};
 
 /** Keys `z/x/y` of the tiles at `zoom` that a square buffer of `bufferKm` around the route touches. */
 export function corridorTiles(coordinates: Coordinate[], bufferKm: number, zoom: number): string[] {

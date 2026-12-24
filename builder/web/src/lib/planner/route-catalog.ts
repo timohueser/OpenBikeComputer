@@ -1,5 +1,5 @@
 import { config, coversCell, loadFactsCell, loadRouteCell, loadTrailCell, loadTrailRecord } from './map-data';
-import { tileColumn, tileRow } from './place-index';
+import { tileColumn, tileRow } from './geo';
 import { ACTIVITIES, type Activity, type CatalogFacts, type CatalogRecord, type FactsFile, type FactsPlace, type TrailEntry } from './signed-routes';
 
 /**

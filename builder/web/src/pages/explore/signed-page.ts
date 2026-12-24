@@ -25,6 +25,13 @@ export function readAddress(address: string): { cell: string; zoom: number; box:
     return { cell: match[1], zoom, box: [x / n * 360 - 180, latitude(y + 1), (x + 1) / n * 360 - 180, latitude(y)], id: Number(match[5]) };
 }
 
+const LEVELS = ['', 'Local', 'Regional', 'National', 'International'];
+const KINDS: Record<CatalogRecord['kind'], string> = { hiking: 'hiking route', foot: 'hiking route', bicycle: 'cycling route', mtb: 'mountain bike route' };
+
+/** "National hiking route", or "Hiking route" with no network level. */
+export const kindName = (record: Pick<CatalogRecord, 'kind' | 'rank' | 'made'>) => record.made ? 'Generated from marked hiking trails'
+    : LEVELS[record.rank] ? `${LEVELS[record.rank]} ${KINDS[record.kind]}` : KINDS[record.kind].replace(/^./, first => first.toUpperCase());
+
 /** The bike of the kind of a record. */
 export const bikeOf = (record: Pick<CatalogRecord, 'kind'>): Query['activity'] => record.kind === 'mtb' ? 'mtb' : record.kind === 'bicycle' ? 'touring' : 'hiking';
 

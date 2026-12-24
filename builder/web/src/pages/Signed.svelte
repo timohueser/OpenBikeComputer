@@ -29,9 +29,8 @@
     import { router } from '../lib/router.svelte';
     import { ROUTES } from '../lib/routes';
     import Menu from '../lib/ui/Menu.svelte';
-    import { kindName } from './explore/SignedCard.svelte';
     import StageStrip from './explore/StageStrip.svelte';
-    import { bikeOf, exploreAt, osmCredit, partLabel, partSection, readAddress, shownDescription, signedHref, stagePart } from './explore/signed-page';
+    import { bikeOf, exploreAt, kindName, osmCredit, partLabel, partSection, readAddress, shownDescription, signedHref, stagePart } from './explore/signed-page';
     import { trailHref } from './explore/trail-page';
     import { signedItem } from './routes/filter';
 

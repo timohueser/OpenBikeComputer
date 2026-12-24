@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PbfWriter } from 'pbf';
-import { kmPerDegree, type Coordinate } from './geo';
-import { tileColumn, tileRow } from './place-index';
+import { kmPerDegree, tileColumn, tileRow, type Coordinate } from './geo';
 
 afterEach(() => { vi.doUnmock('./layers/archive'); vi.resetModules(); });
 

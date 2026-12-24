@@ -1,10 +1,10 @@
 import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader } from 'pbf';
 import { isWaypointLabel, planTitle, type PlaceRef, type RoutePoint, type Trip } from './editor';
-import { kilometres, kmPerDegree, type Coordinate } from './geo';
+import { kilometres, kmPerDegree, tileColumn, tileRow, type Coordinate } from './geo';
 import { openSource, requestSignal, type Source } from './layers/archive';
 import { config } from './map-data';
-import { placeAt, tileColumn, tileRow } from './place-index';
+import { placeAt } from './place-index';
 import { releaseFetch } from './release';
 
 /** The name that the first save of a route offers: its title, or '' while its start or finish has no place name. */

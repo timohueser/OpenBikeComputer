@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CELL, DISC, FIRST_LEVEL, LINE, PER_LINE, groupPlaces, marksAt, opens, type Mark, type TilePlace, type Tree } from './place-groups';
-import { tileColumn, tileRow } from './place-index';
+import { tileColumn, tileRow } from './geo';
 import { categoryIds, poiKinds, type PlaceCategory } from './poi-kinds';
 
 const kinds = Object.keys(poiKinds);

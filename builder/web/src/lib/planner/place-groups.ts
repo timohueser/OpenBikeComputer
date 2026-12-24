@@ -4,7 +4,7 @@
  * they would first overlap and stay joined below it, so the groups of all zooms form one tree: zooming in only splits
  * marks, and zooming out only joins them.
  */
-import { tileColumn, tileRow } from './place-index';
+import { tileColumn, tileRow } from './geo';
 import { categoryIds, type PlaceCategory } from './poi-kinds';
 
 export type TilePlace = { id: number; kind: string; category: PlaceCategory; name?: string; lon: number; lat: number; ele?: number };
