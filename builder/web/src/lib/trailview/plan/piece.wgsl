@@ -324,7 +324,7 @@ fn piece_look(in: PieceOut, su: vec2f, d: mat2x3f) -> PieceLook {
     if (PIECE && mat == MAT_WATER) {
         let wn = normalize(in.normal);
         let fall = length(wn.xy) / max(wn.z, 1e-3);
-        return PieceLook(atmosphere(water_look(in.relative, su, fall, false, water_surface(in.relative, frame.pixel, frame.curvature), held_at(su, u32(ceil(lod(su)))), vec4f(0.0), NO_SHORE, frame.pixel), in.relative, in.altitude), 0.0, vec4f(0.0));
+        return PieceLook(atmosphere(water_look(in.relative, su, fall, false, water_surface(in.relative, frame.pixel, frame.curvature, true, river_flow(wn.xy / max(wn.z, 1e-3)), fall), held_at(su, u32(ceil(lod(su)))), vec4f(0.0), NO_SHORE, frame.pixel), in.relative, in.altitude), 0.0, vec4f(0.0));
     }
     // A piece's wall in a cliff is a rock cut (wall_rock).
     var rock = WallRock(0.0, vec3f(0.0, 0.0, 1.0));

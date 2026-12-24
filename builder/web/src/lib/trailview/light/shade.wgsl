@@ -22,7 +22,7 @@ struct Look {
     // x: the visibility at sea level in metres. y: the scale height of the haze. z: the top of the
     // valley mist above sea level. w: the eye's height above sea level.
     haze: vec4f,
-    // xy: the eye in the frame, metres east and north. z, w: unused.
+    // xy: the eye in the frame, metres east and north. z: the clock of the water in seconds (water-look.wgsl). w: unused.
     place: vec4f,
     // The bands of variegated rock: red, gypsum white, green-grey.
     variegated: array<vec4f, 3>,
