@@ -489,7 +489,7 @@ export class PlanSession {
 
     /** The open state as a record. With no calculated line, the summary is null, so no page shows the numbers of another
      * state; the line that arrives later writes it. */
-    private snapshot(): Plan {
+    snapshot(): Plan {
         return { ...this.plan, trip: this.trip, summary: this.line ? planSummary(this.trip, this.line) : null, updatedAt: Date.now() };
     }
 

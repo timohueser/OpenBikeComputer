@@ -1,5 +1,5 @@
 <!-- The Routes page: the planned routes or the rides in a list with a search and filters, on a map, and the selected one
-     in a card. What the rider added from files is on top of the list, with the tag "New". -->
+     in a card. What the rider added from files is on top of the list, with the tag "New". A third tab has the rides on the trainer. -->
 <script lang="ts">
     import { onMount, tick, untrack } from 'svelte';
     import Icon from '../lib/ui/Icon.svelte';
@@ -16,9 +16,11 @@
     import { trips } from '../lib/library/trips';
     import { activityWords, ridingProfiles } from '../lib/planner/riding-profiles';
     import { router } from '../lib/router.svelte';
-    import { RECORDED, ROUTES } from '../lib/routes';
+    import { INDOOR, RECORDED, ROUTES } from '../lib/routes';
     import { distanceIn, formatDistance, formatHeight, heightIn } from '../lib/settings/format';
+    import { canRide, indoor } from '../lib/trailview/ride/indoor';
     import Chips from './routes/Chips.svelte';
+    import IndoorTab from './routes/IndoorTab.svelte';
     import ListAndMap from './routes/ListAndMap.svelte';
     import RouteRow from './routes/RouteRow.svelte';
     import { readSearch, results, rideItem, routeItem, type Box, type Chips as ChipValues, type Item, type RideItem } from './routes/filter';
@@ -37,8 +39,10 @@
     const READ_AFTER_MS = 200;
     const BADGES: Record<DeviceState, string> = { waiting: 'Waits', sent: 'On the device', changed: 'Changed' };
     const KEYS = { planned: ['bike', 'place', 'length', 'climb', 'days'], ridden: ['place', 'year', 'bike', 'length'] } as const;
+    const TABS = { planned: ROUTES.routes, recorded: RECORDED, indoor: INDOOR };
+    const tabOf = (id: string | undefined): keyof typeof TABS => id === 'recorded' || id === 'indoor' ? id : 'planned';
 
-    let records = $state.raw<RouteListing[]>(), rides = $state.raw<RideRecord[]>(), rideCount = $state<number>();
+    let records = $state.raw<RouteListing[]>(), rides = $state.raw<RideRecord[]>(), rideCount = $state<number>(), indoorCount = $state(0);
     let waiting = $state.raw<LibraryState['waiting']>(), sent = $state.raw<LibraryState['sent']>();
     let failure = $state('');
     let chips = $state<ChipValues>(search()?.chips ?? {}), text = $state(search()?.text ?? '');
@@ -56,7 +60,8 @@
     const lineId = $props.id();
 
     /** The view of the address. The page keeps it while the address goes to another page. */
-    let ridden = $state(router.id === 'recorded');
+    let tab = $state(tabOf(router.id));
+    const ridden = $derived(tab === 'recorded');
     const routeItems = $derived(records?.map(routeItem) ?? []);
     const rideItems = $derived(rides?.map(rideItem) ?? []);
     const items: Item[] = $derived(ridden ? rideItems : routeItems);
@@ -104,10 +109,10 @@
 
     // Each view has its own entry of the history, with its own search.
     $effect(() => {
-        const next = router.id === 'recorded';
-        if (router.route !== 'routes' || next === untrack(() => ridden)) return;
+        const next = tabOf(router.id);
+        if (router.route !== 'routes' || next === untrack(() => tab)) return;
         reading?.abort();
-        ridden = next;
+        tab = next;
         untrack(() => { [chips, text, place, start, selected, opened, deleted] = [search()?.chips ?? {}, search()?.text ?? '', undefined, search()?.place, undefined, undefined, undefined]; });
     });
 
@@ -195,6 +200,11 @@
         }, true);
         return () => { revision++; stop(); clearTimeout(timer); reading?.abort(); };
     });
+    onMount(() => {
+        const count = () => void indoor.rideCount().then(next => indoorCount = next, () => {});
+        count();
+        return indoor.onChange(store => { if (store === 'rides') count(); }, true);
+    });
 
     /** Enter turns a place that the text names into a chip. */
     let reading: AbortController | undefined;
@@ -268,15 +278,21 @@
 <!-- Escape in an open window or menu closes only the window or the menu. -->
 <svelte:window onkeydown={event => { if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) selected = undefined; }} />
 
+{#snippet tabs()}
+    <!-- With no ride yet, the tab shows only where the rider can ride. -->
+    <Tabs title label="Planned, recorded or indoor" value={tab}
+        options={[{ value: 'planned', label: 'Planned', count: records?.length }, { value: 'recorded', label: 'Recorded', count: rides?.length ?? rideCount },
+            ...canRide() || indoorCount || tab === 'indoor' ? [{ value: 'indoor' as const, label: 'Indoor', count: indoorCount }] : []]}
+        onChange={next => { keep(); location.hash = TABS[next]; }} />
+{/snippet}
+
+{#if tab === 'indoor'}
+<IndoorTab {library} {tabs} {deleted} />
+{:else}
 <!-- A route or a ride that the chips hide is not drawn as selected. -->
-<ListAndMap title="Routes" {failure} {items} shown={mapShown} {fit} look={ridden ? 'ride' : 'route'} credits={chosen ? cardCredits : []}
+<ListAndMap title="Routes" {tabs} {failure} {items} shown={mapShown} {fit} look={ridden ? 'ride' : 'route'} credits={chosen ? cardCredits : []}
     selected={ridden ? chosenRow?.rides.map(ride => ride.id) ?? [] : chosen ? [chosen.id] : []} together={id => rowOf(id)?.rides.map(ride => ride.id) ?? [id]} onselect={select} onview={next => view = next}
     card={chosen ? selectedCard : undefined}>
-    {#snippet tabs()}
-        <Tabs title label="Planned or recorded" value={ridden ? 'ridden' : 'planned'}
-            options={[{ value: 'planned', label: 'Planned', count: records?.length }, { value: 'ridden', label: 'Recorded', count: rides?.length ?? rideCount }]}
-            onChange={next => { keep(); location.hash = next === 'ridden' ? RECORDED : ROUTES.routes; }} />
-    {/snippet}
     {#snippet actions(small: boolean)}
         <button type="button" class="obc-key" class:obc-small={small} onclick={() => adding = true}><Icon name="upload" size={small ? 15 : 18} />Add files</button>
         {#if !ridden}<a class="obc-key obc-amber" class:obc-small={small} href={`${ROUTES.planner}/new`}><Icon name="plus" size={small ? 15 : 18} />New route</a>{/if}
@@ -351,6 +367,7 @@
         {/if}
     {/snippet}
 </ListAndMap>
+{/if}
 
 {#snippet selectedCard(refocus: () => void)}
     <SelectedCard {library} item={chosen!} row={chosenRow} device={states.get(chosen!.id)} inGroup={!!group} bind:credits={cardCredits}

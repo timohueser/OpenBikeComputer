@@ -56,8 +56,8 @@ export interface Budget {
 export const MiB = 2 ** 20;
 
 /** Cap the pixel ratio along both axes together. CSS coordinates for controls and picks stay unchanged. */
-export function canvasSize(width: number, height: number, dpr: number, budget: Budget): [number, number] {
-    const ratio = Math.min(dpr, 2), pixels = budget.outputPixels;
+export function canvasSize(width: number, height: number, dpr: number, { outputPixels: pixels }: Pick<Budget, 'outputPixels'>): [number, number] {
+    const ratio = Math.min(dpr, 2);
     const w = Math.max(1, Math.round(width * ratio)), h = Math.max(1, Math.round(height * ratio));
     if (w * h <= pixels) return [w, h];
     const scale = Math.sqrt(pixels / (w * h));

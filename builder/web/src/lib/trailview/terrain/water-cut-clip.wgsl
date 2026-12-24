@@ -20,6 +20,7 @@ struct WaterOut {
     @location(9) @interpolate(flat) bed_page: vec2u,
     @location(10) @interpolate(flat) bed_scale: vec2f,
     @location(11) @interpolate(flat) bed_origin: vec2i,
+    @location(12) flow: vec2f,
 }
 
 // A fragment shader cannot read a clip distance.
@@ -37,6 +38,7 @@ struct WaterFragment {
     @location(9) @interpolate(flat) bed_page: vec2u,
     @location(10) @interpolate(flat) bed_scale: vec2f,
     @location(11) @interpolate(flat) bed_origin: vec2i,
+    @location(12) flow: vec2f,
 }
 
 // One element at a time: WebKit emits the clip distances as a C array of Metal, which takes no assignment of the whole array.

@@ -202,7 +202,7 @@ async function waterPipelines(gpu: Gpu): Promise<{ pipelines: Record<Kind, GPURe
     const module = device.createShaderModule({ label: 'water', code: wgsl('terrain/water.wgsl', device.features.has('clip-distances') ? CLIP_DISTANCES : {}) });
     const blend: GPUBlendComponent = { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' };
     // Only a lake reads the bed under it: the sea has no shore look.
-    const constants = (kind: Kind) => ({ SEA_DRAW: kind === 'seas' ? 1 : 0, BED_DRAW: kind === 'lakes' ? 1 : 0 });
+    const constants = (kind: Kind) => ({ SEA_DRAW: +(kind === 'seas'), BED_DRAW: +(kind === 'lakes'), RIBBON_DRAW: +(kind === 'ribbons') });
     const pipeline = (kind: Kind) => device.createRenderPipelineAsync({
         label: kind, layout: device.createPipelineLayout({ bindGroupLayouts: [layout, surface, ground, features] }),
         vertex: {

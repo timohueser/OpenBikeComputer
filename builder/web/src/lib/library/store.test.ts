@@ -36,6 +36,18 @@ describe('library store', () => {
         await library.close();
     });
 
+    it('keeps the route and the ride of the trainer as they are now, in a library of its own', async () => {
+        const factory = new IDBFactory(), library = new Library(factory), trainer = new Library(factory, 'trainer');
+        await library.saveRoute(route('a'));
+        await trainer.keepRoute({ ...route('a'), name: 'Lake loop' });
+        await trainer.keepRoute({ ...route('a'), name: 'Pass', updatedAt: 0 });
+        await trainer.keepRide(ride('20260920T093000Z'), new Blob(['first minute']));
+        await trainer.keepRide({ ...ride('20260920T093000Z'), name: 'Pass' }, new Blob(['two minutes']));
+        expect([(await trainer.routes()).map(r => r.name), (await trainer.rides()).map(r => r.name), await (await trainer.rideFile('20260920T093000Z'))!.text()]).toEqual([['Pass'], ['Pass'], 'two minutes']);
+        expect([(await library.routes()).map(r => r.name), await library.rides()]).toEqual([['a'], []]);
+        await library.close(); await trainer.close();
+    });
+
     it('keeps a rename over a save that was queued before it, and saves a route again that another tab deleted', async () => {
         const library = new Library(new IDBFactory()), saved = await library.saveRoute(route('a'));
         const [renamed, later] = await Promise.all([library.renameRoute('a', 'Lake loop'), library.saveRoute({ ...saved, updatedAt: 5 })]);

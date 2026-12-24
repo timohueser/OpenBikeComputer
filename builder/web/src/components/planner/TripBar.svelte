@@ -20,7 +20,7 @@
         onSave: () => Promise<boolean>;
         onRename: () => void;
         /** The items of the "More" menu. */
-        more: { label: string; disabled?: boolean; rule?: boolean; run: () => void }[];
+        more: { label: string; note?: string; disabled?: boolean; rule?: boolean; run: () => void }[];
         /** The router works on the line: a bar runs under the row. */
         busy?: boolean;
     } = $props();

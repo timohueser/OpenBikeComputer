@@ -1,11 +1,13 @@
 // The plan's route in TrailView: the colour of each edge in each look, a pin at each night, and its profile.
 import { BADGE_SIZE } from '../trailview/route/badge';
 import { dayColor } from './day-colors';
+import { multiDay, type Trip } from './editor';
 import { cumulative, type Coordinate } from './geo';
 import { gradeBand, gradeBands, profileGrades } from './grade-data';
 import { placeCategories, type PlaceCategory } from './poi-kinds';
 import { profileSamples, type ProfileSample } from './profile-data';
 import type { RoutingLine } from './routing';
+import { sleepCategory } from './search/presentation';
 
 export type RouteLook = 'day' | 'grade';
 
@@ -33,6 +35,11 @@ export function routeColours(line: Pick<RoutingLine, 'coordinates' | 'elevation'
         grade: middles.map((_, i) => gradeBands[gradeBand(grades[i] ?? null)].color),
     };
 }
+
+/** The nights of a plan of several days. */
+export const routeNights = (trip: Trip): RouteNight[] => multiDay(trip) ? trip.points.filter(p => p.kind === 'night').map(p => ({
+    coordinate: p.coordinate, color: dayColor(p.night!), category: sleepCategory(p.placeKind), label: String(p.night),
+})) : [];
 
 /** The badge of a night's pin, BADGE_SIZE: a disc in the day's colour with a white edge. */
 export function nightBadge({ color, category, label }: RouteNight): OffscreenCanvas {

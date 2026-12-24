@@ -159,7 +159,7 @@ function chooseBike(stravaType: string | undefined, fromFile: Bike | null | unde
     return fromFile ?? 'touring';
 }
 
-const fitBikes: Record<string, Bike | null> = { road: 'road', gravel: 'gravel', mtb: 'mtb', bike: 'touring', unknown: 'touring', foot: 'hiking', other: null };
+const fitBikes: Record<string, Bike | null> = { road: 'road', gravel: 'gravel', mtb: 'mtb', bike: 'touring', indoor: 'touring', unknown: 'touring', foot: 'hiking', other: null };
 
 /** A name that the rider knows: not a number such as `12345` or `12345_ACTIVITY`, and not a file name with an email
  * address. */

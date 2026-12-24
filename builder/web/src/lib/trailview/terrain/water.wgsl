@@ -65,8 +65,9 @@ struct WaterIn {
     @location(3) half: f32,
 }
 
-// The draw of the sea.
+// The draw of the sea, and the draw of the ribbons.
 override SEA_DRAW: bool = false;
+override RIBBON_DRAW: bool = false;
 // The sea lies at this share of the lift of water over the terrain: under a lake at sea level. A river
 // area or a ribbon in the sea lies on its bed, under it, on the levels that cut the sea.
 const SEA_LIFT: f32 = 0.5;
@@ -132,6 +133,8 @@ fn water_vertex(v: WaterIn, @builtin(instance_index) instance: u32) -> WaterOut 
         let n = drawn_normal(lod_space(vec2f(v.at - surface.anchor)));
         let flow = normalize(vec2f(v.across.y, v.across.x) + 1e-9);
         out.fall = abs(dot(n.xy, flow)) / n.z;
+        // A waterway's line runs downstream, and its left side has the positive half-width.
+        out.flow = river_flow(flow * sign(v.half) * out.fall);
     }
     // A vertex of unknown height stands on the ground under the eye, as the terrain's does, and its
     // triangle draws nothing; nor does any water in the crack and surface views, which show the terrain alone.
@@ -262,7 +265,7 @@ fn water_shore(in: WaterFragment) -> f32 {
 }
 
 fn water_colour(in: WaterFragment) -> vec3f {
-    let at = water_surface(in.relative, frame.pixel, frame.curvature);
+    let at = water_surface(in.relative, frame.pixel, frame.curvature, RIBBON_DRAW, in.flow, in.fall);
     let held = held_at(in.lod, u32(ceil(lod(in.lod))));
     let seen = mirror_at(in.relative, reflect(normalize(in.relative), at.up), held);
     return water_look(in.relative, in.lod, in.fall, SEA_DRAW, at, held, seen, water_shore(in), frame.pixel);
