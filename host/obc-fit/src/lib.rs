@@ -507,8 +507,16 @@ mod tests {
     /// A ride of 1 to 40 samples on the steps that FIT stores, with pauses and with each sensor
     /// value present or absent.
     fn any_ride(rng: &mut Rng) -> Ride {
-        let sports =
-            [Sport::Road, Sport::Gravel, Sport::Mtb, Sport::Bike, Sport::Indoor, Sport::Foot, Sport::Other, Sport::Unknown];
+        let sports = [
+            Sport::Road,
+            Sport::Gravel,
+            Sport::Mtb,
+            Sport::Bike,
+            Sport::Indoor,
+            Sport::Foot,
+            Sport::Other,
+            Sport::Unknown,
+        ];
         let mut time = 1_600_000_000 + rng.below(100_000_000) as i64;
         let samples = (0..1 + rng.below(40))
             .map(|i| {

@@ -114,7 +114,7 @@
         overflow: hidden;
     }
     .task.hard .band {
-        border-color: #1c1b14;
+        border-color: var(--on-amber);
     }
     i {
         position: absolute;

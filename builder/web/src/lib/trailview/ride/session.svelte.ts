@@ -486,7 +486,8 @@ export class RideSession {
     /** Takes the drag of the rider since the last view that the ride set. */
     private take(now: number): void {
         const { engine: { view }, set, look } = this;
-        if (!set) return;
+        // Two fingers fly the eye and tip the view with it: that is no look to the side.
+        if (!set || view.mode === 'fly') return;
         const across = turn(view.heading, set.heading), up = view.pitch - set.pitch;
         // Less than this is the roundoff of the view.
         if (Math.abs(across) + Math.abs(up) < 1e-3) return;
@@ -497,11 +498,11 @@ export class RideSession {
 
     /** A rider who stands may look around, and stays on the road. */
     private stay(): void {
-        const { engine, set } = this, { view } = engine;
+        const { engine, set } = this, { view } = engine, { heading, pitch } = set && view.mode === 'fly' ? set : view;
         this.take(clock());
         this.set = view;
         if (!set || Math.abs(view.lon - set.lon) + Math.abs(view.lat - set.lat) < 1e-7 && view.mode === 'walk' && view.height === set.height) return;
-        engine.view = { ...view, lon: set.lon, lat: set.lat, mode: 'walk', height: set.height };
+        engine.view = { ...view, lon: set.lon, lat: set.lat, heading, pitch, mode: 'walk', height: set.height };
         this.set = engine.view;
     }
 

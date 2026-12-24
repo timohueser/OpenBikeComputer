@@ -158,10 +158,27 @@ describe('a ride on the trainer', () => {
     it('stays on the road when a rider who stands looks around', () => {
         const { engine } = start(), { lat } = engine.view;
         engine.draw(1);
-        engine.view = { ...engine.view, lat: lat + 0.001, heading: 40, mode: 'fly', height: 90 };
+        engine.view = { ...engine.view, lat: lat + 0.001, heading: 40 };
         engine.draw(1);
         expect(engine.view).toMatchObject({ lat, heading: 40, mode: 'walk' });
-        expect(engine.view.height).toBeLessThan(3);
+    });
+
+    it('stays on the road, and looks where it looked, when two fingers fly the eye', () => {
+        const { engine, session } = start();
+        engine.draw(1);
+        const { lat, pitch, height } = engine.view, fly = () => { engine.view = { ...engine.view, lat: engine.view.lat - 0.001, pitch: -80, mode: 'fly', height: 90 }; };
+        fly();
+        engine.draw(1);
+        expect(engine.view).toMatchObject({ lat, pitch, height, mode: 'walk' });
+        session.pretendWatts(150);
+        engine.draw(5);
+        const there = engine.view.lat;
+        fly();
+        engine.draw(0.1);
+        expect(engine.view).toMatchObject({ height, mode: 'walk' });
+        expect(engine.view.lat).toBeGreaterThanOrEqual(there);
+        expect(engine.view.pitch).toBeCloseTo(pitch);
+        session.destroy();
     });
 
     it('trains by the clock: the paint ends where the rider is when the time is up, and each hard stretch has its watts', async () => {
