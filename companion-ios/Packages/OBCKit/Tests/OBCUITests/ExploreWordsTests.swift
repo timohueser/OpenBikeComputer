@@ -114,4 +114,12 @@ struct CoverLineTests {
         // A higher one has room for the keys of a page over it, and more under it for the name.
         #expect(line.cut(for: CGSize(width: 960, height: 940)) == CGRect(x: 0, y: -100, width: 960, height: 940))
     }
+    @Test func aPlaceOfTheRouteIsOnTheLineInTheBox() throws {
+        let line = CoverLine(x: [100, 300, nil, 500], y: [200, 400, nil, 400], eye: [150, 150, 0, 150]), box = CGSize(width: 480, height: 320)
+        let way = [(47, 8), (47, 8.01), (47.01, 8.01), (47.01, 8.02)].map { Coordinate(latitude: $0.0, longitude: $0.1) }
+        let half = try #require(line.place(of: Coordinate(latitude: 47, longitude: 8.005), on: way, in: box))
+        #expect(hypot(half.x - 100, half.y - 150) < 0.01)
+        // This stretch leads behind the eye.
+        #expect(line.place(of: Coordinate(latitude: 47.005, longitude: 8.01), on: way, in: box) == nil)
+    }
 }

@@ -4,10 +4,10 @@ import OBCPlanner
 import SwiftUI
 
 extension View {
-    /// The map of a route, as a page over this one.
-    func map(_ isShown: Binding<Bool>, of name: String, pieces: @autoclosure () -> [[Coordinate]], source: any PlannerDataSource) -> some View {
+    /// The map of a route, as a page over this one. It shows the place of the marker in the profile.
+    func map(_ isShown: Binding<Bool>, of name: String, pieces: @autoclosure () -> [[Coordinate]], mark: Coordinate? = nil, source: any PlannerDataSource) -> some View {
         unread(isShown.wrappedValue).overlay {
-            if isShown.wrappedValue { RouteMap(name: name, pieces: pieces(), source: source) { withAnimation(.page) { isShown.wrappedValue = false } }.transition(.page) }
+            if isShown.wrappedValue { RouteMap(name: name, pieces: pieces(), mark: mark, source: source) { withAnimation(.page) { isShown.wrappedValue = false } }.transition(.page) }
         }
     }
 }
@@ -17,6 +17,7 @@ private struct RouteMap: View {
     let name: String
     /// A pause of a ride leaves a gap between two.
     let pieces: [[Coordinate]]
+    let mark: Coordinate?
     let source: any PlannerDataSource
     let close: () -> Void
     @State private var map = PlannerMapHandle()
@@ -26,7 +27,7 @@ private struct RouteMap: View {
     var body: some View {
         VStack(spacing: 0) {
             PageBar(title: name, back: close)
-            MapCanvas(coordinates: Array(pieces.joined()), pins: ends, selectedID: nil, cursor: nil, bottomInset: 0, fitRevision: fits, onSelect: { _ in }, onMapPoint: { _ in },
+            MapCanvas(coordinates: Array(pieces.joined()), pins: ends, selectedID: nil, cursor: mark, bottomInset: 0, fitRevision: fits, onSelect: { _ in }, onMapPoint: { _ in },
                       source: source, isOnline: isOnline, strokes: pieces.map { MapStroke(coordinates: $0, color: Look.route) }, handle: map)
                 .overlay(alignment: .topTrailing) {
                     VStack(spacing: 10) {

@@ -16,6 +16,7 @@ struct RidePage: View {
     @Environment(\.isOnline) private var isOnline
     private let pieces: [[Coordinate]]
     @State private var heights: MeasuredLine?
+    @State private var marker: Double?
     /// The ride as a route. Nil when the recording has a gap that a route would cross.
     @State private var route: RouteGeometry?
     @State private var isRead = false
@@ -28,13 +29,14 @@ struct RidePage: View {
     }
 
     var body: some View {
-        CoverPage(height: height, bar: .init(title: ride.name, back: close)) {
-            RideCover(pieces: pieces, look: height == nil ? .page : .cover, name: ride.name, stills: stills)
+        let mark = marker.flatMap { heights?.coordinate(at: $0) }
+        CoverPage(height: height, marker: $marker, bar: .init(title: ride.name, back: close)) {
+            RideCover(pieces: pieces, look: height == nil ? .page : .cover, name: ride.name, mark: mark, stills: stills)
         } keys: {
             IconKey(glyph: .back, label: "Back", action: close)
             Spacer()
             IconKey(glyph: .map, label: "Map", style: .key(.plain, .leading)) { withAnimation(.page) { showsMap = true } }.disabled(pieces.isEmpty)
-            IconKey(glyph: .binoculars, label: "TrailView", style: .key(.plain, .trailing)) { if let heights { openTrailView(.init(line: heights, day: ride.date)) } }.disabled(heights == nil || !isOnline).padding(.leading, -1)
+            IconKey(glyph: .binoculars, label: "TrailView", style: .key(.plain, .trailing)) { if let heights { openTrailView(.init(line: heights, place: mark, day: ride.date)) } }.disabled(heights == nil || !isOnline).padding(.leading, -1)
             IconKey(glyph: .more, label: "More", style: .key(isOn: isMenuOpen)) { withAnimation(.arrive) { isMenuOpen.toggle() } }.padding(.leading, 8)
         } words: {
             HStack(spacing: 7) {
@@ -54,7 +56,7 @@ struct RidePage: View {
                 // The room is there before the points are read, so nothing below moves.
                 if !isRead || heights?.hasElevation == true {
                     Group {
-                        if let heights { RouteProfile(line: heights, surfaces: [], lit: nil, from: 0, to: heights.length, strip: 0).transition(.opacity) } else { Color.clear }
+                        if let heights { PageProfile(line: heights, marker: $marker).transition(.opacity) } else { Color.clear }
                     }
                     .frame(height: 128).padding(.top, 12)
                 }
@@ -73,7 +75,7 @@ struct RidePage: View {
             ]], close: closeMenu)
         }
         .pullsBack(close)
-        .map($showsMap, of: ride.name, pieces: pieces, source: planner.model.service)
+        .map($showsMap, of: ride.name, pieces: pieces, mark: mark, source: planner.model.service)
         .task {
             let store = planner.library.store, ride = ride
             let read = await Task.detached { store.ridePoints(ride.id).map { (MeasuredLine(ridePoints: $0), Ride(summary: ride, points: $0).plannedRoute()) } }.value

@@ -164,7 +164,7 @@ struct RecordMap: UIViewRepresentable {
             map.didFinishLoadingMap(); drawRide(map)
         }
         func mapViewDidFailLoadingMap(_ map: MLNMapView, withError error: any Error) { (map as? OBCNativeMapView)?.didFailLoadingMap() }
-        func mapViewRegionIsChanging(_ map: MLNMapView) { parent.handle.moved() }
+        func mapViewRegionIsChanging(_ map: MLNMapView) { (map as? OBCNativeMapView)?.uncover(); parent.handle.moved() }
         func mapView(_ map: MLNMapView, regionDidChangeAnimated animated: Bool) {
             isMoving = false
             // A way that goes nearly north stays as it is.

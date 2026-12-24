@@ -111,6 +111,8 @@ struct RouteStill: View {
     let look: StillLook
     /// The name that stands over the picture.
     let name: String
+    /// The place of the marker in the profile of the page.
+    let mark: Coordinate?
     let stills: RouteStills
     @Environment(\.isOnline) private var isOnline
     @Environment(\.colorScheme) private var scheme
@@ -119,7 +121,9 @@ struct RouteStill: View {
 
     private struct Wanted: Hashable { let name: String; let isOnline: Bool }
 
-    init(pieces: [[Coordinate]], look: StillLook, name: String = "", stills: RouteStills) { self.pieces = pieces; self.look = look; self.name = name; self.stills = stills }
+    init(pieces: [[Coordinate]], look: StillLook, name: String = "", mark: Coordinate? = nil, stills: RouteStills) {
+        self.pieces = pieces; self.look = look; self.name = name; self.mark = mark; self.stills = stills
+    }
     init(line: [Coordinate], look: StillLook, stills: RouteStills) { self.init(pieces: [line], look: look, stills: stills) }
 
     var body: some View {
@@ -135,6 +139,7 @@ struct RouteStill: View {
                     BareLine(pieces: pieces, insets: insets, shrink: look.shrink).transition(.opacity)
                 }
             }
+            .preference(key: MarkedPlace.self, value: mark.flatMap { mark in MapFrame(pieces.flatMap { $0 }, size: area.size, insets: insets)?.point(mark, in: area.size) })
             .task(id: wanted) {
                 guard area.size.width > 0, area.size.height > 0, picture?.name != wanted.name else { return }
                 var image = stills.shown(wanted.name)

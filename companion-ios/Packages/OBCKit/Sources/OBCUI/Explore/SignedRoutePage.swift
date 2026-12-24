@@ -16,6 +16,7 @@ struct SignedRoutePage: View {
     let go: (PlannedRouteRecord) -> Void
     let edit: (PlannedRouteRecord) -> Void
     @State private var line: MeasuredLine
+    @State private var marker: Double?
     @State private var showsMap = false
     @Environment(\.openTrailView) private var openTrailView
     @Environment(\.isOnline) private var isOnline
@@ -30,16 +31,16 @@ struct SignedRoutePage: View {
     private var isSaved: Bool { library.routes.contains { $0.id == saved } }
 
     var body: some View {
-        let size = model.pictured.contains(page.id) ? SignedPicture.page : SignedPicture.map
-        CoverPage(whole: size.height, bar: .init(title: page.name) { model.back() }) {
-            SignedPicture(route: page.id, name: page.name, size: size, covers: model.covers, stills: stills)
+        let size = model.pictured.contains(page.id) ? SignedPicture.page : SignedPicture.map, mark = marker.map(line.coordinate)
+        CoverPage(whole: size.height, marker: $marker, bar: .init(title: page.name) { model.back() }) {
+            SignedPicture(route: page.id, name: page.name, size: size, mark: mark, covers: model.covers, stills: stills)
                 // The words stand under the picture, on its mirror image.
                 .overlay { if size == SignedPicture.page { LinearGradient(stops: [.init(color: .clear, location: 0.62), .init(color: .black.opacity(0.55), location: 0.8)], startPoint: .top, endPoint: .bottom) } }
         } keys: {
             IconKey(glyph: .back, label: "Back") { model.back() }
             Spacer()
             IconKey(glyph: .map, label: "Map", style: .key(.plain, .leading)) { withAnimation(.page) { showsMap = true } }
-            IconKey(glyph: .binoculars, label: "TrailView", style: .key(.plain, .trailing)) { openTrailView(.init(line: line)) }.disabled(!isOnline).padding(.leading, -1)
+            IconKey(glyph: .binoculars, label: "TrailView", style: .key(.plain, .trailing)) { openTrailView(.init(line: line, place: mark)) }.disabled(!isOnline).padding(.leading, -1)
         } words: {
             CreditCaption(words: "\(page.tag) · \(page.kind)", credits: ([page.credit] + model.covers.credits).joined(separator: " · "))
             Text(page.name).font(.look(30, .bold)).tracking(-0.6).lineLimit(2).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
@@ -53,14 +54,14 @@ struct SignedRoutePage: View {
                 ], isJoined: false)
                 .padding(.top, 14)
                 if line.hasElevation {
-                    RouteProfile(line: line, surfaces: [], lit: nil, from: 0, to: line.length, strip: 0).frame(height: RouteProfile.height(of: line)).padding(.top, 14)
+                    PageProfile(line: line, marker: $marker).frame(height: RouteProfile.height(of: line)).padding(.top, 14)
                 }
                 facts.padding(.top, 14)
             }
             .padding(.horizontal, Look.edge).padding(.top, 18).padding(.bottom, 22)
         }
         .pullsBack { model.back() }
-        .map($showsMap, of: page.name, pieces: [page.coordinates], source: source)
+        .map($showsMap, of: page.name, pieces: [page.coordinates], mark: mark, source: source)
     }
 
     private var facts: some View {

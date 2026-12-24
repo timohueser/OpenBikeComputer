@@ -164,30 +164,15 @@ private struct ProfileArea: View {
     let strip: Double
 
     var body: some View {
-        let model = session.model, part = session.shownPart
+        let model = session.model, bound = Bindable(session)
         if model.routeLine.length > 0 {
-            RouteProfile(line: model.routeLine, surfaces: model.surfaces, lit: session.litSurface, from: part.lowerBound, to: part.upperBound, strip: strip, head: 27,
-                         marker: session.marker, flag: session.marker.map(flag))
-                .overlay {
-                    GeometryReader { area in
-                        ProfileTouch(length: model.routeLine.length, width: area.size.width, marker: Bindable(session).marker, window: Bindable(session).window) { session.markWindow() }
-                            .padding(.horizontal, -ProfileTouch.margin)
-                    }
-                }
+            LiveProfile(line: model.routeLine, surfaces: model.surfaces, lit: session.litSurface, strip: strip, marker: bound.marker, window: bound.window) { session.markWindow() }
                 .overlay(alignment: .topLeading) {
                     if !model.routeLine.hasElevation { Text("No heights here").font(.look(14)).foregroundStyle(Look.inkSoft) }
                 }
         } else {
             Color.clear
         }
-    }
-    /// What the route is like at a place.
-    private func flag(at place: Double) -> String {
-        let line = session.model.routeLine, a = max(0, place - 50), b = min(line.length, place + 50)
-        let grade = b > a ? (line.elevation(at: b) - line.elevation(at: a)) / (b - a) * 100 : 0
-        let heights = line.hasElevation ? [LookNumber.altitude(line.elevation(at: place)), "\(grade < -0.5 ? "−" : "")\(Int(abs(grade).rounded())) %"] : []
-        let surface = session.model.surfaces.first { $0.to >= place }?.surface ?? .unknown
-        return ([LookNumber.distance(place)] + heights + (surface == .unknown ? [] : [surface.rawValue])).joined(separator: "  ")
     }
 }
 

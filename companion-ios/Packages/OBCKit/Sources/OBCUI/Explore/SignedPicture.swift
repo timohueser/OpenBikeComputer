@@ -16,19 +16,23 @@ struct SignedPicture: View {
     /// The name that stands over the map of a page.
     var name = ""
     let size: CGSize
+    /// The place of the marker in the profile of a page.
+    var mark: Coordinate?
     let covers: RouteCovers
     let stills: RouteStills
     @State private var image: UIImage?
     @State private var line: [Coordinate]?
+    @State private var places: (line: [Coordinate], cover: CoverLine)?
 
     var body: some View {
         ZStack {
             Look.tint
             if let image = image ?? covers.shown(route, size) {
                 Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
+                    .preference(key: MarkedPlace.self, value: mark.flatMap { places?.cover.place(of: $0, on: places?.line ?? [], in: size) })
             } else if let line {
                 if size == Self.card { CardStill(pieces: [line], stills: stills) }
-                else if size == Self.map { RideCover(pieces: [line], name: name, stills: stills) }
+                else if size == Self.map { RideCover(pieces: [line], name: name, mark: mark, stills: stills) }
                 else { RouteStill(line: line, look: .card, stills: stills) }
             } else if let small = covers.shown(route, Self.card) ?? covers.shown(route, Self.wide) {
                 // The small one stands in until the large one is there.
@@ -36,6 +40,7 @@ struct SignedPicture: View {
             }
         }
         .frame(width: size.width, height: size.height).clipped()
+        .task(id: route) { if size == Self.page { places = await covers.places(of: route) } }
         .task(id: route) {
             guard covers.shown(route, size) == nil else { return }
             if let found = await covers.picture(of: route, size: size) { withAnimation(.arrive) { image = found } }

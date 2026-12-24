@@ -30,9 +30,21 @@ import SwiftUI
     private static func key(_ route: Int, _ size: CGSize) -> NSString { "\(route)-\(Int(size.width))x\(Int(size.height))" as NSString }
     func shown(_ route: Int, _ size: CGSize) -> UIImage? { shown.object(forKey: Self.key(route, size)) }
 
-    func hasPicture(_ route: Int) async -> Bool {
-        guard let line = try? await words.line(route), let live = await set(), let cell = await cell(line.cell, live) else { return false }
-        return cell.routes[String(route)] == Self.hash("\(live.look)|\(line.steps.map(String.init).joined(separator: ","))")
+    func hasPicture(_ route: Int) async -> Bool { await key(of: route) != nil }
+    /// The name of the files of a route. A picture belongs to one line: a route that changed has none until the next set.
+    private func key(of route: Int) async -> String? {
+        guard let line = try? await words.line(route), let live = await set(), let key = await cell(line.cell, live)?.routes[String(route)] else { return nil }
+        return key == Self.key(live.look, line.steps) ? key : nil
+    }
+    /// The line of a route, and the places of its points in the picture.
+    func places(of route: Int) async -> (line: [Coordinate], cover: CoverLine)? {
+        guard let key = await key(of: route), let line = await line(route), let cover = await Self.places(route, key, disk), cover.x.count == line.count else { return nil }
+        return (line, cover)
+    }
+    private nonisolated static func places(_ route: Int, _ key: String, _ disk: KeptFiles) async -> CoverLine? {
+        guard let file = try? await disk.data("\(route)-\(key).json", from: url("covers/\(route)/\(key).json")),
+              let cover = try? JSONDecoder().decode(CoverLine.self, from: file), cover.x.count == cover.eye.count, cover.y.count == cover.eye.count else { return nil }
+        return cover
     }
     /// The line of a route for a map.
     func line(_ route: Int) async -> [Coordinate]? {
@@ -53,13 +65,11 @@ import SwiftUI
         // The small picture is enough for a card.
         let row = max(box.width, box.height * 1.5) <= 640 ? "-row" : ""
         let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-            // The picture belongs to one line: a route that changed has none until the next set.
-            guard key == Self.hash("\(live.look)|\(line.steps.map(String.init).joined(separator: ","))") else { return nil }
+            guard key == Self.key(live.look, line.steps) else { return nil }
             let done = "\(route)-\(key)-\(light)-\(Int(box.width))x\(Int(box.height)).jpg"
             if let image = UIImage(contentsOfFile: disk.file(done).path)?.preparingForDisplay() { return image }
             guard let file = try? await disk.fresh(Self.url("covers/\(route)/\(key)-\(light)\(row).webp")), let picture = UIImage(data: file),
-                  let places = try? await disk.data("\(route)-\(key).json", from: Self.url("covers/\(route)/\(key).json")),
-                  let line = try? JSONDecoder().decode(CoverLine.self, from: places), line.x.count == line.eye.count, line.y.count == line.eye.count else { return nil }
+                  let line = await Self.places(route, key, disk) else { return nil }
             let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
             let cut = line.cut(for: box), zoom = box.width / cut.width
             let place = CGRect(x: -cut.minX * zoom, y: -cut.minY * zoom, width: CoverLine.frame.width * zoom, height: CoverLine.frame.height * zoom)
@@ -119,6 +129,8 @@ import SwiftUI
     }
 
     private nonisolated static func url(_ path: String) -> URL { URL(string: "https://maps.openbikecomputer.com/route-pictures/\(path)")! }
-    private nonisolated static func hash(_ text: String) -> String { SHA256.hash(data: Data(text.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined() }
+    private nonisolated static func key(_ look: String, _ steps: [Int]) -> String {
+        SHA256.hash(data: Data("\(look)|\(steps.map(String.init).joined(separator: ","))".utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
 }
 #endif

@@ -10,13 +10,16 @@ struct LongTrailPage: View {
     let stills: RouteStills
     let source: any PlannerDataSource
     @State private var page: TrailPage?
+    /// They have no places on the map.
+    @State private var heights = MeasuredLine(coordinates: [])
+    @State private var marker: Double?
     @State private var isMissing = false
     @State private var showsMap = false
     /// The fine lines of the stages.
     @State private var lines: [[Coordinate]] = []
 
     var body: some View {
-        CoverPage(height: SignedPicture.map.height - 50, bar: .init(title: trail.name) { model.back() }) {
+        CoverPage(height: SignedPicture.map.height - 50, marker: $marker, bar: .init(title: trail.name) { model.back() }) {
             RideCover(pieces: trail.pieces, name: trail.name, stills: stills)
         } keys: {
             IconKey(glyph: .back, label: "Back") { model.back() }
@@ -30,9 +33,8 @@ struct LongTrailPage: View {
                 FigureRow(figures: figures).padding(.horizontal, Look.edge)
                 if let page {
                     Group {
-                        let heights = MeasuredLine(coordinates: Array(repeating: Coordinate(latitude: 0, longitude: 0), count: page.heights.count), elevations: page.heights) { _, _ in page.meters / Double(max(1, page.heights.count - 1)) }
                         if heights.hasElevation {
-                            RouteProfile(line: heights, surfaces: [], lit: nil, from: 0, to: heights.length, strip: 0).frame(height: RouteProfile.height(of: heights)).padding(.top, 12).padding(.horizontal, Look.edge)
+                            PageProfile(line: heights, marker: $marker).frame(height: RouteProfile.height(of: heights)).padding(.top, 12).padding(.horizontal, Look.edge)
                         }
                         if let text = page.description { Text(text).font(.look(16)).foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true).padding(.top, 12).padding(.horizontal, Look.edge) }
                         if page.stages.count > 1 { stages(page) }
@@ -49,7 +51,13 @@ struct LongTrailPage: View {
         .map($showsMap, of: trail.name, pieces: lines, source: source)
         .task {
             let read = await model.trailPage(trail.id)
-            withAnimation(.arrive) { page = read; isMissing = read == nil }
+            withAnimation(.arrive) {
+                page = read; isMissing = read == nil
+                if let read {
+                    let step = read.meters / Double(max(1, read.heights.count - 1)), nowhere = Coordinate(latitude: 0, longitude: 0)
+                    heights = MeasuredLine(coordinates: read.heights.map { _ in nowhere }, elevations: read.heights) { _, _ in step }
+                }
+            }
             var found: [[Coordinate]] = []
             for stage in read?.stages ?? [] where !stage.isMissing { if let line = await model.covers.line(stage.id) { found.append(line) } }
             lines = found.isEmpty ? trail.pieces : found

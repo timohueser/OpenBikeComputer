@@ -16,6 +16,7 @@ struct RoutePage: View {
     let close: () -> Void
     @State private var record: PlannedRouteRecord?
     @State private var line: MeasuredLine?
+    @State private var marker: Double?
     @State private var showsMap = false
     @State private var isMenuOpen = false
     @Environment(DeviceSession.self) private var device
@@ -23,13 +24,14 @@ struct RoutePage: View {
     @Environment(\.isOnline) private var isOnline
 
     var body: some View {
-        CoverPage(bar: .init(title: route.name, back: close)) {
-            RideCover(pieces: [route.line], name: route.name, stills: stills)
+        let mark = marker.flatMap { line?.coordinate(at: $0) }
+        CoverPage(marker: $marker, bar: .init(title: route.name, back: close)) {
+            RideCover(pieces: [route.line], name: route.name, mark: mark, stills: stills)
         } keys: {
             IconKey(glyph: .back, label: "Back", action: close)
             Spacer()
             IconKey(glyph: .map, label: "Map", style: .key(.plain, .leading)) { withAnimation(.page) { showsMap = true } }.disabled(record == nil)
-            IconKey(glyph: .binoculars, label: "TrailView", style: .key(.plain, .trailing)) { if let line { openTrailView(.init(line: line)) } }.disabled(line == nil || !isOnline).padding(.leading, -1)
+            IconKey(glyph: .binoculars, label: "TrailView", style: .key(.plain, .trailing)) { if let line { openTrailView(.init(line: line, place: mark)) } }.disabled(line == nil || !isOnline).padding(.leading, -1)
             IconKey(glyph: .more, label: "More", style: .key(isOn: isMenuOpen)) { withAnimation(.arrive) { isMenuOpen.toggle() } }.padding(.leading, 8)
         } words: {
             HStack(spacing: 7) { Icon(route.activity.glyph, 19); Text(route.activity.name).font(.look(16)) }.opacity(0.9)
@@ -39,7 +41,7 @@ struct RoutePage: View {
                 RouteFacts(meters: route.meters, ascent: line?.hasElevation == false ? nil : route.ascent, descent: descent, seconds: route.seconds)
                 TileRow(tiles: tiles, isJoined: false).padding(.top, 14)
                 Group {
-                    if let line, line.hasElevation { RouteProfile(line: line, surfaces: [], lit: nil, from: 0, to: line.length, strip: 0).transition(.opacity) }
+                    if let line, line.hasElevation { PageProfile(line: line, marker: $marker).transition(.opacity) }
                     else { Color.clear }
                 }
                 .frame(height: line?.hasElevation == false ? 0 : 128).padding(.top, 14)
@@ -54,7 +56,7 @@ struct RoutePage: View {
             ]], close: close)
         }
         .pullsBack(close)
-        .map($showsMap, of: route.name, pieces: [record?.route.points.map(\.coordinate) ?? []], source: planner.model.service)
+        .map($showsMap, of: route.name, pieces: [record?.route.points.map(\.coordinate) ?? []], mark: mark, source: planner.model.service)
         .task(id: planner.library.revision) {
             let store = planner.library.store, id = route.id
             let read = await Task.detached { store.plannedRoute(id).map { ($0, MeasuredLine(routePoints: $0.route.points)) } }.value

@@ -12,6 +12,8 @@ struct CoverPage<Picture: View, Keys: View, Words: View, Drawer: View>: View {
     var hasDrawer = true
     /// What a tap on the picture does.
     var tap: (() -> Void)?
+    /// A tap on the picture of a page takes the marker away.
+    var marker: Binding<Double?> = .constant(nil)
     var onHeight: (CGFloat) -> Void = { _ in }
     /// The name and the way back. They stay in a bar once the picture has scrolled away.
     var bar: CoverBar?
@@ -32,7 +34,11 @@ struct CoverPage<Picture: View, Keys: View, Words: View, Drawer: View>: View {
                         .frame(minHeight: height ?? 340, maxHeight: height ?? .infinity)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
                         .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < end } action: { passed in if bar != nil { withAnimation(.arrive) { isPassed = passed } } }
-                        .background { picture.overlay { shade }.padding(.top, -area.safeAreaInsets.top) }
+                        .background {
+                            picture.overlay { shade }
+                                .overlayPreferenceValue(MarkedPlace.self) { place in if let place { MarkerDot().position(place).transition(.opacity) } }
+                                .padding(.top, -area.safeAreaInsets.top)
+                        }
                     if hasDrawer {
                         VStack(alignment: .leading, spacing: 0) { drawer }.frame(maxWidth: .infinity, maxHeight: height == nil ? nil : .infinity, alignment: .topLeading)
                             .background {
@@ -53,7 +59,7 @@ struct CoverPage<Picture: View, Keys: View, Words: View, Drawer: View>: View {
 
     private var cover: some View {
         ZStack(alignment: .top) {
-            if let tap { Button(action: tap) { says }.buttonStyle(TapPress()) } else { says }
+            if let tap { Button(action: tap) { says }.buttonStyle(TapPress()) } else { says.onTapGesture { withAnimation(.arrive) { marker.wrappedValue = nil } } }
             HStack(spacing: 0) { keys }.padding(.horizontal, Look.edge).padding(.top, 6)
         }
     }
@@ -75,6 +81,17 @@ struct CoverPage<Picture: View, Keys: View, Words: View, Drawer: View>: View {
 struct CoverBar {
     let title: String
     let back: () -> Void
+}
+
+/// Where a picture shows the place of the marker in the profile. A picture tells it to its page, which draws the dot over its shades.
+struct MarkedPlace: PreferenceKey {
+    static let defaultValue: CGPoint? = nil
+    static func reduce(value: inout CGPoint?, nextValue: () -> CGPoint?) { value = value ?? nextValue() }
+}
+
+/// The same dot as in the profile.
+private struct MarkerDot: View {
+    var body: some View { Circle().fill(Look.amber).stroke(Look.onAmber, lineWidth: 2).frame(width: 14, height: 14).accessibilityHidden(true) }
 }
 
 /// The land before the first ride: Rigi Kulm in TrailView. It is part of the app, so the first start needs no signal.
@@ -122,10 +139,12 @@ struct RideCover: View {
     var look = StillLook.page
     /// The name over it. One of two lines leaves less room.
     let name: String
+    /// The place of the marker in the profile.
+    var mark: Coordinate?
     let stills: RouteStills
 
     var body: some View {
-        RouteStill(pieces: pieces, look: look, name: name, stills: stills).environment(\.colorScheme, .dark)
+        RouteStill(pieces: pieces, look: look, name: name, mark: mark, stills: stills).environment(\.colorScheme, .dark)
             .overlay { LinearGradient(stops: [.init(color: .clear, location: 0.42), .init(color: .black.opacity(0.6), location: 0.75)], startPoint: .top, endPoint: .bottom) }
     }
 }

@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import OBCDomain
 
 /// The places of the points of a route in its picture (`specs/route-pictures.md`), and how the web planner draws the line there:
 /// a glow that fades out, the line, and a light core. The line gets thinner with the distance, and it stops behind a ridge.
@@ -41,6 +42,22 @@ struct CoverLine: Decodable, Sendable {
         guard spare > 0 else { return CGRect(x: 0, y: spare / 3, width: frame.width, height: height) }
         let places = x.indices.compactMap { point($0)?.y }, middle = places.isEmpty ? frame.height / 2 : (max(places.min()!, 0) + min(places.max()!, frame.height)) / 2
         return CGRect(x: 0, y: max(0, min(spare, middle - height / 2)), width: frame.width, height: height)
+    }
+
+    /// Where a box shows a place of the route. `line` has the coordinates of the points. Nil where the picture has no place for it.
+    func place(of at: Coordinate, on line: [Coordinate], in box: CGSize) -> CGPoint? {
+        let across = cos(at.latitude * .pi / 180), cut = cut(for: box), scale = box.width / cut.width
+        func way(to end: Coordinate) -> CGPoint { CGPoint(x: (end.longitude - at.longitude) * across, y: end.latitude - at.latitude) }
+        var nearest = Double.infinity, place: CGPoint?
+        for i in line.indices.dropFirst() {
+            let a = way(to: line[i - 1]), b = way(to: line[i]), x = b.x - a.x, y = b.y - a.y, square = x * x + y * y
+            let share = square > 0 ? min(1, max(0, -(a.x * x + a.y * y) / square)) : 0, far = hypot(a.x + share * x, a.y + share * y)
+            guard far < nearest else { continue }
+            nearest = far; place = nil
+            guard let from = point(i - 1), let to = point(i) else { continue }
+            place = CGPoint(x: (from.x + share * (to.x - from.x) - cut.minX) * scale, y: (from.y + share * (to.y - from.y) - cut.minY) * scale)
+        }
+        return place
     }
 
     /// Draws the line into a box that shows `cut`. `dot` is the radius of the mark at the start.
