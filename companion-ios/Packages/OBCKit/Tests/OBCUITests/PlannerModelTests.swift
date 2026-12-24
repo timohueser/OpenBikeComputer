@@ -111,6 +111,19 @@ struct PlannerModelTests {
         #expect(whole.ascentMeters == model.stats.ascentMeters && whole.descentMeters == model.stats.descentMeters)
     }
 
+    @Test func aTransferAddsNoClimb() {
+        func at(_ step: Double, _ height: Double) -> RoutePoint { RoutePoint(coordinate: Coordinate(latitude: 47.9, longitude: 7.8 + step / 100), elevationMeters: height) }
+        func leg(_ from: RoutePoint, _ to: RoutePoint) -> PlannedPath {
+            PlannedPath(points: [from, to], distance: 750, ascent: 30, seconds: 180, pointIndices: [0, 1], elapsed: [0, 180])
+        }
+        var path = PathBuilder()
+        path.append(leg(at(0, 370), at(1, 400)))
+        path.append(from: at(1, 0).coordinate, to: at(5, 0).coordinate, inner: [], ridden: false)
+        path.append(leg(at(5, 1800), at(6, 1830)))
+        #expect(path.result.points.map(\.elevationMeters) == [370, 400, 1800, 1830])
+        #expect(path.result.ascent == 60 && path.result.pointIndices == [0, 1, 2, 3])
+    }
+
     @Test func anEndOfTheRouteIsAPlaceWithAName() {
         let model = PlannerModel.sample(PlannerTestSource())
         model.nameNear = { _ in "Near Kirchzarten" }

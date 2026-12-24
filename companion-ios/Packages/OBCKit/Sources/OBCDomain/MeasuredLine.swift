@@ -162,7 +162,7 @@ public struct MeasuredLine: Equatable, Sendable {
     /// `near` wins it: a finger on the lane between the legs of an out-and-back stays on its leg.
     ///
     /// A traveller who came from `behind` is on the leg that runs the same way, also when another
-    /// leg is up to `besideMeters` nearer.
+    /// leg is up to `besideMeters` nearer. That leg can be outside the window.
     public func projection(
         of point: Coordinate, near: Double, window: Double, from behind: Coordinate? = nil
     ) -> (distance: Double, error: Double) {
@@ -197,7 +197,9 @@ public struct MeasuredLine: Equatable, Sendable {
                 if isBetter(than: against) { against = (candidate, error) }
             } else if isBetter(than: ahead) { ahead = (candidate, error) }
         }
-        let best = ahead.error.squareRoot() <= against.error.squareRoot() + Self.besideMeters ? ahead : against
+        let isAgainst = ahead.error.squareRoot() > against.error.squareRoot() + Self.besideMeters
+        if isAgainst, window < length { return projection(of: point, near: near, window: length, from: behind) }
+        let best = isAgainst ? against : ahead
         return (min(max(best.distance, near - window), near + window), best.error.squareRoot())
     }
 

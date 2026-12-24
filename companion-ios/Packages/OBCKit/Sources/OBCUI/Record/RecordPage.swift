@@ -100,7 +100,7 @@ struct RecordPage: View {
         }
         .modifier(RideLock(isLocked: isLocked))
         .onChange(of: isOpen, initial: true) { if isOpen { wasOpen = true; aim(at: stage == .before ? picked : nil) } }
-        .onChange(of: recorder.obstacle) { _, obstacle in if obstacle == nil { aim(at: picked) } }
+        .onChange(of: recorder.obstacle) { _, obstacle in if obstacle == nil { aim(at: stage == .before ? picked : nil) } }
         .onChange(of: planner.libraryRevision, initial: true) { load() }
         .onAppear { recorder.restore(from: planner.library) }
         .onChange(of: stage == .before) { _, isBefore in sheet = nil; if !isBefore { turns = true; aim(at: nil) } }
@@ -110,7 +110,10 @@ struct RecordPage: View {
         .onChange(of: recorder.ride?.points.count) {
             if origin == nil, let points = recorder.ride?.points, let first = points.first, points.count < 300 { origin = map.name(near: first.coordinate) }
         }
-        .task(id: route?.route) { await places.find(along: route, model: planner.model) }
+        .task(id: route?.route) {
+            places.forget()
+            if let route { await places.find(along: route, model: planner.model) }
+        }
         // The eyes are on the road. The end has the haptics of its key.
         .sensoryFeedback(trigger: stage) { _, stage in stage == .before ? nil : .impact(weight: .medium) }
     }

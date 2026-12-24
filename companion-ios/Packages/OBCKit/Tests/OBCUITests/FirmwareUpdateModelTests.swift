@@ -105,6 +105,22 @@ struct FirmwareUpdateModelTests {
         #expect(model.phase == .transferring)
     }
 
+    @Test func anInstallDuringASecondUploadIsDoneToo() async throws {
+        let stub = StubTransport()
+        let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
+        model.start()
+        _ = model.stage(container(version: "0.5.0"))
+        model.send()
+        stub.completeUpload()
+        try await waitFor(interval: .milliseconds(5)) { model.phase == .awaitingConfirm }
+        model.send()
+        stub.push(.outOfRange)
+        stub.fwVersion = "0.5.0"
+        stub.push(.connected)
+        try await waitFor(interval: .milliseconds(5)) { model.phase == .done }
+        #expect(!model.canSend)
+    }
+
     // MARK: Failure branches
 
     @Test func aDroppedTransferGoesOnWhenTheDeviceIsBack() async throws {

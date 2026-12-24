@@ -371,8 +371,8 @@ public final class MockControl: @unchecked Sendable {
     /// A committed upload landed: remember the copy in the fixture set, replacing the entry that
     /// already owns `objectID`, or the library twin of the same route.
     private func recordDeviceCopy(of blob: RouteBlob, objectID: DeviceObjectID) {
-        // The device CRCs exactly the payload bytes it received, the same value the upload sheet
-        // reports back to `markRouteUploaded`.
+        // The device CRCs exactly the payload bytes it received, the same value that the app keeps
+        // as `uploadedCRC32`.
         let committedCRC = CRC32.checksum(blob.payload)
         lock.withLocked {
             if let index = _fixtures.routes.firstIndex(where: {

@@ -24,9 +24,10 @@ final class WayPlaces {
 
     init(found: [Need: [MapPlace]] = [:]) { self.found = found }
 
-    func find(along route: PlannedRouteRecord?, model: PlannerModel) async {
-        found = [:]
-        guard let points = route?.route.points, points.count > 1 else { return }
+    func forget() { found = [:] }
+    func find(along route: PlannedRouteRecord, model: PlannerModel) async {
+        let points = route.route.points
+        guard points.count > 1 else { return }
         let line = MeasuredLine(routePoints: points), x = points.map(\.coordinate.longitude), y = points.map(\.coordinate.latitude)
         // The search reads a time with each place. It plays no part here, so the speed is even.
         let path = PlannedPath(points: points, distance: line.length, ascent: 0, seconds: line.length / 5, pointIndices: [], elapsed: line.vertices.map { $0.distance / 5 })

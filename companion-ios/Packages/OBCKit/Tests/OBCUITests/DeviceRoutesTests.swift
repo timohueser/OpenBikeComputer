@@ -185,12 +185,12 @@ struct DeviceRoutesTests {
         await routes.meet(scope)
         routes.send(id)
         try await waitFor("the route") { routes.state(of: id) == .onDevice }
-        let routes = DeviceRoutes(transport: MockTransport(control: control), library: InMemoryLibraryStore(), activity: activity)
-        await routes.meet(scope)
-        let row = try #require(routes.rows.first)
+        let elsewhere = DeviceRoutes(transport: MockTransport(control: control), library: InMemoryLibraryStore(), activity: activity)
+        await elsewhere.meet(scope)
+        let row = try #require(elsewhere.rows.first)
         #expect(row.route == nil && row.name == "Grimsel")
-        routes.remove(row)
-        #expect(routes.rows.isEmpty)
+        elsewhere.remove(row)
+        #expect(elsewhere.rows.isEmpty)
         try await waitFor("the copy is gone") { !activity.isActive }
         #expect(try await onDevice().isEmpty)
     }

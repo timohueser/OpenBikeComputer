@@ -40,12 +40,12 @@ struct PathBuilder {
     }
 
     /// A drawn or straight leg. Its end points take the nearest known elevation, so the leg adds no
-    /// unknown elevation and a straight or transfer leg no climb. `ridden` false is a transfer: no riding
-    /// distance and no riding time.
+    /// unknown elevation and a straight leg no climb. `ridden` false is a transfer: no riding distance, no
+    /// riding time and no climb to its end, whose height the next leg tells.
     mutating func append(from: Coordinate, to: Coordinate, inner: [RoutePoint], ridden: Bool) {
         let head = inner.first?.elevationMeters ?? points.last?.elevationMeters
         let tail = inner.last?.elevationMeters ?? head
-        let line = [RoutePoint(coordinate: from, elevationMeters: head)] + inner + [RoutePoint(coordinate: to, elevationMeters: tail)]
+        let line = [RoutePoint(coordinate: from, elevationMeters: head)] + inner + [RoutePoint(coordinate: to, elevationMeters: ridden ? tail : nil)]
         let measured = MeasuredLine(routePoints: line)
         let times = measured.vertices.map { ridden ? $0.distance / Self.lineSpeed : 0 }
         let start = join(line, elapsed: times, surfaces: Array(repeating: .unknown, count: line.count - 1))
@@ -62,6 +62,7 @@ struct PathBuilder {
             let gap = last.coordinate.routeDistance(to: first.coordinate)
             distance += gap; seconds += gap / Self.lineSpeed
         }
+        if repeats, points[points.count - 1].elevationMeters == nil { points[points.count - 1] = piece[0] }
         let start = points.count - (repeats ? 1 : 0), base = seconds
         for index in piece.indices.dropFirst(repeats ? 1 : 0) {
             points.append(piece[index]); elapsed.append(base + times[index])

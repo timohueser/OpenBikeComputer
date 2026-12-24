@@ -304,8 +304,8 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         let storeID: String?
         // Discovery must not touch protected objects before the rider confirms pairing.
         if version == OBCProtocol.version, stateMulticast.value == .connected {
-            // A device without a readable card refuses the list, and its settings can still go over.
-            do { storeID = try await transferClient.storeID().description } catch WireError.remote { storeID = nil }
+            // A device without a usable card refuses the list until it restarts, and its settings can still go over.
+            do { storeID = try await transferClient.storeID().description } catch WireError.remote(let refusal) where refusal.code == .readOnly { storeID = nil }
         } else {
             storeID = nil
         }

@@ -116,7 +116,7 @@ public final class FirmwareUpdateModel {
     public var stagedVersionLine: String { staged?.version ?? "" }
 
     /// Sending needs a validated file and a live link.
-    public var canSend: Bool { isSendable && connection == .connected }
+    public var canSend: Bool { isSendable && connection == .connected && !isInstalling }
     private var isSendable: Bool { [.staged, .failed, .awaitingConfirm].contains(phase) && staged != nil }
 
     /// The link is not dropped. The tick watcher reads this to tell a tick of the restarted
@@ -130,8 +130,9 @@ public final class FirmwareUpdateModel {
 
     public var percentLine: String { "\(Int((progress.fraction * 100).rounded()))%" }
 
-    /// The link dropped after an accepted install: the device restarted to install.
-    public var isInstalling: Bool { sawDropSinceInstall }
+    /// The link dropped after an accepted install: the device restarted to install. It ends when the device
+    /// tells its version.
+    public var isInstalling: Bool { phase == .awaitingConfirm && sawDropSinceInstall }
 
     public var awaitingTitle: String {
         isInstalling ? "Installing update" : "Confirm on \(deviceName)"
@@ -209,8 +210,9 @@ public final class FirmwareUpdateModel {
             guard let info = try? await transport.deviceInfo() else { return }
             guard let self, !Task.isCancelled, connection == .connected else { return }
             runningVersion = info.firmwareVersion
-            guard phase == .awaitingConfirm, sawDropSinceInstall else { return }
-            if info.firmwareVersion == staged?.version { phase = .done } else { sawDropSinceInstall = false }
+            sawDropSinceInstall = false
+            // The rider can choose Install on the device while the update goes over once more.
+            if info.firmwareVersion == staged?.version { phase = .done; handle?.cancel() }
         }
     }
 
@@ -232,7 +234,7 @@ public final class FirmwareUpdateModel {
     // MARK: The update check
 
     /// Answer from the cache immediately, then re-ask the network if that answer is stale, or the
-    /// rider pulled to refresh. Called from `start()`, so opening the screen is the trigger. The
+    /// rider asks. Called from `start()`, so opening the screen is the trigger. The
     /// cached answer is applied first and unconditionally: a screen that opens offline still shows
     /// what it knew, and a fetch that fails never erases it.
     public func checkForUpdate(manual: Bool = false) {

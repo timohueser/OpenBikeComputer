@@ -127,7 +127,10 @@ final class RideRecorder: NSObject {
 }
 
 extension RideRecorder: @preconcurrency CLLocationManagerDelegate {
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) { if manager.authorizationStatus != .notDetermined { answer() } }
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        // iOS asks again.
+        if manager.authorizationStatus == .notDetermined { obstacle = nil } else { answer() }
+    }
     func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {}
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         for location in locations {

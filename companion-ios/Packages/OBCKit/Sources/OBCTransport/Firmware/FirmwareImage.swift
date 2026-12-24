@@ -126,8 +126,7 @@ public struct StagedFirmware: Equatable, Sendable {
     }
 }
 
-/// Why a picked file is not a usable firmware update. Each maps to one plain sentence in the
-/// picker's rejection alert.
+/// Why a file is not a usable firmware update. Each maps to one plain sentence.
 public enum FirmwareImageError: Error, Equatable, Sendable {
     /// Shorter than the 64-byte OBCU header.
     case tooSmall

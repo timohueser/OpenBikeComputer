@@ -148,10 +148,15 @@ struct RecordProgressTests {
         #expect(abs(progress.along - 3000) < 25)
         ride(stride(from: 3000, through: 2000, by: -12))
         #expect(abs(progress.along - 4000) < 25)
-        // A rider who turns around on the way out goes back on the way out.
+        // A rider who turns around early is on the way back too.
         progress = RouteProgress(progress.line, climb: 0)
         ride(stride(from: 0, through: 1500, by: 12)); ride(stride(from: 1500, through: 500, by: -12))
-        #expect(abs(progress.along - 500) < 25)
+        #expect(abs(progress.along - 5500) < 25)
+        // One who comes to the road in its middle and first goes to the start is then on the way out.
+        progress = RouteProgress(progress.line, climb: 0)
+        for east in stride(from: 300.0, through: 0, by: -12) { progress.move(to: at(1500, east)) }
+        ride(stride(from: 1500, through: 0, by: -12)); ride(stride(from: 0, through: 1000, by: 12))
+        #expect(abs(progress.along - 1000) < 25)
     }
 
     @Test func theWayBackOverTheSameRoadIsNotTheWayOut() {
