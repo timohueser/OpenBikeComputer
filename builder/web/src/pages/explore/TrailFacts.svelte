@@ -7,8 +7,7 @@
     import Card from '../../lib/ui/Card.svelte';
     import Icon from '../../lib/ui/Icon.svelte';
     import { hours, split } from '../../lib/ui/figure';
-    import { kindName, osmCredit, shownDescription } from './signed-page';
-    import { heldStages } from './strip';
+    import { heldStages, kindName, osmCredit, shownDescription } from './signed-page';
     import type { TrailRow } from './trail-page';
 
     let { record, rows, hovered, onhover }: {

@@ -18,8 +18,7 @@
     import Card from '../lib/ui/Card.svelte';
     import Lanes from '../lib/ui/Lanes.svelte';
     import TrailFacts from './explore/TrailFacts.svelte';
-    import { bikeOf, signedHref } from './explore/signed-page';
-    import { stageCount } from './explore/strip';
+    import { bikeOf, signedHref, stageCount } from './explore/signed-page';
     import { borderPoints, lastEnd, stageBorders, stageCells, stageNumbers, stageStretches, trailProfileLine, trailRows } from './explore/trail-page';
     import { signedItem } from './routes/filter';
     import RoutesMap from './routes/RoutesMap.svelte';

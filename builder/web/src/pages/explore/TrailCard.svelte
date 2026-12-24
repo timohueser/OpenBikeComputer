@@ -4,7 +4,8 @@
 <script module lang="ts">
     import type { CatalogRecord, TrailEntry, TrailPart } from '../../lib/planner/signed-routes';
     import { gradeFigure, gradeOf, signedFigures } from './SignedCard.svelte';
-    import { stageCount, ridingOrder, defaultStretch, loopStart, moveHandle } from './strip';
+    import { stageCount } from './signed-page';
+    import { ridingOrder, defaultStretch, loopStart, moveHandle } from './strip';
 
     /** The tags of a row of the far list. A far file does not say which stages the catalog holds. */
     export const trailTags = (entry: TrailEntry) => [entry.loop && 'Loop', gradeOf(entry), stageCount(entry.stage_count)].filter(tag => !!tag) as string[];

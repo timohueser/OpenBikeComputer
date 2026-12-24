@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TrailPart } from '../../lib/planner/signed-routes';
-import { defaultStretch, loopStart, moveHandle, ridingOrder, heldStages, stageCount, stripCells } from './strip';
+import { heldStages, stageCount } from './signed-page';
+import { defaultStretch, loopStart, moveHandle, ridingOrder, stripCells } from './strip';
 
 describe('stripCells', () => {
     it('counts the stages of a trail by its stage count, also when one part stands for several stages', () => {
