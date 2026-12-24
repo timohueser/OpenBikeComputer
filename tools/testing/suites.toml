@@ -678,7 +678,8 @@ id = "ci.web-build"
 route = "ordinary"
 command = "cd builder/web && npm run check && npm test"
 jobs = ["web"]
-triggers = ["planner/search/place-kinds.json", "docs/assets/theme.css", "docs/assets/fonts/**", "builder/web/package.json", "builder/web/package-lock.json", "builder/web/src/**"]
+# The type check of the web also reads the search script of the iPhone app.
+triggers = ["planner/search/place-kinds.json", "docs/assets/theme.css", "docs/assets/fonts/**", "builder/web/package.json", "builder/web/package-lock.json", "builder/web/src/**", "companion-ios/WebAssets/search.ts"]
 
 [[suite]]
 id = "ci.docs"
