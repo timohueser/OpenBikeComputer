@@ -12,8 +12,8 @@ import { plannerConfig } from "./src/lib/planner/config";
 import { testConfig } from "./test-support/planner/config";
 
 // Modes that build one page of their own, into `dist/MODE`: the product, the operator page
-// of `obc data ui` and the TrailView 3D view.
-const PAGES: Record<string, string> = { planner: "planner.html", data: "data.html", trailview: "trailview.html" };
+// of `obc data ui`, the TrailView 3D view and the TrailView of the iPhone app.
+const PAGES: Record<string, string> = { planner: "planner.html", data: "data.html", trailview: "trailview.html", "trailview-app": "trailview-app.html" };
 
 // `vite` adds the mode development and vitest the mode test. Anything else is a typo, and
 // quietly building a mistyped deploy target is the one outcome worth failing over.

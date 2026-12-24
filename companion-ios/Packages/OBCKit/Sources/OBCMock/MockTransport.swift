@@ -3,37 +3,18 @@ import Foundation
 import OBCDomain
 import OBCTransport
 
-/// Debug-only build seam: the whole `OBCMock` module is behind `#if DEBUG`, so this
-/// string never reaches a Release binary. An acceptance test greps for this exact value.
-public let obcMockBuildMarker = "OBCMock:DEBUG-only"
-
 /// Fixture-backed `DeviceTransport` for Debug builds. It bypasses `BLEChannel` and serves
 /// domain objects from fixtures with simulated latency. All live state is in the shared
-/// `control` reference, so the debug panel and the tests drive the same instance.
+/// `control` reference, so the app and the tests drive the same instance.
 public struct MockTransport: DeviceTransport {
     public let control: MockControl
 
     public init(control: MockControl = MockControl()) { self.control = control }
 
-    public init(scenario: Scenario) { self.control = MockControl(scenario: scenario) }
-
     // MARK: Lifecycle
 
     public var state: AsyncStream<ConnectionState> { control.stateMulticast.stream() }
     public var battery: AsyncStream<Int> { control.batteryMulticast.stream() }
-    public var catalogChanges: AsyncStream<CatalogChange> {
-        // Drop the `nil` seed: local edges are live only.
-        let source = control.catalogChangedMulticast.stream()
-        return AsyncStream { continuation in
-            let pump = Task {
-                for await value in source {
-                    if let value { continuation.yield(value) }
-                }
-                continuation.finish()
-            }
-            continuation.onTermination = { _ in pump.cancel() }
-        }
-    }
 
     public func connect() async throws {
         try await discover()
@@ -98,12 +79,12 @@ public struct MockTransport: DeviceTransport {
         return control.deviceInfo
     }
 
-    public func readConfig() async throws -> DeviceConfig {
+    public func readConfig() async throws -> DeviceSettings {
         try await preludeThrowing()
         return control.fixtures.config
     }
 
-    public func writeConfig(_ config: DeviceConfig) async throws {
+    public func writeConfig(_ config: DeviceSettings) async throws {
         try await preludeThrowing()
         control.setConfig(config)
     }
@@ -114,33 +95,13 @@ public struct MockTransport: DeviceTransport {
         // The device catalog under device object ids: reconcile input for the "on device"
         // badge, not for list rows.
         try await preludeThrowing()
-        control.recordCancelledRouteCatalogReadIfNeeded()
         return control.deviceRoutes()
     }
 
     public func deleteRoute(_ id: DeviceObjectID) async throws {
         try await preludeThrowing()
         try control.takeRouteDeleteFailure()
-        control.recordRouteObjectDelete(id)
         control.removeRoute(id)
-    }
-
-    // MARK: Trips
-
-    public func listTrips() async throws -> [TripCatalogEntry] {
-        // Reconcile input for the trip card badge, not for list rows.
-        try await preludeThrowing()
-        try control.takeTripCatalogFailure()
-        return control.deviceTripCatalog()
-    }
-
-    public func uploadTrip(_ trip: TripBlob) -> TransferHandle {
-        control.beginTripUpload(trip)
-    }
-
-    public func deleteTrip(_ id: DeviceObjectID) async throws {
-        try await preludeThrowing()
-        control.removeTrip(id)
     }
 
     public func listRides() async throws -> RideCatalog {
@@ -156,8 +117,8 @@ public struct MockTransport: DeviceTransport {
         control.beginRouteUpload(route)
     }
 
-    public func downloadRides(_ ids: [RideID]) -> RideDownload {
-        control.beginRideDownload(ids)
+    public func downloadRides(_ rides: [RideSummary]) -> RideDownload {
+        control.beginRideDownload(rides.map(\.id))
     }
 
     public func uploadFirmware(_ container: Data) -> TransferHandle {

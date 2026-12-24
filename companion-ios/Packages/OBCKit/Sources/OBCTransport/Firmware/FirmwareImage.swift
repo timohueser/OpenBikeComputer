@@ -1,8 +1,8 @@
 import Foundation
 import OBCDomain
 
-/// The OBCU update-container header, decoded on the phone so a corrupt or foreign file fails in
-/// the picker and never on the device. The Rust `obc-dfu` crate is the canonical writer and
+/// The OBCU update-container header, decoded on the phone so a corrupt download fails there and
+/// never on the device. The Rust `obc-dfu` crate is the canonical writer and
 /// reader; this is the app-side twin, pinned byte for byte against the same fixture.
 ///
 /// A firmware transfer carries the whole container: this 64-byte header, the raw image, and the
@@ -22,8 +22,6 @@ public struct OBCUHeader: Equatable, Sendable {
     /// The only header layout this app reads. A different value is a hard reject, never a silent
     /// migration.
     public static let version: UInt16 = 1
-    /// The signature scheme: 0 unsigned, 1 Ed25519.
-    public static let sigSchemeNone: UInt16 = 0
     public static let sigSchemeEd25519: UInt16 = 1
     /// Bytes of the Ed25519 signature trailer.
     public static let sigLength = 64
@@ -86,19 +84,16 @@ public struct StagedFirmware: Equatable, Sendable {
         self.header = header
     }
 
-    /// The firmware version string, which the picker and the update screen show against the
-    /// running version.
+    /// The firmware version string, which the device page shows against the running version.
     public var version: String { header.fwVersion }
     /// The container size in bytes, which is what streams over the link.
     public var byteCount: Int { container.count }
-    /// The raw application-image size in bytes (header excluded).
-    public var imageByteCount: Int { Int(header.imageLength) }
 
-    /// Validate a picked file as a firmware update: a 64-byte header whose magic, version and CRC
+    /// Validate a downloaded file as a firmware update: a 64-byte header whose magic, version and CRC
     /// pass, an image length within the device's slot, a signature scheme the device verifies, a
     /// file long enough to hold the header, image and signature, and a raw-image CRC matching the
-    /// header's. Any failure throws a typed error the picker surfaces, so a bad download dies here
-    /// and not on the device.
+    /// header's. Any failure throws a typed error, so a bad download dies here and not on the
+    /// device.
     ///
     /// Any bytes past the container are trailing slack and ignored: the container is trimmed to
     /// exactly its declared length, so only those bytes stream. The signature trailer is part of
@@ -131,8 +126,7 @@ public struct StagedFirmware: Equatable, Sendable {
     }
 }
 
-/// Why a picked file is not a usable firmware update. Each maps to one plain sentence in the
-/// picker's rejection alert.
+/// Why a file is not a usable firmware update. Each maps to one plain sentence.
 public enum FirmwareImageError: Error, Equatable, Sendable {
     /// Shorter than the 64-byte OBCU header.
     case tooSmall

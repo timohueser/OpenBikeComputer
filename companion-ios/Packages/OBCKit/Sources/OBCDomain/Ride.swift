@@ -140,7 +140,7 @@ public struct Ride: Identifiable, Equatable, Sendable {
     /// A route is one line, so it joins the ride's segments with a straight leg at each break.
     /// The device does not count a break's jump as ridden, but the route counts it and navigates
     /// it. Nil when those legs would add more than 1 % to the ridden distance.
-    public func plannedRoute() -> ImportedRoute? {
+    public func plannedRoute() -> RouteGeometry? {
         var ridden = 0.0
         var bridged = 0.0
         for (from, to) in zip(points, points.dropFirst()) {
@@ -148,7 +148,7 @@ public struct Ride: Identifiable, Equatable, Sendable {
             if to.segmentStart { bridged += leg } else { ridden += leg }
         }
         guard bridged <= ridden * 0.01 else { return nil }
-        return ImportedRoute(
+        return RouteGeometry(
             name: summary.name,
             points: points.map { RoutePoint(coordinate: $0.coordinate, elevationMeters: $0.elevationMeters) }
         )
@@ -176,8 +176,7 @@ public struct RideSummary: Identifiable, Equatable, Sendable {
     /// Normalized polyline for the preview component. Nil until geometry is decoded.
     public var trackPreview: TrackPreview?
 
-    /// Per-ride sensor summary. Each is nil when the ride saw no fresh sample of that quantity,
-    /// and the ride-detail screen shows a row only for the ones present.
+    /// Per-ride sensor summary. Each is nil when the ride saw no fresh sample of that quantity.
     public var avgHeartRate: Int?
     public var maxHeartRate: Int?
     public var avgCadence: Int?
@@ -186,9 +185,9 @@ public struct RideSummary: Identifiable, Equatable, Sendable {
     /// The ride's energy from power, in kJ.
     public var energyKJ: Int?
 
-    /// The bike type that was current when the ride started. The rider can change it on the phone;
-    /// the device copy does not change.
-    public var bikeType: BikeType
+    /// The bike type that was current when the ride started, or what the rider chose on the phone. The device
+    /// copy does not change.
+    public var activity: RouteActivity
     /// The trip day the ride started on, or nil.
     public var trip: RideTrip?
     /// The effort limits that were in force when the ride started.
@@ -210,7 +209,7 @@ public struct RideSummary: Identifiable, Equatable, Sendable {
         avgPower: Int? = nil,
         maxPower: Int? = nil,
         energyKJ: Int? = nil,
-        bikeType: BikeType = .road,
+        activity: RouteActivity = .road,
         trip: RideTrip? = nil,
         zoneLimits: RideZoneLimits = .notSet,
         source: RideSource? = nil,
@@ -231,7 +230,7 @@ public struct RideSummary: Identifiable, Equatable, Sendable {
         self.avgPower = avgPower
         self.maxPower = maxPower
         self.energyKJ = energyKJ
-        self.bikeType = bikeType
+        self.activity = activity
         self.trip = trip
         self.zoneLimits = zoneLimits
         self.source = source
@@ -259,22 +258,9 @@ public struct RideTrip: Equatable, Sendable {
     }
 }
 
-/// The device's tracked-ride catalog: the enumerable summaries plus the bounded catalog's
-/// truncation signal.
-///
-/// Past the device's cap the catalog scan drops the excess in arbitrary order, so the header
-/// states the full total and the list is truncated when that total exceeds the count. Some rides
-/// are then silently unsyncable until the rider frees space, and this is the only honest signal on
-/// the wire. The app surfaces a one-line warning instead of answering "up to date".
+/// The rides that the device lists.
 public struct RideCatalog: Equatable, Sendable {
-    /// The rides the list carried.
     public var rides: [RideSummary]
-    /// How many rides the device holds beyond what the list carried; zero when the whole catalog
-    /// fit.
-    public var hiddenRideCount: Int
 
-    public init(rides: [RideSummary], hiddenRideCount: Int = 0) {
-        self.rides = rides
-        self.hiddenRideCount = max(0, hiddenRideCount)
-    }
+    public init(rides: [RideSummary]) { self.rides = rides }
 }

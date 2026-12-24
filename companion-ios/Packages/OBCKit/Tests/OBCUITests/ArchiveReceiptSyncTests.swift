@@ -54,30 +54,22 @@ struct ArchiveReceiptSyncTests {
             }
         }
     }
-    private func waitConnection(_ sync: RideSyncCoordinator, _ state: ConnectionState) async {
-        // Connection is intentionally excluded from observation in the coordinator.
-        while sync.connection != state { await Task.yield() }
-    }
-
-    @Test func newArchiveAndReconnectConfirmWithoutDownloadingAgain() async throws {
+    @Test func theNextSyncConfirmsAnArchiveWithoutDownloadingItAgain() async throws {
         let dir = try directory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let library = FileLibraryStore(directory: dir)
         let ride = ride()
         let source = ride.summary.source!
-        let (sync, peer, control) = setup([ride], library: library, failures: 2)
-        await waitConnection(sync, .connected)
+        let (sync, peer, _) = setup([ride], library: library, failures: 2)
         sync.sync()
         await wait { sync.syncInterruption?.reason == .confirmationPending }
         #expect(library.archivedRideSource(ride.id) == source)
         #expect(sync.lastSyncCount == nil)
         #expect(await peer.downloads == [[ride.id]])
         #expect(await peer.receipts == [source, source], "one automatic resend before the banner")
-        control.connection = .outOfRange
-        await waitConnection(sync, .outOfRange)
-        control.connection = .connected
+        sync.sync()
         await peer.waitForReceipts(3)
-        await wait { sync.syncState == .idle }
+        await wait { sync.isUpToDate }
         #expect(sync.syncInterruption == nil)
         #expect(await peer.downloads == [[ride.id]])
         #expect(await peer.receipts == [source, source, source])
@@ -89,7 +81,6 @@ struct ArchiveReceiptSyncTests {
         let library = FileLibraryStore(directory: dir)
         let ride = ride()
         let (sync, peer, _) = setup([ride], library: library, failures: 1)
-        await waitConnection(sync, .connected)
         sync.sync()
         await wait { sync.lastSyncCount == 1 }
         #expect(sync.syncInterruption == nil)
@@ -103,11 +94,9 @@ struct ArchiveReceiptSyncTests {
         _ = try FileLibraryStore(directory: dir).archiveRide(original)
         let library = FileLibraryStore(directory: dir)
         let (sync, peer, _) = setup([original], library: library)
-        await peer.waitForReceipts(1)
-        await wait { sync.syncState == .idle }
         sync.sync()
-        await wait { sync.upToDateToastVisible }
-        #expect(await peer.receipts.count == 2)
+        await wait { sync.isUpToDate }
+        #expect(await peer.receipts.count == 1)
         #expect(await peer.downloads.isEmpty)
     }
 
@@ -118,14 +107,13 @@ struct ArchiveReceiptSyncTests {
         let first = ride(), second = ride(42)
         let (sync, peer, _) = setup([first, second], library: library)
         await peer.setPartial(true)
-        await waitConnection(sync, .connected)
         sync.sync()
         await wait { sync.syncInterruption?.reason == .download }
         #expect(library.archivedRideSource(first.id) == first.summary.source)
         #expect(library.archivedRideSource(second.id) == nil)
         #expect(await peer.receipts == [first.summary.source!])
         await peer.setPartial(false)
-        sync.resumeSync()
+        sync.sync()
         await wait { sync.lastSyncCount == 1 }
         #expect(await peer.downloads == [[first.id, second.id], [second.id]])
         #expect(library.archivedRideSource(second.id) == second.summary.source)
@@ -136,15 +124,14 @@ struct ArchiveReceiptSyncTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let library = FileLibraryStore(directory: dir, archiveCheckpoint: { _ in throw Failure.write })
         let (sync, peer, _) = setup([ride()], library: library)
-        await waitConnection(sync, .connected)
         sync.sync()
         await wait { sync.syncInterruption != nil }
         #expect(await peer.receipts.isEmpty)
         #expect(library.rideSummaries().isEmpty)
     }
 
-    @Test(arguments: ["missing", "corrupt", "deleted", "trash", "replaced", "other-card"])
-    func existingMarkersCannotAuthorizeWrongOrMissingArchive(kind: String) async throws {
+    @Test(arguments: ["missing", "corrupt", "deleted", "replaced", "other-card"])
+    func anArchiveThatIsWrongOrMissingIsNotConfirmed(kind: String) async throws {
         let dir = try directory()
         defer { try? FileManager.default.removeItem(at: dir) }
         let library = FileLibraryStore(directory: dir)
@@ -154,11 +141,9 @@ struct ArchiveReceiptSyncTests {
         switch kind {
         case "missing":
             try FileManager.default.removeItem(at: dir.appendingPathComponent("rides"))
-            library.markRideSynced(original.id)
         case "corrupt":
             try corruptPoints(in: dir)
-        case "deleted": library.deleteRide(original.id)
-        case "trash": library.markRideTrashed(original.id, at: Date())
+        case "deleted": library.markRideDeleted(original.id)
         case "replaced": current = ride(revision: 2)
         default:
             let scope = LibraryScope(serial: "receipts", storeID: String(repeating: "b", count: 32))
@@ -168,10 +153,12 @@ struct ArchiveReceiptSyncTests {
                                                             payloadLength: 1, payloadCRC32: 0))
         }
         let (sync, peer, _) = setup([current], library: library)
-        await waitConnection(sync, .connected)
-        await wait { sync.syncState == .idle }
-        #expect(await peer.receipts.isEmpty)
-        #expect(await peer.downloads.isEmpty, "reconnect does not download new rides")
+        sync.sync()
+        await wait { sync.syncState == .idle && (sync.isUpToDate || sync.syncInterruption != nil) }
+        let isGone = kind == "deleted", receipts = await peer.receipts
+        #expect(await peer.downloads == (isGone ? [] : [[current.id]]))
+        #expect(!receipts.contains(original.summary.source!) || kind == "missing" || kind == "corrupt", "only a ride that came again is confirmed")
+        if isGone { #expect(receipts.isEmpty) }
     }
 
     @Test func supersededConfirmationCannotChangeTheNewRun() async throws {
@@ -181,15 +168,13 @@ struct ArchiveReceiptSyncTests {
         let original = ride()
         let (sync, peer, control) = setup([original], library: library)
         await peer.holdFirstConfirmation()
-        await waitConnection(sync, .connected)
         sync.sync()
         await peer.waitForReceipts(1)
         control.connection = .outOfRange
         await wait { sync.syncInterruption != nil }
         control.connection = .connected
-        await waitConnection(sync, .connected)
         sync.sync()
-        await wait { sync.upToDateToastVisible }
+        await wait { sync.isUpToDate }
         #expect(await peer.receipts.count == 2)
         await peer.releaseConfirmation()
         for _ in 0..<20 { await Task.yield() }
@@ -208,9 +193,10 @@ struct ArchiveReceiptSyncTests {
         _ = try library.archiveRide(original)
         let (sync, peer, _) = setup([original], library: library)
         await peer.setConfirmation(result)
+        sync.sync()
         await wait { sync.syncInterruption != nil }
         #expect(sync.lastSyncCount == nil)
-        #expect(!sync.upToDateToastVisible)
+        #expect(!sync.isUpToDate)
         #expect(library.archivedRideSource(original.id) == original.summary.source)
         #expect(await peer.downloads.isEmpty)
         #expect(await peer.receipts.count == 1)
@@ -225,19 +211,13 @@ struct ArchiveReceiptSyncTests {
     @Test func inMemorySaveIsNotDurableProof() async throws {
         let original = ride()
         let library = InMemoryLibraryStore()
-        let (sync, peer, control) = setup([original], library: library)
-        await waitConnection(sync, .connected)
+        let (sync, peer, _) = setup([original], library: library)
         sync.sync()
         await wait { sync.lastSyncCount == 1 && sync.syncState == .idle }
         #expect(library.archivedRideSource(original.id) == original.summary.source)
         #expect(library.archivedRideReceipt(original.id) == nil)
         sync.sync()
-        await wait { sync.upToDateToastVisible }
-        control.connection = .outOfRange
-        await waitConnection(sync, .outOfRange)
-        control.connection = .connected
-        await waitConnection(sync, .connected)
-        await wait { sync.syncState == .idle }
+        await wait { sync.isUpToDate }
         #expect(await peer.receipts.isEmpty)
         #expect(await peer.downloads == [[original.id]])
     }
@@ -300,10 +280,10 @@ private struct ReceiptTransport: DeviceLink, DeviceObjects {
     func deleteRoute(_ id: DeviceObjectID) async throws {}
     func listRides() async throws -> RideCatalog { await peer.catalog() }
     func confirmRideArchive(_ receipt: RideArchiveReceipt) async throws -> RideArchiveConfirmation { try await peer.confirm(receipt) }
-    func downloadRides(_ ids: [RideID]) -> RideDownload {
+    func downloadRides(_ summaries: [RideSummary]) -> RideDownload {
         let (stream, continuation) = AsyncThrowingStream<DownloadedRide, Error>.makeStream()
         Task {
-            let (rides, partial) = await peer.download(ids)
+            let (rides, partial) = await peer.download(summaries.map(\.id))
             for ride in rides { continuation.yield(ride) }
             continuation.finish(throwing: partial ? DeviceError.transferDropped : nil)
         }

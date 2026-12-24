@@ -27,17 +27,15 @@ public struct PlannerRelease: Decodable, Equatable, Sendable {
     public let overlays: URL
     /// The route catalog: a cell file URL with `{activity}` and `{cell}`. Nil when the release has none.
     public let routes: String?
-    /// The cell IDs of an offline grid selection. Only routes wholly inside them are listed.
-    public let offlineCells: [String]?
 
     public init(id: String, region: String, bounds: [Double], basemap: URL, places: URL, glyphs: String,
                 sprites: String, terrain: String, terrain_attribution: String, search: URL, routing: URL, manifest: URL,
-                overlays: URL, routes: String? = nil, offlineCells: [String]? = nil, attribution: String? = nil,
+                overlays: URL, routes: String? = nil, attribution: String? = nil,
                 landcover_attribution: String? = nil, downloads: URL? = nil, areas: [[Double]]? = nil) {
         self.id = id; self.region = region; self.bounds = bounds; self.areas = areas; self.basemap = basemap; self.places = places
         self.glyphs = glyphs; self.sprites = sprites; self.terrain = terrain
         self.terrain_attribution = terrain_attribution; self.search = search; self.routing = routing; self.manifest = manifest
-        self.overlays = overlays; self.routes = routes; self.offlineCells = offlineCells; self.attribution = attribution
+        self.overlays = overlays; self.routes = routes; self.attribution = attribution
         self.landcover_attribution = landcover_attribution; self.downloads = downloads
     }
 
@@ -52,27 +50,8 @@ public struct PlannerRelease: Decodable, Equatable, Sendable {
 /// Technical (MTB) and Alpine (hiking) are skill choices that allow harder trails.
 public enum RoutePreference: String, CaseIterable, Sendable {
     case balanced, lessClimbing = "less-climbing", technical, alpine
-    public var title: String {
-        switch self {
-        case .balanced: "Balanced"; case .lessClimbing: "Less climbing"
-        case .technical: "Technical"; case .alpine: "Alpine"
-        }
-    }
     public func profile(for activity: RouteActivity) -> String {
         activity.rawValue + (self == .balanced ? "" : "/" + rawValue)
-    }
-}
-
-/// The planner activities. The raw value is the mode of the routing profile.
-public enum RouteActivity: String, CaseIterable, Sendable {
-    case road, gravel, mtb, touring, hiking
-    public init(_ bike: BikeType) {
-        switch bike { case .road: self = .road; case .gravel: self = .gravel; case .mtb: self = .mtb; case .touring: self = .touring }
-    }
-    public var name: String { bikeType?.name ?? "Hiking" }
-    /// The device type of a saved plan. The device has no hiking type.
-    public var bikeType: BikeType? {
-        switch self { case .road: .road; case .gravel: .gravel; case .mtb: .mtb; case .touring: .touring; case .hiking: nil }
     }
 }
 
@@ -83,10 +62,14 @@ public struct PlannedPath: Sendable {
     public let seconds: Double
     public let pointIndices: [Int]
     public let elapsed: [Double]
+    /// One for each edge between two points.
+    public let surfaces: [RouteSurface]
+    /// Without `surfaces` they are unknown.
     public init(points: [RoutePoint], distance: Double, ascent: Double, seconds: Double,
-                pointIndices: [Int], elapsed: [Double]) {
+                pointIndices: [Int], elapsed: [Double], surfaces: [RouteSurface]? = nil) {
         self.points = points; self.distance = distance; self.ascent = ascent; self.seconds = seconds
         self.pointIndices = pointIndices; self.elapsed = elapsed
+        self.surfaces = surfaces ?? Array(repeating: .unknown, count: max(0, points.count - 1))
     }
 }
 
@@ -95,6 +78,11 @@ public struct PlannerPlace: Decodable, Identifiable, Sendable {
     public let source: String
     public let name: String
     public let city: String
+    public let region: String?
+    public let country: String?
+    public let postcode: String?
+    /// `street` and `house` for an address, which has no record of its own.
+    public let precision: String?
     public let kind: String
     public let opening_hours: String?
     public let website: String?
@@ -104,6 +92,8 @@ public struct PlannerPlace: Decodable, Identifiable, Sendable {
     public let landmark_id: String?
     public struct Position: Decodable, Sendable { public let along: Double; public let distance: Double }
     public let position: Position?
+    /// From the middle of the area that was searched.
+    public let distance: Double?
     public let lon: Double
     public let lat: Double
     public var coordinate: Coordinate { Coordinate(latitude: lat, longitude: lon) }
@@ -111,10 +101,6 @@ public struct PlannerPlace: Decodable, Identifiable, Sendable {
 
 public enum PlannerFailure: Error, Equatable, Sendable, LocalizedError {
     case unavailable, invalidData, outsideRegion, noRoad, busy, offlineUnavailable
-    /// Shape only: the line has too many points or is too long.
-    case lineTooLong
-    /// Shape only: no plan of at most 64 points follows the line.
-    case lineNotReproducible
     /// The route passes a fixed limit of the route service; the same request fails again.
     case routeTooLong
     public var errorDescription: String? {
@@ -125,8 +111,6 @@ public enum PlannerFailure: Error, Equatable, Sendable, LocalizedError {
         case .noRoad: "No route connects these points. Move a point to a nearby road and try again."
         case .busy: "The route service is busy. Try again in a moment."
         case .offlineUnavailable: "No usable offline map covers this request, and the online service is unavailable. Check your connection or download this area."
-        case .lineTooLong: "The line is too long to plan."
-        case .lineNotReproducible: "No route on roads follows the line."
         case .routeTooLong: "This route is too long to plan. Plan it in shorter parts."
         }
     }
@@ -139,25 +123,12 @@ public protocol RoutePlanning: Sendable {
                release: PlannerRelease) async throws -> PlannedPath
 }
 
-/// The plan points of a route that follows a line: a route request through `points` with `turnarounds`
-/// follows it. The first and last points are the line ends.
-public struct PlannedShape: Equatable, Sendable {
-    public let points: [Coordinate]
-    public let turnarounds: [Int]
-    public init(points: [Coordinate], turnarounds: [Int]) { self.points = points; self.turnarounds = turnarounds }
-}
-
+/// A search for a name, for one known place, or for all places of some kinds in a part of the map.
 public struct PlannerSearchQuery: Sendable {
     public var text: String
     public var source: String?
     public var view: [Double]?
     public var kinds: [String] = []
-    public var route: [Coordinate] = []
-    public var alongRoute = false
-    public var routeLengthMeters = 0.0
-    public var fromMeters = 0.0
-    public var toMeters: Double?
-    public var radiusMeters: Double?
     public init(text: String, view: [Double]? = nil) { self.text = text; self.view = view }
 }
 
@@ -167,16 +138,15 @@ public protocol PlannerDataSource: RoutePlanning {
     var supportsOffline: Bool { get }
     func mapRelease(bounds: [Double]?, allowNetwork: Bool) async throws -> PlannerRelease
     func search(_ query: PlannerSearchQuery, release: PlannerRelease) async throws -> [PlannerPlace]
+    func ask(_ question: PlannerQuestion, release: PlannerRelease) async throws -> PlannerAnswer
     /// The routing profiles of the release, or nil when the source does not know them.
     func profiles(release: PlannerRelease) async throws -> [String]?
-    /// The plan points of a route with `profile` that follows `line`.
-    func shape(line: [Coordinate], profile: String) async throws -> PlannedShape
 }
 
 extension PlannerDataSource {
     public var supportsOffline: Bool { false }
+    public func ask(_ question: PlannerQuestion, release: PlannerRelease) async throws -> PlannerAnswer { throw PlannerFailure.unavailable }
     public func profiles(release: PlannerRelease) async throws -> [String]? { nil }
-    public func shape(line: [Coordinate], profile: String) async throws -> PlannedShape { throw PlannerFailure.unavailable }
     public func mapRelease(bounds: [Double]?, allowNetwork: Bool = true) async throws -> PlannerRelease {
         guard allowNetwork else { throw PlannerFailure.offlineUnavailable }
         return try await release()
@@ -205,7 +175,6 @@ public actor PlannerService: PlannerDataSource {
     private var cached: (release: PlannerRelease, fetched: Date)?
     private var loading: Task<PlannerRelease, Error>?
     private struct Manifest: Decodable { let routing_package: String; let profiles: [String] }
-    private var searchLine: (original: [Coordinate], simplified: [Coordinate])?
     /// Routed legs, so an edit requests only the legs that it changed.
     private var legs: [LegKey: Leg] = [:]
     private var manifestCache: (id: String, value: Manifest)?
@@ -274,7 +243,7 @@ public actor PlannerService: PlannerDataSource {
             let r = catalog.active
             // A catalogue names its URLs with its own scheme: HTTPS when it is published, HTTP from `obc data serve`.
             let scheme = catalogURL.scheme ?? "https"
-            guard catalog.format == 1, r.id.count == 64, r.id.allSatisfy({ $0.isHexDigit && $0.isASCII }), r.bounds.count == 4,
+            guard catalog.format == 2, r.id.count == 64, r.id.allSatisfy({ $0.isHexDigit && $0.isASCII }), r.bounds.count == 4,
                   r.bounds.allSatisfy(\.isFinite), r.bounds[0] < r.bounds[2], r.bounds[1] < r.bounds[3],
                   r.bounds[0] >= -180, r.bounds[2] <= 180, r.bounds[1] >= -90, r.bounds[3] <= 90,
                   r.basemap.scheme == scheme, r.places.scheme == scheme, r.routing.scheme == scheme, r.manifest.scheme == scheme, r.search.scheme == scheme,
@@ -358,12 +327,13 @@ public actor PlannerService: PlannerDataSource {
 
     /// A leg starts at the last point of the leg before it.
     private static func path(_ joined: [Leg]) -> PlannedPath {
-        var path: [RoutePoint] = [], elapsed: [Double] = [], indices = [0]
+        var path: [RoutePoint] = [], elapsed: [Double] = [], indices = [0], surfaces: [RouteSurface] = []
         for leg in joined {
             let skip = path.isEmpty ? 0 : 1, offset = elapsed.last ?? 0
             path += leg.points.dropFirst(skip)
             elapsed += leg.elapsed.dropFirst(skip).map { $0 + offset }
             indices.append(path.count - 1)
+            surfaces += leg.surfaces
         }
         // Climb on the heights, as the web planner measures it: the service rounds each piece's climb down.
         let ascent = zip(path, path.dropFirst()).reduce(0.0) { sum, pair in
@@ -372,13 +342,13 @@ public actor PlannerService: PlannerDataSource {
         }
         return PlannedPath(points: path, distance: joined.reduce(0) { $0 + $1.totals.distance_m },
                            ascent: ascent, seconds: joined.reduce(0) { $0 + $1.totals.seconds },
-                           pointIndices: indices, elapsed: elapsed)
+                           pointIndices: indices, elapsed: elapsed, surfaces: surfaces)
     }
 
     /// `turns`: whether the route turns back at the start and at the end of the leg.
     private struct LegKey: Hashable { let package: String; let profile: String; let from: Coordinate; let to: Coordinate; let turns: [Bool] }
     /// One leg cut from a route answer. Its `elapsed` starts at zero.
-    private struct Leg { let points: [RoutePoint]; let elapsed: [Double]; let totals: RouteAnswer.Totals; let start: String; let end: String }
+    private struct Leg { let points: [RoutePoint]; let elapsed: [Double]; let surfaces: [RouteSurface]; let totals: RouteAnswer.Totals; let start: String; let end: String }
 
     /// The route of the answer. It has one leg for each pair of `points`.
     private func request(_ points: [Coordinate], turnarounds: [Int], profile: String, pins: (start: String?, end: String?),
@@ -417,40 +387,9 @@ public actor PlannerService: PlannerDataSource {
             let range = leg.from_index...leg.to_index
             return Leg(points: range.map { RoutePoint(coordinate: route.coordinates[$0], elevationMeters: route.elevation[$0]) },
                        elapsed: route.elapsed[range].map { $0 - route.elapsed[leg.from_index] },
+                       surfaces: Array(route.surfaces[leg.from_index..<leg.to_index]),
                        totals: leg.totals, start: leg.start, end: leg.end)
         }
-    }
-
-    /// The service's caps on a shape line, after the simplification.
-    static let shapeMaxPoints = 2_000, shapeMaxMeters = 200_000.0
-
-    /// One request. The line is simplified within 10 m and sent with 6 decimals, so a 200 km line fits the body limit.
-    /// A line over the service's caps fails without a request.
-    public func shape(line: [Coordinate], profile: String) async throws -> PlannedShape {
-        let simplified = RideMapLine(id: RideID("planner-shape"), pieces: [line]).simplified(toleranceMeters: 10).pieces.first ?? []
-        guard simplified.count > 1 else { throw PlannerFailure.invalidData }
-        guard simplified.count <= Self.shapeMaxPoints,
-              zip(simplified, simplified.dropFirst()).reduce(0, { $0 + $1.0.distance(to: $1.1) }) <= Self.shapeMaxMeters
-        else { throw PlannerFailure.lineTooLong }
-        struct Query: Encodable { let line: [[Double]]; let profile: String }
-        func rounded(_ value: Double) -> Double { (value * 1e6).rounded() / 1e6 }
-        let body = try JSONEncoder().encode(Query(line: simplified.map { [rounded($0.longitude), rounded($0.latitude)] }, profile: profile))
-        struct Answer: Decodable { let points: [[Double]]; let turnarounds: [Int] }
-        let answer = try await onActive(try await release()) { release in
-            var request = URLRequest(url: release.routing.appending(path: "v1/shape"))
-            request.httpMethod = "POST"
-            // The service stops a shape after 30 s.
-            request.timeoutInterval = 40
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = body
-            return try Self.decode(Answer.self, data: await Self.send(request, transport: self.transport))
-        }
-        guard (2...64).contains(answer.points.count),
-              answer.points.allSatisfy({ $0.count == 2 && (-180...180).contains($0[0]) && (-90...90).contains($0[1]) }),
-              answer.turnarounds.allSatisfy({ (1..<answer.points.count - 1).contains($0) })
-        else { throw PlannerFailure.invalidData }
-        try Task.checkCancellation()
-        return PlannedShape(points: answer.points.map { Coordinate(latitude: $0[1], longitude: $0[0]) }, turnarounds: answer.turnarounds)
     }
 
     public func search(_ query: PlannerSearchQuery, release: PlannerRelease) async throws -> [PlannerPlace] {
@@ -468,54 +407,38 @@ public actor PlannerService: PlannerDataSource {
             }
             return Array(results.prefix(100))
         }
-        let kinds = query.kinds, route = searchCoordinates(query.route), view = query.view
-        let fromMeters = query.fromMeters, toMeters = query.toMeters, radiusMeters = query.radiusMeters
         let text = query.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.count <= 240 else { return [] }
+        let request: [String: Any] = query.kinds.isEmpty ? ["type": "place", "name": text]
+            : ["type": "places", "what": query.kinds, "where": ["scope": "view"]]
+        var body: [String: Any] = ["q": text, "view": query.view ?? release.bounds, "plan": ["coordinates": [], "days": [], "points": []],
+                                   "limit": 100, "request": request]
+        if let source = query.source { body["source"] = source }
+        let results = try await self.query(JSONSerialization.data(withJSONObject: body), on: release).results ?? []
+        guard query.source == nil || results.allSatisfy({ $0.source == query.source }) else { throw PlannerFailure.invalidData }
+        return results
+    }
+
+    public func ask(_ question: PlannerQuestion, release: PlannerRelease) async throws -> PlannerAnswer {
+        try await onActive(release) { try await self.query(question.body, on: $0) }
+    }
+
+    private func query(_ body: Data, on release: PlannerRelease) async throws -> PlannerAnswer {
         var request = URLRequest(url: release.search.appending(path: "query"))
         request.httpMethod = "POST"
         request.timeoutInterval = 25
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        var queryRequest: [String: Any] = kinds.isEmpty
-            ? ["type": "place", "name": text] : ["type": "places", "what": kinds]
-        var context: [String: Any] = ["coordinates": route.map { [$0.longitude, $0.latitude] }, "days": [], "points": []]
-        if !route.isEmpty {
-            context["days"] = [["number": 1, "from": 0, "to": query.routeLengthMeters / 1000, "rest": false]]
-            var along: [String: Any] = ["ref": "km", "from": ["value": fromMeters / 1000, "unit": "km"]]
-            if let toMeters { along["to"] = ["value": toMeters / 1000, "unit": "km"] }
-            queryRequest["where"] = query.alongRoute ? ["scope": "route", "along": along] : ["scope": "view"]
-        } else { queryRequest["where"] = ["scope": "view"] }
-        if kinds.isEmpty { queryRequest.removeValue(forKey: "where") }
-        if let radiusMeters, !kinds.isEmpty { queryRequest["radius"] = ["value": radiusMeters / 1000, "unit": "km"] }
-        var body: [String: Any] = ["q": text, "view": view ?? release.bounds, "plan": context, "limit": 100,
-                                  "request": queryRequest]
-        if let source = query.source { body["source"] = source }
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        struct Response: Decodable { let results: [PlannerPlace] }
+        request.httpBody = body
         let data = try await Self.send(request, transport: transport)
-        let result = try Self.decode(Response.self, data: data)
-        guard result.results.count <= 100, Set(result.results.map(\.id)).count == result.results.count,
-              result.results.allSatisfy({ place in
-                  (query.source.map { $0 == place.source } ?? true)
-                    && place.lat.isFinite && place.lon.isFinite && (-90...90).contains(place.lat) && (-180...180).contains(place.lon)
-                    && (place.position.map { $0.along.isFinite && $0.distance.isFinite && $0.along >= 0 && $0.distance >= 0 } ?? true)
+        guard let answer = try? PlannerAnswer(json: String(decoding: data, as: UTF8.self)) else { throw PlannerFailure.invalidData }
+        let places = answer.results ?? []
+        guard places.count <= 100, Set(places.map(\.id)).count == places.count,
+              places.allSatisfy({ place in
+                  (-90...90).contains(place.lat) && (-180...180).contains(place.lon)
+                    && (place.position.map { $0.along >= 0 && $0.distance >= 0 } ?? true)
               }) else { throw PlannerFailure.invalidData }
         try Task.checkCancellation()
-        return result.results
-    }
-
-    private func searchCoordinates(_ coordinates: [Coordinate]) -> [Coordinate] {
-        guard coordinates.count > 20_000 else { return coordinates }
-        if let searchLine, searchLine.original == coordinates { return searchLine.simplified }
-        var line = RideMapLine(id: RideID("planner-search"), pieces: [coordinates])
-        var tolerance = 1.0
-        while (line.pieces.first?.count ?? 0) > 20_000 {
-            line = line.simplified(toleranceMeters: tolerance)
-            tolerance *= 2
-        }
-        let simplified = line.pieces.first ?? []
-        searchLine = (coordinates, simplified)
-        return simplified
+        return answer
     }
 
     private static func get(_ url: URL, transport: Transport) async throws -> Data {
@@ -544,8 +467,6 @@ public actor PlannerService: PlannerDataSource {
                 case "missing_region": throw PlannerFailure.outsideRegion
                 case "cancelled": throw PlannerFailure.busy
                 case "limit": throw PlannerFailure.routeTooLong
-                case "line_too_long": throw PlannerFailure.lineTooLong
-                case "line_not_reproducible": throw PlannerFailure.lineNotReproducible
                 default: throw PlannerFailure.unavailable
                 }
             }

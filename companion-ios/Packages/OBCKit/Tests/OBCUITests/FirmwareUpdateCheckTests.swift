@@ -35,13 +35,12 @@ struct FirmwareUpdateCheckTests {
     private func le16(_ v: UInt16) -> [UInt8] { withUnsafeBytes(of: v.littleEndian, Array.init) }
     private func le32(_ v: UInt32) -> [UInt8] { withUnsafeBytes(of: v.littleEndian, Array.init) }
 
-    private func manifest(version: String, payload: Data, notes: String? = nil) -> Data {
-        let notesField = notes.map { ",\"notes\":\"\($0)\"" } ?? ""
-        return Data(
+    private func manifest(version: String, payload: Data) -> Data {
+        Data(
             """
             {"version":"\(version)","bytes":\(payload.count),
              "sha256":"\(UpdateChecker.sha256Hex(payload))",
-             "url":"\(Self.containerURL.absoluteString)"\(notesField)}
+             "url":"\(Self.containerURL.absoluteString)"}
             """.utf8
         )
     }
@@ -49,9 +48,8 @@ struct FirmwareUpdateCheckTests {
     /// A model wired to a stubbed network and an in-memory cache.
     private func makeModel(
         running: String = "1.3.0",
-        published: (version: String, payload: Data, notes: String?)? = nil,
-        cached: UpdateCheckRecord? = nil,
-        prereleases: Bool = false
+        published: (version: String, payload: Data)? = nil,
+        cached: UpdateCheckRecord? = nil
     ) -> (FirmwareUpdateModel, StubTransport, StubFetcher, InMemoryUpdateCheckStore) {
         let transport = StubTransport()
         transport.fwVersion = running
@@ -59,11 +57,11 @@ struct FirmwareUpdateCheckTests {
         if let published {
             fetcher.stub(
                 UpdateChecker.manifestURL,
-                body: manifest(version: published.version, payload: published.payload, notes: published.notes)
+                body: manifest(version: published.version, payload: published.payload)
             )
             fetcher.stub(Self.containerURL, body: published.payload)
         }
-        let store = InMemoryUpdateCheckStore(record: cached, includePrereleases: prereleases)
+        let store = InMemoryUpdateCheckStore(record: cached)
         let model = FirmwareUpdateModel(
             transport: transport,
             deviceName: "Trailhead",
@@ -101,7 +99,7 @@ struct FirmwareUpdateCheckTests {
             checkedAt: Date().addingTimeInterval(-UpdateChecker.freshness - 60)
         )
         let (model, _, fetcher, store) = makeModel(
-            published: ("1.4.0", payload, nil), cached: stale
+            published: ("1.4.0", payload), cached: stale
         )
 
         model.start()
@@ -123,7 +121,6 @@ struct FirmwareUpdateCheckTests {
         let (model, transport, fetcher, _) = makeModel(cached: cached)
         transport.deviceInfoError = .notConnected
         model.start()
-        defer { model.stop() }
         try await waitFor("initial version read") { transport.deviceInfoReads == 1 }
         #expect(!model.hasUpdateAnswer)
 
@@ -133,12 +130,10 @@ struct FirmwareUpdateCheckTests {
         transport.push(.connected)
         try await waitFor("version after reconnect") { model.hasUpdateAnswer }
         #expect(model.updateStatus == .available)
-        #expect(model.deviceSerial == "OBC-001")
 
         transport.push(.outOfRange)
         try await waitFor("disconnected again") { model.connection == .outOfRange }
         #expect(model.runningVersion == "1.3.0")
-        #expect(model.deviceSerial == "OBC-001")
         #expect(model.canDownloadUpdate)
         transport.fwVersion = "1.4.0"
         transport.push(.connected)
@@ -156,7 +151,7 @@ struct FirmwareUpdateCheckTests {
             ),
             checkedAt: Date()
         )
-        let (model, _, fetcher, _) = makeModel(published: ("1.5.0", payload, nil), cached: cached)
+        let (model, _, fetcher, _) = makeModel(published: ("1.5.0", payload), cached: cached)
         model.start()
         #expect(fetcher.requested.isEmpty)
 
@@ -183,16 +178,13 @@ struct FirmwareUpdateCheckTests {
             return
         }
         #expect(message.contains("500"))
-
-        model.clearUpdateError()
-        #expect(model.checkState == .idle)
     }
 
     // MARK: Status derivation on the screen
 
     @Test func offersNothingUntilTheRunningVersionIsKnown() async throws {
         let payload = container(version: "1.4.0")
-        let (model, _, _, _) = makeModel(published: ("1.4.0", payload, nil))
+        let (model, _, _, _) = makeModel(published: ("1.4.0", payload))
         model.start()
         try await waitFor(interval: .milliseconds(5)) { model.latestRelease != nil }
 
@@ -209,7 +201,7 @@ struct FirmwareUpdateCheckTests {
     /// A probe-flashed build reports a git hash, so nothing is offered whatever is published.
     @Test func neverOffersAnythingToADevelopmentBuild() async throws {
         let payload = container(version: "1.4.0")
-        let (model, _, _, _) = makeModel(running: "abc1234", published: ("1.4.0", payload, nil))
+        let (model, _, _, _) = makeModel(running: "abc1234", published: ("1.4.0", payload))
         model.start()
         try await waitFor(interval: .milliseconds(5)) { model.latestRelease != nil && model.runningVersion != nil }
 
@@ -245,7 +237,7 @@ struct FirmwareUpdateCheckTests {
 
     @Test func saysAheadRatherThanOfferingADowngrade() async throws {
         let payload = container(version: "1.4.0")
-        let (model, _, _, _) = makeModel(running: "1.5.0", published: ("1.4.0", payload, nil))
+        let (model, _, _, _) = makeModel(running: "1.5.0", published: ("1.4.0", payload))
         model.start()
         try await waitFor(interval: .milliseconds(5)) { model.latestRelease != nil && model.runningVersion != nil }
 
@@ -266,7 +258,7 @@ struct FirmwareUpdateCheckTests {
 
     @Test func quietlyConfirmsAnUpToDateDevice() async throws {
         let payload = container(version: "1.4.0")
-        let (model, _, _, _) = makeModel(running: "1.4.0+deadbee", published: ("1.4.0", payload, nil))
+        let (model, _, _, _) = makeModel(running: "1.4.0+deadbee", published: ("1.4.0", payload))
         model.start()
         try await waitFor(interval: .milliseconds(5)) { model.latestRelease != nil && model.runningVersion != nil }
 
@@ -279,11 +271,10 @@ struct FirmwareUpdateCheckTests {
     @Test func downloadsVerifiesStagesAndSends() async throws {
         let payload = container(version: "1.4.0")
         let (model, _, _, _) = makeModel(
-            published: ("1.4.0", payload, "https://example.com/notes")
+            published: ("1.4.0", payload)
         )
         model.start()
         try await waitFor(interval: .milliseconds(5)) { model.canDownloadUpdate && model.connection == .connected }
-        #expect(model.releaseNotesURL?.absoluteString == "https://example.com/notes")
 
         model.downloadUpdate()
         #expect(model.downloadState == .downloading)
@@ -294,12 +285,11 @@ struct FirmwareUpdateCheckTests {
         #expect(model.staged?.version == "1.4.0")
         #expect(model.progress.total == payload.count)
         #expect(model.downloadState == .idle)
-        #expect(model.importError == nil)
     }
 
     @Test func staysStagedWhenTheLinkIsDown() async throws {
         let payload = container(version: "1.4.0")
-        let (model, transport, _, _) = makeModel(published: ("1.4.0", payload, nil))
+        let (model, transport, _, _) = makeModel(published: ("1.4.0", payload))
         model.start()
         try await waitFor(interval: .milliseconds(5)) { model.canDownloadUpdate }
         transport.push(.outOfRange)
@@ -313,7 +303,7 @@ struct FirmwareUpdateCheckTests {
 
     @Test func refusesADownloadThatDoesNotMatchTheManifest() async throws {
         let payload = container(version: "1.4.0")
-        let (model, _, fetcher, _) = makeModel(published: ("1.4.0", payload, nil))
+        let (model, _, fetcher, _) = makeModel(published: ("1.4.0", payload))
         model.start()
         try await waitFor(interval: .milliseconds(5)) { model.canDownloadUpdate }
 
@@ -329,67 +319,33 @@ struct FirmwareUpdateCheckTests {
         #expect(!message.isEmpty)
         #expect(model.staged == nil, "nothing was staged")
         #expect(model.phase == .idle, "and nothing was sent")
-
-        model.clearUpdateError()
-        #expect(model.downloadState == .idle)
     }
 
     /// The download path has no privileged way past `stage(_:)`.
     @Test func aVerifiedDownloadThatIsNotAnUpdateStillFailsInTheStager() async throws {
         let payload = Data(repeating: 0x42, count: 200)
-        let (model, _, _, _) = makeModel(published: ("1.4.0", payload, nil))
+        let (model, _, _, _) = makeModel(published: ("1.4.0", payload))
         model.start()
         try await waitFor(interval: .milliseconds(5)) { model.canDownloadUpdate }
 
         model.downloadUpdate()
-        try await waitFor(interval: .milliseconds(5)) { model.importError != nil }
-        #expect(model.importError != nil)
+        try await waitFor(interval: .milliseconds(5)) { if case .failed = model.downloadState { true } else { false } }
         #expect(model.staged == nil)
         #expect(model.phase == .idle)
     }
 
-    // MARK: The dev switch
-
-    @Test func thePreReleaseSwitchReAsksOnTheOtherChannel() async throws {
-        let stable = container(version: "1.4.0")
-        let (model, _, fetcher, store) = makeModel(published: ("1.4.0", stable, nil))
-        let rc = container(version: "1.5.0-rc1")
-        fetcher.stub(
-            UpdateChecker.prereleaseManifestURL,
-            body: manifest(version: "1.5.0-rc1", payload: rc)
-        )
-        model.start()
-        try await waitFor(interval: .milliseconds(5)) { model.latestRelease?.version == "1.4.0" }
-        #expect(!model.includePrereleases)
-
-        model.setIncludePrereleases(true)
-        try await waitFor(interval: .milliseconds(5)) { model.latestRelease?.version == "1.5.0-rc1" }
-        #expect(model.includePrereleases)
-        #expect(store.loadIncludePrereleases())
-    }
-
     // MARK: Lifecycle
 
-    @Test func aWiringWithoutACheckerIsTheOldFilesOnlyScreen() async throws {
+    @Test func withoutACheckerNothingIsOffered() async throws {
         let model = FirmwareUpdateModel(transport: StubTransport(), deviceName: "Trailhead")
         model.start()
         try await waitFor(interval: .milliseconds(5)) { model.runningVersion != nil }
 
-        #expect(!model.supportsUpdateCheck)
         #expect(model.latestRelease == nil)
         #expect(model.lastCheckedAt == nil)
         #expect(!model.canDownloadUpdate)
         model.checkForUpdate(manual: true)
         #expect(model.checkState == .idle)
-    }
-
-    @Test func poppingTheScreenStopsAnInFlightCheck() async {
-        let payload = container(version: "1.4.0")
-        let (model, _, _, _) = makeModel(published: ("1.4.0", payload, nil))
-        model.start()
-        model.stop()
-        #expect(model.checkState == .idle)
-        #expect(model.downloadState == .idle)
     }
 }
 
@@ -460,8 +416,7 @@ private final class StubTransport: DeviceLink, DeviceUpdates, @unchecked Sendabl
         return TransferHandle(
             progress: stream,
             outcome: uploadOutcome, firmwareReceipt: receipt,
-            onCancel: { [uploadOutcome] in uploadOutcome.fulfill(.canceled) },
-            onResume: {}
+            onCancel: { [uploadOutcome] in uploadOutcome.fulfill(.canceled) }
         )
     }
 

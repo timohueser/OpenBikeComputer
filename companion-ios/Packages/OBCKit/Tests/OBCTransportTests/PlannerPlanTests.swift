@@ -66,43 +66,4 @@ struct PlannerPlanTests {
         #expect(abs(placed[0].distanceAlongMeters - 1_492) < 3 && abs(placed[0].lateralOffsetMeters + 150) < 3)
         #expect(abs(placed[1].distanceAlongMeters - 3_731) < 3 && abs(placed[1].lateralOffsetMeters - 150) < 3)
     }
-
-    @Test func aKeptTripHasANightAtEachDayEndAndATransferAcrossAGap() throws {
-        let file = { (from: Double, to: Double) in stride(from: from, through: to, by: 0.005).map { RoutePoint(coordinate: self.at($0)) } }
-        var trip = Trip.joining([file(8.0, 8.02), file(8.02, 8.04), file(8.10, 8.12)], id: TripID("t"), name: "Jura",
-                                bikeType: .touring, now: Date(timeIntervalSince1970: 0))
-        trip.namePlace(0, to: "Camp")
-        let plan = try #require(PlannerPlan.keptLine(trip))
-        let route = plan.routePoints
-        #expect(route.map(\.kind) == [.start, .night, .night, .via, .finish] && plan.days == 3 && plan.mode == .trip)
-        #expect(route.map(\.id) == ["start", "night-1", "night-2", "day-3", "finish"] && route[1].label == "Camp")
-        #expect(route.map(\.leg) == [nil, .drawn, .drawn, .transfer, .drawn])
-        #expect(route[3].coordinate == at(8.10) && route[2].coordinate == at(8.04))
-    }
-
-    /// Imported files as days: a day that starts at the night before continues from it, a day that starts
-    /// far away gets a transfer leg, and shaping points and markers stay, each marker on its own day's leg.
-    @Test func importedDaysJoinAtTheirNightsWithATransferAcrossAGap() throws {
-        let line = { (from: Double, to: Double) in stride(from: from, through: to, by: 0.005).map { RoutePoint(coordinate: self.at($0)) } }
-        let spring = Waypoint(index: 0, name: "Spring", distanceAlongMeters: 0, coordinate: at(8.035, 46.51), category: .water)
-        let shaped = try #require(PlannerPlan.shaped([at(8.02), at(8.03), at(8.04)], turnarounds: [1], waypoints: [spring]))
-        #expect(shaped.markers.map(\.legEnd) == ["finish"])
-        let days = [try #require(PlannerPlan.keptLine(line(8.0, 8.02))), shaped, try #require(PlannerPlan.keptLine(line(8.10, 8.12)))]
-
-        let plan = try #require(PlannerPlan.trip(days: days))
-        let route = plan.routePoints
-        #expect(route.map(\.kind) == [.start, .night, .via, .night, .via, .finish] && plan.days == 3 && plan.mode == .trip)
-        #expect(route.map(\.id) == ["start", "night-1", route[2].id, "night-2", "day-3", "finish"] && route[2].turnaround == true)
-        #expect(route.map(\.leg) == [nil, .drawn, nil, nil, .transfer, .drawn])
-        #expect(plan.markers.map(\.label) == ["Spring"] && plan.markers.map(\.placeKind) == ["water"])
-        #expect(plan.markers.map(\.legEnd) == ["night-2"])
-    }
-
-    /// One remaining day is still a trip; more days than a plan holds are no trip.
-    @Test func aTripHasOneDayUpToTheDayLimit() throws {
-        let day = try #require(PlannerPlan.keptLine([RoutePoint(coordinate: at(8.0)), RoutePoint(coordinate: at(8.01))]))
-        #expect(PlannerPlan.trip(days: [day])?.mode == .trip)
-        #expect(PlannerPlan.trip(days: Array(repeating: day, count: PlannerPlan.maxDays)) != nil)
-        #expect(PlannerPlan.trip(days: Array(repeating: day, count: PlannerPlan.maxDays + 1)) == nil)
-    }
 }

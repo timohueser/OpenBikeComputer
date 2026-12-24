@@ -49,16 +49,15 @@ The Python suites need `uv sync --locked --group dev --group planner-snow --grou
 | --- | --- |
 | `ordinary` | the change selects it (the default for every Rust package) |
 | `required` | it runs whenever one of its CI jobs starts |
-| `manual` | its own command only: generators, probes, captured-source checks, iOS application tests |
+| `manual` | its own command only: generators, probes, captured-source checks |
 | `live` | it contacts a live service; its own command only |
 
 Selection is per suite, never per test function. A binary that mixes ordinary work with
 captured-fixture, live or manual work is split into separate units. Captured fixtures are ordinary
 work gated on `required-features = ["external-fixtures"]`; a missing package fails with the exact
 `obc fixtures sync` command. Physical procedures have no route; they live in their issue.
-Each Monday, `test-weekly.yml` runs the manual iOS suites (the application tests, the companion
-website screenshots and the Release build), ordinary storage tests with default features, and every
-fuzz target of `firmware/fuzz` for five minutes.
+Each Monday, `test-weekly.yml` runs the iOS Release build, ordinary storage tests with default
+features, and every fuzz target of `firmware/fuzz` for five minutes.
 
 ## The plan documents
 
@@ -103,7 +102,7 @@ The iOS suites are scoped. They follow their source, tests, build inputs and lin
 Rust tests, examples, binaries and Markdown do not select a linked library build. A changed suite
 entry selects that suite; an unrelated entry does not select iOS. Changes to the selector, aggregate
 or CI workflow select scoped suites too.
-Within `ios-unit`, only selected camera, OBCKit and PMTiles suites execute.
+Within `ios-unit`, only the selected suites execute.
 
 ## Real time in tests
 

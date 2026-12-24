@@ -20,12 +20,10 @@ schema = 2
 name = "obc-app"
 triggers = ["specs/vectors/**", "data/sources.toml"]
 
-# The captured planner export is under `fixtures/`, which already selects every unit that declares
-# fixture inputs. Its SwiftPM duplicate is not, and only this suite holds the two identical. The
-# climb test reads the shared climb vectors; no Cargo edge carries that.
+# The climb test reads the shared climb vectors; no Cargo edge carries that.
 [[package]]
 name = "obc-route"
-triggers = ["companion-ios/Packages/OBCKit/Sources/OBCMock/Fixtures/sample-import.gpx", "specs/vectors/climbs.json"]
+triggers = ["specs/vectors/climbs.json"]
 
 [[package]]
 name = "obc-formats"
@@ -163,10 +161,10 @@ name = "obcm-assemble"
 fixtures = true
 triggers = ["builder/wasm/tests/fixture/**"]
 
-# The factory ride is built from the app's bundled route.
+# The factory ride is built from this track.
 [[package]]
 name = "obc-replay"
-triggers = ["companion-ios/Packages/OBCKit/Sources/OBCFormats/Resources/grimsel-pass.gpx"]
+triggers = ["fixtures/sources/sim-grimsel/tracks/grimsel-climb.gpx"]
 
 # The board runs the host crate's detour and ride logic; no Cargo edge carries that.
 [[package]]
@@ -403,6 +401,7 @@ triggers = [
   "docs/testing.md",
   ".github/workflows/**",
   "builder/build-wasm-bridges.sh",
+  "builder/build-trailview-bridges.sh",
   "docs/index.html",
   "docs/Trunk.toml",
 ]
@@ -464,14 +463,14 @@ triggers = [
 ]
 
 [[suite]]
-id = "ios.replay-camera"
+id = "ios.web-assets"
 scoped = true
 route = "ordinary"
-command = "npm ci --prefix companion-ios/ReplayAssets && npm test --prefix companion-ios/ReplayAssets"
+command = "npm ci --prefix companion-ios/WebAssets && npm test --prefix companion-ios/WebAssets"
 jobs = ["ios-unit"]
 platforms = ["linux", "macos"]
-triggers = ["builder/web/src/lib/planner/poi-kinds.*", "planner/search/place-kinds.json", "companion-ios/ReplayAssets/**", "companion-ios/Packages/OBCKit/Sources/OBCUI/Resources/Replay/**",
-  # The replay-assets prepare step transpiles the web map style.
+triggers = ["builder/web/src/lib/planner/poi-kinds.*", "planner/search/place-kinds.json", "companion-ios/WebAssets/**",
+  # The web-assets prepare step transpiles the web map style.
   "builder/web/src/lib/planner/map-style.ts"]
 
 [[suite]]
@@ -480,7 +479,7 @@ scoped = true
 rust_packages = ["obc-ios-host"]
 rust_excludes = ["firmware/obc-app/src/harness/**"]
 route = "ordinary"
-command = "tools/build-ios-host.sh --mac-only && npm ci --prefix companion-ios/ReplayAssets && cd companion-ios/Packages/OBCKit && xcodebuild test -scheme OBCKit-Package -destination 'platform=macOS' -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO"
+command = "tools/build-ios-host.sh --mac-only && npm ci --prefix companion-ios/WebAssets && cd companion-ios/Packages/OBCKit && xcodebuild test -scheme OBCKit-Package -destination 'platform=macOS' -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO"
 jobs = ["ios-unit"]
 fixtures = ["captured-met"]
 platforms = ["macos"]
@@ -490,31 +489,19 @@ triggers = [
   "tools/build-ios-host.sh",
   "companion-ios/Packages/OBCKit/Sources/**",
   "companion-ios/Packages/OBCKit/Tests/**",
-  "companion-ios/ReplayAssets/prepare.mjs",
-  # The replay-assets prepare step transpiles the web map style.
+  "companion-ios/WebAssets/prepare.mjs",
+  "companion-ios/WebAssets/search.ts",
+  # The web-assets prepare step reads the web map style, colours and icons.
   "builder/web/src/lib/planner/map-style.ts",
+  "builder/web/src/lib/planner/surface-data.ts",
+  "builder/web/src/lib/planner/grade-data.ts",
+  "builder/web/src/lib/ui/Icon.svelte",
+  "docs/assets/theme.css",
   "planner/search/query/contract.json",
   "specs/vectors/**",
 ]
 # These tests wait on real time: condition polling has a 30-second default deadline, and
 # negative observation windows and mock/model timing assertions use bounded real time.
-
-# The pictures of the website are the app's own frames. No app function depends on them, so
-# `test-weekly.yml` checks them each Monday, not each pull request.
-[[suite]]
-id = "ios.xcuitest"
-route = "manual"
-command = "companion-ios/scripts/capture-website-screenshots.sh --check"
-platforms = ["macos"]
-triggers = [
-  "companion-ios/scripts/generate-website-fixture.py",
-  "companion-ios/scripts/capture-website-screenshots.sh",
-  "companion-ios/OBCCompanionUITests/WebsiteScreenshotTests.swift",
-  "companion-ios/OBCCompanion/**",
-  "companion-ios/project.yml",
-  "companion-ios/ReplayAssets/**",
-  "companion-ios/Packages/OBCKit/Sources/**",
-]
 
 # ── Required CI validations that own no test source ─────────────────────────
 
@@ -645,6 +632,7 @@ foundation = true
 triggers = [
   "builder/web/package-lock.json",
   "builder/build-wasm-bridges.sh",
+  "builder/build-trailview-bridges.sh",
   "builder/wasm/wasm_size_guard.py",
   "builder/webp-wasm/**",
   "sim/flat-device/**",
@@ -690,7 +678,8 @@ id = "ci.web-build"
 route = "ordinary"
 command = "cd builder/web && npm run check && npm test"
 jobs = ["web"]
-triggers = ["planner/search/place-kinds.json", "docs/assets/theme.css", "docs/assets/fonts/**", "builder/web/package.json", "builder/web/package-lock.json", "builder/web/src/**"]
+# The type check of the web also reads the search script of the iPhone app.
+triggers = ["planner/search/place-kinds.json", "docs/assets/theme.css", "docs/assets/fonts/**", "builder/web/package.json", "builder/web/package-lock.json", "builder/web/src/**", "companion-ios/WebAssets/search.ts"]
 
 [[suite]]
 id = "ci.docs"
@@ -775,7 +764,6 @@ jobs = ["clippy"]
 
 # The app links OBCKit, and no Swift dependency graph exists to derive that edge: an
 # OBCKit API change breaks `xcodebuild build` without touching a file under OBCCompanion/.
-# build-for-testing, because the same pass compiles the UI tests that the weekly suites run.
 [[suite]]
 id = "ci.ios-app-build"
 scoped = true
@@ -783,20 +771,22 @@ rust_packages = ["planner-service", "obc-ios-host"]
 # The phone library disables the HTTP feature.
 rust_excludes = ["planner/service/src/http.rs", "firmware/obc-app/src/harness/**"]
 route = "ordinary"
-command = "tools/build-ios-host.sh --sim-only && xcodebuild build-for-testing -project companion-ios/OBCCompanion.xcodeproj -scheme OBCCompanion"
+command = "tools/build-ios-host.sh --sim-only && xcodebuild build -project companion-ios/OBCCompanion.xcodeproj -scheme OBCCompanion"
 jobs = ["ios-app"]
 platforms = ["macos"]
 triggers = [
   "planner/search/place-kinds.json",
-  "companion-ios/scripts/generate-website-fixture.py",
   "companion-ios/OBCCompanion/**",
-  "companion-ios/OBCCompanionUITests/**",
   "companion-ios/project.yml",
-  "companion-ios/ReplayAssets/**",
+  "companion-ios/WebAssets/**",
   "companion-ios/Packages/OBCKit/Package.swift",
   "companion-ios/Packages/OBCKit/Sources/**",
   "tools/build-planner-ios.sh",
   "tools/build-ios-host.sh",
+  "tools/build-trailview-ios.sh",
+  "builder/build-trailview-bridges.sh",
+  "builder/web/trailview-app.html",
+  "builder/web/src/trailview-app.ts",
   "companion-ios/PlannerNative/*.swift",
   "companion-ios/PlannerNative/*.h",
   "planner/search/native.mjs",
@@ -822,9 +812,7 @@ triggers = [
   "rust-toolchain.toml",
 ]
 
-# Mock and developer-panel code must never ship. The Debug grep rides the build above and
-# proves this grep is not vacuous. The Release build shares no output with the Debug one, and
-# `test-weekly.yml` runs it each Monday, with the grep that fails when the mock marker is in it.
+# The Release build shares no output with the Debug one, so `test-weekly.yml` runs it each Monday.
 [[suite]]
 id = "ci.ios-release-build"
 route = "manual"
@@ -834,11 +822,15 @@ triggers = [
   "planner/search/place-kinds.json",
   "companion-ios/OBCCompanion/**",
   "companion-ios/project.yml",
-  "companion-ios/ReplayAssets/**",
+  "companion-ios/WebAssets/**",
   "companion-ios/Packages/OBCKit/Package.swift",
   "companion-ios/Packages/OBCKit/Sources/**",
   "tools/build-planner-ios.sh",
   "tools/build-ios-host.sh",
+  "tools/build-trailview-ios.sh",
+  "builder/build-trailview-bridges.sh",
+  "builder/web/trailview-app.html",
+  "builder/web/src/trailview-app.ts",
   "companion-ios/PlannerNative/*.swift",
   "companion-ios/PlannerNative/*.h",
   "planner/search/native.mjs",
@@ -881,7 +873,7 @@ triggers = [
   "sim/phone/app/**",
   "companion-ios/OBCCompanion/Assets.xcassets/**",
   "companion-ios/project.yml",
-  "companion-ios/ReplayAssets/**",
+  "companion-ios/WebAssets/**",
   "rust-toolchain.toml",
   "tools/build-ios-host.sh",
 ]
@@ -972,15 +964,6 @@ command = "cargo test -p obc-dem --locked --test real_tile -- --ignored --nocapt
 package = "obc-dem"
 targets = ["real_tile"]
 
-# `test-weekly.yml` invokes this each Monday, and a maintainer can invoke it by hand. The
-# schedule belongs to that workflow; this row owns the XCUITest classes and the command.
-[[suite]]
-id = "ios.application-weekly"
-route = "manual"
-command = "companion-ios/scripts/test-application.sh"
-platforms = ["macos"]
-triggers = ["companion-ios/OBCCompanionUITests/**"]
-
 [[suite]]
 id = "planner.native-tiles"
 scoped = true
@@ -988,7 +971,7 @@ route = "ordinary"
 command = "bash companion-ios/PlannerNative/test-tiles.sh"
 jobs = ["ios-unit"]
 platforms = ["macos"]
-triggers = ["companion-ios/PlannerNative/PMTilesArchive.swift", "companion-ios/PlannerNative/tests/**", "companion-ios/PlannerNative/test-tiles.sh", "pyproject.toml"]
+triggers = ["companion-ios/PlannerNative/PMTilesArchive.swift", "companion-ios/PlannerNative/MapPacks.swift", "companion-ios/PlannerNative/tests/**", "companion-ios/PlannerNative/test-tiles.sh", "pyproject.toml"]
 
 [[suite]]
 id = "planner.search"

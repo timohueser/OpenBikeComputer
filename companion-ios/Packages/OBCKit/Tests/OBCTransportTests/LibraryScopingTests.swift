@@ -61,14 +61,13 @@ import OBCTransport
 
     /// Device wiped, app kept: the same object ids come back under a fresh StoreId. Every old key
     /// stops matching, and the old entries stay browsable under their old keys.
-    @Test func deviceWipedAppKept() {
+    @Test func deviceWipedAppKept() throws {
         let oldEra = deviceA
         let newEra = LibraryScope(serial: deviceA.serial, storeID: "2222222222222222222222220bc00001")
 
         let library = InMemoryLibraryStore()
         let oldID = RideID(deviceObjectID: DeviceObjectID(3), scope: oldEra)
-        library.saveRide(Ride(summary: summary(id: oldID, name: "Old-era ride"), points: []))
-        library.markRideSynced(oldID)
+        _ = try library.archiveRide(Ride(summary: summary(id: oldID, name: "Old-era ride"), points: []))
         library.markRideDeleted(RideID(deviceObjectID: DeviceObjectID(4), scope: oldEra))
 
         // The device returns wiped: ride 3 exists again, as a different ride.
@@ -92,16 +91,15 @@ import OBCTransport
 
     /// The same object id on two devices is two distinct keys: no shared rows, and one device's
     /// tombstones say nothing about the other.
-    @Test func serialSwitchHasNoCrossTalk() {
+    @Test func serialSwitchHasNoCrossTalk() throws {
         let dk = LibraryScope(serial: "OBC-DK-000001", storeID: "00000000000000000000000000000001")
         let lm20 = LibraryScope(serial: "OBC-24-000317", storeID: "00000000000000000000000000000001")
 
         let library = InMemoryLibraryStore()
         let dkRide = RideID(deviceObjectID: DeviceObjectID(3), scope: dk)
         let lmRide = RideID(deviceObjectID: DeviceObjectID(3), scope: lm20)
-        library.saveRide(Ride(summary: summary(id: dkRide, name: "DK ride 3"), points: []))
+        _ = try library.archiveRide(Ride(summary: summary(id: dkRide, name: "DK ride 3"), points: []))
         library.saveRide(Ride(summary: summary(id: lmRide, name: "LM20 ride 3"), points: []))
-        library.markRideSynced(dkRide)
         library.markRideDeleted(lmRide)
 
         #expect(Set(library.rideSummaries().map(\.id)) == [dkRide, lmRide],

@@ -16,7 +16,7 @@ struct TransferClientTests {
 
         #expect(result.objectID == ObjectID(rawValue: 9))
         #expect(result.revision == Revision(rawValue: 4))
-        #expect(result.payloadCRC32 == CRC32.checksum(payload))
+        #expect(result.payloadCRC32 == RustStoreClient.checksum(payload))
         let trace = await link.trace
         #expect(trace.opcodes == [.list, .put, .list, .status, .put])
         #expect(trace.streamRecords == 5)
@@ -185,7 +185,7 @@ private actor AbandonedAnswerLink: TransferLink {
         body.appendLE(UInt64(9))
         body.appendLE(UInt64(4))
         body.appendLE(UInt64(payload.count))
-        body.appendLE(CRC32.checksum(payload))
+        body.appendLE(RustStoreClient.checksum(payload))
         body.appendLE(UInt32(0))
         let answer = responseRecord(.put, requestID: stream.requestID, payload: body)
         if let answerWaiter {
@@ -309,7 +309,7 @@ private actor FreshCreateLink: TransferLink {
         body.appendLE(UInt64(42))
         body.appendLE(UInt64(1))
         body.appendLE(UInt64(payload.count))
-        body.appendLE(CRC32.checksum(payload))
+        body.appendLE(RustStoreClient.checksum(payload))
         body.appendLE(UInt32(0))
         let response = responseRecord(.put, requestID: stream.requestID, payload: body)
         if let responseWaiter {
@@ -403,7 +403,7 @@ private actor DisconnectingLink: TransferLink {
             body.appendLE(UInt64(9))
             body.appendLE(UInt64(4))
             body.appendLE(UInt64(payload.count))
-            body.appendLE(CRC32.checksum(payload))
+            body.appendLE(RustStoreClient.checksum(payload))
             body.appendLE(UInt32(0))
             let result = responseRecord(.put, requestID: stream.requestID, payload: body)
             if let responseWaiter {
@@ -444,7 +444,7 @@ struct ArchiveGetTests {
             #expect(fault == .none)
             #expect(downloaded.payload == link.payload)
             #expect(downloaded.result.revision.rawValue == 3)
-            #expect(downloaded.result.payloadCRC32 == CRC32.checksum(link.payload))
+            #expect(downloaded.result.payloadCRC32 == RustStoreClient.checksum(link.payload))
         } catch let error as TransferClientError {
             switch fault {
             case .none: Issue.record("Unexpected GET failure: \(error)")
@@ -507,7 +507,7 @@ private actor ArchiveGetLink: TransferLink {
         case .get:
             body.appendLE(UInt64(fault == .revision ? 4 : 3))
             body.appendLE(UInt64(payload.count))
-            body.appendLE(CRC32.checksum(payload) ^ (fault == .checksum ? 1 : 0))
+            body.appendLE(RustStoreClient.checksum(payload) ^ (fault == .checksum ? 1 : 0))
             body.appendLE(UInt32(0))
         case .cancel:
             // This fixture has already sent its terminal GET answer and all payload bytes, so the
@@ -592,7 +592,7 @@ private actor CancellationDrainLink: TransferLink {
             if getRequests > 1 { reusedBeforeCleanup = !cleanupFinished }
             body.appendLE(UInt64(1))
             body.appendLE(UInt64(payload.count))
-            body.appendLE(CRC32.checksum(payload))
+            body.appendLE(RustStoreClient.checksum(payload))
             body.appendLE(UInt32(0))
         case .cancel: body.append(0)
         default: throw TransferClientError.unexpectedResponse

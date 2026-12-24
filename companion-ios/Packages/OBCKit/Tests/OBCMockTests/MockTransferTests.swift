@@ -42,7 +42,7 @@ final class MockTransferTests: XCTestCase {
         let transport = MockTransport(control: fastControl())
         let blob = RouteBlob(
             summary: RouteSummary(id: RouteID("r"), name: "Edited", distanceMeters: 1_000, elevationGainMeters: 10),
-            payload: MockPayload.make(count: 40_000),
+            payload: Data(repeating: 7, count: 40_000),
             targetObjectID: DeviceObjectID(7)   // replacing device object 7
         )
         let handle = transport.uploadRoute(blob)
@@ -57,8 +57,7 @@ final class MockTransferTests: XCTestCase {
         let control = fastControl()
         let transport = MockTransport(control: control)
         let rides = try await transport.listRides().rides
-        let id = try XCTUnwrap(rides.first).id
-        let download = transport.downloadRides([id])
+        let download = transport.downloadRides([try XCTUnwrap(rides.first)])
         let progress = try await drain(download.handle)
         XCTAssertGreaterThan(progress.last?.total ?? 0, 0)
         XCTAssertEqual(progress.last?.bytesDone, progress.last?.total)
@@ -67,10 +66,10 @@ final class MockTransferTests: XCTestCase {
     func testDownloadDeliversEachRidePayload() async throws {
         let control = fastControl()
         let transport = MockTransport(control: control)
-        let ids = try await transport.listRides().rides.map(\.id)
-        XCTAssertGreaterThan(ids.count, 1)   // needs ≥2 fixture rides to prove ordering
+        let rides = try await transport.listRides().rides
+        XCTAssertGreaterThan(rides.count, 1)   // needs ≥2 fixture rides to prove ordering
 
-        let download = transport.downloadRides(ids)
+        let download = transport.downloadRides(rides)
         let landed = try await withTimeout(5) { () -> [DownloadedRide] in
             var out: [DownloadedRide] = []
             for try await ride in download.rides { out.append(ride) }
@@ -78,7 +77,7 @@ final class MockTransferTests: XCTestCase {
         }
         // Every requested ride lands, in transfer order, carrying the real codec-encoded object.
         // `downloadByteCount` only paces the progress; it is not the payload size.
-        XCTAssertEqual(landed.map(\.id), ids)
+        XCTAssertEqual(landed.map(\.id), rides.map(\.id))
         let entries = control.fixtures.rides
         for ride in landed {
             let entry = try XCTUnwrap(entries.first { $0.summary.id == ride.id })
@@ -101,24 +100,24 @@ final class MockTransferTests: XCTestCase {
         XCTAssertTrue(landed.isEmpty)
     }
 
-    func testDownloadDropKeepsPartialRidesThenResumes() async throws {
+    func testDownloadDropKeepsPartialRidesThenGoesOn() async throws {
         let control = fastControl()
         control.dropTransfer(atFraction: 0.5)        // H10 sync interrupted
         let transport = MockTransport(control: control)
-        let ids = try await transport.listRides().rides.map(\.id)
-        let download = transport.downloadRides(ids)
+        let rides = try await transport.listRides().rides
+        let download = transport.downloadRides(rides)
 
         let sawDrop = await awaitState(transport.state, equals: .outOfRange)
         XCTAssertTrue(sawDrop)
 
-        // Resume: the batch completes and *every* ride still lands exactly once.
-        download.handle.resume()
+        // The link is back: the batch completes and *every* ride still lands exactly once.
+        control.connection = .connected
         let landed = try await withTimeout(5) { () -> [DownloadedRide] in
             var out: [DownloadedRide] = []
             for try await ride in download.rides { out.append(ride) }
             return out
         }
-        XCTAssertEqual(landed.map(\.id), ids)
+        XCTAssertEqual(landed.map(\.id), rides.map(\.id))
     }
 
     func testUploadWhileDisconnectedFinishesImmediately() async throws {
@@ -153,7 +152,7 @@ final class MockTransferTests: XCTestCase {
         XCTAssertEqual(outcome, .canceled)
     }
 
-    func testDropAtFractionStallsThenResumesToCompletion() async throws {
+    func testDropAtFractionStallsThenGoesOnToCompletion() async throws {
         let control = fastControl()
         control.dropTransfer(atFraction: 0.5)       // H10 / F interrupted
         let transport = MockTransport(control: control)
@@ -163,17 +162,15 @@ final class MockTransferTests: XCTestCase {
         let sawDrop = await awaitState(transport.state, equals: .outOfRange)
         XCTAssertTrue(sawDrop)
 
-        // While dropped the outcome is still open — the transfer is resumable.
+        // While dropped the outcome is still open.
         XCTAssertNil(handle.currentOutcome)
 
-        // Resume: link restored, transfer runs to completion, byte-exact.
-        handle.resume()
+        // The link is back: the transfer runs to completion, byte-exact.
+        control.connection = .connected
         let progress = try await drain(handle)
         XCTAssertEqual(progress.last?.bytesDone, 400_000)
         let outcome = await handle.outcome
         XCTAssertEqual(outcome, .completed)
-        let restored = await awaitState(transport.state, equals: .connected)
-        XCTAssertTrue(restored)
     }
 
     func testArmedFailureDropsTransferImmediately() async throws {

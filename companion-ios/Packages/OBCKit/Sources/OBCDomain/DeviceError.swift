@@ -31,7 +31,4 @@ public enum DeviceError: Error, Equatable, Sendable {
     case storageFull
     /// A received object failed CRC validation, so it was rejected before commit.
     case crcMismatch
-    /// The device's `protocol_version` does not match `OBCProtocol.version`.
-    /// Surfaced, not fatal.
-    case protocolMismatch(expected: UInt16, found: UInt16)
 }

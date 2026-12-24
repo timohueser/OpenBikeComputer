@@ -52,6 +52,6 @@ func awaitBattery(_ stream: AsyncStream<Int>, equals target: Int, timeout: Doubl
 func makeRouteBlob(bytes: Int, id: String = "test-route") -> RouteBlob {
     RouteBlob(
         summary: RouteSummary(id: RouteID(id), name: "Test", distanceMeters: 1_000, elevationGainMeters: 10),
-        payload: MockPayload.make(count: bytes)
+        payload: Data(repeating: 7, count: bytes)
     )
 }

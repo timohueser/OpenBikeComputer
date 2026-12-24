@@ -37,20 +37,18 @@ struct FirmwareUpdateModelTests {
 
     // MARK: Import
 
-    @Test func staysIdleAndSurfacesAnAlertForABadFile() {
+    @Test func staysIdleAndSaysWhyForABadFile() {
         let model = FirmwareUpdateModel(transport: StubTransport(), deviceName: "Trailhead")
-        model.stage(Data([0x01, 0x02, 0x03]))
+        #expect(model.stage(Data([0x01, 0x02, 0x03])) != nil)
         #expect(model.phase == .idle)
         #expect(model.staged == nil)
-        #expect(model.importError != nil)
     }
 
     @Test func stagesAValidFile() {
         let model = FirmwareUpdateModel(transport: StubTransport(), deviceName: "Trailhead")
-        model.stage(container(version: "1.2.0"))
+        #expect(model.stage(container(version: "1.2.0")) == nil)
         #expect(model.phase == .staged)
         #expect(model.staged?.version == "1.2.0")
-        #expect(model.importError == nil)
     }
 
     // MARK: Happy path
@@ -62,7 +60,7 @@ struct FirmwareUpdateModelTests {
         model.start()
         try await waitFor(interval: .milliseconds(5)) { model.connection == .connected }
 
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         #expect(model.phase == .staged)
 
         model.send()
@@ -82,11 +80,11 @@ struct FirmwareUpdateModelTests {
         #expect(model.runningVersion == "0.5.0")
     }
 
-    @Test func reconnectingOnTheOldVersionStaysAwaiting() async throws {
+    @Test func afterAReconnectOnTheOldVersionTheRiderCanConfirmOrSendAgain() async throws {
         let stub = StubTransport()
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         stub.completeUpload()
         try await waitFor(interval: .milliseconds(5)) { model.phase == .awaitingConfirm }
@@ -101,15 +99,35 @@ struct FirmwareUpdateModelTests {
             "a reconnect still reporting the old version must never read as done"
         )
         #expect(model.phase == .awaitingConfirm)
+        #expect(!model.isInstalling, "the question is still open on the device")
+        #expect(model.canSend)
+        model.send()
+        #expect(model.phase == .transferring)
+    }
+
+    @Test func anInstallDuringASecondUploadIsDoneToo() async throws {
+        let stub = StubTransport()
+        let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
+        model.start()
+        _ = model.stage(container(version: "0.5.0"))
+        model.send()
+        stub.completeUpload()
+        try await waitFor(interval: .milliseconds(5)) { model.phase == .awaitingConfirm }
+        model.send()
+        stub.push(.outOfRange)
+        stub.fwVersion = "0.5.0"
+        stub.push(.connected)
+        try await waitFor(interval: .milliseconds(5)) { model.phase == .done }
+        #expect(!model.canSend)
     }
 
     // MARK: Failure branches
 
-    @Test func aDroppedTransferInterruptsThenResumes() async throws {
+    @Test func aDroppedTransferGoesOnWhenTheDeviceIsBack() async throws {
         let stub = StubTransport()
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         #expect(model.phase == .transferring)
 
@@ -117,19 +135,23 @@ struct FirmwareUpdateModelTests {
         try await waitFor(interval: .milliseconds(5)) { model.phase == .interrupted }
         #expect(model.phase == .interrupted)
 
-        model.resume()
-        #expect(model.phase == .transferring)
+        stub.push(.connected)
+        try await waitFor(interval: .milliseconds(5)) { model.connection == .connected }
+        stub.tick(TransferProgress(bytesDone: 10, total: 160))
+        try await waitFor(interval: .milliseconds(5)) { model.phase == .transferring }
+        stub.completeUpload()
+        try await waitFor(interval: .milliseconds(5)) { model.phase == .awaitingConfirm }
     }
 
     /// The tick and link-state watchers drain two independent streams, so a pre-drop progress
     /// tick can arrive after the drop event. A stale tick must not resurrect `.transferring`:
-    /// that hides the Resume affordance and wedges the sheet at a frozen percentage.
+    /// the row would show a frozen percentage.
     @Test func staleTickDeliveredAfterTheDropDoesNotResurrectTransferring() async throws {
         let stub = StubTransport()
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
         model.start()
         try await waitFor(interval: .milliseconds(5)) { model.connection == .connected }
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         #expect(model.phase == .transferring)
 
@@ -151,7 +173,7 @@ struct FirmwareUpdateModelTests {
         let stub = StubTransport()
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         stub.failUpload(.transferRejected)
         try await waitFor(interval: .milliseconds(5)) { model.phase == .failed }
@@ -172,7 +194,7 @@ struct FirmwareUpdateModelTests {
         stub.installResult = reply
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         stub.completeUpload()
         try await waitFor(interval: .milliseconds(5)) { model.phase == .failed }
@@ -187,7 +209,7 @@ struct FirmwareUpdateModelTests {
         let stub = StubTransport()
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead", activity: activity)
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         #expect(!activity.isActive, "staged but not sending — no claim yet")
 
         model.send()
@@ -205,18 +227,20 @@ struct FirmwareUpdateModelTests {
         let stub = StubTransport()
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead", activity: activity)
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         #expect(activity.isActive)
 
-        // A drop leaves the transfer stalled-resumable, not in flight: the drain must not wait
-        // on a transfer whose link is already gone.
+        // A drop leaves the transfer stalled, not in flight: the drain must not wait on a transfer
+        // whose link is already gone.
         stub.push(.outOfRange)
         try await waitFor(interval: .milliseconds(5)) { model.phase == .interrupted }
         #expect(!activity.isActive)
 
-        model.resume()
-        #expect(activity.isActive)
+        stub.push(.connected)
+        try await waitFor(interval: .milliseconds(5)) { model.connection == .connected }
+        stub.tick(TransferProgress(bytesDone: 10, total: 160))
+        try await waitFor(interval: .milliseconds(5)) { activity.isActive }
     }
 
     @Test func firmwareFailureReleasesTheClaim() async throws {
@@ -224,7 +248,7 @@ struct FirmwareUpdateModelTests {
         let stub = StubTransport()
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead", activity: activity)
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         #expect(activity.isActive)
 
@@ -233,44 +257,7 @@ struct FirmwareUpdateModelTests {
         #expect(!activity.isActive)
     }
 
-    @Test func firmwareStopReleasesTheClaim() async {
-        let activity = TransferActivity()
-        let stub = StubTransport()
-        let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead", activity: activity)
-        model.start()
-        model.stage(container(version: "0.5.0"))
-        model.send()
-        #expect(activity.isActive)
-
-        // A `@MainActor` deinit cannot reach the actor-isolated ledger, so `stop()` must release
-        // the claim. The phase settles back to `.staged`: still validated, ready to re-send.
-        model.stop()
-        #expect(!activity.isActive)
-        #expect(model.phase == .staged)
-    }
-
     // MARK: stop()/start() re-entrancy
-
-    @Test func startAfterStopResubscribesTheLinkState() async throws {
-        let stub = StubTransport()
-        let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
-        model.start()
-        try await waitFor(interval: .milliseconds(5)) { model.connection == .connected }
-
-        // An onDisappear/onAppear cycle on a persisting model: the pair must be re-entrant, or
-        // the model comes back with a dead subscription and `connection`/`canSend` freeze.
-        model.stop()
-        model.start()
-
-        stub.push(.outOfRange)
-        try await waitFor(interval: .milliseconds(5)) { model.connection == .outOfRange }
-        #expect(model.connection == .outOfRange)
-
-        stub.push(.connected)
-        try await waitFor(interval: .milliseconds(5)) { model.connection == .connected }
-        model.stage(container(version: "0.5.0"))
-        #expect(model.canSend, "a restarted model is fully live again")
-    }
 
     @Test func startIsIdempotentWhileRunning() async throws {
         let activity = TransferActivity()
@@ -278,7 +265,7 @@ struct FirmwareUpdateModelTests {
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead", activity: activity)
         model.start()
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         #expect(activity.isActive)
         stub.completeUpload()
@@ -291,7 +278,7 @@ struct FirmwareUpdateModelTests {
         stub.installResult = .busy
         let model = FirmwareUpdateModel(transport: stub, deviceName: "Trailhead")
         model.start()
-        model.stage(container(version: "0.5.0"))
+        _ = model.stage(container(version: "0.5.0"))
         model.send()
         stub.completeUpload()
         try await waitFor(interval: .milliseconds(5)) { model.phase == .failed }
@@ -360,8 +347,7 @@ private final class StubTransport: DeviceLink, DeviceUpdates, @unchecked Sendabl
         return TransferHandle(
             progress: stream,
             outcome: uploadOutcome, firmwareReceipt: receipt,
-            onCancel: { [uploadOutcome] in uploadOutcome.fulfill(.canceled) },
-            onResume: {}
+            onCancel: { [uploadOutcome] in uploadOutcome.fulfill(.canceled) }
         )
     }
 

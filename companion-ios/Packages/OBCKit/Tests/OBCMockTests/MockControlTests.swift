@@ -2,9 +2,7 @@ import XCTest
 import OBCDomain
 @testable import OBCMock
 
-/// The live fault-injection surface: forced states, one-shot faults, radio and pairing gates, and
-/// mid-session event injection. One shared control instance drives both the panel and the
-/// transport.
+/// The live fault-injection surface: forced states, one-shot faults, radio and pairing gates.
 final class MockControlTests: XCTestCase {
     private func fastControl(_ scenario: Scenario = .happyPath) -> MockControl {
         let control = MockControl(scenario: scenario)
@@ -35,7 +33,7 @@ final class MockControlTests: XCTestCase {
         let control = fastControl()
         let transport = MockTransport(control: control)
         let probe = Task { await awaitBattery(transport.battery, equals: 23) }
-        control.emit(.batteryChanged(23))
+        control.battery = 23
         let pushed = await probe.value
         XCTAssertTrue(pushed)
         XCTAssertEqual(control.battery, 23)
@@ -77,33 +75,15 @@ final class MockControlTests: XCTestCase {
         await assertConnectThrows(transport, .deviceNotFound)
     }
 
-    func testEmitRideAddedAppearsInNextListRides() async throws {
+    func testAnAddedRideAppearsInNextListRides() async throws {
         let control = fastControl()
         let transport = MockTransport(control: control)
         let before = try await transport.listRides().rides.count
         let newRide = RideSummary(id: RideID("just-now"), name: "Lunch Loop", date: Date(), distanceMeters: 9_000)
-        control.emit(.rideAdded(newRide))
+        control.addRide(newRide)
         let after = try await transport.listRides().rides
         XCTAssertEqual(after.count, before + 1)
         XCTAssertTrue(after.contains { $0.id == RideID("just-now") })
-    }
-
-    func testLoadFixturesSwapsTheSet() async throws {
-        let control = fastControl()             // default: 5 routes
-        let transport = MockTransport(control: control)
-        control.loadFixtures("empty")
-        let routes = try await transport.listRoutes()
-        XCTAssertTrue(routes.isEmpty)
-    }
-
-    func testApplyScenarioResetsKnobs() {
-        let control = fastControl()
-        control.battery = 5
-        control.latency = .seconds(9)
-        control.apply(.emptyLibrary)
-        XCTAssertEqual(control.scenario, .emptyLibrary)
-        XCTAssertEqual(control.battery, 82)            // reset from the empty fixture
-        XCTAssertTrue(control.fixtures.routes.isEmpty)
     }
 
     // MARK: helper

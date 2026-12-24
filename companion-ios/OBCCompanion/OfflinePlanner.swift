@@ -24,7 +24,7 @@ actor OfflinePlanner {
         let manifest = try JSONDecoder().decode(OfflineManifest.self, from: Data(contentsOf: directory.appending(path: "release.json")))
         let blocks = manifest.offline
         try blocks.validate()
-        OfflineTilesProtocol.register(id: blocks.id, directory: directory)
+        MapTilesProtocol.register(id: blocks.id, directory: directory)
         let assets = directory.appending(path: "maps/assets").absoluteString
         let release = PlannerRelease(id: map.id, region: map.region, bounds: map.bounds,
             basemap: directory.appending(path: "maps/basemap.json"),
@@ -36,8 +36,7 @@ actor OfflinePlanner {
             manifest: directory.appending(path: "release.json"),
             overlays: directory.appending(path: "maps/overlays.json"),
             routes: directory.appending(path: "routes/tiles").absoluteString + "/{activity}/{cell}.json",
-            offlineCells: blocks.cells.map(\.id), attribution: manifest.attribution,
-            landcover_attribution: manifest.landcover_attribution)
+            attribution: manifest.attribution, landcover_attribution: manifest.landcover_attribution)
         let runtime = OfflinePlanner(directory: directory, routing: routing, scripts: scripts, blocks: blocks)
         return PlannerService(release: release) { try await runtime.respond($0) }
     }
@@ -48,7 +47,7 @@ actor OfflinePlanner {
         let response: (status: Int, body: Data)
         switch url.lastPathComponent {
         case "release.json": response = (200, try Data(contentsOf: directory.appending(path: "release.json")))
-        case "route", "shape":
+        case "route":
             if router == nil { router = try RouteProvider(directory: routing) }
             response = try await router!.call(url.lastPathComponent, request.httpBody ?? Data())
         case "query":

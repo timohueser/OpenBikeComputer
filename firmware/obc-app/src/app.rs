@@ -2534,15 +2534,16 @@ impl App {
         }
     }
 
-    /// Merge the BLE-owned fields (units and device name) of a phone Config write into the live
-    /// settings, preserving any pending device-edit persistence. The BLE plane already persisted
-    /// the phone's write, so this only reconciles the live RAM copy and deliberately does not
-    /// touch the revision handshake: a pending device edit still fires and writes the merged
-    /// blob, and with nothing pending the live copy already matches the store. Only
-    /// [`adopt_ble_fields`](crate::settings::Settings::adopt_ble_fields)'s narrow set crosses,
-    /// so a device-only edit is never clobbered.
+    /// Merge the `ble_writable` fields of a phone Config write into the live settings. The BLE plane
+    /// already persisted the phone's write, so this deliberately does not touch the revision
+    /// handshake: a pending device edit still fires and writes the merged blob, and with nothing
+    /// pending the live copy already matches the store. The object holds every field that a phone
+    /// may write, so an unsaved edit of one of them gives way to it; an edit of any other field stays.
     pub fn merge_ble_settings(&mut self, other: &Settings) {
-        self.settings.adopt_ble_fields(other);
+        let before = self.settings;
+        self.settings.adopt_ble_config(&other.ble_config());
+        // A host seam between passes: the pass's render-key comparison cannot see this change.
+        self.ui.map_dirty |= self.settings != before;
     }
 
     /// Apply a host's theme without resetting the clock or the settings save handshake.
@@ -6441,23 +6442,23 @@ mod tests {
     }
 
     #[test]
-    fn ble_merge_under_a_pending_save_loses_neither_side() {
+    fn ble_merge_under_a_pending_save_keeps_a_device_only_edit() {
         use crate::settings::Units;
         let mut app = App::new_idle(AppState::new(0, 0, 1.0));
         let mut host = SettingsHost::default();
         app.set_settings(Settings::default()); // seeded Clean
 
-        // A device-only edit is pending (a fix-interval change), not yet persisted.
-        app.settings.fix_interval_s = 9;
+        // A device-only edit is pending (the radio switch), not yet persisted.
+        app.settings.ble_enabled = false;
         app.arm_settings_save(); // rev 1, Dirty
 
         // The phone writes units=Imperial (persisted to the store by the BLE plane already); the ride
-        // loop merges the BLE-owned fields into the live copy.
+        // loop merges the fields a phone may write into the live copy.
         app.merge_ble_settings(&Settings { units: Units::Imperial, ..Settings::default() });
 
         assert_eq!(app.settings().units, Units::Imperial, "the phone's units are adopted");
-        assert_eq!(app.settings().fix_interval_s, 9, "the pending device edit is untouched");
-        // The save still fires and writes the merged blob — neither side lost.
+        assert!(!app.settings().ble_enabled, "the pending device edit is untouched");
+        // The save still fires and writes the merged blob.
         assert_eq!(host.drain(&mut app), Some(1), "the pending save survives the BLE merge");
 
         // The clean-case twin: a BLE merge with nothing pending adds no redundant write.

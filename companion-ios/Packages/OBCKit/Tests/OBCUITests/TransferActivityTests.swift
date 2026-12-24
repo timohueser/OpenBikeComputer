@@ -5,9 +5,8 @@ import OBCMock
 import OBCTransport
 @testable import OBCUI
 
-/// The in-flight transfer ledger and its two writers: `UploadSheetModel` claims while an upload
-/// moves, `RideSyncCoordinator` claims while a batch syncs. The background drain waits on the
-/// ledger, so the claim and release discipline is the "no dropped transfer" guarantee.
+/// The in-flight transfer ledger, and the claim of `RideSyncCoordinator` while a batch syncs. The
+/// background drain waits on the ledger, so the claim and release discipline is the "no dropped transfer" guarantee.
 @MainActor
 struct TransferActivityTests {
 
@@ -62,113 +61,6 @@ struct TransferActivityTests {
         activity.end(token)
     }
 
-    // MARK: The upload sheet's claim
-
-    private func makeUpload(_ scenario: Scenario, activity: TransferActivity) -> UploadSheetModel {
-        let control = MockControl(scenario: scenario)
-        control.latency = .zero
-        control.throughputBytesPerSec = 40_000_000
-        return makeUpload(transport: MockTransport(control: control), activity: activity)
-    }
-
-    private func makeUpload(
-        transport: any DeviceLink & DeviceObjects, activity: TransferActivity
-    ) -> UploadSheetModel {
-        let blob = RouteBlob(
-            summary: RouteSummary(
-                id: RouteID("ledger-test"), name: "Kettle Moraine Loop",
-                distanceMeters: 62_400, elevationGainMeters: 840
-            ),
-            waypoints: [],
-            payload: Data(count: 100_000)
-        )
-        return UploadSheetModel(
-            transport: transport,
-            blob: blob,
-            deviceName: "Trailhead",
-            timing: UploadSheetModel.Timing(doneAutoDismiss: .milliseconds(40)),
-            activity: activity
-        )
-    }
-
-    @Test func uploadClaimsWhileMovingAndReleasesOnDone() async throws {
-        let activity = TransferActivity()
-        let model = makeUpload(.happyPath, activity: activity)
-        #expect(!activity.isActive)
-
-        model.start()
-        #expect(activity.isActive, "the claim opens with the transfer")
-
-        try await waitFor("F₂") { model.phase == .done }
-        #expect(!activity.isActive, "a committed upload releases the claim")
-    }
-
-    @Test func interruptedUploadReleasesItsClaim() async throws {
-        let activity = TransferActivity()
-        let model = makeUpload(.uploadDrop, activity: activity)
-        model.start()
-        #expect(activity.isActive)
-
-        // Stalled-resumable is not in flight: the drain must not wait on a transfer whose link
-        // is already gone.
-        try await waitFor("interrupted") { model.phase == .interrupted }
-        #expect(!activity.isActive)
-    }
-
-    /// The tick and link-state watchers drain two independent streams, so a pre-drop progress
-    /// tick can arrive after the drop event. The parked sheet must discard a stale tick: it must
-    /// not move the parked bar, flip back to `.uploading`, or re-claim the ledger.
-    @Test func staleTickDeliveredAfterTheDropDoesNotReclaim() async throws {
-        let activity = TransferActivity()
-        let transport = HandDrivenUploadTransport()
-        let model = makeUpload(transport: transport, activity: activity)
-        model.start()
-        #expect(activity.isActive)
-
-        // A live tick moves the bar and proves the tick watcher is consuming.
-        transport.progress.yield(TransferProgress(bytesDone: 10_000, total: 100_000))
-        try await waitFor("first tick") { model.progress.bytesDone == 10_000 }
-
-        transport.states.send(.outOfRange)
-        try await waitFor("interrupted") { model.phase == .interrupted }
-        #expect(!activity.isActive)
-
-        // A tick in flight before the drop lands late. Sequencing it after `.interrupted` makes
-        // the race deterministic. A discarded tick leaves nothing to wait on, so settle first,
-        // then assert that nothing moved.
-        transport.progress.yield(TransferProgress(bytesDone: 20_000, total: 100_000))
-        let stayedParked = await neverHolds({
-            model.progress.bytesDone != 10_000 || model.phase != .interrupted
-                || activity.isActive
-        }, for: .milliseconds(100))
-        #expect(stayedParked, "a stale tick must not change the parked upload")
-        #expect(model.progress.bytesDone == 10_000, "a stale pre-drop tick must not move the parked bar")
-        #expect(model.phase == .interrupted, "…or resurrect .uploading")
-        #expect(!activity.isActive, "…or re-claim the ledger")
-
-        // Resume unparks the sheet: ticks apply again (the ordered stream has drained the stale
-        // one by now) and the claim re-opens.
-        model.resume()
-        #expect(activity.isActive, "resume re-claims the ledger")
-        transport.progress.yield(TransferProgress(bytesDone: 30_000, total: 100_000))
-        try await waitFor("post-resume tick") { model.progress.bytesDone == 30_000 }
-        #expect(model.phase == .uploading)
-    }
-
-    @Test func dismissedSheetReleasesItsClaim() async throws {
-        let activity = TransferActivity()
-        let transport = HandDrivenUploadTransport()
-        let model = makeUpload(transport: transport, activity: activity)
-        model.start()
-        #expect(activity.isActive)
-
-        transport.progress.yield(TransferProgress(bytesDone: 10_000, total: 100_000))
-        try await waitFor("progress movement") { model.progress.bytesDone == 10_000 }
-        #expect(model.phase == .uploading)
-        model.sheetDismissed()
-        #expect(!activity.isActive, "a torn-down sheet must not hold the grace window open")
-    }
-
     // MARK: The sync coordinator's claim
 
     @Test func syncClaimsWhileSyncingAndReleasesOnDone() async throws {
@@ -184,7 +76,6 @@ struct TransferActivityTests {
                 syncDoneHold: .seconds(300), syncedLineHold: .seconds(300)),
             activity: activity
         )
-        try await waitFor("link up") { coordinator.connection == .connected }
         #expect(!activity.isActive)
 
         coordinator.sync()
@@ -200,40 +91,4 @@ struct TransferActivityTests {
 @MainActor
 private final class Flag {
     var value = false
-}
-
-/// A transport whose progress ticks and link states the test delivers by hand, so the tick and
-/// drop order is deterministic; `MockTransport` produces that order only under scheduler load.
-/// Only `state` and `uploadRoute` are live.
-private final class HandDrivenUploadTransport: DeviceLink, DeviceObjects, @unchecked Sendable {
-    let states = AsyncMulticast<ConnectionState>(.connected)
-    let progress: AsyncStream<TransferProgress>.Continuation
-    private let progressStream: AsyncStream<TransferProgress>
-    private let outcomePromise = AsyncPromise<TransferOutcome>()
-
-    init() {
-        let (stream, continuation) = AsyncStream<TransferProgress>.makeStream()
-        progressStream = stream
-        progress = continuation
-    }
-
-    var state: AsyncStream<ConnectionState> { states.stream() }
-
-    func uploadRoute(_ route: RouteBlob) -> TransferHandle {
-        TransferHandle(
-            progress: progressStream,
-            outcome: outcomePromise,
-            onCancel: { [outcomePromise] in outcomePromise.fulfill(.canceled) },
-            onResume: {}
-        )
-    }
-
-    // Unreachable in these tests.
-    func connect() async throws {}
-    func disconnect() async {}
-    func deviceInfo() async throws -> DeviceInfo { fatalError("unused") }
-    func listRoutes() async throws -> [RouteCatalogEntry] { [] }
-    func deleteRoute(_ id: DeviceObjectID) async throws {}
-    func listRides() async throws -> RideCatalog { RideCatalog(rides: []) }
-    func downloadRides(_ ids: [RideID]) -> RideDownload { fatalError("unused") }
 }

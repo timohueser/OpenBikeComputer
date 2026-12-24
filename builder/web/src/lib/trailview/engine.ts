@@ -3,7 +3,8 @@ import type { Coordinate } from '../planner/geo';
 import { worldPixel } from '../planner/layers/mercator';
 import { instantAt } from '../planner/solar';
 import { continuesWalk, eyeAltitude, follow, groundOf, MAX_FRAME_S, MIN_CLEARANCE, move, VFOV, viewProjection, type Footing, type Pose } from './frame/camera';
-import { Controls, type Pointer } from './frame/controls';
+import { Controls, type Camera, type Pointer } from './frame/controls';
+import { Fingers, type Vec } from './frame/fingers';
 import { CURVATURE, frameAt, RAD, type Frame } from './frame/frame';
 import { anchorAt, UNITS } from './frame/space';
 import { Gpu } from './gpu/device';
@@ -55,6 +56,8 @@ const NEW_PLACE = 1000;
 const SETTLED_M = 0.02;
 /** The longest that the other loads wait for the tiles under the eye: a tile that hangs must not hold the view back until its request times out. */
 const EYE_WAIT_MS = 1000;
+/** The samples of a finger's way to the land: each this many times as far as the one before, from 1 m to about 27 km. */
+const REACH_SAMPLES = 96, REACH_STEP = 1.1135;
 /** The clear colour of the crack test: any red pixel is a hole in the terrain. */
 const RED = { r: 1, g: 0, b: 0, a: 1 };
 /** `Frame` in terrain.wgsl. */
@@ -154,6 +157,7 @@ export class TrailView {
     private readonly resolve = new Resolve();
     private readonly temporal = new Temporal();
     private readonly controls?: Controls;
+    readonly fingers?: Fingers;
     private destroyed = false;
     private pose: Pose;
     private extras: Pick<View, 'date' | 'time' | 'weather' | 'debug' | 'plan'>;
@@ -222,11 +226,14 @@ export class TrailView {
         this.dressing = new Dressing(this.groundLook.rules, this.instances, this.models);
         // A still has a size of its own and no input: the controls listen for keys on the whole window.
         if (output) return;
-        this.controls = new Controls(canvas, {
+        const camera: Camera = {
             pose: () => this.pose,
             moved: pose => { this.setPose(pose); this.moved = true; this.request(); },
             ground: () => this.ground(),
-        }, signal, pointer);
+            reach: direction => this.landAlong(direction),
+        };
+        this.controls = new Controls(canvas, camera, signal, pointer);
+        this.fingers = new Fingers(canvas, camera, signal, pointer.onclick);
         const resize = new ResizeObserver(() => this.request());
         resize.observe(canvas);
         signal.addEventListener('abort', () => resize.disconnect());
@@ -673,6 +680,21 @@ export class TrailView {
         return { east: this.pose.east, north: this.pose.north, z, above: ground === undefined ? this.pose.height : z - ground };
     }
 
+    /** The distance to the land along a direction of length 1, between the two samples about it; undefined for the sky. */
+    private async landAlong(direction: Vec): Promise<number | undefined> {
+        const eye = this.eye();
+        if (!eye || !this.drawing) return undefined;
+        const at = Array.from({ length: REACH_SAMPLES }, (_, i) => REACH_STEP ** i), points = new Float64Array(2 * REACH_SAMPLES);
+        at.forEach((d, i) => points.set(worldPixel(this.frame.lonLat(eye.east + direction[0] * d, eye.north + direction[1] * d), UNITS), 2 * i));
+        const heights = await this.terrain.probeAt(points).catch(() => undefined);
+        // How far the way is above the land, which drops with the curvature of the Earth.
+        const above = at.map((d, i) => eye.z + direction[2] * d - (heights?.[i] ?? NaN) + CURVATURE * d * d);
+        const i = above.findIndex(metres => metres <= 0);
+        if (i < 0) return undefined;
+        const last = above[i - 1];
+        return last > 0 ? at[i - 1] + (at[i] - at[i - 1]) * last / (last - above[i]) : at[i];
+    }
+
     /** Where the tiles are selected from; over an unknown ground, the pose's height stands for the height above it. */
     private place(): Place {
         return this.eye() ?? { east: this.pose.east, north: this.pose.north, above: this.pose.height };
@@ -719,7 +741,7 @@ export class TrailView {
         if (this.starting) return;
         if (!this.pacer.due(now)) return this.request();
         const start = performance.now();
-        const steer = this.controls?.steer(), dt = this.last ? Math.min(MAX_FRAME_S, (now - this.last) / 1000) : 0;
+        const steer = this.controls?.steer() ?? this.fingers?.steer(), dt = this.last ? Math.min(MAX_FRAME_S, (now - this.last) / 1000) : 0;
         if (steer) this.setPose(move(this.pose, steer, dt, this.ground()));
         const probe = this.terrain.ground;
         if (probe && !Number.isNaN(probe.height)) {
