@@ -151,9 +151,10 @@ struct DeviceSessionTests {
     }
 
     @Test func aBusyFingerGivesOneWriteWithItsLastValue() async throws {
-        let (session, control) = make(pause: .milliseconds(80))
+        let (session, control) = make(pause: .milliseconds(300))
         try await waitFor("the settings") { session.settings != nil && session.rides.isUpToDate }
-        for level in [3, 2, 1] { session.settings?.brightness = level; try await Task.sleep(for: .milliseconds(10)) }
+        // A sleep between the changes can take longer than the pause on a busy computer.
+        for level in [3, 2, 1] { session.settings?.brightness = level; await Task.yield() }
         #expect(session.settings?.brightness == 1)
         try await waitFor("the write") { control.fixtures.config.brightness == 1 }
         #expect(control.configWrites == 1)
