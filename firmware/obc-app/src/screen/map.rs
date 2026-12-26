@@ -449,7 +449,7 @@ where
 
     draw_waypoint_diamonds(cv, vp, rx.waypoints.as_slice(), rx.w, rx.h, waypoint_color(rx.settings.theme));
     let marker565 = if rx.navigation.off_route {
-        super::palette::WARNING
+        super::palette::resolve(rx.settings.theme, super::palette::WARNING)
     } else {
         super::palette::resolve_map(rx.settings.theme, scene.marker_color)
     };

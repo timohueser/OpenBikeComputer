@@ -313,16 +313,22 @@ mod tests {
 
     #[test]
     fn grade_color_bands() {
-        assert_eq!(grade_color(-5), BANDS[0], "a downhill dip is never steep → green");
-        assert_eq!(grade_color(0), BANDS[0]);
-        assert_eq!(grade_color(2), BANDS[0], "just under 3 % is green");
-        assert_eq!(grade_color(3), BANDS[1], "3 % is the yellow band");
-        assert_eq!(grade_color(5), BANDS[1]);
-        assert_eq!(grade_color(6), BANDS[2], "6 % is the amber band");
-        assert_eq!(grade_color(8), BANDS[2]);
-        assert_eq!(grade_color(9), BANDS[3], "9 % is the orange band");
-        assert_eq!(grade_color(11), BANDS[3]);
-        assert_eq!(grade_color(12), BANDS[4], "12 % and up is red");
-        assert_eq!(grade_color(25), BANDS[4]);
+        const GREEN: (u8, u8, u8) = (0, 170, 0);
+        const YELLOW: (u8, u8, u8) = (255, 255, 0);
+        const AMBER: (u8, u8, u8) = (255, 170, 0);
+        const ORANGE: (u8, u8, u8) = (255, 85, 0);
+        const RED: (u8, u8, u8) = (255, 0, 0);
+        let panel = |grade_pct| obc_reader::rgb565_to_device64(grade_color(grade_pct));
+        assert_eq!(panel(-5), GREEN, "a downhill dip is never steep → green");
+        assert_eq!(panel(0), GREEN);
+        assert_eq!(panel(2), GREEN, "just under 3 % is green");
+        assert_eq!(panel(3), YELLOW, "3 % is the yellow band");
+        assert_eq!(panel(5), YELLOW);
+        assert_eq!(panel(6), AMBER, "6 % is the amber band");
+        assert_eq!(panel(8), AMBER);
+        assert_eq!(panel(9), ORANGE, "9 % is the orange band");
+        assert_eq!(panel(11), ORANGE);
+        assert_eq!(panel(12), RED, "12 % and up is red");
+        assert_eq!(panel(25), RED);
     }
 }

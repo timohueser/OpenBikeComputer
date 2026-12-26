@@ -98,7 +98,7 @@ fn smyck(color: u16) -> u16 {
         AMBER => SMYCK_BLUE,
         WOOD => SMYCK_CYAN,
         ON => SMYCK_GREEN,
-        WARNING => rgb565(255, 85, 85), // brighter than SMYCK_RED, so a warning stands out
+        WARNING => SMYCK_WARNING,
         GUARD_BASE | SUBTEXT => SMYCK_GREY,
         SUBTEXT_ON_ACCENT => ON_ACCENT,
         PARCHMENT_SHADE | WOOD_LIGHT | CLIMB_TILE => rgb565(85, 85, 85),
@@ -114,6 +114,9 @@ const SMYCK_GREEN: u16 = rgb565(85, 170, 85); // #7DA900
 const SMYCK_KHAKI: u16 = rgb565(170, 170, 85); // #C4A500
 const SMYCK_RED: u16 = rgb565(170, 85, 85); // #B84131
 const SMYCK_ROUTE: u16 = rgb565(170, 85, 170); // #BA8ACC
+/// Brighter than [`SMYCK_RED`], so a warning stands out. Off the zone red of the same panel colour:
+/// the pan HUD resolves the off-route marker a second time.
+const SMYCK_WARNING: u16 = rgb565(255, 90, 90); // → (255,85,85)
 
 /// The colour of a map style in `theme`. The map file holds a Light and a Dark style set, and
 /// Smyck softens the Dark one, matched on the panel colour.
@@ -155,6 +158,7 @@ mod tests {
         assert_eq!(resolve(Theme::Smyck, PARCHMENT), rgb565(0, 0, 0));
         assert_eq!(resolve(Theme::Smyck, AMBER), SMYCK_BLUE);
         assert_eq!(resolve(Theme::Smyck, YELLOW), YELLOW, "a flag keeps its colours");
+        assert_eq!(resolve(Theme::Smyck, SMYCK_WARNING), SMYCK_WARNING, "the HUD keeps the marker's colour");
         for scale in [GRADE, ZONE] {
             let mut steps = scale.map(|color| resolve(Theme::Smyck, color));
             steps.sort_unstable();
