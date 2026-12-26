@@ -39,8 +39,17 @@ pub const BREADCRUMB: u16 = rgb565(0, 0, 170); // → (0,0,170) navy
 pub const TRACK_START: u16 = rgb565(0, 90, 0); // → (0,85,0) dark green
 pub const TRACK_END: u16 = rgb565(170, 0, 0); // → (170,0,0) dark red
 pub const TRAIL: u16 = rgb565(170, 0, 0); // → (170,0,0) dark red
-/// The effort zones Z1..Z5, one scale for heart rate and power. They are content, so no theme
-/// remaps them: Z1's grey is off the exact value that [`resolve`] flips in Dark.
+/// The grade bands of a climb, flat to steep. Each value is off the UI role with the same panel
+/// colour, so a theme can map the scale apart from the accents.
+pub const GRADE: [u16; 5] = [
+    rgb565(8, 170, 8),   // → (0,170,0) green
+    rgb565(255, 255, 8), // → (255,255,0) yellow
+    rgb565(255, 170, 8), // → (255,170,0) amber
+    rgb565(255, 85, 8),  // → (255,85,0) orange
+    rgb565(255, 8, 8),   // → (255,0,0) red
+];
+/// The effort zones Z1..Z5, one scale for heart rate and power. They are content, so Dark keeps
+/// them: Z1's grey is off the exact value that [`dark`] flips.
 pub const ZONE: [u16; 5] = [
     rgb565(178, 178, 178), // → (170,170,170) grey
     rgb565(85, 170, 255),  // → (85,170,255) blue
@@ -55,9 +64,14 @@ pub const ART_WHITE: u16 = rgb565(250, 250, 250); // → (255,255,255) white
 /// fixed. The common Light path is one branch and adds no allocation or state.
 #[inline]
 pub(crate) fn resolve(theme: Theme, color: u16) -> u16 {
-    if theme == Theme::Light {
-        return color;
+    match theme {
+        Theme::Light => color,
+        Theme::Dark => dark(color),
+        Theme::Smyck => smyck(color),
     }
+}
+
+fn dark(color: u16) -> u16 {
     match color {
         PARCHMENT | RECESSED_BASE => rgb565(0, 0, 0),
         PARCHMENT_SHADE | WOOD_LIGHT => rgb565(85, 85, 0),
@@ -67,6 +81,56 @@ pub(crate) fn resolve(theme: Theme, color: u16) -> u16 {
         CLIMB_TILE => rgb565(85, 0, 0),
         color if color == rgb565(170, 170, 170) => rgb565(85, 85, 85),
         color if color == rgb565(85, 85, 85) => rgb565(170, 170, 170),
+        _ => color,
+    }
+}
+
+/// The normal, not the bright, colours of the Smyck terminal scheme (<https://color.smyck.org>),
+/// each at a near step of device-64. Roles it does not name resolve as in Dark.
+fn smyck(color: u16) -> u16 {
+    if let Some(i) = ZONE.iter().position(|&zone| zone == color) {
+        return [SMYCK_GREY, SMYCK_BLUE, SMYCK_GREEN, SMYCK_KHAKI, SMYCK_RED][i];
+    }
+    if let Some(i) = GRADE.iter().position(|&grade| grade == color) {
+        return [SMYCK_GREEN, SMYCK_BLUE, SMYCK_KHAKI, SMYCK_RED, rgb565(170, 0, 0)][i];
+    }
+    match color {
+        AMBER => SMYCK_BLUE,
+        WOOD => SMYCK_CYAN,
+        ON => SMYCK_GREEN,
+        WARNING => rgb565(255, 85, 85), // brighter than SMYCK_RED, so a warning stands out
+        GUARD_BASE | SUBTEXT => SMYCK_GREY,
+        SUBTEXT_ON_ACCENT => ON_ACCENT,
+        PARCHMENT_SHADE | WOOD_LIGHT | CLIMB_TILE => rgb565(85, 85, 85),
+        ROUTE => SMYCK_ROUTE,
+        _ => dark(color),
+    }
+}
+
+const SMYCK_GREY: u16 = rgb565(170, 170, 170); // #A1A1A1
+const SMYCK_BLUE: u16 = rgb565(85, 170, 170); // #62A3C4
+const SMYCK_CYAN: u16 = rgb565(0, 85, 85); // #207383
+const SMYCK_GREEN: u16 = rgb565(85, 170, 85); // #7DA900
+const SMYCK_KHAKI: u16 = rgb565(170, 170, 85); // #C4A500
+const SMYCK_RED: u16 = rgb565(170, 85, 85); // #B84131
+const SMYCK_ROUTE: u16 = rgb565(170, 85, 170); // #BA8ACC
+
+/// The colour of a map style in `theme`. The map file holds a Light and a Dark style set, and
+/// Smyck softens the Dark one, matched on the panel colour.
+pub(crate) fn resolve_map(theme: Theme, color: u16) -> u16 {
+    if theme != Theme::Smyck {
+        return color;
+    }
+    match obc_reader::rgb565_to_device64(color) {
+        (85, 85, 0) => rgb565(0, 0, 0),          // open land
+        (85, 170, 255) => SMYCK_BLUE,            // streams
+        (170, 85, 255) => rgb565(170, 170, 255), // cycleways
+        (255, 85, 0) => SMYCK_RED,               // motorways
+        (255, 170, 0 | 85) => SMYCK_KHAKI,       // primary roads and paths
+        (170, 170, 85) => SMYCK_GREY,            // secondary roads
+        (255, 255, 85) => SMYCK_GREEN,           // tracks
+        (255, 255, 0) => rgb565(255, 255, 255),  // the rider
+        (255, 0, 255) => SMYCK_ROUTE,
         _ => color,
     }
 }
@@ -88,5 +152,22 @@ mod tests {
         }
         assert_eq!(resolve(Theme::Dark, PARCHMENT), rgb565(0, 0, 0));
         assert_eq!(resolve(Theme::Dark, INK), rgb565(255, 255, 255));
+        assert_eq!(resolve(Theme::Smyck, PARCHMENT), rgb565(0, 0, 0));
+        assert_eq!(resolve(Theme::Smyck, AMBER), SMYCK_BLUE);
+        assert_eq!(resolve(Theme::Smyck, YELLOW), YELLOW, "a flag keeps its colours");
+        for scale in [GRADE, ZONE] {
+            let mut steps = scale.map(|color| resolve(Theme::Smyck, color));
+            steps.sort_unstable();
+            assert!(steps.windows(2).all(|pair| pair[0] != pair[1]), "the steps of a scale stay apart");
+        }
+    }
+
+    #[test]
+    fn only_smyck_recolours_the_map() {
+        let (stream, lake, glacier) = (rgb565(85, 170, 255), rgb565(0, 85, 170), rgb565(0, 85, 85));
+        assert_eq!(resolve_map(Theme::Light, stream), stream);
+        assert_eq!(resolve_map(Theme::Dark, stream), stream);
+        assert_eq!(resolve_map(Theme::Smyck, stream), SMYCK_BLUE);
+        assert_ne!(resolve_map(Theme::Smyck, lake), resolve_map(Theme::Smyck, glacier));
     }
 }

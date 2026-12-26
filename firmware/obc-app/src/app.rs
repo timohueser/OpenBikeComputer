@@ -3158,7 +3158,7 @@ impl App {
         let theme = self.theme();
         let style_set = match theme {
             crate::settings::Theme::Light => MapStyleSet::Light,
-            crate::settings::Theme::Dark => MapStyleSet::Dark,
+            crate::settings::Theme::Dark | crate::settings::Theme::Smyck => MapStyleSet::Dark,
         };
         let themed_reader = reader.map(|reader| reader.with_style_set(style_set));
         let reader = themed_reader.as_ref();

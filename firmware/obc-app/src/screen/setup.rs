@@ -365,7 +365,7 @@ fn swatch(cv: &mut impl Surface, x: i32, y: i32, theme: Theme) {
     use palette::*;
     let (paper, ink) = match theme {
         Theme::Light => (ART_WHITE, ON_ACCENT),
-        Theme::Dark => (ON_ACCENT, ART_WHITE),
+        Theme::Dark | Theme::Smyck => (ON_ACCENT, ART_WHITE),
     };
     cv.fill(rect(x, y, FLAG_W, FLAG_H), ink);
     cv.fill(rect(x + 1, y + 1, FLAG_W - 2, FLAG_H - 2), paper);

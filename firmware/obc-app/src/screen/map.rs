@@ -67,14 +67,14 @@ const BREADCRUMB_WEIGHT: u32 = 3;
 fn breadcrumb_color(theme: crate::settings::Theme) -> u16 {
     match theme {
         crate::settings::Theme::Light => super::palette::BREADCRUMB,
-        crate::settings::Theme::Dark => super::palette::rgb565(0, 170, 255),
+        crate::settings::Theme::Dark | crate::settings::Theme::Smyck => super::palette::rgb565(0, 170, 255),
     }
 }
 
 fn waypoint_color(theme: crate::settings::Theme) -> u16 {
     match theme {
         crate::settings::Theme::Light => super::palette::INK,
-        crate::settings::Theme::Dark => super::palette::PARCHMENT,
+        crate::settings::Theme::Dark | crate::settings::Theme::Smyck => super::palette::PARCHMENT,
     }
 }
 
@@ -397,7 +397,7 @@ where
         cv.set_color_policy_enabled(true);
         return None;
     };
-    let mut stats = render_base(cv, scene, scratch, vp, rx.settings.map_contours, rx.clock);
+    let mut stats = render_base(cv, scene, scratch, vp, rx.settings, rx.clock);
     // One occupancy list for the frame. The icons take their space here and the settlement names
     // take what is left, which is the whole priority rule between the two overlays.
     let reserved = label_reserved(vp, rx.state.user_fix, rx.waypoints.as_slice(), chrome);
@@ -411,7 +411,7 @@ where
             target,
             vp,
             &crate::route::RouteOverlay(route),
-            color_fn(super::palette::ROUTE),
+            color_fn(super::palette::resolve_map(rx.settings.theme, super::palette::ROUTE)),
             ROUTE_WEIGHT,
             color_fn(ARROW_COLOR),
             arrows_at,
@@ -448,7 +448,11 @@ where
     crate::settlements::draw_labels(cv, vp, rx.settlements, &mut place);
 
     draw_waypoint_diamonds(cv, vp, rx.waypoints.as_slice(), rx.w, rx.h, waypoint_color(rx.settings.theme));
-    let marker565 = if rx.navigation.off_route { super::palette::WARNING } else { scene.marker_color };
+    let marker565 = if rx.navigation.off_route {
+        super::palette::WARNING
+    } else {
+        super::palette::resolve_map(rx.settings.theme, scene.marker_color)
+    };
     if let Some(fix) = rx.state.user_fix {
         let (target, color_fn) = cv.split();
         scratch.draw_marker(target, vp, fix.lon, fix.lat, fix.course, color_fn(marker565));
@@ -489,9 +493,10 @@ where
         return false;
     };
     cv.set_color_policy_enabled(false);
-    rx.stats = render_base(cv, scene, scratch, vp, rx.settings.map_contours, rx.clock);
+    rx.stats = render_base(cv, scene, scratch, vp, rx.settings, rx.clock);
     let (target, color_fn) = cv.split();
-    scratch.stroke_path(target, vp, track.iter().copied(), color_fn(color), TRACK_WEIGHT);
+    let color = color_fn(super::palette::resolve_map(rx.settings.theme, color));
+    scratch.stroke_path(target, vp, track.iter().copied(), color, TRACK_WEIGHT);
     cv.set_color_policy_enabled(true);
     true
 }
@@ -502,7 +507,7 @@ fn render_base<D, F>(
     scene: &obc_reader::Reader<'_>,
     scratch: &mut obc_render::RenderScratch,
     vp: &Viewport,
-    contours: bool,
+    settings: &crate::settings::Settings,
     clock: &dyn obc_render::Clock,
 ) -> obc_render::RenderStats
 where
@@ -511,11 +516,12 @@ where
 {
     let bg565 = scene.backdrop_style().map_or(DEFAULT_BG_RGB565, |style| style.color);
     let (target, color_fn) = cv.split();
+    let color_fn = |c| color_fn(super::palette::resolve_map(settings.theme, c));
     let bg = color_fn(bg565);
     // The rider's contour switch, restated every frame from `Settings` rather than held in the
     // scratch, so a flip lands on the next map frame with no reload and nothing to reset.
     // Suppression drops the terrain layer in the collect pass, so nothing is decoded.
-    let cfg = obc_render::RenderConfig { terrain_layer: contours };
+    let cfg = obc_render::RenderConfig { terrain_layer: settings.map_contours };
     scratch.render_timed(target, scene, vp, bg, cfg, color_fn, clock)
 }
 

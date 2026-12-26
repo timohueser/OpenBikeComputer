@@ -41,7 +41,7 @@ const SUMMIT_FLAG_GAP: i32 = 4;
 
 /// The five grade bands' colours: green `< 3 %`, yellow `3–6 %`, amber `6–9 %`, orange `9–12 %`,
 /// red `> 12 %`.
-const BANDS: [u16; 5] = [palette::ON, palette::YELLOW, palette::AMBER, palette::WARNING, palette::RED];
+const BANDS: [u16; 5] = palette::GRADE;
 
 /// The band a local grade % falls in. A negative grade falls in the green band.
 fn grade_band(grade_pct: i32) -> usize {
@@ -313,17 +313,16 @@ mod tests {
 
     #[test]
     fn grade_color_bands() {
-        use palette::*;
-        assert_eq!(grade_color(-5), ON, "a downhill dip is never steep → green");
-        assert_eq!(grade_color(0), ON);
-        assert_eq!(grade_color(2), ON, "just under 3 % is green");
-        assert_eq!(grade_color(3), YELLOW, "3 % is the yellow band");
-        assert_eq!(grade_color(5), YELLOW);
-        assert_eq!(grade_color(6), AMBER, "6 % is the amber band");
-        assert_eq!(grade_color(8), AMBER);
-        assert_eq!(grade_color(9), WARNING, "9 % is the orange band");
-        assert_eq!(grade_color(11), WARNING);
-        assert_eq!(grade_color(12), RED, "12 % and up is red");
-        assert_eq!(grade_color(25), RED);
+        assert_eq!(grade_color(-5), BANDS[0], "a downhill dip is never steep → green");
+        assert_eq!(grade_color(0), BANDS[0]);
+        assert_eq!(grade_color(2), BANDS[0], "just under 3 % is green");
+        assert_eq!(grade_color(3), BANDS[1], "3 % is the yellow band");
+        assert_eq!(grade_color(5), BANDS[1]);
+        assert_eq!(grade_color(6), BANDS[2], "6 % is the amber band");
+        assert_eq!(grade_color(8), BANDS[2]);
+        assert_eq!(grade_color(9), BANDS[3], "9 % is the orange band");
+        assert_eq!(grade_color(11), BANDS[3]);
+        assert_eq!(grade_color(12), BANDS[4], "12 % and up is red");
+        assert_eq!(grade_color(25), BANDS[4]);
     }
 }

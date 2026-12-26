@@ -276,7 +276,7 @@ Config v2 (89 bytes, little-endian; a switch is 0 = off · 1 = on):
   map_places       u8   switch over all of place_kinds
   place_kinds      u8   bit 0 water · 1 campsites · 2 lodging · 3 resupply · 4 pharmacies ·
                         5 bike shops · 6 trains
-  theme            u8   0 = light · 1 = dark
+  theme            u8   0 = light · 1 = dark · 2 = smyck
   max_hr           u8   120..=220 bpm, 0 = not set
   ftp_w            u16  50..=600 W, 0 = not set
   sound            u8   0 = off · 1 = quiet · 2 = loud

@@ -62,6 +62,7 @@ imperial = "Imperial"
 [theme]
 light = "Hell"
 dark = "Dunkel"
+smyck = "Smyck"
 
 # --- SoundLevel enum labels (Sound settings row) ---
 [sound_level]
