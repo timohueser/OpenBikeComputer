@@ -46,7 +46,8 @@ machine has.
 Some tests need tools that a fresh container lacks. `obc test -p obc-data` needs `rclone` on the
 path. The planner tests of `obc-data-steps` need the uv groups `planner-relief`, `planner-search`,
 `planner-snow` and `dev` synced, and `npm ci --prefix builder/web`; without them they fail and
-name the missing tool.
+name the missing tool. The tests of `obc-data` share one stop flag, so a plain `cargo test` fails
+dozens of them: run them on nextest (`obc test`), or one process per test.
 
 Before you drop a test because another test holds it, run the mutants of its functions. Such a
 verdict is often wrong: the holder only ran the code or held a neighbouring case.
@@ -174,7 +175,12 @@ foreground check, the detached run and the page all read it.
   crossings that turned at grade or vanished and ways that got steeper; zero folded chords can
   hide a tunnel that left its way. A face between two carriageways shows only from the lower
   one: look from each lane before you call a step new. Test a tunnel rule on connected branches
-  too: a constraint on the lower line moves the upper one through their shared junctions.
+  too: a constraint on the lower line moves the upper one through their shared junctions. Score
+  the ways on the ground beside the bridges: a lighter terrain weight that scored better on
+  bridges raised short dead-end paths by up to 5 m.
+- A small tune box hides a cost of the TrailView features step that grows with holes × ways, as
+  the tunnel heads once did: the share of the parts stage grows with the region. Compare the
+  stage times of two sizes.
 - Rounding a contour point near a tile edge can add a crossing in one neighbour only: compare
   the decoded edge vertices, not only the contacts in the buffer (`tools/planner_contours.py`).
   The baker checks contacts within each visible interval, so a style that draws two intervals
