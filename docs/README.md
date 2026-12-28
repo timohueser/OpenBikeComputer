@@ -126,7 +126,8 @@ change, check the rendered page at desktop and phone width.
   it, so the site never shows a stale screenshot.
 - The demo is most of the weight of the landing page, so it downloads when a visitor starts it.
   Until then the page shows a real frame of the device. `Trunk.toml` replaces the script and the
-  preload of Trunk for this.
+  preload of Trunk for this. Its loader is a plain `<script>`: a module script runs only after the
+  page is parsed, and a `#demo/<id>` link asks for the demo before that.
 - One deploy, from `develop` only. Two deploying branches would fight over one Worker.
 - The host is a Worker with static assets, not GitHub Pages: a request for a file is free, has no
   monthly limit, and is still served when the Workers spending limit is reached. Pages cached

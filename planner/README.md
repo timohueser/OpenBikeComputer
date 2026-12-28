@@ -10,8 +10,9 @@ Not here: the planner UI (`builder/web/src/components/planner/`,
 the search dump (`host/obc-search-bake`), and the data pipeline that calls these crates
 (`obc data`, in `host/obc-data` and `host/obc-data-steps`, with `tools/planner_*.py`). Data
 reaches the services from the store or the bucket, never through this folder. No tile server
-runs: the web app and the phone read the map packs (PMTiles) and the named files of a release by
-range, straight from `maps.` ([#4832](https://github.com/timohueser/OpenBikeComputer/pull/4832)).
+runs: the web app and the phone read the map packs (PMTiles), small ones whole and others by
+range, and the named files of a release straight from `maps.`
+([#4832](https://github.com/timohueser/OpenBikeComputer/pull/4832)).
 
 ## Where to start
 
@@ -70,14 +71,12 @@ Cloudflare can stand in front of the planner server: [the shield](../tools/vps/R
   `router/src/cells.rs`) and the search schema (`search/federation.mjs`). `--formats` prints them.
 - `deploy services` refuses uncommitted changes in `tools/vps`, `data/planner-runtime.toml`
   and `.python-version`.
-- A merge to develop that touches `builder/` or `search/place-kinds.json` deploys the site at
-  once. A service change that the new client needs lands in its own pull request and deploys
-  first ([#4889](https://github.com/timohueser/OpenBikeComputer/pull/4889)).
+- A merge to develop that touches an input of the site deploys it at once: `builder/`, `host/`,
+  `sim/`, `search/web/`, `search/query/`, `search/place-kinds.json` and the other paths of
+  `.github/workflows/deploy-site.yml`. A service change that the new client needs lands in its
+  own pull request and deploys first ([#4889](https://github.com/timohueser/OpenBikeComputer/pull/4889)).
 - A block of the Cloudflare [rate limit rule](#rate-limit-rule) carries no `Retry-After`. The web
   and iPhone clients wait 1, 2, 4 and 8 s to outlast it; keep the two rules alike.
-- The routing service drops a request when its client leaves; search and downloads work on. So
-  the gate of the follower holds their slot until they answer, or an abort-and-resend loop gets
-  past it.
 - The one-way, cycleway and barrier rules live in `obc_places::routing::access`
   (`host/obc-places/src/routing/access.rs`). The device map graph reads them too, so a change
   there changes device routes and the OBCM maps.
@@ -87,9 +86,8 @@ Cloudflare can stand in front of the planner server: [the shield](../tools/vps/R
   only the union of the kinds, so a category can be split without a data release; a new kind needs one.
   A change of `obc_places::kind` changes search, place tiles and device maps: raise the revisions
   of `planner/search` and `device/map`.
-- The search dump writes `kind` into each record. A record without one falls back to its tag
-  value, so a test that builds records by hand sets `kind` for each rider place. Water counts
-  as a refill only with a `kind` from the dump, which alone sees the drinking-water tags.
+- A record of the search dump without `kind` falls back to its tag value, so a hand-made test
+  record sets `kind`. Water counts as a refill only with a `kind` from the dump.
 - Content that a client reads and no service reads changes with the `revision` of its layer
   (`host/obc-data-steps/src/planner/`), not its format, so the services start the old and the new
   release alike. The web deploy and the data publish must then land together.
@@ -131,6 +129,12 @@ Cloudflare can stand in front of the planner server: [the shield](../tools/vps/R
 - A panel number of the route bench of `router-build` holds only for its pairs file. Keep the
   pairs file of a baseline and pass it to each run that compares with it: another import
   numbers the junctions in another order and draws other pairs.
+- The `compare` example of the router proves equal answers: a route of another cost is an error
+  to it, so it cannot show what a change of the costs does to routes. Price the new route on the
+  old install with `Router::cost` (`router/src/router.rs`).
+- Run the real package writer on a real extract before a merge that adds a closure kind: no unit
+  test reaches it. Tune costs on a list of trips, not on the voted pairs of the arena alone: the
+  worst fault (800 m down a footpath) showed only in the full list.
 
 ## Decisions
 
