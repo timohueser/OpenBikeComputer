@@ -20,7 +20,9 @@ target/release/trailview-features --osm OSM.pbf --terrain TERRAIN.mbtiles --boun
 
 `builder/web/tests/browser/trailview/box.sh` and the engine fixture recipe use it. With
 `--crossings CROSSINGS.jsonl` it also writes a JSON line per crossing of the road solver: the OSM
-IDs of both ways, the room that the rule asks and gets, and what became of the rule.
+IDs of both ways, the room that the rule asks and gets, and what became of the rule. The id of a
+water crossing holds its place, which moves when the solve changes: match the crossings of two
+reports by the two OSM IDs and the nearest place.
 
 | Variable | Effect |
 | --- | --- |
