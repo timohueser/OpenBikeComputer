@@ -22,7 +22,10 @@ struct MapStroke: Equatable {
 @MainActor
 final class OBCNativeMapView: MLNMapView {
     var onFirstLayout: (() -> Void)?
-    private var laidOut = false
+    /// The height of what lies over the upper edge.
+    var top: CGFloat = 0 { didSet { if top != oldValue { setNeedsLayout() } } }
+    /// The map shows the place it was made for.
+    private(set) var laidOut = false
     private var loading: Task<Void, Never>?
     private var retry: (() -> Void)?
     private var styleKey: String?
@@ -67,7 +70,7 @@ final class OBCNativeMapView: MLNMapView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let size = noticeText.sizeThatFits(CGSize(width: max(0, bounds.width - 102), height: .greatestFiniteMagnitude))
-        notice.frame = CGRect(x: 8, y: safeAreaInsets.top + 8, width: size.width + 12, height: size.height + 8)
+        notice.frame = CGRect(x: 8, y: safeAreaInsets.top + top + 8, width: size.width + 12, height: size.height + 8)
         noticeText.frame = notice.bounds.insetBy(dx: 6, dy: 4)
         if !laidOut, bounds.width > 0, bounds.height > 0 {
             laidOut = true

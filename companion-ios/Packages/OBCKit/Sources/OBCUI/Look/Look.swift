@@ -25,6 +25,8 @@ enum Look {
     static let fern = Color(day: 0x4C7B70, tent: 0x86AE9C)
     /// The rest of the route while a part of it is chosen.
     static let routeOff = Color(day: 0xB3A7B0, tent: 0x75697A)
+    /// The routes, and the rides, beside the chosen one.
+    static let routePale = Color(day: 0xE38DC4, tent: 0x8A3E72), rustPale = Color(day: 0xD59B78, tent: 0x7D4A2C)
     /// The kinds of bike in the statistics: near tones, the rust of the rides first.
     static let kinds = [rust, Color(day: 0xCB8F52, tent: 0xC79058), color("wood"), Color(day: 0xC8C6B5, tent: 0x6B675A)]
     static let key = color("key"), ledge = color("ledge"), keyOff = color("key-off")

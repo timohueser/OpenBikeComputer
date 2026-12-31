@@ -66,7 +66,7 @@ struct MapCanvas: UIViewRepresentable {
     }
 
     func updateUIView(_ map: OBCNativeMapView, context: Context) {
-        handle.top = topInset
+        handle.top = topInset; map.top = topInset
         let coordinator = context.coordinator
         coordinator.parent = self
         map.load(source: source, dark: colorScheme == .dark, online: isOnline)

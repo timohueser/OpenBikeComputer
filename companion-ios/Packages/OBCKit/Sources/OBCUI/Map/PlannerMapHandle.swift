@@ -68,7 +68,7 @@ import SwiftUI
     /// The part of the map over the drawer.
     func view(bottom: CGFloat) -> [Double]? { view(inside: UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)) }
     func view(inside insets: UIEdgeInsets) -> [Double]? {
-        guard let map, map.bounds.width > insets.left + insets.right, map.bounds.height > insets.top + insets.bottom else { return nil }
+        guard let map, (map as? OBCNativeMapView)?.laidOut != false, map.bounds.width > insets.left + insets.right, map.bounds.height > insets.top + insets.bottom else { return nil }
         let view = map.convert(map.bounds.inset(by: insets), toCoordinateBoundsFrom: map)
         return [view.sw.longitude, view.sw.latitude, view.ne.longitude, view.ne.latitude]
     }

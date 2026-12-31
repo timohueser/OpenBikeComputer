@@ -22,16 +22,13 @@ struct PlannerDrawer: View {
     @State private var holdsKeys = false
 
     var body: some View {
-        MapDrawer(position: position, heights: heights, rest: rest) { drag in
+        MapDrawer(position: position, heights: heights, isBusy: session.model.isRouting || session.search.isBusy, rest: rest) { drag in
             ZStack(alignment: .top) {
                 if session.showsCard { PointCard(session: session, more: $facts).transition(.drawer) }
                 else if session.search.stage == .map { SearchResults(session: session).transition(.drawer) }
                 else if !session.model.hasRoute { BlankPlan(session: session).transition(.drawer) }
                 else { route(isPulled: drag > 0).transition(.drawer) }
             }
-        }
-        .overlay(alignment: .top) {
-            if session.model.isRouting || session.search.isBusy { BusyLine().padding(.horizontal, 16).transition(.opacity.animation(.easeOut(duration: 0.15).delay(0.12))) }
         }
     }
 
@@ -259,21 +256,6 @@ private struct BlankPlan: View {
         }
         .padding(.horizontal, Look.edge)
         .frame(height: Self.height(hasStart: session.model.start != nil), alignment: .top)
-    }
-}
-
-/// A route is on its way.
-private struct BusyLine: View {
-    @State private var isAcross = false
-    var body: some View {
-        GeometryReader { area in
-            Capsule().fill(Look.route).frame(width: area.size.width * 0.3)
-                .offset(x: isAcross ? area.size.width : -area.size.width * 0.3)
-                .animation(.easeInOut(duration: 1).repeatForever(autoreverses: false), value: isAcross)
-        }
-        .frame(height: 2.5).clipped()
-        .onAppear { isAcross = true }
-        .accessibilityElement().accessibilityLabel("Finding the way")
     }
 }
 #endif

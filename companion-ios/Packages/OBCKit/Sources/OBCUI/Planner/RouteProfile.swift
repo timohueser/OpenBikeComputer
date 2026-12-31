@@ -131,8 +131,12 @@ struct RouteProfile: View, Animatable {
             self.from = from; self.to = to
             guard line.hasElevation, to > from else { places = [from, to]; heights = [0, 0]; bands = [11]; low = 0; high = 0; return }
             let step = pow(2, floor(log2((to - from) / 180))), reach = max(100, step * 3) / 2
-            places = [from] + stride(from: (floor(from / step) + 1) * step, to: to, by: step) + [to]
-            heights = places.map { line.elevation(at: $0) }
+            let places = [from] + stride(from: (floor(from / step) + 1) * step, to: to, by: step) + [to]
+            var heights = places.map { line.elevation(at: $0) }
+            // The highest place can lie between two columns.
+            if let top = line.vertices[line.index(at: from)...line.index(at: to)].dropFirst().max(by: { $0.elevation < $1.elevation }),
+               let near = places.indices.min(by: { abs(places[$0] - top.distance) < abs(places[$1] - top.distance) }) { heights[near] = max(heights[near], top.elevation) }
+            self.places = places; self.heights = heights
             bands = places.dropLast().map { place in
                 let middle = (floor(place / step) + 0.5) * step, a = max(0, middle - reach), b = min(line.length, middle + reach)
                 return RouteGrade.band(b - a >= 20 ? (line.elevation(at: b) - line.elevation(at: a)) / (b - a) * 100 : nil)

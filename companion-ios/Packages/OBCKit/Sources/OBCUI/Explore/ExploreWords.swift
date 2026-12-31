@@ -32,7 +32,6 @@ actor ExploreWords {
         var name: String?
         var text: String?
     }
-    struct Shelves: Decodable, Equatable, Sendable { var count = 0; var shelves: [ExploreShelf] = [] }
     struct Typed: Decodable, Equatable, Sendable {
         let search: String
         /// What was understood, and what was not.
@@ -57,7 +56,7 @@ actor ExploreWords {
         let _: Bool? = try call { try $0.call("units", isMiles ? "mi" : "km") }
     }
     func opening(_ bike: RouteActivity, today: String) throws -> String { try call { try $0.call("opening", ["bike": bike.rawValue, "today": today]) } }
-    func shelves(_ ask: Ask) throws -> Shelves { try call { try $0.call("shelves", ask) } }
+    func groups(_ ask: Ask) throws -> [ExploreGroup] { try call { try $0.call("groups", ask) } }
     func list(_ ask: Ask) throws -> [SignedCard] { try call { try $0.call("list", ask) } }
     func lines(_ ask: Ask) throws -> [Line] { try call { try $0.call("lines", ask) } }
     func choices(_ ask: Ask) throws -> ExploreChoices { try call { try $0.call("choices", ask) } }

@@ -2,52 +2,9 @@
 import OBCDomain
 import SwiftUI
 
-/// What a search found: how many, what was chosen, and the routes.
-struct FoundRoutes: View {
-    let model: ExploreModel
-    let stills: RouteStills
-    @State private var isOrdering = false
-
-    var body: some View {
-        let found = model.found
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text(ExploreModel.count(found?.cards.count ?? 0, model.kind)).font(.look(21, .bold)).foregroundStyle(Look.ink).contentTransition(.numericText()).accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                if let found, found.cards.count > 1 {
-                    IconKey(glyph: .sort, label: "Order", style: .key(isOn: isOrdering), size: 40) { withAnimation(.arrive) { isOrdering.toggle() } }.accessibilityValue(found.order.name)
-                }
-                IconKey(glyph: .sliders, label: "Choose", size: 40) { model.open(writing: false) }
-            }
-            .padding(.horizontal, Look.edge).padding(.top, 10).padding(.bottom, 10)
-            if let chosen = found?.choices.chosen, !chosen.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) { ForEach(chosen) { choice in ChipKey(label: choice.label, icon: choice.icon, goes: true) { model.drop(choice) } } }
-                        .padding(.horizontal, Look.edge).padding(.bottom, 12)
-                }
-                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            }
-            if let found, found.cards.isEmpty {
-                Empty(title: "Nothing fits", words: found.unknown.first.map { "No route knows “\($0)”." } ?? "Take a choice away, or ask for something else.") {
-                    Button { model.showAll() } label: { Text("Show all \(ExploreModel.noun(model.kind))").font(.look(17, .bold)).padding(.horizontal, 22).frame(height: 48) }.buttonStyle(.key(.amber))
-                }
-            } else if let found {
-                ScrollView { SignedGrid(cards: found.cards, model: model, stills: stills).padding(.bottom, 20) }
-                    // Another search starts at its first route.
-                    .id(found.ask)
-            }
-        }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .menu($isOrdering, top: 54) { close in
-            MenuPanel(groups: [ExploreModel.Order.allCases.filter { $0 != .near || !model.places.isRefused }.map { order in MenuRow(name: order.name, isOn: found?.order == order) { Task { await model.order(order) } } }], close: close)
-        }
-    }
-}
-
 /// What the rider looks for: in words, or with the choices.
 struct ExploreSearch: View {
     let model: ExploreModel
-    let stills: RouteStills
     @State private var keyboard: CGFloat = 0
 
     var body: some View {
@@ -70,7 +27,7 @@ struct ExploreSearch: View {
         // Where only a trail has this name, there is nothing to show.
         if count > 0 || model.typed?.words.isEmpty != true {
             Button { model.submit() } label: {
-                Text(count == 0 ? "Nothing fits" : "Show \(ExploreModel.count(count, model.kind))").font(.look(18, .bold)).contentTransition(.numericText()).frame(maxWidth: .infinity).frame(height: 50)
+                Text(count == 0 ? "Nothing fits" : "Show \(count) \(model.kind == .hiking ? "hike" : "ride")\(count == 1 ? "" : "s")").font(.look(18, .bold)).contentTransition(.numericText()).frame(maxWidth: .infinity).frame(height: 50)
             }
             .buttonStyle(.key(.amber, ledge: 3)).disabled(count == 0).animation(.arrive, value: count)
             .padding(.horizontal, Look.edge).padding(.top, 10).padding(.bottom, 12)
@@ -83,7 +40,7 @@ struct ExploreSearch: View {
     @ViewBuilder private var choices: some View {
         if let choices = model.draft?.choices {
             VStack(alignment: .leading, spacing: 20) {
-                if let shelf = model.shelf { ChipKey(label: shelf, goes: true) { model.leaveShelf() } }
+                if let group = model.draft?.group { ChipKey(label: group.title, icon: group.icon, isOn: true, goes: true) { model.leaveGroup() } }
                 if !choices.wishes.isEmpty {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 10) {
                         ForEach(choices.wishes) { wish in

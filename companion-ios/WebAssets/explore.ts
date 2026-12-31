@@ -83,18 +83,11 @@ function rowsOf({ search, today, here, sort, collection, name }: Ask): Row[] {
     return sort === 'near' && here ? [...rows].sort((a, b) => away(a.record, here)! - away(b.record, here)!) : rows;
 }
 
-/** The collections of the found routes with their first ones, no route twice. */
-export function shelves(ask: Ask) {
-    const rows = rowsOf(ask), shown = previews(collections(rows, place), once(rows).length), used = new Set(shown.flatMap(one => one.cards.map(row => row.record.id)));
-    return {
-        count: once(rows).length,
-        shelves: shown.map(({ id, title, icon, description, count, rows, cards }) => {
-            const more = once(rows).filter(row => !used.has(row.record.id)).slice(0, 8 - cards.length);
-            for (const row of more) used.add(row.record.id);
-            return { id, title, icon, about: description, count, cards: [...cards, ...more].map(row => card(row, ask.here)) };
-        }),
-    };
-}
+/** The collections of the found routes, such as "Summit hikes". */
+export const groups = (ask: Ask) => {
+    const rows = rowsOf(ask);
+    return previews(collections(rows, place), once(rows).length).map(({ id, title, icon }) => ({ id, title, icon }));
+};
 
 /** The routes that a search finds, each once. */
 export const list = (ask: Ask) => once(rowsOf(ask)).map(row => card(row, ask.here));

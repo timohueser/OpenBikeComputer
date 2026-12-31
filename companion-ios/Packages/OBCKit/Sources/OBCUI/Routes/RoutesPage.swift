@@ -203,7 +203,7 @@ private struct RoutesMap: View {
 
     var body: some View {
         let isPlanned = model.part == .planned
-        LinesMap(lines: lines, color: isPlanned ? Look.route : Look.rust, source: source, chosen: $chosen, here: model.places.here) { _ in
+        LinesMap(lines: lines, color: isPlanned ? Look.route : Look.rust, pale: isPlanned ? Look.routePale : Look.rustPale, source: source, chosen: $chosen, here: model.places.here) { _ in
             if let id = chosen {
                 LineCard { model.open(isPlanned ? .route(RouteID(id)) : .ride(RideID(id))) } content: {
                     if isPlanned, let route = library.routes.first(where: { $0.id.rawValue == id }) { words(route.name, route.activity, route.meters, route.ascent) }

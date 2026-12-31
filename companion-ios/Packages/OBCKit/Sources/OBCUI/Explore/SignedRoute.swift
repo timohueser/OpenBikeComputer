@@ -22,11 +22,15 @@ struct SignedCard: Decodable, Hashable, Identifiable, Sendable {
     private enum CodingKeys: String, CodingKey { case route = "id", shape, bike, name, tag, meters, ascent, descent, seconds, grade, away, isFree }
 }
 
-/// A row of routes under one title, such as "Summit hikes".
-struct ExploreShelf: Decodable, Equatable, Identifiable, Sendable {
-    let id, title, icon, about: String
-    let count: Int
-    let cards: [SignedCard]
+/// Routes with something in common, such as "Summit hikes".
+struct ExploreGroup: Decodable, Equatable, Identifiable, Sendable { let id, title, icon: String }
+
+/// What the map of Explore can hold.
+enum ExploreCard: Equatable, Identifiable {
+    case route(SignedCard), trail(TrailCard)
+
+    var id: String { switch self { case .route(let route): String(route.route); case .trail(let trail): "trail \(trail.id)" } }
+    var name: String { switch self { case .route(let route): route.name; case .trail(let trail): trail.listName } }
 }
 
 /// All that a page shows of a signed route.
