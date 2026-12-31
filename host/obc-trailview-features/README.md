@@ -21,6 +21,11 @@ target/release/trailview-features --osm OSM.pbf --terrain TERRAIN.mbtiles --boun
 `builder/web/tests/browser/trailview/box.sh` and the engine fixture recipe use it. With
 `--crossings CROSSINGS.jsonl` it also writes a JSON line per crossing of the road solver: the OSM
 IDs of both ways, the room that the rule asks and gets, and what became of the rule.
+For two tunnels, `fixed_end_room_max_m` bounds the room at the centreline crossing if the upper
+way stays put and the lower way keeps its end heights and class grade limit. It is absent without
+a measured crossing, a finite limit or enough length to join the ends at that grade. The bound
+allows a sharp bend and ignores width and intermediate junctions. It can rule out a fit but
+cannot prove one.
 
 | Variable | Effect |
 | --- | --- |
