@@ -37,8 +37,10 @@ Use QGAA configuration 1 for U6. Nordic publishes the same QFN package for
 The files say LM20B. Fit LM20A. Join [DECRF and DECA](https://docs.nordicsemi.com/r/bundle/ps_nrf54lm20a/page/chapters/pin.html-qfn52)
 directly, with C13 at pin 36 and C25 at pin 46. Keep C12 on DECD.
 
-Follow Nordic’s ANT layout through L10. C56 turns toward R39 to clear the
-shield frame. Check that bend and the local returns on our eight-layer stack
+No part is smaller than 0402, so that the board can be assembled by hand. Nordic's
+reference uses 0201 parts from ANT to C56 with values for those lands. Keep its order
+of parts, and set L8–L10, C45, C46 and C56 on hardware. C56 sits below the L10–R39
+line to clear the shield frame. Check the local returns on our eight-layer stack
 against the four-layer reference. C56 stays on the radio side when R39 is
 removed for measurements at J7. C47, R35 and C48 tune the printed AE2 antenna.
 
