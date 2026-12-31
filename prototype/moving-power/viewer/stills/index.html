@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>A moving view, four ways</title>
+<style>
+body { margin: 0; background: #f4f1ea; color: #1c1e20; font: 16px/1.45 -apple-system, system-ui, sans-serif; }
+main { max-width: 1343px; margin: 0 auto; padding: 32px 24px 80px; }
+h1 { font-size: 26px; margin: 0 0 4px; } h2 { font-size: 19px; margin: 48px 0 10px; } p { margin: 0 0 8px; max-width: 70ch; } a { color: #a5431c; }
+nav { position: sticky; top: 0; z-index: 2; display: flex; gap: 4px; padding: 10px 0; background: #f4f1ea; flex-wrap: wrap; }
+button { font: inherit; font-weight: 500; border: 0; border-radius: 9px; padding: 8px 13px; background: #e3ddd0; color: inherit; cursor: pointer; } button b { opacity: .5; margin-right: 6px; }
+button[aria-pressed=true] { background: #1c1e20; color: #f4f1ea; }
+.big { display: block; width: 100%; aspect-ratio: 2686 / 1524; border-radius: 8px; background: #ddd; }
+.crops { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 10px; font-size: 14px; } .crops img { width: 100%; image-rendering: pixelated; border-radius: 4px; display: block; }
+</style></head><body><main>
+<h1>A moving view, four ways</h1>
+<p>Each picture is one frame out of a movement. Keys 1 to 4 flip all three places, 0 shows the view at rest. The small pictures are enlarged. <a href="/">Fly it yourself</a></p>
+<nav></nav>
+<section></section>
+<script>
+const WAYS = [['rest', '0', 'At rest'], ['1', '1', 'Today'], ['2', '2', 'Fewer pixels'], ['3', '3', 'Every 2nd picture drawn'], ['4', '4', 'Both']];
+const PLACES = [['fly', 'Flight over the valley'], ['road', 'Walk on the forest road'], ['meadow', 'Walk through the meadow']];
+const nav = document.querySelector('nav'), section = document.querySelector('section');
+section.innerHTML = PLACES.map(([id, name]) => `<h2>${name}</h2>${''}<img class="big" data-place="${id}" alt="${name}"><div class="crops">${WAYS.map(([, , label]) => `<span>${label}</span>`).join('')}${[0, 1].map(i => WAYS.map(([way, , label]) => `<img src="${id}-${way}-${i}.png" alt="${label}">`).join('')).join('')}</div>`).join('');
+for (const [id] of PLACES) for (const [way] of WAYS) new Image().src = `${id}-${way}.webp`;
+const show = way => { for (const img of document.querySelectorAll('.big')) img.src = `${img.dataset.place}-${way}.webp`; for (const b of nav.children) b.setAttribute('aria-pressed', String(b.dataset.way === way)); };
+for (const [way, key, label] of WAYS) { const b = document.createElement('button'); b.type = 'button'; b.dataset.way = way; b.innerHTML = `<b>${key}</b>${label}`; b.onclick = () => show(way); nav.append(b); }
+addEventListener('keydown', e => { const way = WAYS.find(([, key]) => key === e.key); if (way && !e.metaKey && !e.ctrlKey) show(way[0]); });
+show('1');
+</script></main></body></html>
