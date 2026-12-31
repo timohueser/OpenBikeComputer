@@ -105,6 +105,12 @@ On a device, accept the Local Network alert (Settings › Privacy & Security ›
 - Xcode resolves `OBCHost.xcframework` before any script phase runs. Run `obc ios-host` once
   before the first build. The package tests need the macOS slice (`--mac-only`).
 - There is no Intel simulator slice.
+- `swift test` on a Mac does not compile the code behind `#if os(iOS)`: build the app too. CI
+  pins its Xcode (`DEVELOPER_DIR` in `ci.yml`), and a newer Xcode accepts code that it refuses,
+  such as a closure that uses a property before a local of the same name.
+- An index of symbol references does not see synthesized `Codable`: stored fields and
+  `CodingKeys` look unused, and cutting them changes a file format with no compile error. Only
+  the tests against the shared vectors show it.
 - `project.local.yml` is tracked with an empty team. For a phone build, set your team; the
   header of the file says how to keep the edit out of git.
 - The app has no Associated Domains entitlement, because a personal team cannot sign it. A

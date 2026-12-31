@@ -119,7 +119,7 @@ embedded-graphics = "0.8"
 heapless = "0.9"
 libm = { version = "0.2", default-features = false }
 miniz_oxide = { version = "0.8.9", default-features = false }
-pollster = "0.3"
+pollster = "1.0"
 serde_json = "1"
 sha2 = { version = "0.11", default-features = false }
 zlib-rs = "0.6.7"
@@ -132,7 +132,7 @@ image-webp = "0.2"
 js-sys = "0.3"
 osmpbfreader = "0.19"
 rfd = "0.14"
-rusqlite = "0.41"
+rusqlite = "0.44"
 schemars = "1"
 serde = "1"
 tempfile = "3"

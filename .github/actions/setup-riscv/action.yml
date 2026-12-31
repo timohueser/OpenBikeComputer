@@ -19,7 +19,7 @@ runs:
   steps:
     - name: Cache the RISC-V GCC ${{ inputs.version }}
       id: riscv-gcc-cache
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/xpack-riscv-none-elf-gcc-${{ inputs.version }}
         key: xpack-riscv-none-elf-gcc-${{ inputs.version }}-linux-x64

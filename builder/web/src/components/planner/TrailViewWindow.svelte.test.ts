@@ -34,8 +34,8 @@ vi.mock('../../lib/planner/trailview', async original => ({
 // The small map needs WebGL, which happy-dom lacks.
 vi.mock('./TrailViewMiniMap.svelte', () => ({ default: () => {} }));
 
-// happy-dom has no Web Animations.
-Element.prototype.animate ??= () => ({ finished: Promise.resolve(), cancel() {}, pause() {} }) as unknown as Animation;
+// An animation ends at once here; happy-dom plays it in real time.
+Element.prototype.animate = () => ({ finished: Promise.resolve(), cancel() {}, pause() {} }) as unknown as Animation;
 
 let shown: ReturnType<typeof mount> | undefined;
 afterEach(() => {

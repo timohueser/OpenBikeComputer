@@ -381,7 +381,7 @@ impl Terrain {
                 }
             }
         }
-        Ok((weight > 0.0).then(|| sum / weight))
+        Ok((weight > 0.0).then_some(sum / weight))
     }
 
     fn shared(&self, archive: &ReferenceArchive, key: (u32, u32)) -> Result<Option<Arc<ReferenceTile>>, String> {

@@ -38,7 +38,7 @@ one section; `obc check NAME` runs every section.
 the first failure. Before a suite runs, it installs each npm project of the suite's CI job whose lock file changed, and it
 builds the wasm bridges when they are missing or the change reaches them. A
 suite whose `platforms` exclude the host is reported as skipped, never as passed. Every Cargo
-command needs the CI-pinned runner: `cargo install cargo-nextest --version 0.9.143 --locked`.
+command needs the CI-pinned runner: `cargo install cargo-nextest --version 0.9.155 --locked`.
 The Python suites need `uv sync --locked --group dev --group planner-snow --group forest-reference --group route-sources`.
 
 ## Routes

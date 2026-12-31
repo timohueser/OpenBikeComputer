@@ -5,6 +5,9 @@ The raw log of one red job is about a megabyte, nearly all of it passing tests, 
 progress, runner timestamps and colour codes. A reader needs the failed step's name and the
 lines just before its `##[error]` marker. That is what this prints, per failed job, from the
 latest `ci.yml` run of the current branch unless a run id, a pull request or a branch is named.
+
+Exit status: 0 the run passed, 1 it failed, 3 it is not finished. A run passes when its gate does,
+also where GitHub marks it red because an iOS job got no runner.
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ import json
 import re
 import subprocess
 import sys
-from typing import Iterable, Sequence
+from typing import Iterable, Mapping, Sequence
 
 WORKFLOW = "ci.yml"
 RUN_FIELDS = "databaseId,status,conclusion,url,displayTitle"
@@ -23,6 +26,16 @@ RUN_FIELDS = "databaseId,status,conclusion,url,displayTitle"
 TIMESTAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 ERROR = "##[error]"
+
+#: The annotation on a job that GitHub cancels because no hosted runner took it. The conclusion
+#: is `cancelled`, as for a superseded run, so only this text tells the two apart.
+NOT_ACQUIRED = "was not acquired by Runner"
+#: The final gate of `ci.yml`.
+GATE = "ci"
+
+
+class GhError(RuntimeError):
+    """A `gh` call failed."""
 
 #: Progress lines: they never explain a failure, and they are most of the log.
 NOISE = re.compile(
@@ -54,7 +67,7 @@ def excerpts(log: str, lines: int) -> list[list[str]]:
 def gh(*arguments: str) -> str:
     result = subprocess.run(["gh", *arguments], capture_output=True, text=True)
     if result.returncode != 0:
-        sys.exit(f"obc ci: gh {' '.join(arguments[:2])} failed: {result.stderr.strip()}")
+        raise GhError(f"gh {' '.join(arguments[:2])} failed: {result.stderr.strip()}")
     return result.stdout
 
 
@@ -75,9 +88,25 @@ def run_by_id(run_id: str) -> dict:
     return json.loads(gh("run", "view", run_id, "--json", RUN_FIELDS))
 
 
-def failed_jobs(run_id: int) -> list[dict]:
+def run_jobs(run_id: int | str) -> list[dict]:
     payload = json.loads(gh("api", f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/jobs?per_page=100"))
-    return [job for job in payload["jobs"] if job["conclusion"] == "failure"]
+    return payload["jobs"]
+
+
+def no_runner(jobs: Iterable[Mapping]) -> list[str]:
+    """The names of the jobs that GitHub cancelled because it had no runner for them."""
+    names = []
+    for job in jobs:
+        if job["conclusion"] != "cancelled" or job["runner_name"] or job["steps"]:
+            continue
+        notes = json.loads(gh("api", f"repos/{{owner}}/{{repo}}/check-runs/{job['id']}/annotations"))
+        if any(NOT_ACQUIRED in note["message"] for note in notes):
+            names.append(job["name"])
+    return names
+
+
+def gate_passed(jobs: Iterable[Mapping]) -> bool:
+    return any(job["name"] == GATE and job["conclusion"] == "success" for job in jobs)
 
 
 def job_log(job_id: int) -> str:
@@ -85,10 +114,16 @@ def job_log(job_id: int) -> str:
     return gh("api", "--allow-escape-sequences", f"repos/{{owner}}/{{repo}}/actions/jobs/{job_id}/logs")
 
 
-def render(run: dict, jobs: Sequence[dict], lines: int) -> Iterable[str]:
+def render(run: dict, jobs: Sequence[dict], lost: Sequence[str], lines: int) -> Iterable[str]:
     state = run["conclusion"] or run["status"]
     yield f"run {run['databaseId']} {state} — {run['displayTitle']}"
     yield run["url"]
+    if lost:
+        yield f"no runner: {', '.join(lost)} — GitHub had no free runner, so no step ran"
+        if gate_passed(jobs):
+            yield "the gate accepts this; run the suites of these jobs on a Mac"
+            return
+    jobs = [job for job in jobs if job["conclusion"] == "failure"]
     if not jobs:
         yield "no failed job"
         return
@@ -106,7 +141,7 @@ def render(run: dict, jobs: Sequence[dict], lines: int) -> Iterable[str]:
             yield from window
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def report(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="obc ci", description=__doc__.splitlines()[0])
     parser.add_argument("run", nargs="?", help="a run id; default: the latest run of the branch")
     parser.add_argument("--pr", help="the latest run of this pull request's branch")
@@ -123,12 +158,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.pr:
             branch = json.loads(gh("pr", "view", args.pr, "--json", "headRefName"))["headRefName"]
         run = latest_run(branch)
-    jobs = failed_jobs(run["databaseId"]) if run["status"] == "completed" else []
-    for line in render(run, jobs, args.lines):
+    jobs = run_jobs(run["databaseId"]) if run["status"] == "completed" else []
+    lost = no_runner(jobs)
+    for line in render(run, jobs, lost, args.lines):
         print(line)
     if run["status"] != "completed":
         return 3
-    return 1 if run["conclusion"] != "success" else 0
+    return 0 if run["conclusion"] == "success" or gate_passed(jobs) else 1
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    try:
+        return report(argv)
+    except GhError as exc:
+        sys.exit(f"obc ci: {exc}")
 
 
 if __name__ == "__main__":

@@ -46,23 +46,6 @@ pub fn validate_header_prefix(bytes: &[u8]) -> Result<u8, DecodeError> {
     validate_prefix(bytes, MAGIC, VERSION, VERSION)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn constants_match_committed_route_fixtures() {
-        for fixture in [
-            &include_bytes!("../../../specs/vectors/route-plain.obcr")[..],
-            &include_bytes!("../../../specs/vectors/route-waypoints.obcr")[..],
-        ] {
-            assert_eq!(validate_header_prefix(fixture), Ok(VERSION));
-            assert!(fixture.len() >= HEADER_FULL_LEN);
-            assert_eq!(u32::from_le_bytes(fixture[60..64].try_into().unwrap()), HEADER_FULL_LEN as u32);
-        }
-    }
-}
-
 /// Exact card-local source identity; owned here to keep route codecs independent of storage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RouteSourceKey {
@@ -180,5 +163,22 @@ impl VisitDescriptor {
         bytes[72] = self.target_kind;
         Self::decode(&bytes)?;
         Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn constants_match_committed_route_fixtures() {
+        for fixture in [
+            &include_bytes!("../../../specs/vectors/route-plain.obcr")[..],
+            &include_bytes!("../../../specs/vectors/route-waypoints.obcr")[..],
+        ] {
+            assert_eq!(validate_header_prefix(fixture), Ok(VERSION));
+            assert!(fixture.len() >= HEADER_FULL_LEN);
+            assert_eq!(u32::from_le_bytes(fixture[60..64].try_into().unwrap()), HEADER_FULL_LEN as u32);
+        }
     }
 }

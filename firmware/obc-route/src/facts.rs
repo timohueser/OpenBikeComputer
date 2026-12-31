@@ -159,7 +159,7 @@ impl FactsAccumulator {
                 grade(GradeSample {
                     start_m: lo,
                     end_m: hi,
-                    grade_percent: known.then(|| (p.ele as f32 - a.ele as f32) * 100.0 / length),
+                    grade_percent: known.then_some((p.ele as f32 - a.ele as f32) * 100.0 / length),
                 });
             }
         }

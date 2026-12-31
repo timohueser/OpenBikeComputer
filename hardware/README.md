@@ -84,6 +84,7 @@ hardware/rf/run ti_ifa.py                          # TI's 2.4 GHz copper antenna
 hardware/rf/run taoglas_ggbla125.py                # the GNSS antenna on the test board of its data sheet
 hardware/rf/run main_board.py --antenna bluetooth  # the main board, bare, with one of its antennas
 hardware/rf/run main_board.py --antenna gnss
+hardware/rf/run both_antennas.py --device all      # Bluetooth power that reaches the GNSS feed
 hardware/rf/run gnss_copper.py                     # a GNSS antenna of plain copper on a plain board of our size
 ```
 
@@ -168,6 +169,9 @@ hardware/rf/run main_board.py --antenna gnss --device all,mount=metal,hand=on --
 - A fit that reproduces a dip proves nothing. Test a stand-in for a part on a layout it was not
   fitted on before you use it there. When a new model surprises, first rebuild the reference
   through the new code path, then change one thing at a time.
+- A connector drawn as a block of metal is a perfect ground. A cable that reaches ground through a
+  track and a capacitor needs their inductance (`J6` in `device.py`): without it, the backlight is
+  a resonator tuned to L1.
 - Test a metal part near an antenna both loose and linked: a board that hangs under an antenna on
   one thin link is a resonator, and the link decides whether it matters.
 - Search tuning parts with their loss in the search. Lossless parts flatter an antenna that is far
