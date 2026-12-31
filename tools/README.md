@@ -75,7 +75,7 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
   that only such a trigger matches has no owner, so selection still fails closed. Prefer it to
   a positive list, which misses a new file.
 - Selection fails closed. A selector error publishes no plan, and the final job `ci` fails on a
-  missing plan and on a selected suite that did not run.
+  missing plan and on a selected suite that did not run, except an iOS job that got no runner.
 
 ## Gotchas
 
@@ -156,6 +156,9 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
   [`docs/testing.md`](../docs/testing.md) lists them.
 - State that a weekly job keeps from run to run, such as the fuzz corpus, goes in an artifact:
   GitHub drops a cache entry after seven days without a read, and scheduled runs start late.
+- GitHub cancels a job that no hosted runner takes in 15 minutes, which happens to macOS jobs when
+  its arm64 pool is full. The gate accepts that for `ios-unit` and `ios-app` and lists the suites
+  that did not run: run those on a Mac. A real iOS failure still fails.
 - A selection of the whole graph is CI's work: it does not say that one machine should compile
   the whole repository again.
 - Each script of `ci/` is the one definition of the steps of its CI job; `obc check NAME` runs the
