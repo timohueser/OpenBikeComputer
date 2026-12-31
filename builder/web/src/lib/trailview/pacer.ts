@@ -23,6 +23,11 @@ export class Pacer {
 
     constructor(public rate: number) {}
 
+    /** The time from one frame that draws to the next, in milliseconds; 0 until it is known. */
+    get frameMs(): number {
+        return this.step * this.period;
+    }
+
     /** Whether the display frame at `now` (milliseconds) draws. */
     due(now: number): boolean {
         const gap = now - (this.previous ?? Infinity);

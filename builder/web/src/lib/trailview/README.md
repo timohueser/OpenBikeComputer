@@ -29,7 +29,7 @@ the palette of the `world` region.
 | `still-view.ts` | The view of a cover from the route and the terrain tiles (`coverView()`, `chooseView()`): a low view for local routes, a wider overview for long trips |
 | `budget.ts` | The tiers and the budget of each: the pools, the loads in flight, the frame rate, the byte caps of the caches, the plan workers and the stamp workers |
 | `pacer.ts` | The display frames that draw at a rate. Headless Chromium runs at 60 Hz, so flights and shots draw each display frame |
-| `motion.ts` | A moving view draws in every second frame, from a pose ahead of the one that the canvas shows. Only `render()` knows both: the rest of the engine sees the pose of the picture |
+| `motion.ts` | A moving view draws in one frame of three, from a pose ahead of the one that the canvas shows. Only `render()` knows both: the rest of the engine sees the pose of the picture |
 | `frame/` | The local metric frame, the walk and fly camera, the input |
 | `gpu/` | The device, its pools and shared layouts, the GPU time per pass, the WGSL `// #include`; `canRenderStills()` (`adapter.ts`): false with no GPU or a software renderer |
 | `stream/` | The stored terrain and its decode worker, the feature codec, the ground layers and the worker that builds their pages |
@@ -172,7 +172,7 @@ uv run --locked --group planner-maps python FIX features features.pmtiles
 - Surfaces write linear light; the resolve calls `finish()`. Pixel sizes (`dpdx`, minimum widths)
   multiply by `look.screen.z`.
 - A still view shows the mean of 16 jittered frames; only new pages, nodes or extras restart them.
-- While the view moves on a desktop, only every second frame draws (`reuse` in `engine.ts`). `trailView.reuse = false`
+- While the view moves on a desktop, only one frame of three draws (`reuse` in `engine.ts`). `trailView.reuse = false`
   draws each one: set it before you time a frame, as `flight.mjs` does. What changes with no move of the camera shows with the
   next picture, so a page whose scene moves by itself runs below `SHOWN_RATE`, as a ride does.
 - Debug colours lose bits in the `rg11b10ufloat` frame (2–4/255 near 1).

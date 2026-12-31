@@ -44,7 +44,7 @@ import { Route, type RouteLine, type RoutePin } from './route/route';
 import type { PlanStats } from './plan/plan';
 import { landmarkView } from './landmark-view';
 import { sampleDistances, terrainHides } from './sight';
-import { onward, REST_MS, type Ahead } from './motion';
+import { onward, REST_MS, showsAt, type Ahead } from './motion';
 import { Pacer } from './pacer';
 import { BUDGETS, canvasSize, type Budget, type Tier } from './budget';
 import type { StillPoints } from './still';
@@ -53,7 +53,7 @@ import { DEBUG_VIEWS, TIME_ZONE, type View } from './view';
 const PASSES = ['terrain', 'ground', 'strokes', 'stamp', 'houses', 'vegetation', 'casters', 'shadow', 'far-casters', 'far-shadow', 'mips', 'resolve', 'pieces', 'under', 'seen', 'mark', 'once', 'show'];
 /** Metres to a view that is at another place. */
 const NEW_PLACE = 1000;
-/** The least wanted frame rate at which each picture shows in two frames: below, the pictures would come fewer than 30 times a second, as on a computer that misses frames. */
+/** The least wanted frame rate at which each picture shows in several frames: below, too few pictures would come. */
 const SHOWN_RATE = 60;
 /** A step of the footing this small no longer moves the view about the eye: `eyeReady` counts it as settled. */
 const SETTLED_M = 0.02;
@@ -152,8 +152,8 @@ export class TrailView {
     /** Picks the display frames that draw: `pacer.rate` is the frame rate. */
     readonly pacer: Pacer;
     /**
-     * Shows each picture of a moving view in two frames, to save power: every frame shows the last picture as its own camera
-     * sees it (`Resolve.show`), and every second frame draws a new one. Only at a rate of SHOWN_RATE and above, so a phone
+     * Shows each picture of a moving view in three frames (`showsAt`), to save power: every frame shows the last picture as its own camera
+     * sees it (`Resolve.show`), and only the last of them draws a new one. Only at a rate of SHOWN_RATE and above, so a phone
      * and a ride draw each frame that they show.
      */
     reuse = true;
@@ -222,7 +222,8 @@ export class TrailView {
     /** The poses that the canvas shows and showed in the frame before. */
     private shownPose?: Pose;
     private earlierPose?: Pose;
-    private fresh = false;
+    /** The frames that the last picture still serves before the next one draws. */
+    private serves = 0;
     /** The camera of the last frame that could draw, without its jitter: `routeAt` projects with it. */
     private sight?: Pick<Grabbed, 'viewProj' | 'eye'>;
     /** The pick points on the screen, as `routeAt` last projected them, and what it projected them from. */
@@ -806,13 +807,13 @@ export class TrailView {
             this.lastFrame = undefined;
         }
         const pose = this.pose, moved = this.moves(now), next = moved ? this.show(start) : undefined;
-        if (next && this.fresh) this.fresh = false;
+        if (next && this.serves) this.serves--;
         else {
             // Only `render` knows the pose that the canvas shows: the scene is drawn from the pose ahead of it.
             if (next) this.pose = next.pose;
             this.draw(now, start, moved, resized, next?.wide);
             this.pose = pose;
-            this.fresh = !!next;
+            this.serves = next ? showsAt(this.pacer.frameMs) - 1 : 0;
         }
         this.earlierPose = this.shownPose;
         this.shownPose = pose;
@@ -825,7 +826,7 @@ export class TrailView {
         if (moves) this.onView?.(this.view);
     }
 
-    /** Whether a moving view shows each picture in two frames. */
+    /** Whether a moving view shows each picture in several frames. */
     private get reuses(): boolean {
         return this.reuse && this.pacer.rate >= SHOWN_RATE && this.extras.debug === 'off' && !this.output && !this.grab;
     }
@@ -849,7 +850,7 @@ export class TrailView {
     private show(start: number): Ahead | undefined {
         const { gpu, times, targets } = this.gpuState, eye = this.eye(), group = this.groundLook.group;
         if (!this.reuses || !eye || !group || !this.shownPose || !this.earlierPose || this.lastFrame?.version !== targets.version) return undefined;
-        const next = onward(this.earlierPose, this.shownPose, this.pose, eye.above, targets.width / targets.height);
+        const next = onward(this.earlierPose, this.shownPose, this.pose, eye.above, targets.width / targets.height, showsAt(this.pacer.frameMs));
         if (!next || !this.resolve.shows(targets)) return undefined;
         const encoder = gpu.device.createCommandEncoder();
         this.resolve.show(encoder, targets, this.context.getCurrentTexture().createView(), group, this.sight!, times.writes('show'));
