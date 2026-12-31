@@ -39,18 +39,15 @@ const TITLE_TEXT_CY: i32 = 22;
 /// Gap (px) between the summit glyph and the elevation number it prefixes.
 const SUMMIT_FLAG_GAP: i32 = 4;
 
-/// The five grade bands' colours: green `< 3 %`, yellow `3–6 %`, amber `6–9 %`, orange `9–12 %`,
-/// red `> 12 %`.
-const BANDS: [u16; 5] = palette::GRADE;
-
-/// The band a local grade % falls in. A negative grade falls in the green band.
+/// The band of [`palette::GRADE`] a local grade % falls in: below 3 %, 6 %, 9 % and 12 %, and
+/// above. A negative grade falls in the first.
 fn grade_band(grade_pct: i32) -> usize {
     (grade_pct.clamp(0, 12) / 3).min(4) as usize
 }
 
 /// Map a local grade % to its stripe colour.
 pub(super) fn grade_color(grade_pct: i32) -> u16 {
-    BANDS[grade_band(grade_pct)]
+    palette::GRADE[grade_band(grade_pct)]
 }
 
 /// The gauge beside a grade: a cell per band, and over it the pointer, so a reading shows its band
@@ -203,7 +200,7 @@ fn climb_tiles(climb: &ActiveClimb, progress_m: u32, units: Units, lang: Languag
 /// over the band that `grade` falls in.
 fn gauge(cv: &mut impl Surface, at: Point, grade: i32) {
     let top = at.y - GAUGE_CELL;
-    for (i, &color) in BANDS.iter().enumerate() {
+    for (i, &color) in palette::GRADE.iter().enumerate() {
         cv.fill(rect(at.x + i as i32 * GAUGE_CELL, top, GAUGE_CELL, GAUGE_CELL), color);
     }
     let cx = at.x + grade_band(grade) as i32 * GAUGE_CELL + GAUGE_CELL / 2;

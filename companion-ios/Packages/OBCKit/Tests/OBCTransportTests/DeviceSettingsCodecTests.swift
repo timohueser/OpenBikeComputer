@@ -15,13 +15,20 @@ struct DeviceSettingsCodecTests {
         settings.climbPanel = .manual; settings.idle = .never; settings.bikeType = .touring; settings.waypoints = .always; settings.language = .german
         settings.layers = []; settings.brightness = 2; settings.hidesClosed = false; settings.results = 6
         settings.showsPlaces = false; settings.kinds = [.water, .trains]
-        settings.isDark = true; settings.maxHeartRate = 185; settings.ftp = 250; settings.sound = .quiet; settings.keyTones = true
+        settings.theme = .dark; settings.maxHeartRate = 185; settings.ftp = 250; settings.sound = .quiet; settings.keyTones = true
         return settings
     }()
 
     @Test func theVectorOfTheFirmwareReadsAndWritesTheSame() throws {
         #expect(try DeviceSettingsCodec.decode(Self.vector) == Self.settings)
         #expect(DeviceSettingsCodec.encode(Self.settings) == Self.vector)
+    }
+    @Test(arguments: zip(DeviceSettings.Theme.allCases, [UInt8(0), 1, 2])) func eachThemeHasTheNumberOfTheDevice(theme: DeviceSettings.Theme, number: UInt8) throws {
+        var settings = Self.settings
+        settings.theme = theme
+        let data = DeviceSettingsCodec.encode(settings)
+        #expect(data[83] == number)
+        #expect(try DeviceSettingsCodec.decode(data) == settings)
     }
     @Test func eachLayerHasItsOwnByte() throws {
         for layer in DeviceSettings.MapLayer.allCases {

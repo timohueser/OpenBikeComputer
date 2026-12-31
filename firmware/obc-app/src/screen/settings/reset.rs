@@ -160,7 +160,7 @@ impl ResetScreen {
         }
 
         // What leaves the device, and what stays.
-        cv.text(rx.t(Msg::ResetErase), Point::new(X, 47), Font::Body, TextAlign::Left, WOOD);
+        cv.text(rx.t(Msg::ResetErase), Point::new(X, 47), Font::Body, TextAlign::Left, WOOD_INK);
         let mut y = 80;
         for line in rx.t(Msg::ResetEraseList).lines() {
             cv.text(line, Point::new(X, y), Font::Label, TextAlign::Left, INK);

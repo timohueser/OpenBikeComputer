@@ -54,7 +54,7 @@ struct SettingRows: View {
     @ViewBuilder private var display: some View {
         RowSheet {
             Row { RowText(title: "Brightness"); LevelBars(name: "Brightness", level: $now.brightness) }
-            Row { RowText(title: "Colours"); ChoiceKeys(all: [false, true], chosen: $now.isDark) { $0 ? "Dark" : "Light" }.frame(width: 150) }
+            Row { RowText(title: "Colours"); ChoiceKeys(all: DeviceSettings.Theme.allCases, chosen: $now.theme) { $0.rawValue }.frame(width: 210) }
             Row { RowText(title: "Units"); UnitKeys(isMiles: now.isImperial) { now.isImperial = $0 } }
             below("Back to the clock after") { ChoiceKeys(all: DeviceSettings.IdleReturn.allCases, chosen: $now.idle, size: 15) { $0.rawValue } }
         }

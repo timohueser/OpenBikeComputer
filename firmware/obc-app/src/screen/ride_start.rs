@@ -196,9 +196,8 @@ fn draw_bike(cv: &mut impl Surface, w: i32, at: &Layout, bike: BikeType, name: &
 pub(crate) fn draw_staged(cv: &mut impl Surface, rx: &Render, bike: BikeType, name: &str) {
     let at = Layout::of(crate::trip::next_trip_day(rx.trips, rx.trip_progress).is_some());
     let card = at.card(rx.w);
-    let face = super::dim_color(crate::settings::Theme::Light, palette::AMBER);
     let (x, y) = (card.top_left.x, card.top_left.y);
-    cv.round(rect(x + 1, y + 1, card.size.width as i32 - 2, card.size.height as i32 - 2), 5, face);
+    cv.round(rect(x + 1, y + 1, card.size.width as i32 - 2, card.size.height as i32 - 2), 5, palette::AMBER_RECESSED);
     draw_bike(cv, rx.w, at, bike, name, (palette::ON_ACCENT, palette::ON_ACCENT));
 }
 

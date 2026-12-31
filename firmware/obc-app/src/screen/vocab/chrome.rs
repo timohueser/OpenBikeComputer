@@ -145,12 +145,12 @@ pub(crate) fn ble_glyph(cv: &mut impl Surface, x: i32, cy: i32, color: u16) {
     cv.line(lo_tip, Point::new(left_x, top + quarter), color);
 }
 
-/// Draw the shared card warning glyph, an amber triangle with an ink exclamation, centred at
+/// Draw the shared card warning glyph, a triangle with an ink exclamation, centred at
 /// `center`. `k` is the triangle's half-height.
 pub(crate) fn card_triangle(cv: &mut impl Surface, center: Point, k: i32) {
     use palette::*;
     let (cx, cy) = (center.x, center.y);
-    cv.triangle(Point::new(cx, cy - k), Point::new(cx - k, cy + k), Point::new(cx + k, cy + k), AMBER);
+    cv.triangle(Point::new(cx, cy - k), Point::new(cx - k, cy + k), Point::new(cx + k, cy + k), CAUTION);
     // Exclamation: a bar over a dot.
     cv.vline(cx, cy - k / 4, k / 2, 3, ON_ACCENT);
     cv.disc(Point::new(cx, cy + k / 2 + 1), 2, ON_ACCENT);

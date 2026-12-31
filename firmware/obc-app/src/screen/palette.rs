@@ -1,112 +1,38 @@
-//! Semantic UI colours and their device theme mapping.
+//! The device's colour themes: one table with a row a role and a column a theme.
 //!
-//! Screen code selects a role from this module. The frame policy resolves that role once per
-//! primitive. Authored map and photo colours bypass this mapping.
+//! Screen code draws with a role from this module, and the frame policy resolves the role once
+//! per primitive. A role's Light value is also its key, so no two roles may share one: their low
+//! bits can differ, because the panel drops them. The compiler reports a shared key as an
+//! unreachable pattern. A colour that is not a role, such as one of a photo, a map style or a
+//! flag, is the same in every theme.
 
 use crate::settings::Theme;
+use obc_reader::MapStyleSet;
 
 /// Pack 8-bit RGB into RGB565.
 pub const fn rgb565(r: u8, g: u8, b: u8) -> u16 {
     (((r as u16) >> 3) << 11) | (((g as u16) >> 2) << 5) | ((b as u16) >> 3)
 }
 
-// Device-64 has no warm off-white. The trailing comments name the quantized panel colour.
-pub const PARCHMENT: u16 = rgb565(245, 243, 238); // → (255,255,255) white
-pub const PARCHMENT_SHADE: u16 = rgb565(180, 170, 105); // → (170,170,85) tan
-pub const RECESSED_BASE: u16 = rgb565(174, 174, 174); // → (170,170,170) grey
-pub const HUD: u16 = rgb565(46, 37, 26); // → (0,0,0) near-black frame
-pub const WOOD: u16 = rgb565(150, 100, 40); // → (170,85,0) wood brown
-pub const WOOD_LIGHT: u16 = rgb565(180, 168, 100); // → (170,170,85) tan
-pub const INK: u16 = rgb565(44, 33, 20); // → (0,0,0) text black
-pub const BAR_TEXT: u16 = rgb565(255, 255, 255); // → (255,255,255) white
-pub const ON_ACCENT: u16 = rgb565(0, 0, 0); // → (0,0,0) black
-pub const SUBTEXT_ON_ACCENT: u16 = rgb565(110, 95, 58); // → (85,85,0) olive
-pub const GUARD_BASE: u16 = rgb565(186, 174, 112); // → (170,170,85) tan
-pub const ON_GUARD: u16 = rgb565(8, 4, 1); // → (0,0,0) black
-pub const SUBTEXT_ON_GUARD: u16 = rgb565(16, 8, 2); // → (0,0,0) black
-pub const SUBTEXT: u16 = rgb565(110, 90, 58); // → (85,85,0) olive
-pub const RULE: u16 = rgb565(180, 170, 100); // → (170,170,85) tan
-pub const AMBER: u16 = rgb565(227, 165, 43); // → (255,170,0) accent
-pub const WARNING: u16 = rgb565(192, 73, 46); // → (255,85,0) warning
-pub const CONTOUR: u16 = rgb565(96, 96, 96); // → (85,85,85) grey
-pub const ON: u16 = rgb565(0, 170, 0); // → (0,170,0) green
-pub const YELLOW: u16 = rgb565(255, 255, 0); // → (255,255,0) yellow
-pub const RED: u16 = rgb565(255, 0, 0); // → (255,0,0) red
-pub const CLIMB_TILE: u16 = rgb565(255, 170, 85); // → (255,170,85) apricot
-pub const ROUTE: u16 = rgb565(255, 0, 255); // → (255,0,255) magenta
-pub const DETOUR: u16 = rgb565(0, 90, 255); // → (0,85,255) blue
-pub const BREADCRUMB: u16 = rgb565(0, 0, 170); // → (0,0,170) navy
-pub const TRACK_START: u16 = rgb565(0, 90, 0); // → (0,85,0) dark green
-pub const TRACK_END: u16 = rgb565(170, 0, 0); // → (170,0,0) dark red
-pub const TRAIL: u16 = rgb565(170, 0, 0); // → (170,0,0) dark red
-/// The grade bands of a climb, flat to steep. Each value is off the UI role with the same panel
-/// colour, so a theme can map the scale apart from the accents.
-pub const GRADE: [u16; 5] = [
-    rgb565(8, 170, 8),   // → (0,170,0) green
-    rgb565(255, 255, 8), // → (255,255,0) yellow
-    rgb565(255, 170, 8), // → (255,170,0) amber
-    rgb565(255, 85, 8),  // → (255,85,0) orange
-    rgb565(255, 8, 8),   // → (255,0,0) red
-];
-/// The effort zones Z1..Z5, one scale for heart rate and power. They are content, so Dark keeps
-/// them: Z1's grey is off the exact value that [`dark`] flips.
-pub const ZONE: [u16; 5] = [
-    rgb565(178, 178, 178), // → (170,170,170) grey
-    rgb565(85, 170, 255),  // → (85,170,255) blue
-    rgb565(85, 170, 85),   // → (85,170,85) green
-    rgb565(255, 170, 0),   // → (255,170,0) amber
-    rgb565(255, 85, 85),   // → (255,85,85) red
-];
-/// Stable white for authored symbols such as national flags.
-pub const ART_WHITE: u16 = rgb565(250, 250, 250); // → (255,255,255) white
+// The steps of device-64 that the dark columns are made of.
+const BLACK: u16 = rgb565(0, 0, 0);
+const WHITE: u16 = rgb565(255, 255, 255);
+const GREY_DARK: u16 = rgb565(85, 85, 85);
+const GREY_LIGHT: u16 = rgb565(170, 170, 170);
+const OLIVE: u16 = rgb565(85, 85, 0);
+const TAN: u16 = rgb565(170, 170, 85);
+const SKY: u16 = rgb565(0, 170, 255);
+const AZURE: u16 = rgb565(0, 85, 255);
+const BROWN: u16 = rgb565(170, 85, 0);
+const ORANGE: u16 = rgb565(255, 170, 0);
+const VERMILION: u16 = rgb565(255, 85, 0);
+const MAGENTA: u16 = rgb565(255, 0, 255);
+const GREEN: u16 = rgb565(0, 170, 0);
+const GREEN_DARK: u16 = rgb565(0, 85, 0);
+const RED_DARK: u16 = rgb565(170, 0, 0);
 
-/// Dark counterparts for roles that change. Accent, warning, map-overlay, and grade colours stay
-/// fixed. The common Light path is one branch and adds no allocation or state.
-#[inline]
-pub(crate) fn resolve(theme: Theme, color: u16) -> u16 {
-    match theme {
-        Theme::Light => color,
-        Theme::Dark => dark(color),
-        Theme::Smyck => smyck(color),
-    }
-}
-
-fn dark(color: u16) -> u16 {
-    match color {
-        PARCHMENT | RECESSED_BASE => rgb565(0, 0, 0),
-        PARCHMENT_SHADE | WOOD_LIGHT => rgb565(85, 85, 0),
-        INK | BAR_TEXT => rgb565(255, 255, 255),
-        SUBTEXT => rgb565(170, 170, 85),
-        CONTOUR => rgb565(170, 170, 170),
-        CLIMB_TILE => rgb565(85, 0, 0),
-        color if color == rgb565(170, 170, 170) => rgb565(85, 85, 85),
-        color if color == rgb565(85, 85, 85) => rgb565(170, 170, 170),
-        _ => color,
-    }
-}
-
-/// The normal, not the bright, colours of the Smyck terminal scheme (<https://color.smyck.org>),
-/// each at a near step of device-64. Roles it does not name resolve as in Dark.
-fn smyck(color: u16) -> u16 {
-    if let Some(i) = ZONE.iter().position(|&zone| zone == color) {
-        return [SMYCK_GREY, SMYCK_BLUE, SMYCK_GREEN, SMYCK_KHAKI, SMYCK_RED][i];
-    }
-    if let Some(i) = GRADE.iter().position(|&grade| grade == color) {
-        return [SMYCK_GREEN, SMYCK_BLUE, SMYCK_KHAKI, SMYCK_RED, rgb565(170, 0, 0)][i];
-    }
-    match color {
-        AMBER => SMYCK_BLUE,
-        WOOD => SMYCK_CYAN,
-        ON => SMYCK_GREEN,
-        WARNING => SMYCK_WARNING,
-        GUARD_BASE | SUBTEXT => SMYCK_GREY,
-        SUBTEXT_ON_ACCENT => ON_ACCENT,
-        PARCHMENT_SHADE | WOOD_LIGHT | CLIMB_TILE => rgb565(85, 85, 85),
-        ROUTE => SMYCK_ROUTE,
-        _ => dark(color),
-    }
-}
-
+// The normal, not the bright, colours of the Smyck terminal scheme by John-Paul Bader
+// (<https://color.smyck.org>), each at a near step of device-64.
 const SMYCK_GREY: u16 = rgb565(170, 170, 170); // #A1A1A1
 const SMYCK_BLUE: u16 = rgb565(85, 170, 170); // #62A3C4
 const SMYCK_CYAN: u16 = rgb565(0, 85, 85); // #207383
@@ -114,26 +40,126 @@ const SMYCK_GREEN: u16 = rgb565(85, 170, 85); // #7DA900
 const SMYCK_KHAKI: u16 = rgb565(170, 170, 85); // #C4A500
 const SMYCK_RED: u16 = rgb565(170, 85, 85); // #B84131
 const SMYCK_ROUTE: u16 = rgb565(170, 85, 170); // #BA8ACC
-/// Brighter than [`SMYCK_RED`], so a warning stands out. Off the zone red of the same panel colour:
-/// the pan HUD resolves the off-route marker a second time.
-const SMYCK_WARNING: u16 = rgb565(255, 90, 90); // → (255,85,85)
+/// Brighter than [`SMYCK_RED`], so a warning stands out. Off the key of [`ZONE_5`], because the
+/// off-route marker reaches the pan HUD resolved and resolves there again.
+const SMYCK_WARNING: u16 = rgb565(255, 90, 90);
+/// Brighter than [`SMYCK_KHAKI`], so a warning sign stands out.
+const SMYCK_CAUTION: u16 = rgb565(255, 170, 85);
 
-/// The colour of a map style in `theme`. The map file holds a Light and a Dark style set, and
-/// Smyck softens the Dark one, matched on the panel colour.
+macro_rules! roles {
+    ($($(#[$doc:meta])* $role:ident: $light:expr, $dark:expr, $smyck:expr;)+) => {
+        $($(#[$doc])* pub const $role: u16 = $light;)+
+
+        /// The colour of a role in `theme`. Any other colour comes back as it is.
+        #[inline]
+        pub(crate) fn resolve(theme: Theme, color: u16) -> u16 {
+            if theme == Theme::Light {
+                return color;
+            }
+            let row: &[u16; Theme::COUNT] = match color {
+                $($role => &[$light, $dark, $smyck],)+
+                _ => return color,
+            };
+            row[theme as usize]
+        }
+
+        #[cfg(test)]
+        const ROLES: &[u16] = &[$($role),+];
+    };
+}
+
+// The columns are in the order of [`Theme`]. Device-64 has no warm off-white, so the paper of
+// Light is white on the panel.
+roles! {
+    //                 Light                    Dark                    Smyck
+    PARCHMENT:         rgb565(245, 243, 238),   BLACK,                  BLACK;
+    PARCHMENT_SHADE:   rgb565(180, 170, 105),   OLIVE,                  GREY_DARK;
+    INK:               rgb565(44, 33, 20),      WHITE,                  WHITE;
+    SUBTEXT:           rgb565(110, 90, 58),     TAN,                    SMYCK_GREY;
+    RULE:              rgb565(180, 170, 90),    OLIVE,                  GREY_DARK;
+    CONTOUR:           rgb565(96, 96, 96),      GREY_LIGHT,             GREY_LIGHT;
+    /// The light metal of a drawing. It swaps with [`CONTOUR`], so the two greys stay apart.
+    STEEL:             rgb565(170, 170, 170),   GREY_DARK,              GREY_DARK;
+    HUD:               rgb565(46, 37, 26),      BLACK,                  BLACK;
+
+    /// The frame and the title bar, which carry [`BAR_TEXT`].
+    WOOD:              rgb565(150, 100, 40),    BROWN,                  SMYCK_CYAN;
+    /// The frame's colour as ink on the paper: a heading, a tick, an arrow.
+    WOOD_INK:          rgb565(150, 100, 48),    BROWN,                  SMYCK_BLUE;
+    WOOD_LIGHT:        rgb565(180, 168, 100),   OLIVE,                  GREY_DARK;
+    BAR_TEXT:          rgb565(255, 255, 255),   WHITE,                  WHITE;
+
+    /// The accent: the face of what is selected.
+    AMBER:             rgb565(227, 165, 43),    ORANGE,                 SMYCK_BLUE;
+    /// The accent's face below a drawer: a step down, if [`ON_ACCENT`] still reads on it.
+    AMBER_RECESSED:    rgb565(170, 85, 0),      BROWN,                  SMYCK_BLUE;
+    ON_ACCENT:         rgb565(0, 0, 0),         BLACK,                  BLACK;
+    SUBTEXT_ON_ACCENT: rgb565(110, 95, 58),     OLIVE,                  BLACK;
+    GUARD_BASE:        rgb565(186, 174, 112),   TAN,                    SMYCK_GREY;
+    ON_GUARD:          rgb565(8, 4, 1),         BLACK,                  BLACK;
+    SUBTEXT_ON_GUARD:  rgb565(16, 8, 2),        BLACK,                  BLACK;
+
+    ON:                rgb565(0, 170, 0),       GREEN,                  SMYCK_GREEN;
+    WARNING:           rgb565(192, 73, 46),     VERMILION,              SMYCK_WARNING;
+    /// The face of a warning triangle.
+    CAUTION:           rgb565(227, 165, 51),    ORANGE,                 SMYCK_CAUTION;
+
+    ROUTE:             rgb565(255, 0, 255),     MAGENTA,                SMYCK_ROUTE;
+    DETOUR:            rgb565(0, 90, 255),      AZURE,                  AZURE;
+    /// The recorded track. The dark maps take a bright step, which stands out from their black.
+    BREADCRUMB:        rgb565(0, 0, 170),       SKY,                    SKY;
+    WAYPOINT:          rgb565(44, 33, 28),      WHITE,                  WHITE;
+    TRACK_START:       rgb565(0, 90, 0),        GREEN_DARK,             GREEN_DARK;
+    TRACK_END:         rgb565(170, 0, 8),       RED_DARK,               RED_DARK;
+    TRAIL:             rgb565(170, 0, 0),       RED_DARK,               RED_DARK;
+
+    CLIMB_TILE:        rgb565(255, 170, 85),    rgb565(85, 0, 0),       GREY_DARK;
+    GRADE_1:           rgb565(8, 170, 8),       GREEN,                  SMYCK_GREEN;
+    GRADE_2:           rgb565(255, 255, 8),     rgb565(255, 255, 0),    SMYCK_BLUE;
+    GRADE_3:           rgb565(255, 170, 8),     ORANGE,                 SMYCK_KHAKI;
+    GRADE_4:           rgb565(255, 85, 8),      VERMILION,              SMYCK_RED;
+    GRADE_5:           rgb565(255, 8, 8),       rgb565(255, 0, 0),      RED_DARK;
+    ZONE_1:            rgb565(178, 178, 178),   GREY_LIGHT,             SMYCK_GREY;
+    ZONE_2:            rgb565(85, 170, 255),    rgb565(85, 170, 255),   SMYCK_BLUE;
+    ZONE_3:            rgb565(85, 170, 85),     rgb565(85, 170, 85),    SMYCK_GREEN;
+    ZONE_4:            rgb565(255, 170, 0),     ORANGE,                 SMYCK_KHAKI;
+    ZONE_5:            rgb565(255, 85, 85),     rgb565(255, 85, 85),    SMYCK_RED;
+}
+
+/// The grade bands of a climb, flat to steep.
+pub const GRADE: [u16; 5] = [GRADE_1, GRADE_2, GRADE_3, GRADE_4, GRADE_5];
+/// The effort zones Z1..Z5, one scale for heart rate and power.
+pub const ZONE: [u16; 5] = [ZONE_1, ZONE_2, ZONE_3, ZONE_4, ZONE_5];
+
+/// The colours of the flags and of the white parts of a drawing. They are not roles.
+pub const RED: u16 = rgb565(255, 0, 0);
+pub const YELLOW: u16 = rgb565(255, 255, 0);
+pub const FLAG_BLUE: u16 = rgb565(0, 0, 160);
+pub const ART_WHITE: u16 = rgb565(250, 250, 250);
+
+/// The style set of the map file that `theme` starts from. [`resolve_map`] recolours it.
+pub(crate) fn map_style_set(theme: Theme) -> MapStyleSet {
+    match theme {
+        Theme::Light => MapStyleSet::Light,
+        Theme::Dark | Theme::Smyck => MapStyleSet::Dark,
+    }
+}
+
+/// The colour of a map style in `theme`. The file holds only a Light and a Dark set, so Smyck
+/// softens the Dark one, matched on the panel colour.
 pub(crate) fn resolve_map(theme: Theme, color: u16) -> u16 {
     if theme != Theme::Smyck {
         return color;
     }
     match obc_reader::rgb565_to_device64(color) {
-        (85, 85, 0) => rgb565(0, 0, 0),          // open land
+        (85, 85, 0) => BLACK,                    // open land
         (85, 170, 255) => SMYCK_BLUE,            // streams
         (170, 85, 255) => rgb565(170, 170, 255), // cycleways
         (255, 85, 0) => SMYCK_RED,               // motorways
         (255, 170, 0 | 85) => SMYCK_KHAKI,       // primary roads and paths
         (170, 170, 85) => SMYCK_GREY,            // secondary roads
         (255, 255, 85) => SMYCK_GREEN,           // tracks
-        (255, 255, 0) => rgb565(255, 255, 255),  // the rider
-        (255, 0, 255) => SMYCK_ROUTE,
+        (255, 255, 0) => WHITE,                  // the rider
         _ => color,
     }
 }
@@ -141,28 +167,60 @@ pub(crate) fn resolve_map(theme: Theme, color: u16) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use obc_reader::rgb565_to_device64 as panel;
 
     #[test]
-    fn light_is_identity_and_dark_keeps_fixed_accents() {
-        for color in [PARCHMENT, INK, SUBTEXT, WOOD, AMBER, WARNING, ROUTE, DETOUR, BREADCRUMB] {
-            assert_eq!(resolve(Theme::Light, color), color);
+    fn a_role_keeps_its_light_colour_and_takes_its_column_in_the_dark_themes() {
+        for &role in ROLES {
+            assert_eq!(resolve(Theme::Light, role), role);
         }
-        for color in [WOOD, AMBER, WARNING, ROUTE, DETOUR, BREADCRUMB, ON_ACCENT, SUBTEXT_ON_ACCENT] {
-            assert_eq!(resolve(Theme::Dark, color), color);
+        for (role, dark, smyck) in [(PARCHMENT, BLACK, BLACK), (INK, WHITE, WHITE), (AMBER, ORANGE, SMYCK_BLUE)] {
+            assert_eq!((resolve(Theme::Dark, role), resolve(Theme::Smyck, role)), (dark, smyck));
         }
-        for color in ZONE {
-            assert_eq!(resolve(Theme::Dark, color), color, "a zone colour is content");
+    }
+
+    #[test]
+    fn a_colour_that_is_not_a_role_is_the_same_in_every_theme() {
+        for theme in Theme::ALL {
+            for color in [RED, YELLOW, FLAG_BLUE, ART_WHITE] {
+                assert_eq!(resolve(theme, color), color);
+            }
         }
-        assert_eq!(resolve(Theme::Dark, PARCHMENT), rgb565(0, 0, 0));
-        assert_eq!(resolve(Theme::Dark, INK), rgb565(255, 255, 255));
-        assert_eq!(resolve(Theme::Smyck, PARCHMENT), rgb565(0, 0, 0));
-        assert_eq!(resolve(Theme::Smyck, AMBER), SMYCK_BLUE);
-        assert_eq!(resolve(Theme::Smyck, YELLOW), YELLOW, "a flag keeps its colours");
-        assert_eq!(resolve(Theme::Smyck, SMYCK_WARNING), SMYCK_WARNING, "the HUD keeps the marker's colour");
-        for scale in [GRADE, ZONE] {
-            let mut steps = scale.map(|color| resolve(Theme::Smyck, color));
-            steps.sort_unstable();
-            assert!(steps.windows(2).all(|pair| pair[0] != pair[1]), "the steps of a scale stay apart");
+    }
+
+    #[test]
+    fn every_theme_keeps_what_must_read_apart() {
+        for theme in Theme::ALL {
+            let shown = |role| panel(resolve(theme, role));
+            for scale in [GRADE, ZONE] {
+                let mut steps = scale.map(shown);
+                steps.sort_unstable();
+                assert!(steps.windows(2).all(|pair| pair[0] != pair[1]), "{theme:?}: the steps of a scale");
+            }
+            for (ink, face) in [
+                (INK, PARCHMENT),
+                (SUBTEXT, PARCHMENT),
+                (WOOD_INK, PARCHMENT),
+                (BAR_TEXT, WOOD),
+                (ON_ACCENT, AMBER),
+                (ON_ACCENT, CAUTION),
+                (ON_GUARD, GUARD_BASE),
+                (WARNING, PARCHMENT),
+                (WARNING, ROUTE),
+                (ROUTE, DETOUR),
+                (CONTOUR, STEEL),
+                (WOOD_INK, RULE),
+            ] {
+                assert_ne!(shown(ink), shown(face), "{theme:?}: {ink:#06x} on {face:#06x}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_off_route_marker_keeps_its_colour_when_the_pan_hud_resolves_it_again() {
+        for theme in Theme::ALL {
+            let marker = resolve(theme, WARNING);
+            assert_eq!(resolve(theme, marker), marker);
         }
     }
 

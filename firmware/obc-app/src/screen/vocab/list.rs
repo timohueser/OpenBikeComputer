@@ -145,7 +145,7 @@ pub(crate) fn scrollbar(
     cv.round(rect(x, top, 3, height), 1, palette::RULE);
     let thumb_h = (height * visible as i32 / total as i32).max(10);
     let thumb_y = top + height * first as i32 / total as i32;
-    cv.round(rect(x, thumb_y, 3, thumb_h), 1, palette::WOOD);
+    cv.round(rect(x, thumb_y, 3, thumb_h), 1, palette::WOOD_INK);
 }
 
 #[cfg(test)]

@@ -322,7 +322,7 @@ impl SetupUnitsScreen {
     }
 }
 
-/// The theme step: Light or Dark. The whole page draws in the theme under the cursor (see
+/// The theme step. The whole page draws in the theme under the cursor (see
 /// [`App::theme`](crate::App::theme)), and only Select commits it.
 #[derive(Debug)]
 pub struct SetupThemeScreen(pub(crate) Theme);
@@ -359,13 +359,14 @@ impl SetupThemeScreen {
     }
 }
 
-/// A theme's page in the flag slot: its paper, its ink round the edge, and two lines of text. The
-/// colours are ones the theme mapping keeps, so each swatch shows its own theme on either page.
+/// A theme's page in the flag slot: its paper, its ink round the edge, and two lines of text. No
+/// theme changes these colours, so each swatch shows its own theme on every page.
 fn swatch(cv: &mut impl Surface, x: i32, y: i32, theme: Theme) {
     use palette::*;
     let (paper, ink) = match theme {
         Theme::Light => (ART_WHITE, ON_ACCENT),
-        Theme::Dark | Theme::Smyck => (ON_ACCENT, ART_WHITE),
+        Theme::Dark => (ON_ACCENT, ART_WHITE),
+        Theme::Smyck => (ON_ACCENT, resolve(theme, AMBER)),
     };
     cv.fill(rect(x, y, FLAG_W, FLAG_H), ink);
     cv.fill(rect(x + 1, y + 1, FLAG_W - 2, FLAG_H - 2), paper);

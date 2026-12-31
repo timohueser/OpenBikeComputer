@@ -170,7 +170,7 @@ impl PoiDetailScreen {
                         (fix.lon, fix.lat),
                         (self.poi.lon, self.poi.lat),
                         heading,
-                        WOOD,
+                        WOOD_INK,
                     );
                 }
             }
@@ -323,9 +323,9 @@ fn sign(cv: &mut impl Surface, x: i32, top: i32, string_h: i32, text: &str, font
     let w = sign_width(text, font);
     if string_h > 6 {
         let nail = Point::new(x + w / 2, top - string_h);
-        super::vocab::chrome::stroke2(cv, nail, Point::new(x + 10, top), WOOD);
-        super::vocab::chrome::stroke2(cv, nail, Point::new(x + w - 10, top), WOOD);
-        cv.disc(nail, 3, WOOD);
+        super::vocab::chrome::stroke2(cv, nail, Point::new(x + 10, top), WOOD_INK);
+        super::vocab::chrome::stroke2(cv, nail, Point::new(x + w - 10, top), WOOD_INK);
+        cv.disc(nail, 3, WOOD_INK);
     }
     let board = rect(x, top, w, SIGN_H);
     cv.round(board, 6, color);

@@ -62,22 +62,6 @@ const CHEVRON_MAX_MPP: f32 = 4.0;
 /// the two coincide.
 const BREADCRUMB_WEIGHT: u32 = 3;
 
-/// The recorded track stays blue in both map presentations, but the dark map uses the bright
-/// device-blue step so it remains distinct from the black backdrop and the magenta route.
-fn breadcrumb_color(theme: crate::settings::Theme) -> u16 {
-    match theme {
-        crate::settings::Theme::Light => super::palette::BREADCRUMB,
-        crate::settings::Theme::Dark | crate::settings::Theme::Smyck => super::palette::rgb565(0, 170, 255),
-    }
-}
-
-fn waypoint_color(theme: crate::settings::Theme) -> u16 {
-    match theme {
-        crate::settings::Theme::Light => super::palette::INK,
-        crate::settings::Theme::Dark | crate::settings::Theme::Smyck => super::palette::PARCHMENT,
-    }
-}
-
 /// Half-diagonal (px) of a waypoint diamond. No zoom gate, unlike the chevrons: the resident table
 /// is at most `MAX_WAYPOINTS`, so even a wide overview shows only a handful of anchors.
 const WAYPOINT_DIAMOND_R: i32 = 4;
@@ -385,7 +369,8 @@ where
     F: Fn(u16) -> D::Color,
 {
     // Map styles and their labels are authored RGB565. They may equal a UI role by chance, so the
-    // UI theme must not reinterpret them. Overlays drawn after this function use the theme again.
+    // UI theme must not reinterpret them. The overlays below resolve their roles themselves, and
+    // those drawn after this function use the theme again.
     let scene = rx.scene?;
     cv.set_color_policy_enabled(false);
     let rx = &mut rx.render;
@@ -403,6 +388,7 @@ where
     let reserved = label_reserved(vp, rx.state.user_fix, rx.waypoints.as_slice(), chrome);
     let mut place = PointPlacement::new(&reserved);
     rx.map_icons.draw(cv, vp, &mut place);
+    let themed = |role| super::palette::resolve(rx.settings.theme, role);
     let (target, color_fn) = cv.split();
     let arrows_at = (skip.is_none() && vp.meters_per_pixel() <= CHEVRON_MAX_MPP).then_some(rx.navigation.progress_m);
 
@@ -411,7 +397,7 @@ where
             target,
             vp,
             &crate::route::RouteOverlay(route),
-            color_fn(super::palette::resolve_map(rx.settings.theme, super::palette::ROUTE)),
+            color_fn(themed(super::palette::ROUTE)),
             ROUTE_WEIGHT,
             color_fn(ARROW_COLOR),
             arrows_at,
@@ -422,7 +408,8 @@ where
 
         if let Some(selected) = skip {
             route.visit_points_between(selected.start_m, selected.end_m, |pts| {
-                scratch.stroke_path(target, vp, pts.iter().copied(), color_fn(super::palette::WARNING), SKIPPED_WEIGHT);
+                let warning = color_fn(themed(super::palette::WARNING));
+                scratch.stroke_path(target, vp, pts.iter().copied(), warning, SKIPPED_WEIGHT);
             });
             // Blue, so the replanned portion reads apart from the magenta route it replaces and
             // the warning-coloured span it avoids.
@@ -431,7 +418,7 @@ where
                     target,
                     vp,
                     selected.detour.iter().copied(),
-                    color_fn(super::palette::DETOUR),
+                    color_fn(themed(super::palette::DETOUR)),
                     ROUTE_WEIGHT,
                 );
             }
@@ -439,7 +426,7 @@ where
     }
 
     if !rx.breadcrumb.is_empty() {
-        let trail = color_fn(breadcrumb_color(rx.settings.theme));
+        let trail = color_fn(themed(super::palette::BREADCRUMB));
         scratch.stroke_path(target, vp, rx.breadcrumb.points(), trail, BREADCRUMB_WEIGHT);
     }
     rx.stats = stats;
@@ -447,9 +434,9 @@ where
     // Settlement names: over the terrain and the route ink, under the waypoints and the rider.
     crate::settlements::draw_labels(cv, vp, rx.settlements, &mut place);
 
-    draw_waypoint_diamonds(cv, vp, rx.waypoints.as_slice(), rx.w, rx.h, waypoint_color(rx.settings.theme));
+    draw_waypoint_diamonds(cv, vp, rx.waypoints.as_slice(), rx.w, rx.h, themed(super::palette::WAYPOINT));
     let marker565 = if rx.navigation.off_route {
-        super::palette::resolve(rx.settings.theme, super::palette::WARNING)
+        themed(super::palette::WARNING)
     } else {
         super::palette::resolve_map(rx.settings.theme, scene.marker_color)
     };
@@ -461,7 +448,7 @@ where
         let (x, y) = vp.to_screen(selected.candidate.0, selected.candidate.1);
         let c = Point::new(x, y);
         cv.disc(c, 10, super::palette::PARCHMENT);
-        cv.disc(c, 7, super::palette::WARNING);
+        cv.disc(c, 7, themed(super::palette::WARNING));
         cv.disc(c, 3, super::palette::INK);
     }
     cv.set_color_policy_enabled(true);
@@ -495,7 +482,7 @@ where
     cv.set_color_policy_enabled(false);
     rx.stats = render_base(cv, scene, scratch, vp, rx.settings, rx.clock);
     let (target, color_fn) = cv.split();
-    let color = color_fn(super::palette::resolve_map(rx.settings.theme, color));
+    let color = color_fn(super::palette::resolve(rx.settings.theme, color));
     scratch.stroke_path(target, vp, track.iter().copied(), color, TRACK_WEIGHT);
     cv.set_color_policy_enabled(true);
     true
@@ -633,14 +620,14 @@ fn draw_notice_pill(cv: &mut impl Surface, w: i32, h: i32, s: &str) {
     let pill = rect(px, py, pw, CHIP_H);
     cv.round(pill, 9, PARCHMENT);
     cv.round_outline(pill, 9, SUBTEXT);
-    // The triangle is an ink outline one pixel wide around an amber face, with an ink exclamation
+    // The triangle is an ink outline one pixel wide around its own face, with an ink exclamation
     // mark. It is drawn row by row, because a rasterised outline doubles on the steep edges.
     let (cx, top) = (px + 20, py + 8);
     for (k, half) in NOTICE_TRIANGLE.into_iter().enumerate() {
         let y = top + k as i32;
         cv.fill(rect(cx - half, y, 2 * half + 1, 1), INK);
         if k + 1 < NOTICE_TRIANGLE.len() && half > 0 {
-            cv.fill(rect(cx - half + 1, y, 2 * half - 1, 1), AMBER);
+            cv.fill(rect(cx - half + 1, y, 2 * half - 1, 1), CAUTION);
         }
     }
     cv.fill(rect(cx - 1, top + 5, 3, 7), INK);

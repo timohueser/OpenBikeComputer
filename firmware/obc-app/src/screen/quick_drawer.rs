@@ -346,7 +346,7 @@ impl QuickDrawerScreen {
         let _ = write!(percent, "{}%", brightness_percent(self.staged));
         cv.text(rx.t(Msg::QuickBrightness), Point::new(x + 22, top + 17), Font::Label, TextAlign::Left, palette::INK);
         cv.text(&percent, Point::new(x + rx.w - 24, top + 14), Font::Body, TextAlign::Right, palette::INK);
-        draw_bulb(cv, Point::new(x + 36, top + 69), palette::WOOD, palette::PARCHMENT);
+        draw_bulb(cv, Point::new(x + 36, top + 69), palette::WOOD_INK, palette::PARCHMENT);
 
         let (x0, x1, y) = (x + 61, x + rx.w - 35, top + 66);
         cv.round(rect(x0, y - 2, x1 - x0, 5), 2, palette::PARCHMENT_SHADE);
@@ -355,7 +355,7 @@ impl QuickDrawerScreen {
             cv.vline(px, y - 6, 13, 1, palette::SUBTEXT);
             if level == rx.settings.brightness.min(BRIGHTNESS_MAX) {
                 for dy in 0..2 {
-                    sheet::committed_tick(cv, px, y + 19 + dy, palette::WOOD);
+                    sheet::committed_tick(cv, px, y + 19 + dy, palette::WOOD_INK);
                 }
             }
         }

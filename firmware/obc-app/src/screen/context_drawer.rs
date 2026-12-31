@@ -1027,7 +1027,7 @@ impl ContextDrawerScreen {
             Sheet::Menu(menu) => menu.rows.get(self.selected as usize).map_or("", |r| rx.t(r.label)),
             Sheet::Editor { label, .. } => rx.t(label),
         };
-        cv.text(label, Point::new(x + 14, top + 18), Font::Label, TextAlign::Left, palette::WOOD);
+        cv.text(label, Point::new(x + 14, top + 18), Font::Label, TextAlign::Left, palette::WOOD_INK);
         cv.hline(x + 12, top + 47, rx.w - 24, palette::RULE);
 
         let mut buf = heapless::String::<24>::new();
@@ -1069,7 +1069,7 @@ impl ContextDrawerScreen {
                 cv.vline(px, y - 6, 13, 1, palette::SUBTEXT);
             }
             if i == committed {
-                sheet::committed_tick(cv, px, y + 22, palette::WOOD);
+                sheet::committed_tick(cv, px, y + 22, palette::WOOD_INK);
             }
         }
         let knob = sheet::notch_x(x0, x1, self.staged, count);

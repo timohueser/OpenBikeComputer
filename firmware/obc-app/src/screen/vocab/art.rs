@@ -8,19 +8,15 @@ use embedded_graphics::prelude::Point;
 use obc_render::{rect, Surface};
 
 use super::chrome::stroke2;
-use crate::screen::palette::{self, rgb565};
+use crate::screen::palette;
 use crate::screen::settings::bike_icons;
 use crate::settings::BikeType;
-
-/// The light metal of the sensors and of a needle's lit side. It is the grey that the theme
-/// mapping swaps with [`palette::CONTOUR`], so the two greys stay apart in Dark.
-pub(crate) const STEEL: u16 = rgb565(170, 170, 170);
 
 /// The width and the height of [`bike_computer`].
 pub(crate) const OBC_ICON: (i32, i32) = (26, 38);
 
-/// This bike computer, its body's top-left at `(x, y)`: a wood case with two buttons a flank, and
-/// a route with the rider's arrow on its screen. Its colours are ones no theme changes.
+/// This bike computer, its body's top-left at `(x, y)`: a case in the colour of the frame with two
+/// buttons a flank, and a route with the rider's arrow on its screen, which is white in each theme.
 pub(crate) fn bike_computer(cv: &mut impl Surface, x: i32, y: i32) {
     use palette::*;
     let (w, h) = OBC_ICON;
@@ -142,7 +138,7 @@ pub(crate) fn sign(cv: &mut impl Surface, sign: Sign, x: i32, y: i32, given: &[u
 fn plot(cv: &mut impl Surface, drawing: &[(Shape, Paint)], pen: Pen, given: &[u16]) {
     for &(shape, paint) in drawing {
         let color = match paint {
-            Paint::Steel => STEEL,
+            Paint::Steel => palette::STEEL,
             Paint::Contour => palette::CONTOUR,
             Paint::Given(i) => given.get(usize::from(i)).copied().unwrap_or(palette::INK),
             Paint::White => palette::ART_WHITE,
