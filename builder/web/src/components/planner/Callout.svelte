@@ -4,12 +4,12 @@
 </script>
 
 <script lang="ts">
-    import { onMount, type Snippet } from 'svelte';
+    import { onMount, tick, type Snippet } from 'svelte';
     import Icon from '../../lib/ui/Icon.svelte';
 
     /** The frame of a map popup, with a close button, Escape, and the focus, which it takes on mount unless `takeFocus`
      * is false and gives back to the opener on close, or to its map when the opener has gone. It never takes the focus
-     * from a control that the rider chose before its first frame. Its style gives the parts of each popup one look: a
+     * from a control that the rider chose meanwhile. Its style gives the parts of each popup one look: a
      * `header` with a `.glyph`, the title and a `.meta` line, `.facts`, `.subs` of second actions, `.rows` of a list, and
      * a `.dock` at the bottom with the `.hint` line and the `.tiles`, which are tile keys. The part marked `data-aim` is
      * straight over the point of the popup. A part with `data-hint` gives its text to `children` while the pointer or the
@@ -30,13 +30,13 @@
 
     onMount(() => {
         opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-        // The map moves this content into its popup after mounting.
-        const frame = requestAnimationFrame(() => {
-            if (!takeFocus) return;
+        // The map moves this content into its popup after mounting, in the same update. A wait for a frame would be too long:
+        // the opener can be gone, so an Escape before that frame would reach the page and leave the focus nowhere.
+        void tick().then(() => {
+            if (!takeFocus || !root?.isConnected) return;
             const at = document.activeElement;
             if (at === opener || at === document.body || root.contains(at)) root.focus({ preventScroll: true });
         });
-        return () => cancelAnimationFrame(frame);
     });
 
     function close() {
