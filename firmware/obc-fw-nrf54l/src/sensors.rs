@@ -568,12 +568,12 @@ async fn configure_bmp581(bus: &mut Bus, addr: u8) -> bool {
 /// key is visible on RTT. Enables NAV-PVT on I²C at `interval_s`, disables NMEA, and arms TX-Ready.
 /// Returns whether every write went out.
 async fn configure_m10(bus: &mut Bus, interval_s: u16) -> bool {
-    let meas_ms = interval_s.saturating_mul(1000).max(1000); // CFG-RATE-MEAS is the measurement period
+    let (meas_ms, nav_ratio) = ubx::nav_rate(interval_s);
     let mut ok = valset8(bus, "I2COUTPROT-UBX", ubx::KEY_I2COUTPROT_UBX, 1).await;
     ok &= valset8(bus, "I2COUTPROT-NMEA", ubx::KEY_I2COUTPROT_NMEA, 0).await;
     ok &= valset8(bus, "MSGOUT-NAV_PVT_I2C", ubx::KEY_MSGOUT_NAV_PVT_I2C, 1).await;
     ok &= valset16(bus, "RATE-MEAS", ubx::KEY_RATE_MEAS, meas_ms).await;
-    ok &= valset16(bus, "RATE-NAV", ubx::KEY_RATE_NAV, 1).await;
+    ok &= valset16(bus, "RATE-NAV", ubx::KEY_RATE_NAV, nav_ratio).await;
     ok &= valset8(bus, "TXREADY-ENABLED", ubx::KEY_TXREADY_ENABLED, 1).await;
     ok &= valset8(bus, "TXREADY-POLARITY", ubx::KEY_TXREADY_POLARITY, 0).await; // active-high
     ok &= valset8(bus, "TXREADY-PIN", ubx::KEY_TXREADY_PIN, TXREADY_PIO).await;

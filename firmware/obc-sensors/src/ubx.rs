@@ -375,6 +375,17 @@ pub fn cfg_gnss_running(out: &mut [u8], running: bool) -> Option<usize> {
     frame(out, CLASS_CFG, ID_CFG_RST, &[0, 0, mode, 0])
 }
 
+/// The `(CFG-RATE-MEAS, CFG-RATE-NAV)` values for a fix every `interval_s` seconds; 0 counts as 1.
+/// A `U2` of milliseconds ends at 65.5 s, so a longer interval takes several measurements per
+/// solution. The ratio stays the smallest that fits: the integration manual names a longer
+/// measurement period as the correct way to slow the fix rate, because it takes fewer resources.
+/// Exact for the 1 to 120 s that the settings offer.
+pub fn nav_rate(interval_s: u16) -> (u16, u16) {
+    let interval_s = interval_s.max(1);
+    let ratio = interval_s.div_ceil(u16::MAX / 1000);
+    ((interval_s as u32 * 1000 / ratio as u32) as u16, ratio)
+}
+
 /// Common VALSET payload prefix: `version=0 | layers=RAM | reserved(2) | key(4 LE)`, with the
 /// value bytes at offset 8.
 fn valset_header(payload: &mut [u8], key: u32) {
@@ -394,6 +405,16 @@ mod tests {
     #[test]
     fn checksum_matches_known_vector() {
         assert_eq!(checksum(&[0x06, 0x00, 0x00, 0x00]), (0x06, 0x18));
+    }
+
+    #[test]
+    fn nav_rate_is_exact_for_every_fix_interval() {
+        for s in 1..=120u16 {
+            let (meas_ms, ratio) = nav_rate(s);
+            assert_eq!(meas_ms as u32 * ratio as u32, s as u32 * 1000, "{s} s");
+            assert_eq!(ratio, if s <= 65 { 1 } else { 2 }, "{s} s");
+        }
+        assert_eq!(nav_rate(0), (1000, 1));
     }
 
     /// Build a NAV-PVT payload with chosen fields at their real offsets.
