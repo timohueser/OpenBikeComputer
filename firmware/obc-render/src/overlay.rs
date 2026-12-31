@@ -82,7 +82,7 @@ impl RenderScratch {
             let (sx2, sy2) = vp.to_screen(lon2 as i32, lat2 as i32);
             let (dx, dy) = ((sx2 - sx) as f32, (sy2 - sy) as f32);
             let len = libm::sqrtf(dx * dx + dy * dy);
-            (len > 1e-3).then(|| (dx / len, dy / len))
+            (len > 1e-3).then_some((dx / len, dy / len))
         });
 
         let (cx, cy) = (sx as f32, sy as f32);

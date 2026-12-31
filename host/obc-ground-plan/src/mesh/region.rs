@@ -162,7 +162,7 @@ impl Region {
 
 /// The grid point of a frame point on the grid.
 pub fn grid_of(p: [i32; 2]) -> Option<[i32; 2]> {
-    (p[0] % GRID == 0 && p[1] % GRID == 0).then(|| [p[0] / GRID, p[1] / GRID])
+    (p[0] % GRID == 0 && p[1] % GRID == 0).then_some([p[0] / GRID, p[1] / GRID])
 }
 
 /// The cell's sharp marks: bit i + `CELLS` · j where region cell (i, j) of the cell's open square

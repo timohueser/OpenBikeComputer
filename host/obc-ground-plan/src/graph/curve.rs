@@ -185,7 +185,7 @@ pub fn water_grades(points: &[[f64; 2]], z: &[Option<f64>], metres: impl Fn([f64
         (Some(a), Some(b)) => {
             let (p, q) = (points[k], points[k + 1]);
             let m = libm::hypot(q[0] - p[0], q[1] - p[1]) * metres(p, q);
-            (m > 0.0).then(|| (b - a) / m)
+            (m > 0.0).then_some((b - a) / m)
         }
         _ => None,
     };

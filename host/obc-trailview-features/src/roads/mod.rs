@@ -207,7 +207,7 @@ impl Class {
     /// How far from its ends the straight line of a tunnel of the class may break: the length in which the class
     /// leaves the terrain by HARD_M at its grade. None for a class that climbs as steeply as a ramp.
     fn break_m(&self) -> Option<f64> {
-        (self.grade < RAMP_GRADE).then(|| HARD_M / self.grade)
+        (self.grade < RAMP_GRADE).then_some(HARD_M / self.grade)
     }
 }
 
