@@ -30,6 +30,13 @@ ignore = [
     # major bump; drop these when the eframe stack next moves.
     "RUSTSEC-2026-0194",
     "RUSTSEC-2026-0195",
+    # zbus 4 and zvariant 4: a message from another program on the same bus can end the connection,
+    # use up memory or cause a panic. Reached only through the window and file dialog libraries of
+    # the desktop sim and the USB feeder on Linux (eframe -> accesskit, rfd -> ashpd), never on the
+    # device or a server. Drop these when eframe and rfd move to zbus 5.19.2.
+    "RUSTSEC-2026-0724",
+    "RUSTSEC-2026-0740",
+    "RUSTSEC-2026-0741",
     # crypto-bigint 0.5 timing side channels. Reached only through p256 in trouble-host,
     # the nRF54L BLE stack, for the ephemeral ECDH keys of LE Secure Connections pairing; an
     # attacker would have to time the device's CPU during a pairing. The fix (0.7.6) needs
