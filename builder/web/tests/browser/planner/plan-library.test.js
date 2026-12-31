@@ -144,6 +144,8 @@ test('the selected point keeps its keys after a drag of its pin, and Backspace r
   await page.mouse.click(map.x + map.width * .32, map.y + map.height * .25);
   await dialog(page).getByRole('button', { name: 'Visit', exact: true }).click();
   const pin = page.locator('.planner-map-pin.waypoint');
+  await expect(pin).toHaveText('1');
+  await expect(page.locator('.route .sign.visit')).toHaveText('1');
   await pin.click();
   await expect(dialog(page).getByRole('button', { name: 'Remove point' })).toBeVisible();
   const { x, y, width, height } = await pin.boundingBox();

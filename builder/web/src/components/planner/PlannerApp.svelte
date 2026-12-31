@@ -46,7 +46,7 @@
     import {
         dayStage, joinDays, splitDay, addClickedPoint, addPointNear, knownStay, closeLoop, releaseNight, multiDay, hasEndpoints as endpointsChosen,
         insertPoint, maxRidingDays, partDays, nightOrderConflicts, dragPointOut,
-        orderedRoutePoints, pinNight, pinNights, planView, daySegments, reorderPoint, replacePoint, startLoopHere,
+        orderedRoutePoints, pinNight, pinNights, planView, daySegments, reorderPoint, replacePoint, startLoopHere, visitNumbers,
         setDrawnLeg, setLegMode, setSplit, setEndpoint, removeRoutePoint, endpointLabel, isWaypointLabel, waypointLabel,
         type Day, type LegMode, type Place, type PlaceRef, type RoutePoint, type Trip,
     } from '../../lib/planner/editor';
@@ -512,13 +512,14 @@
         // A shaping point of the way back lies on a stop of the way out: the map draws the stop only.
         const stops = trip.points.filter(p => p.kind !== 'via' && p.kind !== 'marker');
         const covered = (p: RoutePoint) => p.kind === 'via' && stops.some(stop => stop.coordinate[0] === p.coordinate[0] && stop.coordinate[1] === p.coordinate[1]);
+        const numbers = visitNumbers(orderedRoutePoints(trip), multi);
         const pins: MapPoint[] = trip.points.filter(p => !covered(p) && !(probeView && probe?.kind === 'night' && p.night === probe.night)).map(p => ({
             ...p,
             day: pointDays.get(p.id),
             kind: !multi && p.kind === 'night' ? 'waypoint' : p.kind,
             // A point that shapes the line has the colour of its day on the line.
             color: multi && p.kind === 'night' ? dayColor(p.night!, theme) : p.kind === 'via' || p.kind === 'pass' ? dayColor(pointDays.get(p.id) ?? 1, theme) : undefined,
-            markerLabel: multi && p.kind === 'night' ? String(p.night) : undefined,
+            markerLabel: multi && p.kind === 'night' ? String(p.night) : numbers.get(p.id)?.toString(),
             // A night at a place to sleep shows its kind instead of its number.
             category: multi && p.kind === 'night' ? sleepCategory(p.placeKind) : undefined,
             fixed: p.kind === 'night',
@@ -1382,7 +1383,7 @@
                             onSplit={session.line ? splitDayAt : undefined}
                         />
                     {:else}
-                        <RouteList {stops} loop={!!trip.loop} {selectedId} {hoveredId} onHover={(id) => hoveredId = id} measured={!!currentRoute} onInspect={inspectPoint}
+                        <RouteList {stops} {multi} loop={!!trip.loop} {selectedId} {hoveredId} onHover={(id) => hoveredId = id} measured={!!currentRoute} onInspect={inspectPoint}
                             onReorder={reorder} onRename={rename} onRemove={removePoint} />
                     {/if}
                 </div>

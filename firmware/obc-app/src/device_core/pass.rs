@@ -343,7 +343,7 @@ impl App {
             self.apply_navigator_outcome(outcome);
         }
         if let Some(outcome) = outcomes.settings.take() {
-            if self.settings_ops.apply_outcome(outcome, self.ui.now_ms) {
+            if self.apply_settings_outcome(outcome) {
                 // Through the alert connection, not straight to a card: every alert raised in a
                 // pass reaches the rider together, on one card.
                 self.pass.connections.alerts.raise(crate::Alert::SettingsNotSaved);

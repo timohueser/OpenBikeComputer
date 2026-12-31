@@ -29,6 +29,13 @@ export function orderedRoutePoints(trip: Trip): RoutePoint[] {
     return [...start, ...trip.routeOrder.flatMap(id => byId.get(id) ?? []), ...trip.loop ? start : trip.points.filter(p => p.kind === 'finish')];
 }
 
+/** The number of each visit of `route`, the route points in order: the list and the map show it. The two ends, a point
+ * where the route turns back and, in a trip of more days, a night have signs of their own and take no number. */
+export function visitNumbers(route: RoutePoint[], multi: boolean): Map<string, number> {
+    const visits = route.slice(1, -1).filter(p => !p.turnaround && !['via', 'pass', 'marker'].includes(p.kind) && !(multi && p.kind === 'night'));
+    return new Map(visits.map((p, i) => [p.id, i + 1]));
+}
+
 /** A loop that turns back at a point between its start and its return to the start. */
 export function isThereAndBack(trip: Trip): boolean {
     return !!trip.loop && orderedRoutePoints(trip).slice(1, -1).some(p => p.turnaround);

@@ -29,6 +29,7 @@
     import MapOverlayDetails from './MapOverlayDetails.svelte';
     import PlaceMarks from './PlaceMarks.svelte';
     import { placePath } from './PlaceIcon.svelte';
+    import { ICON_PATHS } from '../../lib/ui/Icon.svelte';
     import PlaceList from './PlaceList.svelte';
 
     let {
@@ -932,16 +933,17 @@
             button.draggable = false;
             button.className = `planner-map-pin ${point.kind} ${point.appearance ?? ""}${point.stop ? " lone" : ""}${point.named ? " named" : ""}${draggable ? " draggable" : ""}`;
             if (point.color) button.style.setProperty("--pin-color", point.color);
-            button.setAttribute("aria-label", point.kind === "start" ? `Start: ${point.label}` : point.kind === "finish" ? `Finish: ${point.label}` : point.label);
+            button.setAttribute("aria-label", point.kind === "start" ? `Start: ${point.label}` : point.kind === "finish" ? `Finish: ${point.label}` : point.kind === "waypoint" && point.markerLabel ? `Visit ${point.markerLabel}: ${point.label}` : point.label);
             const title = dayEnd ? `${point.appearance === "moved" ? "Day end you moved" : "Day end suggested"} · drag along the route` : point.label + (draggable ? " · drag to move" : "");
             if ((point.kind === "place" && point.appearance !== "suggested") || (point.kind === "night" && point.category)) {
                 if (point.marker) button.dataset.marker = point.marker;
                 button.append(markerIcon(placePath(point)));
-            } else if (point.kind === "waypoint") {
-                button.append(markerIcon(visitIcon));
+            } else if (point.kind === "waypoint" && !point.markerLabel) {
+                button.append(markerIcon(point.turnaround ? ICON_PATHS.turn : visitIcon));
             } else if (point.kind === "start" || point.kind === "finish") {
                 button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" draggable="false">${endpointIcons[point.kind]}</svg>`;
             } else {
+                if (point.kind === "waypoint") button.dataset.digits = String(point.markerLabel!.length);
                 button.textContent = point.markerLabel ?? (point.kind === "night" ? String(nightNumber) : "");
             }
             if (point.stop) button.dataset.stop = point.stop;
@@ -1089,7 +1091,8 @@
     :global(.planner-map-pin.place) { width: 26px; height: 26px; border: 1px solid var(--ink); color: var(--ink); background: var(--key); }
     :global(.planner-map-pin.place svg) { width: 15px; height: 15px; }
     :global(.planner-map-pin svg) { width: 21px; height: 21px; }
-    :global(.planner-map-pin.waypoint) { background: var(--ink-soft); }
+    :global(.planner-map-pin.waypoint) { background: var(--ink-soft); font-variant-numeric: tabular-nums; }
+    :global(.planner-map-pin.waypoint[data-digits="3"]) { font-size: 10.5px; letter-spacing: -.02em; }
     :global(.planner-map-pin.suggested) { color: var(--ink-soft); background: var(--parchment-2); border: 2px dashed var(--ink-soft); }
     :global(.planner-map-pin.night:not(.suggested)) { color: var(--panel); background: var(--pin-color, var(--ink-soft)); }
     :global(.planner-map-pin.dayend) { width: 24px; height: 24px; font: 600 11px var(--sans); color: var(--pin-color); background: var(--panel); border: 2px dashed var(--pin-color); }

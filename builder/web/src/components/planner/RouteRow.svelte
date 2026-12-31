@@ -16,11 +16,13 @@
     import Icon from '../../lib/ui/Icon.svelte';
     import { still } from '../../lib/ui/motion';
 
-    let { sign, icon, label, sub, along = '', lit = false, reveal = false, onclick, onHover, children, class: classes, style }: {
+    let { sign, icon, number, label, sub, along = '', lit = false, reveal = false, onclick, onHover, children, class: classes, style }: {
         /** A `night` is the place that the rider set, with its `icon`; a `suggested` night is open. `add` is the hint for
          * a first stop. */
         sign: 'start' | 'finish' | 'visit' | 'turn' | 'pass' | 'marker' | 'night' | 'suggested' | 'add';
         icon?: string;
+        /** The number of a `visit`, as on its pin. */
+        number?: number;
         label: string;
         sub?: string;
         along?: string;
@@ -38,7 +40,7 @@
     } = $props();
 
     const icons: Record<string, { name?: string; path?: string } | undefined> = {
-        start: { path: 'M8 5v14l11-7z' }, finish: { name: 'flag' }, visit: { name: 'flag' }, turn: { path: 'M7 20V9a5 5 0 0 1 10 0v6m-3-3 3 3 3-3' },
+        start: { path: 'M8 5v14l11-7z' }, finish: { name: 'flag' }, turn: { name: 'turn' },
         suggested: { name: 'moon' },
     };
     const mark = $derived(sign === 'night' ? { name: icon } : icons[sign]);
@@ -49,7 +51,7 @@
 </script>
 
 {#snippet place()}
-    <span class={['sign', sign]}>{#if mark}<Icon {...mark} size={sign === 'start' ? 12 : sign === 'night' ? 14 : 13} />{/if}</span><span class="name"><strong>{label}</strong>{#if note}<small>{note}</small>{/if}</span>{#if along}<small class="along">{along}</small>{/if}
+    <span class={['sign', sign]} data-digits={number && String(number).length}>{#if number}{number}{:else if mark}<Icon {...mark} size={sign === 'start' ? 12 : sign === 'night' ? 14 : 13} />{/if}</span><span class="name"><strong>{label}</strong>{#if note}<small>{note}</small>{/if}</span>{#if along}<small class="along">{along}</small>{/if}
 {/snippet}
 
 <li class={[classes, { hint: sign === 'add' }]} {style}>
@@ -116,6 +118,9 @@
     .start { border: 1.5px solid var(--ink); background: var(--panel); }
     .finish { border-radius: var(--radius-control); background: var(--ink); color: var(--panel); }
     .visit, .turn { background: var(--ink-soft); color: var(--panel); }
+    .visit { font: 700 13px/1 var(--sans); font-variant-numeric: tabular-nums; }
+    .visit[data-digits="2"] { font-size: 12px; }
+    .visit[data-digits="3"] { font-size: 10.5px; letter-spacing: -.02em; }
     .pass { width: 18px; height: 18px; border: 3px solid var(--route); background: var(--panel); }
     .marker { width: 12px; height: 12px; border: 1.5px solid var(--ink-soft); background: var(--tan-1); }
     .night { background: var(--ink); color: var(--panel); }
