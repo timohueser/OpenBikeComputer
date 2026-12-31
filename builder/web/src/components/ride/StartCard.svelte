@@ -9,7 +9,7 @@
     import WorkoutCard from './WorkoutCard.svelte';
 
     /** The route, from where and how to ride it, and the rider. The ride has no start key: it starts when the rider pedals. */
-    let { session, connecting, onConnect }: { session: RideSession; connecting: boolean; onConnect: () => void } = $props();
+    let { session, onConnect }: { session: RideSession; onConnect: () => void } = $props();
 
     const TRY_W = 180;
     const day = (at: number) => new Date(at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
@@ -59,7 +59,7 @@
         {:else}
             <span>{hasBluetooth() ? 'The ride starts when you pedal.' : 'This browser cannot connect a trainer: use Chrome or Edge.'}</span>
             <button type="button" class="obc-key" class:obc-quiet={hasBluetooth()} onclick={() => session.pretendWatts(TRY_W)}>Try without</button>
-            {#if hasBluetooth()}<button type="button" class="obc-key obc-amber" disabled={connecting} onclick={onConnect}>{connecting ? 'Connecting…' : 'Connect trainer'}</button>{/if}
+            {#if hasBluetooth()}<button type="button" class="obc-key obc-amber" disabled={session.connecting.trainer} onclick={onConnect}>{session.connecting.trainer ? 'Connecting…' : 'Connect trainer'}</button>{/if}
         {/if}
     </div>
 </section>

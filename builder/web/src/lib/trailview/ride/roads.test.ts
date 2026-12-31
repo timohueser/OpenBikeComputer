@@ -81,6 +81,11 @@ describe('the streets with traffic', () => {
         expect([ways('no'), ways('yes'), ways('-1')]).toEqual([[20, 20], [20, 10], [10, 20]]);
     });
 
+    it('goes straight on where a road of one segment meets two others', () => {
+        const list = [[[200, 0], [900, 0]], [[900, 0], [900, 900]], [[900, 0], [1700, 0]]].map(points => road({ highway: 'tertiary' }, points as [number, number][]));
+        expect(streets(list).map(({ xy }) => [xy.at(-2)! - xy[0], xy.at(-1)! - xy[1]].map(way => Math.round(way * UNIT / 100) + 0))).toEqual([[15, 0], [-15, 0]]);
+    });
+
     it('goes on from road to road, and is slow in a bend', () => {
         const [there] = streets([road({ highway: 'tertiary' }, [[200, 0], [900, 0]]), road({ highway: 'tertiary' }, [[900, 0], [915, 5], [920, 20], [920, 900]])]), corner = 700 / STREET_M;
         expect(there.xy.length / 2 * STREET_M).toBeGreaterThan(1550);

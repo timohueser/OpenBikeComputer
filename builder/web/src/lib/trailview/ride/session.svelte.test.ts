@@ -219,7 +219,7 @@ describe('a ride on the trainer', () => {
         engine.draw(20);
         session.pretendWatts(0);
         engine.draw(300);
-        await session.connectHeart();
+        await session.connect('heart');
         const paints = engine.showRoutes.mock.calls.length;
         sensor.mock.lastCall![0](123);
         expect([session.state, session.now.bpm, engine.showRoutes.mock.calls.length]).toEqual(['standing', 123, paints]);
@@ -232,7 +232,7 @@ describe('a ride on the trainer', () => {
     it('shows no heart rate any more when the sensor falls silent while the rider stands', async () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
         const { engine, session } = start('Silent'), sensor = vi.spyOn(HeartRate, 'connect').mockResolvedValue(undefined);
-        await session.connectHeart();
+        await session.connect('heart');
         sensor.mock.lastCall![0](88);
         vi.advanceTimersByTime(7000);
         sensor.mock.lastCall![0](90);
@@ -250,7 +250,7 @@ describe('a ride on the trainer', () => {
         const trainer = late<Trainer>(), heart = late<HeartRate>(), lock = late<{ release: () => void }>(), end = vi.fn();
         const trainers = vi.spyOn(Trainer, 'connect').mockReturnValue(trainer.promise), hearts = vi.spyOn(HeartRate, 'connect').mockReturnValue(heart.promise);
         Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: () => lock.promise } });
-        const { engine, session } = start('Late'), connected = [session.connectTrainer(), session.connectHeart()];
+        const { engine, session } = start('Late'), connected = [session.connect('trainer'), session.connect('heart')];
         session.destroy();
         engine.asked = false;
         const [read, trainerLink] = trainers.mock.lastCall!, [beat, heartLink] = hearts.mock.lastCall!;
@@ -265,6 +265,21 @@ describe('a ride on the trainer', () => {
         expect(end.mock.calls.flat().sort()).toEqual(['heart', 'lock', 'trainer']);
         expect([session.trainer, session.heart]).toEqual([undefined, undefined]);
         Reflect.deleteProperty(navigator, 'wakeLock');
+    });
+
+    it('connects a sensor once when it is asked twice, and lets the next try begin after a failure', async () => {
+        let come: (trainer: Trainer) => void = () => {};
+        const { session } = start('Twice'), close = vi.fn(), hearts = vi.spyOn(HeartRate, 'connect').mockResolvedValue(undefined);
+        const trainers = vi.spyOn(Trainer, 'connect').mockReturnValue(new Promise(resolve => come = resolve)), tries = [session.connect('trainer'), session.connect('trainer')];
+        // A trainer that is on its way holds up no other sensor.
+        await session.connect('heart');
+        expect([trainers.mock.calls.length, hearts.mock.calls.length, session.connecting]).toEqual([1, 1, { trainer: true, heart: false }]);
+        come({ close } as unknown as Trainer);
+        await Promise.all(tries);
+        trainers.mockRejectedValue(new Error('no answer'));
+        await expect(session.connect('trainer')).rejects.toThrow('no answer');
+        expect([close.mock.calls.length, session.connecting.trainer]).toEqual([1, false]);
+        session.destroy();
     });
 
     it('climbs nothing over a part of the route with no heights', () => {

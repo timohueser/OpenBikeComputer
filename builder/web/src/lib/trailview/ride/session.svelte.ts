@@ -95,6 +95,8 @@ export class RideSession {
     stretches = $state.raw<Stretch[]>([]);
     whole = $state.raw<{ end: number; seconds: number }>();
     training = $state.raw<Training>();
+    /** The sensors that are on their way. */
+    readonly connecting = $state({ trainer: false, heart: false });
     trainer = $state.raw<Trainer>();
     trainerLink = $state<Link>();
     heart = $state.raw<HeartRate>();
@@ -292,8 +294,19 @@ export class RideSession {
         this.choose(this.mode);
     }
 
-    /** Needs a click: the browser opens its picker. */
-    async connectTrainer(): Promise<void> {
+    /** Needs a click: the browser opens its picker. One try at a time for each sensor: two can pick the same device, and the
+     * one that closes ends the connection of the other. */
+    async connect(sensor: 'trainer' | 'heart'): Promise<void> {
+        if (this.connecting[sensor]) return;
+        this.connecting[sensor] = true;
+        try {
+            await (sensor === 'trainer' ? this.connectTrainer() : this.connectHeart());
+        } finally {
+            this.connecting[sensor] = false;
+        }
+    }
+
+    private async connectTrainer(): Promise<void> {
         this.trainer?.close();
         const trainer = await Trainer.connect(({ watts, cadence }) => {
             if (this.destroyed) return;
@@ -305,7 +318,7 @@ export class RideSession {
         if (trainer) this.pretend = null;
     }
 
-    async connectHeart(): Promise<void> {
+    private async connectHeart(): Promise<void> {
         this.heart?.close();
         const heart = await HeartRate.connect(bpm => this.feel(bpm), link => { if (!this.destroyed) this.heartLink = link; });
         if (this.destroyed) return heart?.close();

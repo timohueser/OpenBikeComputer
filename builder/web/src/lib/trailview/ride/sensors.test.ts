@@ -139,6 +139,21 @@ describe('the control of a trainer', () => {
         expect(links.at(-1)).toBe('connected');
         sensor!.close();
     });
+
+    it('sends a grade again that the trainer refused', async () => {
+        const device = trainer(), { sensor } = await connect(device), sent = () => device.grades.splice(0);
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await vi.advanceTimersByTimeAsync(1000);
+        sent();
+        device.result = () => NOT_PERMITTED;
+        sensor!.setGrade(3, true);
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(sent()).toEqual([3, 3, 3]);
+        device.result = () => SUCCESS;
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(sent()).toEqual([3]);
+        sensor!.close();
+    });
 });
 
 describe('a trainer that drops its connection', () => {

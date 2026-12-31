@@ -211,9 +211,13 @@ export class Trainer extends Sensor {
         await this.listen(control, value => {
             if (value.byteLength < 3) return;
             const command = value.getUint8(1), result = value.getUint8(2);
-            if (result !== SUCCESS) console.warn(`The trainer refused command ${command}: result ${result}.`);
-            // Another app can hold the control. A refusal ends the connection, however late it comes, and the next try asks again.
-            if (result !== SUCCESS && command === REQUEST_CONTROL) this.device.gatt.disconnect();
+            if (result !== SUCCESS) {
+                console.warn(`The trainer refused command ${command}: result ${result}.`);
+                // Another app can hold the control. A refusal ends the connection, however late it comes, and the next try asks again.
+                if (command === REQUEST_CONTROL) this.device.gatt.disconnect();
+                // The trainer still has the grade before: this one goes out again.
+                if (command === SET_SIMULATION) this.sent = undefined;
+            }
             answers.get(command)?.();
         });
         /** Waits for the answer of the trainer. One that gives none may do the command all the same. */

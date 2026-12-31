@@ -36,7 +36,8 @@ describe('Intervals', () => {
     });
 
     it('keeps to its distances', () => {
-        const { changes } = rideIt(hilly, { ...short, hard: { in: 'm', much: 500 }, rest: { in: 'm', much: 300 } }), at = changes.map(({ metres }) => metres);
+        const { intervals, changes } = rideIt(hilly, { ...short, hard: { in: 'm', much: 500 }, rest: { in: 'm', much: 300 } }), at = changes.map(({ metres }) => metres);
+        expect([changes.length, intervals.over]).toEqual([6, true]);
         expect(changes[0].seconds).toBeCloseTo(120, 0);
         at.slice(1).forEach((metres, i) => expect(Math.abs(metres - at[i] - (i % 2 ? 300 : 500))).toBeLessThan(2));
     });

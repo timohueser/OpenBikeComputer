@@ -26,18 +26,17 @@
     const heart = $derived(settings.maxHr ? heartRateZones(settings.maxHr.value) : undefined);
     const training = $derived(session.mode === 'intervals' ? session.training : undefined), hard = $derived(!!training?.hard);
     const shifts = $derived(!!session.trainer?.controls);
-    let connecting = $state<'trainer' | 'heart'>(), failure = $state('');
+    let failure = $state('');
 
     async function connect(sensor: 'trainer' | 'heart') {
-        [connecting, failure] = [sensor, ''];
+        failure = '';
         try {
-            await (sensor === 'trainer' ? session.connectTrainer() : session.connectHeart());
+            await session.connect(sensor);
         } catch (error) {
             console.error('Ride:', error);
             failure = sensor === 'trainer' ? 'The trainer did not answer. Close other apps that use it, and try again.'
                 : 'The heart rate sensor did not answer. Turn its broadcast on, and try again.';
         }
-        connecting = undefined;
     }
 
     const SHIFTS: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, PageUp: 1, PageDown: -1, '+': 1, '=': 1, '-': -1 };
@@ -66,11 +65,11 @@
             {#if which === 'trainer' && session.pretend !== null}<span class="caps" aria-hidden="true" title="Arrow up and down change the power"><kbd class="obc-kbd">↓</kbd><kbd class="obc-kbd">↑</kbd></span>
             {:else if zones}<em class:hid={!value}><span>Zone&nbsp;</span>{zoneOf(zones, value ?? 0) + 1}</em>{/if}</span>
         {#if which === 'heart' && !link && hasBluetooth()}
-            <button type="button" class="obc-key" disabled={!!connecting} onclick={() => connect(which)}>{connecting === which ? 'Connecting…' : 'Connect'}</button>
+            <button type="button" class="obc-key" disabled={session.connecting[which]} onclick={() => connect(which)}>{session.connecting[which] ? 'Connecting…' : 'Connect'}</button>
         {:else}{@render figure(link || which === 'trainer' && session.pretend !== null ? value : undefined, unit)}{/if}
         <span class="foot">
             {#if link === 'reconnecting'}Connecting again…
-            {:else if link === 'lost'}<button type="button" class="again" onclick={() => connect(which)}>Connect again</button>
+            {:else if link === 'lost'}<button type="button" class="again" disabled={session.connecting[which]} onclick={() => connect(which)}>{session.connecting[which] ? 'Connecting…' : 'Connect again'}</button>
             {:else if link || which === 'trainer' && session.pretend !== null}
                 {#if zones}<Gauge {zones} value={value ?? 0} target={aim} />{:else if mean}avg {Math.round(mean)}{/if}
             {/if}
@@ -80,7 +79,7 @@
 
 <div class="plate">
     {#if session.state === 'ready'}
-        <div in:drop><StartCard {session} connecting={connecting === 'trainer'} onConnect={() => connect('trainer')} /></div>
+        <div in:drop><StartCard {session} onConnect={() => connect('trainer')} /></div>
     {:else if session.state === 'ended'}
         <section class="end obc-float" aria-label="The ride" in:drop>
             <h2>{session.kept === undefined ? 'Storing your ride…' : session.kept === 'short' ? 'Too short to keep' : session.kept === 'failed' ? 'This ride could not be stored' : 'Your ride is stored'}</h2>
@@ -283,6 +282,12 @@
         text-decoration: underline;
         text-underline-offset: 3px;
         cursor: pointer;
+    }
+    .again:disabled {
+        color: inherit;
+        font-weight: inherit;
+        text-decoration: none;
+        cursor: default;
     }
     .shift {
         display: flex;

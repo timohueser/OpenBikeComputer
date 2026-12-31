@@ -220,10 +220,10 @@ export class Roads {
         return streets;
     }
 
-    /** Follows the road from its vertex `v` with (`way` 1) or against the traffic, and at its end the road that goes on best. */
+    /** Follows the road from the end `v` of a segment on with (`way` 1) or against the traffic, and at its end the road that goes on best. */
     private walk(road: Road, v: number, sign: 1 | -1, way: 1 | -1): Stop[] {
-        const stops: Stop[] = [];
-        let metres = 0, around = 0, entry = 0, heading = 0;
+        const stops: Stop[] = [], { xy } = road, back = v - sign;
+        let metres = 0, around = 0, entry = 0, heading = Math.atan2(xy[2 * v] - xy[2 * back], xy[2 * back + 1] - xy[2 * v + 1]) * DEG;
         while (metres < REACH_M && around < 300) {
             const x = road.xy[2 * v], y = road.xy[2 * v + 1], last = stops.at(-1);
             if (last) {
