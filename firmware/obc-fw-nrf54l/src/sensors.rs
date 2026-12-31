@@ -264,7 +264,7 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
             Either::First(Either4::Third(new_s)) => {
                 interval_s = new_s.max(1);
                 info!("sensors: fix interval → {=u16}s; reconfiguring M10", interval_s);
-                if !configure_m10(&mut bus, interval_s).await {
+                if !configure_m10(&mut bus, interval_s, power.gps).await {
                     bus.health.probed(Chip::Gps, false, now_ms()); // the next fix cycle starts it again
                 }
                 next_poll = Instant::now() + poll_deadline(interval_s);
@@ -277,7 +277,7 @@ pub async fn sensor_task(twim: Twim<'static>, mut txready: Input<'static>, link:
                         info!("sensors: position demand ended → requesting GNSS stop");
                     } else {
                         info!("sensors: GPS power → {=str}", power_name(power.gps));
-                        if !set_power_mode(&mut bus, power.gps).await {
+                        if !configure_m10(&mut bus, interval_s, power.gps).await {
                             bus.health.probed(Chip::Gps, false, now_ms()); // the next fix cycle starts it again
                         }
                     }
@@ -476,7 +476,7 @@ async fn drain_and_publish(
 fn power_name(p: GpsPower) -> &'static str {
     match p {
         GpsPower::Active => "full",
-        GpsPower::LowPower => "low (PSMOO)",
+        GpsPower::LowPower => "low (PSMCT)",
         GpsPower::Sleep => "sleep",
     }
 }
@@ -501,16 +501,7 @@ async fn set_gnss_running(bus: &mut Bus, running: bool) -> bool {
 /// Returns whether every write went out.
 async fn start_gnss(bus: &mut Bus, interval_s: u16, power: GpsPower) -> bool {
     let started = set_gnss_running(bus, true).await;
-    let configured = configure_m10(bus, interval_s).await;
-    set_power_mode(bus, power).await && started && configured
-}
-
-/// Set the M10's tracking power mode: full power, or on-chip low-power tracking. Verify the
-/// `CFG-PM-OPERATEMODE` key and its value semantics on a new board (see
-/// [`ubx::KEY_PM_OPERATEMODE`]).
-async fn set_power_mode(bus: &mut Bus, power: GpsPower) -> bool {
-    let mode = if power == GpsPower::LowPower { 1u8 } else { 0u8 }; // 1 = PSMOO low-power, 0 = full
-    valset8(bus, "PM-OPERATEMODE", ubx::KEY_PM_OPERATEMODE, mode).await
+    configure_m10(bus, interval_s, power).await && started
 }
 
 /// Probe the BMP581 at its two possible addresses, returning the one that answers. `None` means
@@ -565,13 +556,18 @@ async fn configure_bmp581(bus: &mut Bus, addr: u8) -> bool {
 }
 
 /// Send the M10 VALSET config sequence (RAM layer), confirming each with its UBX-ACK-ACK so a bad
-/// key is visible on RTT. Enables NAV-PVT on I²C at `interval_s`, disables NMEA, and arms TX-Ready.
-/// Returns whether every write went out.
-async fn configure_m10(bus: &mut Bus, interval_s: u16) -> bool {
-    let (meas_ms, nav_ratio) = ubx::nav_rate(interval_s);
+/// key is visible on RTT. Enables NAV-PVT on I²C at `interval_s`, disables NMEA, arms TX-Ready and
+/// sets the tracking power mode, which also decides how the interval is reached. Returns whether
+/// every write went out.
+async fn configure_m10(bus: &mut Bus, interval_s: u16, power: GpsPower) -> bool {
+    let (mode, (period_s, every)) = match power {
+        GpsPower::LowPower => (ubx::PM_CYCLIC, ubx::cyclic_rate(interval_s)),
+        GpsPower::Active | GpsPower::Sleep => (ubx::PM_FULL, (interval_s, 1)),
+    };
+    let (meas_ms, nav_ratio) = ubx::nav_rate(period_s);
     let mut ok = valset8(bus, "I2COUTPROT-UBX", ubx::KEY_I2COUTPROT_UBX, 1).await;
     ok &= valset8(bus, "I2COUTPROT-NMEA", ubx::KEY_I2COUTPROT_NMEA, 0).await;
-    ok &= valset8(bus, "MSGOUT-NAV_PVT_I2C", ubx::KEY_MSGOUT_NAV_PVT_I2C, 1).await;
+    ok &= valset8(bus, "MSGOUT-NAV_PVT_I2C", ubx::KEY_MSGOUT_NAV_PVT_I2C, every).await;
     ok &= valset16(bus, "RATE-MEAS", ubx::KEY_RATE_MEAS, meas_ms).await;
     ok &= valset16(bus, "RATE-NAV", ubx::KEY_RATE_NAV, nav_ratio).await;
     ok &= valset8(bus, "TXREADY-ENABLED", ubx::KEY_TXREADY_ENABLED, 1).await;
@@ -579,6 +575,8 @@ async fn configure_m10(bus: &mut Bus, interval_s: u16) -> bool {
     ok &= valset8(bus, "TXREADY-PIN", ubx::KEY_TXREADY_PIN, TXREADY_PIO).await;
     ok &= valset16(bus, "TXREADY-THRESHOLD", ubx::KEY_TXREADY_THRESHOLD, TXREADY_THRESHOLD).await;
     ok &= valset8(bus, "TXREADY-INTERFACE", ubx::KEY_TXREADY_INTERFACE, 0).await; // 0 = I²C
+    ok &= valset8(bus, "PM-DONOTENTEROFF", ubx::KEY_PM_DONOTENTEROFF, 1).await;
+    ok &= valset8(bus, "PM-OPERATEMODE", ubx::KEY_PM_OPERATEMODE, mode).await; // last, so the mode starts at its rate
     if ok {
         info!("SAM-M10Q configured: NAV-PVT @ {=u16}s on I²C, NMEA off, TX-Ready armed", interval_s);
     }

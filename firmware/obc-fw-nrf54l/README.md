@@ -141,7 +141,8 @@ GPS TX-Ready is optional. The SparkFun GPS-21834 breakout omits it;
 the task falls back to DDC polling at about 1 Hz.
 Wire `V_BCKP` to an always-on rail, supercap or coin cell to preserve RTC and
 ephemeris for warm fixes. Acquisition runs for up to 150 s at boot;
-then GPS power follows recording.
+then GPS power follows recording. Power save uses the receiver's cyclic tracking, never its on/off
+mode: the off periods clear the configuration in RAM, and I²C cannot wake the receiver from them.
 
 I²C traffic cannot wake the receiver from indefinite software standby, so the firmware uses
 controlled stop while idle and START at startup; an MCU reset recovers it. See the
