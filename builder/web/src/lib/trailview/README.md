@@ -29,7 +29,7 @@ the palette of the `world` region.
 | `still-view.ts` | The view of a cover from the route and the terrain tiles (`coverView()`, `chooseView()`): a low view for local routes, a wider overview for long trips |
 | `budget.ts` | The tiers and the budget of each: the pools, the loads in flight, the frame rate, the byte caps of the caches, the plan workers and the stamp workers |
 | `pacer.ts` | The display frames that draw at a rate. Headless Chromium runs at 60 Hz, so flights and shots draw each display frame |
-| `motion.ts` | A moving view draws in one frame of three, from a pose ahead of the one that the canvas shows. Only `render()` knows both: the rest of the engine sees the pose of the picture |
+| `motion.ts` | A moving view draws in one frame of three, in more where frames are long or the move is fast, from a pose ahead of the one that the canvas shows. Only `render()` knows both: the rest of the engine sees the pose of the picture |
 | `frame/` | The local metric frame, the walk and fly camera, the input |
 | `gpu/` | The device, its pools and shared layouts, the GPU time per pass, the WGSL `// #include`; `canRenderStills()` (`adapter.ts`): false with no GPU or a software renderer |
 | `stream/` | The stored terrain and its decode worker, the feature codec, the ground layers and the worker that builds their pages |

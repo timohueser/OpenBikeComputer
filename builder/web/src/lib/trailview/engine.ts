@@ -813,7 +813,7 @@ export class TrailView {
             if (next) this.pose = next.pose;
             this.draw(now, start, moved, resized, next?.wide);
             this.pose = pose;
-            this.serves = next ? showsAt(this.pacer.frameMs) - 1 : 0;
+            this.serves = next ? next.shows - 1 : 0;
         }
         this.earlierPose = this.shownPose;
         this.shownPose = pose;
