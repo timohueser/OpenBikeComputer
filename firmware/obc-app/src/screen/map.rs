@@ -369,8 +369,8 @@ where
     F: Fn(u16) -> D::Color,
 {
     // Map styles and their labels are authored RGB565. They may equal a UI role by chance, so the
-    // UI theme must not reinterpret them. The overlays below resolve their roles themselves, and
-    // those drawn after this function use the theme again.
+    // UI theme must not reinterpret them. An overlay below that follows the theme resolves its role
+    // itself, and those drawn after this function use the theme again.
     let scene = rx.scene?;
     cv.set_color_policy_enabled(false);
     let rx = &mut rx.render;

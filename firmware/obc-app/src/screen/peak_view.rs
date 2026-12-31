@@ -281,7 +281,7 @@ fn draw_compass(cv: &mut impl Surface, w: i32, heading_q4: u16, fov: i32, mode: 
         if let Some(label) = cardinal {
             cv.text(label, Point::new(x, 2), Font::Label, TextAlign::Center, palette::BAR_TEXT);
         } else {
-            cv.vline(x, 22, 7, 1, palette::WOOD_LIGHT);
+            cv.vline(x, 22, 7, 1, palette::BAR_MARK);
         }
     }
     let mut heading: heapless::String<8> = heapless::String::new();

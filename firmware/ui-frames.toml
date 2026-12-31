@@ -3534,6 +3534,13 @@ expect = "Menu"
 args = ["--battery", "45"]
 
 [[frame]]
+name = "smyck-peak-view"
+map = "{grimsel}"
+script = "{theme_smyck} {peak}"
+expect = "PeakView"
+args = ["--peak-view", "gornergrat"]
+
+[[frame]]
 name = "smyck-warning"
 map = "{grimsel}"
 script = "{theme_smyck}"

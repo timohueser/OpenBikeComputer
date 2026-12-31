@@ -41,7 +41,8 @@ const SMYCK_KHAKI: u16 = rgb565(170, 170, 85); // #C4A500
 const SMYCK_RED: u16 = rgb565(170, 85, 85); // #B84131
 const SMYCK_ROUTE: u16 = rgb565(170, 85, 170); // #BA8ACC
 /// Brighter than [`SMYCK_RED`], so a warning stands out. Off the key of [`ZONE_5`], because the
-/// off-route marker reaches the pan HUD resolved and resolves there again.
+/// off-route marker leaves the map scene resolved, and the pan HUD and the place review resolve it
+/// again.
 const SMYCK_WARNING: u16 = rgb565(255, 90, 90);
 /// Brighter than [`SMYCK_KHAKI`], so a warning sign stands out.
 const SMYCK_CAUTION: u16 = rgb565(255, 170, 85);
@@ -88,6 +89,8 @@ roles! {
     WOOD_INK:          rgb565(150, 100, 48),    BROWN,                  SMYCK_BLUE;
     WOOD_LIGHT:        rgb565(180, 168, 100),   OLIVE,                  GREY_DARK;
     BAR_TEXT:          rgb565(255, 255, 255),   WHITE,                  WHITE;
+    /// A mark on the bar, weaker than [`BAR_TEXT`].
+    BAR_MARK:          rgb565(180, 164, 100),   OLIVE,                  SMYCK_GREY;
 
     /// The accent: the face of what is selected.
     AMBER:             rgb565(227, 165, 43),    ORANGE,                 SMYCK_BLUE;
@@ -153,11 +156,12 @@ pub(crate) fn resolve_map(theme: Theme, color: u16) -> u16 {
     }
     match obc_reader::rgb565_to_device64(color) {
         (85, 85, 0) => BLACK,                    // open land
-        (85, 170, 255) => SMYCK_BLUE,            // streams
+        (85, 170, 255) => SMYCK_BLUE,            // rivers and streams
         (170, 85, 255) => rgb565(170, 170, 255), // cycleways
         (255, 85, 0) => SMYCK_RED,               // motorways
         (255, 170, 0 | 85) => SMYCK_KHAKI,       // primary roads and paths
-        (170, 170, 85) => SMYCK_GREY,            // secondary roads
+        (170, 170, 85) => SMYCK_GREY,            // secondary roads and index contours
+        (170, 85, 170) => rgb565(85, 85, 170),   // country borders, off the route
         (255, 255, 85) => SMYCK_GREEN,           // tracks
         (255, 255, 0) => WHITE,                  // the rider
         _ => color,
@@ -217,7 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn the_off_route_marker_keeps_its_colour_when_the_pan_hud_resolves_it_again() {
+    fn the_off_route_marker_keeps_its_colour_when_it_resolves_again() {
         for theme in Theme::ALL {
             let marker = resolve(theme, WARNING);
             assert_eq!(resolve(theme, marker), marker);
@@ -231,5 +235,6 @@ mod tests {
         assert_eq!(resolve_map(Theme::Dark, stream), stream);
         assert_eq!(resolve_map(Theme::Smyck, stream), SMYCK_BLUE);
         assert_ne!(resolve_map(Theme::Smyck, lake), resolve_map(Theme::Smyck, glacier));
+        assert_ne!(resolve_map(Theme::Smyck, rgb565(170, 85, 170)), resolve(Theme::Smyck, ROUTE), "a border");
     }
 }
