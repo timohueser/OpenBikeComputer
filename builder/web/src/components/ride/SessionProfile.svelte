@@ -17,16 +17,13 @@
 
     const route = $derived(session.route), from = $derived(session.from), stretches = $derived(session.stretches);
     const end = $derived(Math.max(from + 1, session.whole?.end ?? from)), length = $derived(end - from);
-    const heights = $derived.by(() => {
-        let last = route.height(from) ?? 0;
-        return Array.from({ length: POINTS + 1 }, (_, i) => last = route.height(from + i / POINTS * length) ?? last);
-    });
+    const heights = $derived(Array.from({ length: POINTS + 1 }, (_, i) => route.shownHeight(from + i / POINTS * length)));
     const scale = $derived.by(() => {
         const low = Math.min(...heights), high = Math.max(...heights, low + Math.max(FLAT_M, length / 100));
         return (height: number) => LOW - (height - low) / (high - low) * (LOW - HIGH);
     });
     const top = (a: number, b: number) => {
-        const first = Math.ceil((a - from) / length * POINTS), last = Math.floor((b - from) / length * POINTS), ends = (at: number) => `${at} ${scale(route.height(at) ?? heights[Math.round((at - from) / length * POINTS)]).toFixed(1)}`;
+        const first = Math.ceil((a - from) / length * POINTS), last = Math.floor((b - from) / length * POINTS), ends = (at: number) => `${at} ${scale(route.shownHeight(at)).toFixed(1)}`;
         return [ends(a), ...Array.from({ length: Math.max(0, last - first + 1) }, (_, k) => `${from + (first + k) / POINTS * length} ${scale(heights[first + k]).toFixed(1)}`), ends(b)].join('L');
     };
     const share = (at: number) => (at - from) / length * 100;

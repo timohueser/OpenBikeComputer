@@ -68,8 +68,17 @@ describe('the streets with traffic', () => {
         expect(two.map(({ xy }) => Math.sign(xy.at(-2)! - xy[0]))).toEqual([1, -1]);
         expect(two[0].z).toHaveLength(Math.floor(1499.9 / STREET_M) + 1);
         expect(two[0].half[50]).toBe(HALF.tertiary);
-        expect(streets([road({ highway: 'primary', oneway: 'yes' }, EAST)]).map(({ xy }) => Math.sign(xy.at(-2)! - xy[0]))).toEqual([1]);
         expect(streets([road({ highway: 'track', surface: 'gravel' }, EAST)])).toEqual([]);
+        // The feature's bend gives its line more points than the way has.
+        const bend: [number, number][] = [[200, 0], [900, 0], [1300, 60], [1700, 300]];
+        for (const highway of ['primary', 'tertiary', 'residential']) for (const [oneway, ways] of [['yes', [1]], ['-1', [-1]], ['no', [1, -1]]] as const) {
+            expect(streets([road({ highway, oneway }, bend)]).map(({ xy }) => Math.sign(xy.at(-2)! - xy[0])), `${highway} ${oneway}`).toEqual(ways);
+        }
+    });
+
+    it('does not turn into a road against its one-way rule', () => {
+        const ways = (oneway: string) => streets([road({ highway: 'tertiary' }, [[200, 0], [1200, 0]]), road({ highway: 'tertiary', oneway }, [[1200, 0], [2200, 0]])]).map(({ xy }) => Math.round(Math.abs(xy.at(-2)! - xy[0]) * UNIT / 100));
+        expect([ways('no'), ways('yes'), ways('-1')]).toEqual([[20, 20], [20, 10], [10, 20]]);
     });
 
     it('goes on from road to road, and is slow in a bend', () => {

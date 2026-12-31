@@ -140,20 +140,24 @@ fn crossed(q: vec3f, to: vec3f, low: vec3f, high: vec3f) -> f32 {
     return min(leave.x, min(leave.y, leave.z)) - max(enter.x, max(enter.y, enter.z));
 }
 
+// A way of render space along the right, the forward and the up of a car.
+fn in_car(car: Car, way: vec3f) -> vec3f {
+    return vec3f(dot(way, render_normal(car.right.xyz)), dot(way, render_normal(car.forward.xyz)), dot(way, render_normal(car.up.xyz)));
+}
+
 @fragment
 fn shadow_fragment(in: ShadowOut) -> @location(0) vec4f {
     let car = cars[in.k];
     let pixel = vec2i(in.clip.xy);
     let ndc = (vec2f(pixel) + 0.5) / render_size.xy * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0);
     let relative = (look.forward.xyz + ndc.x * look.right.xyz + ndc.y * look.up.xyz) * (NEAR / max(textureLoad(depth, pixel, 0), 1e-9));
-    let p = relative - in.middle;
-    let q = vec3f(dot(p, car.right.xyz), dot(p, car.forward.xyz), dot(p, car.up.xyz));
+    let q = in_car(car, relative - in.middle);
     let size = car.size;
     let past = vec2f(abs(q.x) - size.x, max(q.y - size.y, -size.z - q.y));
     let outside = length(max(past, vec2f(0.0))) + min(max(past.x, past.y), 0.0);
     // Toward the sun in the car's frame. No part of it is 0: it divides.
     let sun = look.sun.xyz;
-    let to = vec3f(dot(sun, car.right.xyz), dot(sun, car.forward.xyz), dot(sun, car.up.xyz)) + 1e-4;
+    let to = in_car(car, sun) + 1e-4;
     let body = crossed(q, to, vec3f(0.03 - size.x, 0.05 - size.z, 0.22), vec3f(size.x - 0.03, size.y - 0.05, 0.55 * size.w));
     let cab = crossed(q, to, vec3f(0.16 - size.x, 0.2 - size.z, 0.5 * size.w), vec3f(size.x - 0.16, car.forward.w, size.w - 0.05));
     let up = vec3f(0.0, 0.0, 1.0);

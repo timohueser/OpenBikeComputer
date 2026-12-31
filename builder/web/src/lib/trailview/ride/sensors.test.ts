@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Trainer, type Link, type Reading } from './sensors';
 
-const FTMS = 0x1826, BIKE_DATA = 0x2ad2, CONTROL_POINT = 0x2ad9, SET_SIMULATION = 0x11;
+const FTMS = 0x1826, BIKE_DATA = 0x2ad2, CONTROL_POINT = 0x2ad9, START = 0x07, SET_SIMULATION = 0x11;
+const SUCCESS = 1, NOT_PERMITTED = 5;
 
 class Characteristic extends EventTarget {
     value?: DataView;
@@ -14,15 +15,31 @@ class Characteristic extends EventTarget {
     }
 }
 
-/** A trainer that can drop its connection, and drop again inside the next tries. */
+/** A trainer that can drop its connection, and drop again inside the next tries. It answers each command with `result`, if it
+ * has one, after `lateMs`; `log` has the commands before the grade and the answers to them. */
 function trainer() {
-    const device = Object.assign(new EventTarget(), { name: 'VANRYSEL-HT', drops: 0, connects: 0, grades: [] as number[], bike: new Characteristic() });
-    const control = () => new Characteristic(bytes => { if (bytes[0] === SET_SIMULATION) device.grades.push(new DataView(bytes.buffer).getInt16(3, true) / 100); });
+    const device = Object.assign(new EventTarget(), {
+        name: 'VANRYSEL-HT', drops: 0, connects: 0, log: [] as string[], grades: [] as number[], bike: new Characteristic(),
+        result: (_: number): number | undefined => SUCCESS, lateMs: 0,
+    });
+    const control = () => {
+        const point: Characteristic = new Characteristic(bytes => {
+            if (!gatt.connected) throw new Error('GATT Server is disconnected.');
+            const [command] = bytes, result = device.result(command), grade = command === SET_SIMULATION;
+            if (grade) device.grades.push(new DataView(bytes.buffer).getInt16(3, true) / 100);
+            else device.log.push(`asked ${command}`);
+            if (result !== undefined) setTimeout(() => {
+                if (!grade) device.log.push(`answered ${command}`);
+                point.send(0x80, command, result);
+            }, device.lateMs);
+        });
+        return point;
+    };
     const lose = () => { gatt.connected = false; device.dispatchEvent(new Event('gattserverdisconnected')); };
     const gatt = {
         connected: false,
         async connect() { device.connects++; gatt.connected = true; return gatt; },
-        disconnect() { gatt.connected = false; },
+        disconnect() { if (gatt.connected) lose(); },
         async getPrimaryService(id: number) {
             if (device.drops-- > 0) { lose(); throw new Error('GATT Server is disconnected.'); }
             if (id !== FTMS) throw new Error('no such service');
@@ -33,17 +50,80 @@ function trainer() {
     return Object.assign(device, { gatt, lose });
 }
 
-async function connect(device: ReturnType<typeof trainer>) {
+/** Connects, with `waitMs` for a trainer that is slow to answer. */
+async function connect(device: ReturnType<typeof trainer>, waitMs = 10) {
     vi.stubGlobal('navigator', { bluetooth: { requestDevice: async () => device } });
     const links: Link[] = [], readings: Reading[] = [];
-    const sensor = await Trainer.connect(reading => readings.push(reading), link => links.push(link)).catch(() => undefined);
-    return { sensor, links, readings };
+    const sensor = Trainer.connect(reading => readings.push(reading), link => links.push(link)).catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(waitMs);
+    return { sensor: await sensor, links, readings };
 }
 
-describe('a trainer that drops its connection', () => {
-    beforeEach(() => void vi.useFakeTimers());
-    afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+describe('the control of a trainer', () => {
+    it('is asked for first, and the next command waits for the answer', async () => {
+        const device = trainer();
+        device.lateMs = 500;
+        const { sensor, links } = await connect(device, 1100);
+        expect(device.log).toEqual(['asked 0', 'answered 0', 'asked 7', 'answered 7']);
+        expect([sensor!.controls, links]).toEqual([true, ['connected']]);
+        sensor!.close();
+    });
+
+    it('is taken as given when the trainer never answers, or refuses only to start', async () => {
+        const silent = trainer(), ready = trainer();
+        silent.result = () => undefined;
+        ready.result = command => command === START ? 2 : SUCCESS;
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        for (const device of [silent, ready]) {
+            const { sensor } = await connect(device, 5000);
+            sensor!.setGrade(3, true);
+            expect([sensor!.controls, device.grades.at(-1)]).toEqual([true, 3]);
+            sensor!.close();
+        }
+    });
+
+    it('is no connection when the trainer refuses it, and is asked for again after a drop', async () => {
+        const device = trainer();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        device.result = () => NOT_PERMITTED;
+        expect(await connect(device)).toMatchObject({ sensor: undefined, links: [] });
+        expect([device.gatt.connected, device.log]).toEqual([false, ['asked 0', 'answered 0']]);
+
+        device.result = () => SUCCESS;
+        const { sensor, links, readings } = await connect(device);
+        device.result = () => NOT_PERMITTED;
+        device.lose();
+        await vi.advanceTimersByTimeAsync(5000);
+        expect([links, sensor!.controls]).toEqual([['connected', 'reconnecting'], false]);
+        device.result = () => SUCCESS;
+        await vi.advanceTimersByTimeAsync(5000);
+        expect([links.at(-1), sensor!.controls]).toEqual(['connected', true]);
+        device.bike.send(0x40, 0, 0, 0, 200, 0);
+        expect(readings).toEqual([{ watts: 200 }]);
+        sensor!.close();
+    });
+
+    it('is not kept by a connection that drops while the trainer is asked', async () => {
+        const device = trainer(), { sensor, links } = await connect(device);
+        device.result = () => undefined;
+        device.lose();
+        await vi.advanceTimersByTimeAsync(2500);
+        // The try waits for the answer to its second command.
+        expect(device.log.slice(-2)).toEqual(['asked 0', 'asked 7']);
+        device.lose();
+        await vi.advanceTimersByTimeAsync(2000);
+        expect([links, sensor!.controls]).toEqual([['connected', 'reconnecting'], false]);
+        device.result = () => SUCCESS;
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(links.at(-1)).toBe('connected');
+        sensor!.close();
+    });
+});
+
+describe('a trainer that drops its connection', () => {
     it('connects again by itself, sends the grade again and is read once, also when it drops inside a try', async () => {
         const device = trainer(), { sensor, links, readings } = await connect(device);
         sensor!.setGrade(4);

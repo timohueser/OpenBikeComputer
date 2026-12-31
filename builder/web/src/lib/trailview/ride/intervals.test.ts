@@ -62,6 +62,21 @@ describe('Intervals', () => {
         expect(cut.end).toBeCloseTo(flat.length);
     });
 
+    it('has a result for a hard stretch that the rider left out while standing', () => {
+        const intervals = new Intervals(short, 0);
+        for (let i = 0; i < 3; i++) intervals.next(0);
+        expect([intervals.hard, intervals.number, intervals.rounds]).toEqual([true, 2, []]);
+        intervals.step(1, 8, 250, 8);
+        expect(intervals.rounds).toEqual([{ seconds: 0, metres: 0, joules: 0 }, { seconds: 1, metres: 8, joules: 250 }]);
+    });
+
+    it('lays a long stretch no farther ahead than it is asked to', () => {
+        const long = new Intervals({ ...short, warm: { in: 's', much: 0 }, hard: { in: 'm', much: 20_000 } }, 1000);
+        const { stretches: [{ from, to }] } = long.ahead(flat, 1000, 8, FTP, MASS, 4000);
+        expect([from, to]).toEqual([1000, 5000]);
+        expect(long.ahead(flat, 1000, 8, FTP, MASS).stretches[0].to).toBeCloseTo(21_000);
+    });
+
     it('starts hard at once without a warm-up, and goes on to the next part when the rider says so', () => {
         const intervals = new Intervals({ ...short, warm: { in: 's', much: 0 } }, 0);
         expect([intervals.hard, intervals.number]).toEqual([true, 1]);

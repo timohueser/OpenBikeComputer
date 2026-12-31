@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Coordinate } from '../../planner/geo';
 import type { TrailView } from '../engine';
 import type { View } from '../view';
 import { updateSettings } from '../../settings/settings.svelte';
 import type { RideRecord } from '../../library/records';
 import { indoor, ridesOn } from './indoor';
-import { HeartRate } from './sensors';
+import type { RidePlan } from './plan';
+import { Ghost } from './ghost';
+import { HeartRate, Trainer } from './sensors';
 import type { RideLine } from './ride';
 import type { Street } from './roads';
 import { RideSession } from './session.svelte';
@@ -62,9 +64,9 @@ class Engine {
 const line: Coordinate[] = [[8, 47], [8, 47.018]];
 const flat = [{ progress: 0, height: 500 }, { progress: 1, height: 500 }];
 
-function start(name = 'North', features?: unknown, earlier: RideRecord[] = []) {
+function start(name = 'North', features?: unknown, earlier: RideRecord[] = [], profile: RidePlan['profile'] = flat) {
     const engine = Object.assign(new Engine(), { features }), far = vi.fn();
-    const session = new RideSession(engine as unknown as TrailView, { name, bike: 'road', line, profile: flat, surfaces: ['Paved'], climb: () => 0, earlier }, far);
+    const session = new RideSession(engine as unknown as TrailView, { name, bike: 'road', line, profile, surfaces: ['Paved'], climb: () => 0, earlier }, far);
     return { engine, session, far };
 }
 
@@ -75,6 +77,7 @@ beforeEach(() => {
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
     Object.defineProperty(document, 'timeline', { configurable: true, value: { get currentTime() { return time; } } });
 });
+afterEach(() => void vi.restoreAllMocks());
 
 describe('a ride on the trainer', () => {
     it('moves on with each drawn frame, and asks for none while the rider stands', () => {
@@ -223,6 +226,65 @@ describe('a ride on the trainer', () => {
         expect([session.training!.hard, engine.showRoutes.mock.calls.length]).toEqual([true, paints + 1]);
         session.destroy();
         updateSettings({ ftp: null });
+    });
+
+    it('shows no heart rate any more when the sensor falls silent while the rider stands', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const { engine, session } = start('Silent'), sensor = vi.spyOn(HeartRate, 'connect').mockResolvedValue(undefined);
+        await session.connectHeart();
+        sensor.mock.lastCall![0](88);
+        vi.advanceTimersByTime(7000);
+        sensor.mock.lastCall![0](90);
+        vi.advanceTimersByTime(7000);
+        expect(session.now.bpm).toBe(90);
+        engine.asked = false;
+        vi.advanceTimersByTime(7000);
+        expect([session.now.bpm, engine.asked]).toEqual([undefined, false]);
+        session.destroy();
+        vi.useRealTimers();
+    });
+
+    it('gives back a sensor and the screen lock that come after the rider has left', async () => {
+        const late = <T>() => { let come: (value: T) => void; return { promise: new Promise<T>(resolve => come = resolve), come: (value: T) => come(value) }; };
+        const trainer = late<Trainer>(), heart = late<HeartRate>(), lock = late<{ release: () => void }>(), end = vi.fn();
+        vi.spyOn(Trainer, 'connect').mockReturnValue(trainer.promise);
+        vi.spyOn(HeartRate, 'connect').mockReturnValue(heart.promise);
+        Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: () => lock.promise } });
+        const { session } = start('Late'), connected = [session.connectTrainer(), session.connectHeart()];
+        session.destroy();
+        trainer.come({ close: () => end('trainer') } as unknown as Trainer);
+        heart.come({ close: () => end('heart') } as unknown as HeartRate);
+        lock.come({ release: () => end('lock') });
+        await Promise.all(connected);
+        expect(end.mock.calls.flat().sort()).toEqual(['heart', 'lock', 'trainer']);
+        expect([session.trainer, session.heart]).toEqual([undefined, undefined]);
+        Reflect.deleteProperty(navigator, 'wakeLock');
+    });
+
+    it('climbs nothing over a part of the route with no heights', () => {
+        const height = (progress: number, height: number | null) => ({ progress, height });
+        const { engine, session } = start('Gap', undefined, [], [height(0, 1500), height(0.1, 1500), height(0.15, null), height(0.2, null), height(0.25, 1510), height(1, 1510)]);
+        session.pretendWatts(200);
+        engine.draw(120);
+        expect(session.now.metres).toBeGreaterThan(700);
+        expect(session.now.climbed).toBe(0);
+        session.destroy();
+    });
+
+    it('rides against the ride that went on from the chosen start, whichever file is read first', async () => {
+        const ride = (key: string, from: number, to: number) => ({ key, indoor: { route: '', from, to }, summary: { start: 0 } }) as unknown as RideRecord;
+        const ghosts = new Map<string, (ghost: Ghost) => void>();
+        vi.spyOn(Ghost, 'of').mockImplementation(({ key }) => new Promise(resolve => ghosts.set(key, resolve)));
+        const { session } = start('Rivals', undefined, [ride('new', 1000, 1800), ride('old', 0, 1900)]), ghost = (at: number) => ({ covers: () => true, at: () => at }) as unknown as Ghost;
+        session.place(0);
+        session.choose('again');
+        session.place(1200);
+        expect([...ghosts.keys(), session.rival!.key]).toEqual(['old', 'new', 'new']);
+        ghosts.get('new')!(ghost(1250));
+        ghosts.get('old')!(ghost(1900));
+        await Promise.resolve().then(() => {});
+        expect(session.now.lead).toBe(50);
+        session.destroy();
     });
 
     it('is kept apart from the real rides, with the stretch that it rode, and the next ride can go on from there', async () => {

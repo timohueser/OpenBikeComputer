@@ -12,6 +12,8 @@ export interface Car {
     length: number; width: number; height: number; axle: number;
     /** The paints of the body as sRGB hex numbers (0xRRGGBB), each about as often. */
     paints: number[];
+    /** How often it comes in the traffic, against the others. */
+    share: number;
     build(s: Sculpt, paint: number): void;
 }
 
@@ -163,7 +165,7 @@ const VAN = { insets: [0.04, 0, 0.01, 0.05, 0.11, 0.24], lean: 0.05, nose: ['dd'
 
 const SPECS: Spec[] = [
     {
-        ...CAR, name: 'Hatchback', length: 4, width: 1.75, height: 1.5, axle: 1.275, wheel: 0.31, split: 0.45,
+        ...CAR, name: 'Hatchback', share: 5, length: 4, width: 1.75, height: 1.5, axle: 1.275, wheel: 0.31, split: 0.45,
         paints: [WHITE, SILVER, GREY, BLACK, BLUE, RED],
         rows: [
             [2, 0.76, 0.32, 0.54, 0.76, 0.8, 0.82], [1.84, 0.855, 0.22, 0.56, 0.82, 0.87, 0.89], [0.95, 0.865, 0.2, 0.62, 0.97, 1.02, 1.04],
@@ -174,7 +176,7 @@ const SPECS: Spec[] = [
         pillars: [-0.45], mirror: [0.6, 0.07, 0.12],
     },
     {
-        ...CAR, name: 'Estate car', length: 4.7, width: 1.85, height: 1.48, axle: 1.4, wheel: 0.33, split: 0.5,
+        ...CAR, name: 'Estate car', share: 4, length: 4.7, width: 1.85, height: 1.48, axle: 1.4, wheel: 0.33, split: 0.5,
         paints: [SILVER, GREY, BLACK, WHITE, BLUE, RED],
         rows: [
             [2.35, 0.8, 0.3, 0.52, 0.72, 0.76, 0.78], [2.17, 0.905, 0.21, 0.55, 0.78, 0.83, 0.85], [1.08, 0.915, 0.19, 0.61, 0.93, 0.98, 1],
@@ -187,7 +189,7 @@ const SPECS: Spec[] = [
         fittings: s => [-0.56, 0.56].forEach(x => s.box([x, -0.75, 1.465], [0.05, 2.1, 0.05], TRIM)),
     },
     {
-        ...VAN, name: 'Delivery van', length: 5.9, width: 2, height: 2.5, axle: 1.9, wheel: 0.35, split: 0.6,
+        ...VAN, name: 'Delivery van', share: 2, length: 5.9, width: 2, height: 2.5, axle: 1.9, wheel: 0.35, split: 0.6,
         paints: [WHITE, WHITE, WHITE, SILVER, GREY],
         rows: [
             [2.85, 0.86, 0.36, 0.62, 0.95, 0.97, 1, 1.02], [2.68, 0.97, 0.26, 0.64, 1.02, 1.05, 1.08, 1.1], [2.2, 0.99, 0.24, 0.68, 1.22, 1.25, 1.28, 1.3],
@@ -199,7 +201,7 @@ const SPECS: Spec[] = [
         pillars: [], mirror: [1.75, 0.08, 0.24],
     },
     {
-        ...VAN, name: 'Camper van', length: 6, width: 2.1, height: 2.8, axle: 1.8, wheel: 0.35, split: 0.7,
+        ...VAN, name: 'Camper van', share: 1.5, length: 6, width: 2.1, height: 2.8, axle: 1.8, wheel: 0.35, split: 0.7,
         paints: [WHITE, CREAM],
         rows: [
             [2.75, 0.87, 0.36, 0.74, 0.95, 0.97, 1, 1.02], [2.58, 0.98, 0.26, 0.8, 1.02, 1.05, 1.08, 1.1], [2.1, 1, 0.24, 0.98, 1.22, 1.25, 1.28, 1.3],

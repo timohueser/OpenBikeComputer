@@ -2,12 +2,14 @@
  * The roads about a ride, from the feature tiles as the engine draws them: where the rider's side of the road is, and
  * the streets that carry the traffic. roads-worker.ts runs it.
  */
+import PAINT from '../../../../../../data/trailview/road-paint.json' with { type: 'json' };
 import { metresPerUnit } from '../frame/frame';
 import type { Feature } from '../stream/features';
-import { BRIDGE, features, PATH, ROAD, roadClass, surfaceName, TUNNEL, worldPoint, type Node } from '../terrain/bins';
+import { BRIDGE, features, PATH, ROAD, roadClass, surfaceName, TUNNEL, vertexKey, worldPoint, type Node } from '../terrain/bins';
 
-/** A road of a tile: its points in world units (y south), with their heights and their rise per metre to the left. */
-interface Road { xy: number[]; z: number[]; bank?: number[]; half: number; name: string; paved: boolean; path: boolean; oneway: boolean; ring: boolean; town: boolean }
+/** A road of a tile: its points in world units (y south), with their heights and their rise per metre to the left. `oneway`:
+ * 1 where the traffic only runs along the points, -1 where it only runs against them, else 0. */
+interface Road { xy: number[]; z: number[]; bank?: number[]; half: number; name: string; paved: boolean; path: boolean; oneway: 1 | -1 | 0; ring: boolean; town: boolean }
 /** A road at a point: the segment that ends at its vertex `v` and the share of it before the point, the way to it in metres east and north, and its unit direction along the asked one. */
 interface Hit { road: Road; v: number; t: number; sign: 1 | -1; to: [number, number]; along: [number, number] }
 
@@ -103,14 +105,26 @@ function inTubes(road: Road, tubes: number[][]): Road {
     return { ...road, ...out };
 }
 
+/** The ways with a one-way rule: the keys of the two ends of each of their segments, with the way of the traffic as `Road.oneway`. */
+function onewaysOf(list: Feature[], tile: Node): Map<string, 1 | -1> {
+    const ways = new Map<string, 1 | -1>();
+    for (const { tags: { oneway }, parts } of list) {
+        if (!PAINT.oneway.includes(oneway)) continue;
+        for (const { xy } of parts) for (let v = 1; v < xy.length / 2; v++) ways.set(`${worldPoint(tile, xy, v - 1)} ${worldPoint(tile, xy, v)}`, oneway === '-1' || oneway === 'reverse' ? -1 : 1);
+    }
+    return ways;
+}
+
 /** The roads of a tile, as `terrain/bins.ts` gives them to the stamps. */
 export function tileRoads(list: Feature[], tile: Node): Road[] {
+    // A line has no tags. It keeps the points of its way in their order, with those of its curves between them.
+    const oneways = onewaysOf(list, tile);
     const tubes = list.filter(({ kind }) => kind === 'tunnel-tube').flatMap(({ parts }) => parts.flatMap(({ xy, z }) => (z ? [[...worldPoint(tile, xy, 0), z[0], ...worldPoint(tile, xy, 1), z[1]]] : [])));
     return features(list, tile).lines.filter(({ kind }) => kind === ROAD || kind === PATH || kind === BRIDGE || kind === TUNNEL).map(line => {
         const surface = surfaceName(line), name = roadClass(line), road: Road = {
             xy: line.xy, z: line.z, bank: line.plan?.bank, half: line.h, name, paved: surface === 'main' || surface === 'road' || surface === 'oneway',
             path: line.kind === PATH || ['path', 'footway', 'cycleway', 'bridleway', 'steps', 'pedestrian', 'via_ferrata'].includes(name),
-            oneway: surface === 'oneway' || !!line.roundabout, ring: !!line.roundabout, town: !!line.sidewalks?.some(Boolean),
+            oneway: oneways.get(`${vertexKey(line, 0)} ${vertexKey(line, line.anchors?.indexOf(true, 1) ?? 1)}`) ?? (line.roundabout ? 1 : 0), ring: !!line.roundabout, town: !!line.sidewalks?.some(Boolean),
         };
         return line.kind === TUNNEL && tubes.length ? inTubes(road, tubes) : road;
     });
@@ -196,7 +210,7 @@ export class Roads {
             if (!hit || !carries(hit.road) || hit.road.ring) continue;
             for (const travel of [1, -1] as const) {
                 const sign = (hit.sign * travel) as 1 | -1;
-                if (hit.road.oneway && sign < 0) continue;
+                if (hit.road.oneway * sign < 0) continue;
                 if (streets.some(street => holds(street, route[2 * i], route[2 * i + 1], [hit.along[0] * travel, hit.along[1] * travel]))) continue;
                 const ahead = this.walk(hit.road, sign > 0 ? hit.v : hit.v - 1, sign, 1), behind = this.walk(hit.road, sign > 0 ? hit.v - 1 : hit.v, -sign as 1 | -1, -1);
                 const street = made([...behind.reverse().map(([road, v, s]): Stop => [road, v, -s as 1 | -1]), ...ahead]);
@@ -241,7 +255,7 @@ export class Roads {
             if (!carries(road) || !take(road)) return;
             const { xy } = road, far = (w: number) => Math.hypot(xy[2 * w] - x, xy[2 * w + 1] - y) * unit;
             for (const sign of [1, -1] as const) {
-                if (road.oneway && sign * way < 0) continue;
+                if (road.oneway * sign * way < 0) continue;
                 let w = sign > 0 ? v : v - 1;
                 while (w >= 0 && w < road.z.length && far(w) < MEET_M) w += sign;
                 if (w < 0 || w >= road.z.length) continue;

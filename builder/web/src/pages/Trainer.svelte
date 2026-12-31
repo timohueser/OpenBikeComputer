@@ -49,11 +49,14 @@
         // The engine and its device load while the router finds the line.
         const loading = loadTrailView().then(chunk => { void chunk.requestGpu().catch(() => {}); return chunk; });
         loading.catch(() => {});
-        try { route = await readPlan(id, stop); } catch (error) {
+        let plan: Awaited<ReturnType<typeof readPlan>>;
+        try { plan = await readPlan(id, stop); } catch (error) {
             if (!stop.aborted) failure = error instanceof Error ? error.message : 'This route could not be read.';
             return;
         }
-        const chunk = await loading, { at: [lon, lat] } = firstPlace(route);
+        stop.throwIfAborted();
+        route = plan;
+        const chunk = await loading, { at: [lon, lat] } = firstPlace(plan);
         stop.throwIfAborted();
         const started = await chunk.startTrailView(canvas, config, defaultView([lon, lat, lon, lat]), undefined, stop, {
             onhover: (x, y) => names?.controls.onhover?.(x, y), onclick: (x, y) => names?.controls.onclick?.(x, y), onCompile: batch => cover?.compiling(batch),
@@ -71,7 +74,7 @@
         started.onAttribution();
         const settle = async () => {
             const own = covers;
-            session!.hold(true);
+            session?.hold(true);
             const settled = await chunk.viewSettled(started, stop);
             if (own !== covers || stop.aborted) return;
             // A cover that a new one replaces rejects its swing.
@@ -79,7 +82,7 @@
             else failure = 'TrailView could not load this place. Reload the page and try again.';
             session?.hold(false);
         };
-        session = new RideSession(started, route, () => {
+        session = new RideSession(started, plan, () => {
             covers++;
             void tick().then(settle);
         });

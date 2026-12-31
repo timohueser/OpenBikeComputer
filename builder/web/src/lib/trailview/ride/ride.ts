@@ -105,11 +105,14 @@ export class RideLine {
     /** The way from each point to the rider's side of the road, in degrees, and the height of the road there: zero and NaN until `keepTo` says it, and where no road is. */
     private readonly side: Float32Array;
     private readonly heights: Float32Array;
+    /** The samples of the profile that have a height. */
+    private readonly known: readonly ProfileSample[];
 
     /** `surfaces` has the surface of each edge of `line`. */
     constructor(line: Coordinate[], private readonly profile: readonly ProfileSample[], surfaces?: readonly (Surface | null)[], private readonly bike: Bike = 'touring') {
         const along = cumulative(line);
         this.length = (along.at(-1) ?? 0) * 1000;
+        this.known = profile.filter(({ height }) => height !== null);
         const count = Math.max(1, Math.ceil(this.length / SPACING_M)), even: Coordinate[] = [];
         for (let i = 0, edge = 1; i <= count; i++) {
             const km = i / count * this.length / 1000;
@@ -211,6 +214,11 @@ export class RideLine {
     /** Metres above the sea; undefined where the profile has no height. */
     height(metres: number): number | undefined {
         return profileHeightAt(Math.max(0, Math.min(1, metres / this.length)), this.profile) ?? undefined;
+    }
+
+    /** The height that a drawing shows: over a gap of the profile it goes straight from the height before to the one after. */
+    shownHeight(metres: number): number {
+        return profileHeightAt(Math.max(0, Math.min(1, metres / this.length)), this.known) ?? 0;
     }
 
     /** Percent; 0 where the profile has no height. */

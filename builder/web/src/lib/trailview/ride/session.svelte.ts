@@ -14,7 +14,8 @@ import type { TrailView } from '../engine';
 import { WALK_EYE } from '../frame/camera';
 import { UNITS } from '../frame/space';
 import type { View } from '../view';
-import { Cars, KINDS } from './cars';
+import { CARS } from '../models/cars';
+import { Cars } from './cars';
 import { Ghost } from './ghost';
 import { indoor, keepPicture, routeKey, stopped } from './indoor';
 import { Intervals, LIMITS, WORKOUTS, type Round, type Span, type Stretch, type Workout } from './intervals';
@@ -126,7 +127,9 @@ export class RideSession {
     private strain = 0;
     private shifted = false;
     private reading = { watts: 0, cadence: undefined as number | undefined, at: -Infinity };
-    private beat = { bpm: 0, at: -Infinity };
+    /** The heart rate, and 0 once the sensor has said nothing for HEART_SILENT_MS. */
+    private beat = 0;
+    private silence?: ReturnType<typeof setTimeout>;
     /** Each frame that the engine draws moves the ride on, and the ride asks for the next one. */
     private running = false;
     private held = false;
@@ -141,6 +144,8 @@ export class RideSession {
     private set?: View;
     private watch = { frames: 0, since: 0, size: 0, slow: false };
     private lock?: WakeLockSentinel;
+    /** A ride that has ended can go on; one that is destroyed takes nothing that comes late. */
+    private destroyed = false;
 
     /** `onFar` runs when the rider goes to a place that has to load first. */
     constructor(private readonly engine: TrailView, readonly plan: RidePlan, private readonly onFar: () => void) {
@@ -158,7 +163,7 @@ export class RideSession {
         // The frames follow one another anyway, so the water may run. At 0 it stands still.
         engine.waterClock = 1;
         if (engine.features) {
-            this.traffic = new Traffic(KINDS, drivesLeft(plan.line[0]));
+            this.traffic = new Traffic(CARS, drivesLeft(plan.line[0]));
             engine.setGuest(this.cars);
             this.roads = new RoadsAhead(engine.features, this.route, streets => {
                 this.traffic?.onStreets(streets, this.rider());
@@ -205,7 +210,7 @@ export class RideSession {
 
     get ahead(): Ahead {
         const { route, now: { metres } } = this, next = this.climbs.find(climb => climb.to > metres);
-        const rise = (from: number, to: number) => Math.max(0, (route.height(to) ?? 0) - (route.height(from) ?? 0));
+        const rise = (from: number, to: number) => Math.max(0, route.shownHeight(to) - route.shownHeight(from));
         if (!next) return { kind: 'end', metres: route.length - metres, up: 0 };
         return next.from <= metres ? { kind: 'top', metres: next.to - metres, up: rise(metres, next.to) } : { kind: 'climb', metres: next.from - metres, up: rise(next.from, next.to) };
     }
@@ -239,7 +244,7 @@ export class RideSession {
         engine.showMarker(null);
         this.ghost = undefined;
         if (mode === 'again' && rival) void Ghost.of(rival).then(ghost => {
-            if (this.mode !== 'again' || !ghost?.covers(this.from)) return;
+            if (this.mode !== 'again' || rival !== this.rival || !ghost?.covers(this.from)) return;
             this.ghost = ghost;
             this.show();
         });
@@ -291,19 +296,29 @@ export class RideSession {
     /** Needs a click: the browser opens its picker. */
     async connectTrainer(): Promise<void> {
         this.trainer?.close();
-        this.trainer = await Trainer.connect(({ watts, cadence }) => {
+        const trainer = await Trainer.connect(({ watts, cadence }) => {
             this.reading = { watts: Math.max(0, watts ?? this.reading.watts), cadence: cadence ?? this.reading.cadence, at: performance.now() };
             if (this.reading.watts > 0) this.wake();
         }, link => this.trainerLink = link);
-        if (this.trainer) this.pretend = null;
+        if (this.destroyed) return trainer?.close();
+        this.trainer = trainer;
+        if (trainer) this.pretend = null;
     }
 
     async connectHeart(): Promise<void> {
         this.heart?.close();
-        this.heart = await HeartRate.connect(bpm => {
-            this.beat = { bpm, at: performance.now() };
-            if (!this.running) this.show();
-        }, link => this.heartLink = link);
+        const heart = await HeartRate.connect(bpm => this.feel(bpm), link => this.heartLink = link);
+        if (this.destroyed) return heart?.close();
+        this.heart = heart;
+    }
+
+    /** Takes a heartbeat. Without a frame, as while the rider stands, the panel shows it here, and its end too. */
+    private feel(bpm: number): void {
+        clearTimeout(this.silence);
+        if (this.destroyed) return;
+        this.beat = bpm;
+        if (bpm) this.silence = setTimeout(() => this.feel(0), HEART_SILENT_MS);
+        if (!this.running) this.show();
     }
 
     /** Rides with this power and no trainer. */
@@ -361,6 +376,8 @@ export class RideSession {
         if (this.state !== 'ended') this.keep().catch(() => {});
         this.state = 'ended';
         this.running = false;
+        this.destroyed = true;
+        clearTimeout(this.silence);
         document.removeEventListener('visibilitychange', this.wakeScreen);
         void this.lock?.release();
         this.trainer?.close();
@@ -432,15 +449,15 @@ export class RideSession {
         this.watts += (watts - this.watts) * (1 - Math.exp(-dt / SHOW_S));
         const moves = this.speed > 0.3;
         if (moves) {
-            const { sums } = this, beats = performance.now() - this.beat.at < HEART_SILENT_MS;
+            const { sums, beat } = this, after = route.height(this.metres);
             this.state = 'riding';
             this.seconds += dt;
-            this.climbed += Math.max(0, (route.height(this.metres) ?? 0) - (height ?? 0));
+            if (height !== undefined && after !== undefined) this.climbed += Math.max(0, after - height);
             sums.joules += watts * dt;
             this.intervals?.step(dt, this.speed * dt, watts, this.metres);
             if (cadence) [sums.turns, sums.turned] = [sums.turns + cadence * dt, sums.turned + dt];
-            if (beats) [sums.beats, sums.beaten] = [sums.beats + this.beat.bpm * dt, sums.beaten + dt];
-            this.record(watts, cadence, beats);
+            if (beat) [sums.beats, sums.beaten] = [sums.beats + beat * dt, sums.beaten + dt];
+            this.record(watts, cadence);
         } else if (this.state === 'riding') this.state = 'standing';
         this.paused = !moves;
         if (this.auto && cadence) this.balance(cadence, dt);
@@ -529,18 +546,18 @@ export class RideSession {
         this.shownAt = at;
         this.now = {
             watts: Math.round(this.watts), cadence: this.trainer ? Math.round((pedalling ? this.reading.cadence : 0) ?? 0) : undefined,
-            bpm: at - this.beat.at < HEART_SILENT_MS ? this.beat.bpm : undefined, speed: this.speed, grade: route.grade(metres), surface: route.surface(metres),
+            bpm: this.beat || undefined, speed: this.speed, grade: route.grade(metres), surface: route.surface(metres),
             metres, seconds, distance: metres - this.from, climbed: this.climbed, lead: this.ghost && this.ghost.at(this.from, seconds) - metres,
             mean: { watts: seconds ? sums.joules / seconds : 0, cadence: sums.turned ? sums.turns / sums.turned : undefined, bpm: sums.beaten ? sums.beats / sums.beaten : undefined },
         };
     }
 
-    private record(watts: number, cadence: number | undefined, beats: boolean): void {
+    private record(watts: number, cadence: number | undefined): void {
         const timeS = Math.floor(Date.now() / 1000), [lon, lat] = this.route.at(this.metres), elevationM = this.route.height(this.metres);
         if (timeS <= (this.samples.at(-1)?.timeS ?? 0)) return;
         this.samples.push({
             timeS, lat: Math.round(lat * 1e6), lon: Math.round(lon * 1e6), segmentStart: this.paused || !this.samples.length, speedMps: this.speed, powerW: Math.round(watts),
-            ...elevationM !== undefined && { elevationM }, ...cadence !== undefined && { cadenceRpm: Math.round(cadence) }, ...beats && { hrBpm: this.beat.bpm },
+            ...elevationM !== undefined && { elevationM }, ...cadence !== undefined && { cadenceRpm: Math.round(cadence) }, ...!!this.beat && { hrBpm: this.beat },
         });
     }
 
@@ -559,6 +576,9 @@ export class RideSession {
 
     /** Nobody touches the computer on a ride, so the display would sleep. */
     private readonly wakeScreen = (): void => {
-        if (document.visibilityState === 'visible') navigator.wakeLock?.request('screen').then(next => this.lock = next).catch(() => {});
+        if (document.visibilityState === 'visible') navigator.wakeLock?.request('screen').then(next => {
+            if (this.destroyed) return next.release();
+            this.lock = next;
+        }).catch(() => {});
     };
 }

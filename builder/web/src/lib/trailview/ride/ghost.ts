@@ -11,17 +11,20 @@ export class Ghost {
 
     /** Undefined when the file cannot be read. */
     static async of(ride: RideRecord): Promise<Ghost | undefined> {
-        const file = ride.indoor && await indoor.rideFile(ride.key);
+        const { indoor: part, key } = ride, file = part && await indoor.rideFile(key);
         if (!file) return undefined;
         await initCore();
         const samples = await rideSamples(ride, file).catch(() => []), along: number[] = [], seconds: number[] = [];
         samples.forEach((sample, i) => {
             const last = samples[i - 1];
-            along.push(i ? along[i - 1] + metres(last, sample) : ride.indoor!.from);
+            along.push(i ? along[i - 1] + metres(last, sample) : 0);
             // A stop takes no time: the shown clock stands too.
             seconds.push(i ? seconds[i - 1] + (sample.segmentStart ? 1 : sample.timeS - last.timeS) : 0);
         });
-        return samples.length > 1 ? new Ghost(along, seconds) : undefined;
+        // The points are rounded, and lie on the side of the road and up to a second apart, so the way between them is not
+        // the way along the route. The record has the two ends.
+        const share = part.to - part.from, sum = along.at(-1);
+        return sum ? new Ghost(along.map(at => part.from + share * at / sum), seconds) : undefined;
     }
 
     /** Whether it rode over this point. */

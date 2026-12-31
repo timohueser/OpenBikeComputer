@@ -41,9 +41,10 @@
     }
 
     const SHIFTS: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, PageUp: 1, PageDown: -1, '+': 1, '=': 1, '-': -1 };
-    /** Before the engine, which walks with the arrows and the letters. A clicker for presentations sends the page keys. */
+    /** Before the engine, which walks with the arrows and the letters. A clicker for presentations sends the page keys. The card
+     * of the day and the weather has keys of its own. */
     function keys(event: KeyboardEvent) {
-        if (event.ctrlKey || event.metaKey || event.altKey || (event.target as HTMLElement).closest?.('input, [role="radiogroup"]')) return;
+        if (event.ctrlKey || event.metaKey || event.altKey || (event.target as HTMLElement).closest?.('input, [role="radiogroup"], #trailview-conditions')) return;
         const by = SHIFTS[event.key], watts = event.key === 'ArrowUp' ? PRETEND_W : event.key === 'ArrowDown' ? -PRETEND_W : 0;
         if (by && shifts && session.on) session.shift(by);
         if (watts && session.pretend !== null) session.pretendWatts(session.pretend + watts);
@@ -116,9 +117,9 @@
     <div class="cell gear" title={shifts ? undefined : 'The gears need a trainer that takes the grade.'}>
         <span class="name">Gear<button type="button" class="auto obc-key" aria-pressed={session.auto} disabled={!shifts} onclick={() => session.auto = !session.auto} title="Shifts by itself to keep your cadence">Auto</button></span>
         <span class="shift">
-            <button type="button" class="obc-key obc-square" aria-label="Easier gear" title="Easier (←)" disabled={!shifts || session.gear === 1} onclick={() => session.shift(-1)}><Icon name="minus" /></button>
+            <button type="button" class="obc-key obc-square" aria-label="Easier gear" title="Easier (←)" disabled={!shifts || session.state === 'ended' || session.gear === 1} onclick={() => session.shift(-1)}><Icon name="minus" /></button>
             <output class="value" class:off={!shifts}>{session.gear}</output>
-            <button type="button" class="obc-key obc-square" aria-label="Harder gear" title="Harder (→)" disabled={!shifts || session.gear === GEARS} onclick={() => session.shift(1)}><Icon name="plus" /></button>
+            <button type="button" class="obc-key obc-square" aria-label="Harder gear" title="Harder (→)" disabled={!shifts || session.state === 'ended' || session.gear === GEARS} onclick={() => session.shift(1)}><Icon name="plus" /></button>
         </span>
         <span class="foot caps" class:hid={!shifts} aria-hidden="true"><kbd class="obc-kbd">←</kbd><kbd class="obc-kbd">→</kbd></span>
     </div>

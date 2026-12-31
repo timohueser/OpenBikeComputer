@@ -11,7 +11,7 @@
     const SPAN_M = 3000, BEHIND_M = 200, FLAT_M = 70;
     /** The plot takes its heights at fixed places on the route: they keep their shape while the road moves by. */
     const STEP_M = 25;
-    const heights = $derived(Array.from({ length: Math.ceil(route.length / STEP_M) + 1 }, (_, i) => route.height(i * STEP_M) ?? 0));
+    const heights = $derived(Array.from({ length: Math.ceil(route.length / STEP_M) + 1 }, (_, i) => route.shownHeight(i * STEP_M)));
     const bands = $derived(heights.map((_, i) => gradeBand(route.grade((i + 0.5) * STEP_M))));
 
     const from = $derived(metres - BEHIND_M);
@@ -44,7 +44,7 @@
             {#each runs as { band, path }, i (i)}<path d={path} fill={gradeBands[band][appearance.dark ? 'dark' : 'color']} />{/each}
             <path class="line" d={line} />
         </svg>
-        <b style:left={`${share(metres)}%`} style:top={`${scale(route.height(metres) ?? 0)}%`}></b>
+        <b style:left={`${share(metres)}%`} style:top={`${scale(route.shownHeight(metres))}%`}></b>
     </div>
     <!-- A lane of their own under the road: the colour of a zone never touches the colours of the grade. -->
     {#if stretches.length}<div class="lane">{#each shown as { from, to }, i (i)}<i style:left={`${share(from)}%`} style:right={`${100 - share(to)}%`} style:background={`var(--zone-${zone + 1})`}></i>{/each}</div>{/if}

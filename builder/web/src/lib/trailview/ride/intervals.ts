@@ -36,6 +36,7 @@ const SETTLE_S = 15;
 
 /** The rider on the way through a workout. */
 export class Intervals {
+    /** Up to the last hard stretch that was ridden; one that was left out before it is all zeros. */
     readonly rounds: Round[] = [];
     /** The part that the rider is in: 0 is the warm-up and an odd one is hard. After the last hard one the workout is over. */
     private part = 0;
@@ -69,7 +70,8 @@ export class Intervals {
     step(seconds: number, metres: number, watts: number, place: number): void {
         if (this.over) return;
         if (this.hard) {
-            const round = (this.rounds[this.number - 1] ??= { seconds: 0, metres: 0, joules: 0 });
+            while (this.rounds.length < this.number) this.rounds.push({ seconds: 0, metres: 0, joules: 0 });
+            const round = this.rounds[this.number - 1];
             round.seconds += seconds;
             round.metres += metres;
             round.joules += watts * seconds;
@@ -95,7 +97,7 @@ export class Intervals {
         let at = metres, seconds = 0;
         for (let part = this.part; part < 2 * rounds && at < line.length && at < metres + within; part++) {
             const hard = part % 2 === 1, span = part === this.part ? this.left : this.span(part), from = part === this.part ? this.began : at;
-            for (let left = span.much; left > 1e-6 && at < line.length;) {
+            for (let left = span.much; left > 1e-6 && at < line.length && at < metres + within;) {
                 const steady = Math.min(steadySpeed((hard ? share / 100 : EASY) * ftp, line.road(at), mass), line.limit(at) || 1);
                 const v = Math.max(1, steady + (speed - steady) * Math.exp(-seconds / SETTLE_S)), step = Math.min(STEP_M, line.length - at, span.in === 'm' ? left : left * v);
                 at += step;

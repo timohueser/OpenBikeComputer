@@ -62,6 +62,13 @@ describe('ride', () => {
         expect(line.surface(900)).toBe('Unknown');
     });
 
+    it('has no height in a gap of the profile, and draws a straight line over it', () => {
+        const gap = new RideLine([[8, 47], [8, 47.01]], [{ progress: 0, height: null }, { progress: 0.2, height: 800 }, { progress: 0.4, height: null }, { progress: 0.6, height: 900 }]), at = (share: number) => share * gap.length;
+        expect([0, 0.3, 0.5].map(share => gap.height(at(share)))).toEqual([undefined, undefined, undefined]);
+        expect([0, 0.2, 0.3, 0.5, 1].map(share => Math.round(gap.shownHeight(at(share))))).toEqual([800, 800, 825, 875, 900]);
+        expect(new RideLine([[8, 47], [8, 47.01]], []).shownHeight(100)).toBe(0);
+    });
+
     it('brakes before a sharp bend and stops at the end', () => {
         const line = new RideLine([[8, 47], [8, 47.005], [8.007, 47.005]], [{ progress: 0, height: 0 }, { progress: 1, height: 0 }]), corner = 556;
         expect(line.limit(200)).toBeGreaterThan(19);

@@ -17,10 +17,7 @@
     /** The view goes to a new start when the rider lets go of it. */
     let moved = $state<number>();
     const from = $derived(moved ?? session.from), share = $derived(from / route.length * 100);
-    const heights = $derived.by(() => {
-        let last = route.height(0) ?? 0;
-        return Array.from({ length: POINTS + 1 }, (_, i) => last = route.height(i / POINTS * route.length) ?? last);
-    });
+    const heights = $derived(Array.from({ length: POINTS + 1 }, (_, i) => route.shownHeight(i / POINTS * route.length)));
     const scale = $derived.by(() => {
         const low = Math.min(...heights), high = Math.max(...heights, low + Math.max(FLAT_M, route.length / 100));
         return (height: number) => 90 - (height - low) / (high - low) * 80;
@@ -42,10 +39,10 @@
             <path class="ahead" style:clip-path={`inset(0 0 0 ${share}%)`} d={`M0 100L${line}L${POINTS} 100Z`} />
             <path class="line" d={`M${line}`} />
         </svg>
-        <i style:left={`${share}%`} style:top={`${scale(route.height(from) ?? heights[0])}%`}></i>
+        <i style:left={`${share}%`} style:top={`${scale(route.shownHeight(from))}%`}></i>
         <input type="range" min="0" max={last} step={STEP_M} value={from} aria-label="Where to start" aria-valuetext={formatAlong(from)}
             oninput={event => moved = event.currentTarget.valueAsNumber} onchange={event => go(event.currentTarget.valueAsNumber)} />
-        <b style:left={`${share}%`} style:top={`${scale(route.height(from) ?? heights[0])}%`}></b>
+        <b style:left={`${share}%`} style:top={`${scale(route.shownHeight(from))}%`}></b>
     </div>
     <p>
         <span>From {here}</span>

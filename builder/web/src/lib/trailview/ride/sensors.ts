@@ -7,11 +7,13 @@ export type Link = 'connected' | 'reconnecting' | 'lost';
 const FTMS = 0x1826, BIKE_DATA = 0x2ad2, CONTROL_POINT = 0x2ad9;
 const CYCLING_POWER = 0x1818, POWER_MEASUREMENT = 0x2a63;
 const HEART_RATE = 0x180d, HEART_RATE_MEASUREMENT = 0x2a37;
-const REQUEST_CONTROL = 0x00, START = 0x07, SET_SIMULATION = 0x11;
+const REQUEST_CONTROL = 0x00, START = 0x07, SET_SIMULATION = 0x11, SUCCESS = 1;
 /** A power meter at the pedals reads what the chain still loses on its way to the wheel. A trainer measures behind the chain. */
 const CHAIN = 0.97;
 const GRADE_EVERY_MS = 1000;
 const RETRY_MS = 1500, RETRIES = 40;
+/** A trainer that has not answered a command by then does not answer it at all. */
+const ANSWER_MS = 2000;
 
 // TypeScript's DOM library has no Web Bluetooth.
 interface Characteristic extends EventTarget {
@@ -104,7 +106,17 @@ abstract class Sensor {
     }
 
     private async connect(): Promise<void> {
-        await this.open(await this.device.gatt.connect());
+        const { gatt } = this.device;
+        try {
+            await this.open(await gatt.connect());
+            // `open` can wait for an answer, which a dropped connection never gives.
+            if (!gatt.connected) throw new Error('The connection dropped.');
+        } catch (error) {
+            // On a connection that is still up, the next try would listen a second time.
+            gatt.disconnect();
+            this.drop();
+            throw error;
+        }
         this.onLink('connected');
     }
 
@@ -193,12 +205,24 @@ export class Trainer extends Sensor {
         await this.listen(await machine.getCharacteristic(BIKE_DATA), data => this.onReading(readBikeData(data)));
         const control = await machine.getCharacteristic(CONTROL_POINT).catch(() => undefined);
         if (!control) return;
+        const answers = new Map<number, (result: number) => void>();
         // The trainer answers each command with an indication, and refuses commands from a client that does not listen.
         await this.listen(control, value => {
-            if (value.byteLength > 2 && value.getUint8(2) !== 1) console.warn(`The trainer refused command ${value.getUint8(1)}: result ${value.getUint8(2)}.`);
+            if (value.byteLength < 3) return;
+            const command = value.getUint8(1), result = value.getUint8(2);
+            if (result !== SUCCESS) console.warn(`The trainer refused command ${command}: result ${result}.`);
+            answers.get(command)?.(result);
         });
-        await control.writeValueWithResponse(new Uint8Array([REQUEST_CONTROL]));
-        await control.writeValueWithResponse(new Uint8Array([START]));
+        /** Whether the trainer does this. One that gives no answer may do it all the same. */
+        const accepts = async (command: number): Promise<boolean> => {
+            const answer = new Promise<number>(resolve => answers.set(command, resolve));
+            await control.writeValueWithResponse(new Uint8Array([command]));
+            return await Promise.race([answer, new Promise<number>(resolve => setTimeout(resolve, ANSWER_MS, SUCCESS))]) === SUCCESS;
+        };
+        // Another app can hold the control.
+        if (!await accepts(REQUEST_CONTROL)) throw new Error('The trainer does not give its control.');
+        // A trainer that is always ready may refuse this one and still take the grade.
+        await accepts(START);
         this.control = control;
     }
 

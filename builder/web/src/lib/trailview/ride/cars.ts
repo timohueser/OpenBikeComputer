@@ -8,12 +8,7 @@ import { linear } from '../ground/rules';
 import { CARS } from '../models/cars';
 import { mesh, Sculpt } from '../models/sculpt';
 import { DEPTH, sceneFormat } from '../resolve/targets';
-import { pointOn, type Car, type Kind } from './traffic';
-
-/** How often each model of models/cars.ts comes. */
-const SHARES: Record<string, number> = { hatchback: 5, estate: 4, delivery: 2, camper: 1.5 };
-/** The models as the traffic takes them. */
-export const KINDS: readonly Kind[] = CARS.map(({ name, length, width, axle }) => ({ length, width, axle, share: SHARES[name] ?? 1 }));
+import { pointOn, type Car } from './traffic';
 
 /** Words of a car, as `Car` of cars.wgsl, and the most cars that its array takes. */
 const CAR_WORDS = 24, MOST = 16;
@@ -65,6 +60,8 @@ export class Cars implements Guest {
     private shaded = 0;
     private made?: Meshes;
     private resources?: Resources;
+    /** Goes up with each attach and detach: an attach that another call has passed while it waited makes nothing. */
+    private turn = 0;
 
     /** Puts the cars on their streets for the next frame, whose eye stands at `x`, `y` in world units. */
     place(cars: readonly Car[], x: number, y: number): void {
@@ -93,8 +90,10 @@ export class Cars implements Guest {
     }
 
     async attach(gpu: Gpu, frame: GPUBuffer): Promise<void> {
-        this.resources = undefined;
-        const { body, shadow, layouts } = await gpu.once(carPipelines), { vertices, index } = this.made ??= meshes(), { UNIFORM, VERTEX, INDEX, COPY_DST } = GPUBufferUsage;
+        this.detach();
+        const { turn } = this, { body, shadow, layouts } = await gpu.once(carPipelines);
+        if (turn !== this.turn) return;
+        const { vertices, index } = this.made ??= meshes(), { UNIFORM, VERTEX, INDEX, COPY_DST } = GPUBufferUsage;
         const r = {
             gpu, body, shadow, layouts, frame, cars: gpu.buffer('cars', this.data.byteLength, UNIFORM | COPY_DST), size: gpu.buffer('cars', 16, UNIFORM | COPY_DST),
             vertices: gpu.buffer('cars', vertices.byteLength, VERTEX | COPY_DST), index: gpu.buffer('cars', index.byteLength, INDEX | COPY_DST),
@@ -107,6 +106,7 @@ export class Cars implements Guest {
 
     detach(): void {
         const r = this.resources;
+        this.turn++;
         this.resources = undefined;
         if (r) for (const buffer of [r.cars, r.size, r.vertices, r.index]) r.gpu.destroy('cars', buffer);
     }

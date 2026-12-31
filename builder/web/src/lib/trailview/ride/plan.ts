@@ -2,7 +2,7 @@
 import type { Bike, RideRecord } from '../../library/records';
 import { hasEndpoints, planTitle, planView } from '../../planner/editor';
 import { coordinateAt, cumulative, type Coordinate } from '../../planner/geo';
-import { isPlan } from '../../planner/library';
+import { isPlan, planSummary } from '../../planner/library';
 import { profileAscent, profileSamples, type ProfileSample } from '../../planner/profile-data';
 import { LegCache } from '../../planner/route-legs';
 import { calculateLine, type Surface } from '../../planner/routing';
@@ -36,10 +36,14 @@ export async function readPlan(id: string, stop: AbortSignal): Promise<RidePlan 
     if (!route || !isPlan(route)) throw new Error('This route is not in the library.');
     const { trip } = route;
     if (!hasEndpoints(trip)) throw new Error('This route has no start and finish.');
-    const { line, days } = planView(trip, await calculateLine(trip, stop, new LegCache())), coordinates = line!.coordinates;
+    const routed = await calculateLine(trip, stop, new LegCache()), { line, days } = planView(trip, routed), coordinates = line!.coordinates;
+    const length = cumulative(coordinates).at(-1)! * 1000;
+    if (length < 1) throw new Error('This route is too short to ride.');
+    // The planner can hand over a route before it has its line. The Routes page shows no route without a summary.
+    if (!route.summary) void indoor.setSummary(id, planSummary(trip, routed), trip).catch(() => {});
     return {
         name: route.name || planTitle(trip), bike: trip.bike ?? 'touring', line: coordinates, profile: profileSamples(line), surfaces: line!.edges.surfaces, climb: from => profileAscent(from, 1, line),
         pins: routeNights(trip).map(night => ({ coordinate: night.coordinate, colour: night.color, badge: nightBadge(night) })),
-        colours: routeColours(line, days).day, earlier: await ridesOn(routeKey(coordinates, cumulative(coordinates).at(-1)! * 1000)),
+        colours: routeColours(line, days).day, earlier: await ridesOn(routeKey(coordinates, length)),
     };
 }
