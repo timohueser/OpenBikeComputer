@@ -20,10 +20,12 @@ use obc_ports::{Fix, TrackPoint};
 use obc_route::RideStats;
 
 use crate::altitude::AltitudeFusion;
+use crate::app::NO_FIX_INTERVALS;
 use crate::breadcrumb::Breadcrumb;
 use crate::device_core::{OperationToken, RecorderTag, TokenSource};
 use crate::effort::{Effort, EffortLimits, Gauge, Metric, Reading};
 use crate::placement::define_placement_constructors;
+use crate::settings::FIX_INTERVAL_MIN;
 
 use crate::CatalogObjectId;
 
@@ -40,9 +42,9 @@ pub const CHECKPOINT_RETRY_MS: u32 = 30_000;
 /// one checkpoint interval's worth.
 const STAGED_SAMPLES: usize = 16;
 
-/// A gap longer than this between fixes (s) is a GPS dropout, not travel. The interval is skipped,
-/// so a reconnect does not book a straight-line jump across it.
-const MAX_GAP_S: f32 = 10.0;
+/// A gap between fixes of [`NO_FIX_INTERVALS`] fix intervals, and of at least this (s), is a GPS
+/// dropout, not travel. It is skipped, so a reconnect does not book a straight-line jump across it.
+const MAX_GAP_FLOOR_S: u16 = 10;
 /// Implied speed above this (m/s) is a glitch, not riding. The interval is skipped rather than
 /// crediting impossible distance.
 const MAX_SPEED_MPS: f32 = 30.0;
@@ -446,6 +448,9 @@ pub struct RecorderMachine {
     /// `true` when a dropped fix (GPS gap / teleport) left a hole, so the next staged sample starts
     /// a fresh track segment.
     segment_break: bool,
+    /// The longest GPS fix interval (s) the receiver may have used since the last fix. It scales the
+    /// dropout limit.
+    fix_interval_s: u16,
 
     // Live BLE sensor values. Each holds the last sample and the ride-clock ms it arrived; the
     // `live_*` accessors return `None` once it is older than SENSOR_STALE_MS.
@@ -525,6 +530,7 @@ impl RecorderMachine {
             last_alt: None,
             altitude: AltitudeFusion::new(),
             segment_break: false,
+            fix_interval_s: FIX_INTERVAL_MIN,
             hr_last: None,
             hr_at_ms: 0,
             power_last: None,
@@ -872,6 +878,17 @@ impl RecorderMachine {
         self.sensor_now_ms = now_ms;
     }
 
+    /// Take the fix interval the rider set. A longer one counts at once.
+    pub(crate) fn note_fix_interval(&mut self, interval_s: u16) {
+        self.fix_interval_s = self.fix_interval_s.max(interval_s);
+    }
+
+    /// Let a shorter fix interval count from the fix just recorded. The gap up to that fix may still
+    /// have run at the longer one.
+    pub(crate) fn settle_fix_interval(&mut self, interval_s: u16) {
+        self.fix_interval_s = interval_s;
+    }
+
     pub(crate) fn record_hr(&mut self, bpm: u16, now_ms: u32) {
         self.hr_last = Some(bpm);
         self.hr_at_ms = now_ms;
@@ -931,8 +948,8 @@ impl RecorderMachine {
     /// Integrate one position fix into the ride, and stage the sample it produces.
     ///
     /// By the [`LocationSource`](obc_ports::LocationSource) contract this is called once per fresh
-    /// GPS sample, so consecutive calls are a GPS period apart — the interval the gates are sized
-    /// for. `riding` is false while paused or idle: nothing accumulates and nothing is logged.
+    /// GPS sample, so consecutive calls are one fix interval apart — the interval the gap gate is
+    /// sized for. `riding` is false while paused or idle: nothing accumulates and nothing is logged.
     ///
     /// Returns `true` when the staging buffer was full and the log lost a sample, which raises the
     /// recording warning.
@@ -986,7 +1003,8 @@ impl RecorderMachine {
             }
             let dist = ground_dist_m((prev.lon, prev.lat), (fix.lon, fix.lat));
             let implied = dist / dt;
-            if dt < MAX_GAP_S && implied < MAX_SPEED_MPS {
+            let max_gap_s = f32::from((self.fix_interval_s * NO_FIX_INTERVALS as u16).max(MAX_GAP_FLOOR_S));
+            if dt < max_gap_s && implied < MAX_SPEED_MPS {
                 self.ridden_m += dist;
                 if implied >= MOVING_MIN_MPS {
                     // Above the moving threshold, distance and time both count toward Avg.
@@ -1315,6 +1333,7 @@ impl RecorderMachine {
             last_alt,
             altitude: _,
             segment_break,
+            fix_interval_s,
             hr_last,
             hr_at_ms: _,
             power_last,
@@ -1347,6 +1366,7 @@ impl RecorderMachine {
         assert_eq!(*clock, FooterClock::default(), "no pass has stamped a footer anchor");
         assert!(last_fix.is_none() && last_ms.is_none() && last_alt.is_none(), "no fix and no altitude");
         assert!(!*segment_break, "no gap to break a segment across");
+        assert_eq!(*fix_interval_s, FIX_INTERVAL_MIN, "no pass has named the fix interval");
         assert!(hr_last.is_none() && power_last.is_none() && cadence_last.is_none(), "no strap has reported");
         assert_eq!(*origin, RideOrigin::default(), "no ride has started");
         self.assert_totals_are_zero();

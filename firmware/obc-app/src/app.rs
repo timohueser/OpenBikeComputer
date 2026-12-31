@@ -364,7 +364,8 @@ pub enum ClockTrust {
 pub const POSITION_FIX_FRESH_MS: u32 = 30_000;
 
 const NO_FIX_FLOOR_MS: u32 = 5_000;
-const NO_FIX_INTERVALS: u32 = 3;
+/// The fix counts as lost after this many fix intervals, for the banner and for the ride log.
+pub(crate) const NO_FIX_INTERVALS: u32 = 3;
 const BATTERY_POLL_MS: u32 = 30_000;
 
 /// Tick-local timing and sampling state that no product domain or screen owns.
@@ -579,6 +580,7 @@ impl App {
         // render later against the map-plane clock, which is GPX-playback time in the simulator
         // and would blank them to `--` seconds into a replay.
         self.recorder.note_sensor_clock(now_ms);
+        self.recorder.note_fix_interval(self.settings.fix_interval_s);
         // A paused rider stops the totals without ending the session, so Recorder is told, not
         // asked.
         let riding = self.activity.mode == Mode::Riding;
@@ -684,6 +686,10 @@ impl App {
             // and the log lost a point.
             if self.recorder.record_fix(fix, now_ms, riding) {
                 self.on_alerts(Alert::RecordingFailed);
+            }
+            // The host gives the receiver a new interval only once the edit is persisted.
+            if self.settings_ops.is_persisted() {
+                self.recorder.settle_fix_interval(self.settings.fix_interval_s);
             }
         }
         // Electronic compass. Polled after the fix so it sees this tick's movement state, and
@@ -4223,6 +4229,133 @@ mod tests {
         assert!(app.has_live_fix(2_000), "the fix landed → banner clears");
         assert_eq!(app.recorder.staged().len(), 1, "the first fix stages the segment anchor");
         assert!(app.recorder.staged()[0].segment_start, "…as a segment anchor");
+    }
+
+    /// A fix `t_s` seconds into a ride north at about 5 m/s.
+    fn fix_at_5_mps(t_s: u32) -> Fix {
+        Fix::at(52_520_000 + 45 * t_s as i32, 13_405_000)
+    }
+
+    /// A recording ride with `interval_s` in force and its first fix logged at 1 s.
+    fn ride_at_interval(interval_s: u16) -> App {
+        let mut app = App::new(AppState::new(0, 0, 1.0));
+        app.set_settings(Settings { fix_interval_s: interval_s, ..Settings::default() });
+        app.test_start_ride();
+        tick_fix(&mut app, fix_at_5_mps(1), 1_000);
+        app
+    }
+
+    /// Edit the interval during a ride and run the pass that sees the edit. The write stays owed.
+    fn edit_interval(app: &mut App, interval_s: u16, now_ms: u32) {
+        app.settings.fix_interval_s = interval_s;
+        app.settings_ops.note_edited();
+        app.ui.now_ms = now_ms;
+        app.tick(RideClock(now_ms), Sensors::new(&mut OneFix(None)), None);
+    }
+
+    fn persist_edit(app: &mut App) {
+        let mut host = SettingsHost::default();
+        let revision = host.drain(app).expect("the edit owes a write");
+        host.ack(app, revision);
+    }
+
+    fn segment_starts(app: &App) -> usize {
+        app.recorder.staged().iter().filter(|p| p.segment_start).count()
+    }
+
+    #[test]
+    fn a_steady_ride_records_at_every_fix_interval() {
+        const FIXES: u32 = 12;
+        const JITTER_MS: u32 = 200;
+        for interval_s in crate::screen::context_drawer::FIX_LADDER {
+            let mut app = ride_at_interval(interval_s);
+            let step_s = u32::from(interval_s);
+            for n in 1..FIXES {
+                let t_s = 1 + n * step_s;
+                let now_ms = if n % 2 == 0 { t_s * 1_000 + JITTER_MS } else { t_s * 1_000 - JITTER_MS };
+                tick_fix(&mut app, fix_at_5_mps(t_s), now_ms);
+            }
+
+            let ridden_s = ((FIXES - 1) * step_s) as f32;
+            let (moving_s, ridden_m) = (app.recorder.moving_s(), app.recorder.ridden_m());
+            assert_eq!(app.recorder.staged().len(), FIXES as usize, "{interval_s} s: every fix is logged");
+            assert_eq!(segment_starts(&app), 1, "{interval_s} s: in one segment");
+            assert!((moving_s - ridden_s).abs() < 0.5, "{interval_s} s: moved {ridden_s} s, booked {moving_s}");
+            assert!((ridden_m / ridden_s - 5.0).abs() < 0.05, "{interval_s} s: {ridden_m} m in {ridden_s} s");
+        }
+    }
+
+    #[test]
+    fn a_real_dropout_at_a_long_fix_interval_books_nothing() {
+        let mut app = ride_at_interval(60);
+        tick_fix(&mut app, fix_at_5_mps(61), 61_000);
+        let before = (app.recorder.ridden_m(), app.recorder.moving_s());
+
+        // Ten minutes without a fix, and a speed across the hole that alone would pass as riding.
+        tick_fix(&mut app, fix_at_5_mps(661), 661_000);
+        assert_eq!((app.recorder.ridden_m(), app.recorder.moving_s()), before, "the hole books nothing");
+        assert_eq!(app.recorder.staged().len(), 2, "and the fix that ends it is not logged");
+
+        tick_fix(&mut app, fix_at_5_mps(721), 721_000);
+        assert_eq!(app.recorder.staged().len(), 3, "the ride records again");
+        assert!(app.recorder.staged()[2].segment_start, "in a new segment");
+        assert_eq!(app.recorder.moving_s(), before.1 + 60.0);
+    }
+
+    #[test]
+    fn the_gap_limit_is_three_fix_intervals_and_ten_seconds_at_the_default() {
+        for (interval_s, limit_ms) in [(1, 10_000), (3, 10_000), (4, 12_000), (60, 180_000)] {
+            for (gap_ms, logged) in [(limit_ms - 1, 2), (limit_ms, 1)] {
+                let mut app = ride_at_interval(interval_s);
+                tick_fix(&mut app, fix_at_5_mps(1 + limit_ms / 1_000), 1_000 + gap_ms);
+                assert_eq!(app.recorder.staged().len(), logged, "{interval_s} s: a gap of {gap_ms} ms");
+            }
+        }
+    }
+
+    #[test]
+    fn a_longer_fix_interval_set_during_a_ride_loses_no_point() {
+        let mut app = ride_at_interval(1);
+        tick_fix(&mut app, fix_at_5_mps(2), 2_000);
+        edit_interval(&mut app, 120, 2_500);
+        for t_s in [122, 242] {
+            tick_fix(&mut app, fix_at_5_mps(t_s), t_s * 1_000);
+        }
+        assert_eq!((app.recorder.staged().len(), segment_starts(&app)), (4, 1));
+        assert_eq!(app.recorder.moving_s(), 241.0);
+    }
+
+    /// The receiver keeps the old interval until the edit is persisted, and the rider may stay in
+    /// the settings, or a write may fail, for longer than one interval.
+    #[test]
+    fn a_shorter_fix_interval_set_during_a_ride_loses_no_point() {
+        let mut app = ride_at_interval(120);
+        edit_interval(&mut app, 1, 50_000);
+        for t_s in [121, 241] {
+            tick_fix(&mut app, fix_at_5_mps(t_s), t_s * 1_000);
+        }
+        assert_eq!((app.recorder.staged().len(), segment_starts(&app)), (3, 1), "the old rate still records");
+
+        persist_edit(&mut app);
+        for t_s in [341, 342] {
+            tick_fix(&mut app, fix_at_5_mps(t_s), t_s * 1_000);
+        }
+        assert_eq!((app.recorder.staged().len(), segment_starts(&app)), (5, 1), "and so does the switch");
+        assert_eq!(app.recorder.moving_s(), 341.0);
+
+        tick_fix(&mut app, fix_at_5_mps(372), 372_000);
+        assert_eq!(app.recorder.staged().len(), 5, "30 s without a fix is a dropout at the new interval");
+    }
+
+    #[test]
+    fn a_fix_interval_set_and_taken_back_between_two_fixes_loses_no_point() {
+        let mut app = ride_at_interval(1);
+        edit_interval(&mut app, 60, 1_500);
+        persist_edit(&mut app);
+        edit_interval(&mut app, 1, 40_000);
+        persist_edit(&mut app);
+        tick_fix(&mut app, fix_at_5_mps(41), 41_000);
+        assert_eq!((app.recorder.staged().len(), segment_starts(&app)), (2, 1));
     }
 
     #[test]
