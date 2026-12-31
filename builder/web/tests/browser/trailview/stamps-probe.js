@@ -62,6 +62,7 @@
         await within(tv.waitForIdle(), 'complete view');
         const start = { first, eye: await eye, near: await near, complete: now(), ...work, ...layer() };
         // The drive of the bench plan, one view a drawn frame as flight.mjs drives: every run asks for the same views.
+        tv.reuse = false;
         const from = { ...tv.view }, { to, frames } = plan.drive, t0 = now();
         for (let i = 1; i <= frames; i++) {
             const t = i / frames;

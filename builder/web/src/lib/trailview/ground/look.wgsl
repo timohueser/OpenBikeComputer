@@ -860,7 +860,7 @@ fn ground_colour(s: vec2f, relative: vec3f, d: mat2x3f, altitude: f32, level: u3
     // The road paint first, so that only the Road stays live through the rest.
     var road = band;
     if (!BAND) {
-        road = road_at(s, mat2x2f(dpdx(s), dpdy(s)) * scale, world, footprint, length(relative.xy), region, pixel, facet.z);
+        road = road_at(s, mat2x2f(dpdx(s), dpdy(s)) * scale, world, footprint, length(relative.xy), region, pixel, facet.z, sloped);
     }
     // A road's own facets are no cliff: the mesh cuts across the creases of its cut or fill.
     if (skirt > 0.0) {

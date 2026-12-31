@@ -209,12 +209,12 @@ fn road_surface(region: u32, code: u32, inside: f32, across: f32, half: f32, sle
 // metres, a pixel `w` metres wide, `distance` metres from the eye. A road narrower than a pixel draws one pixel wide, as
 // faint as its share of it. The paint fades out before the reach of the mask pool and in the outer
 // half of the morph band of the coarsest level with masks. `pixel` is the pixel on the screen, `flat` the z of the
-// normal of the drawn triangle.
-fn road_at(s: vec2f, ds: mat2x2f, p: vec2f, w: f32, distance: f32, region: u32, pixel: vec2f, flat: f32) -> Road {
+// normal of the drawn triangle. `sloped` as terms_at.
+fn road_at(s: vec2f, ds: mat2x2f, p: vec2f, w: f32, distance: f32, region: u32, pixel: vec2f, flat: f32, sloped: bool) -> Road {
     if (!DETAIL) {
         return Road(vec3f(0.0), 0.0, 0.0, 0.0, 0.0, 0.0);
     }
-    return model_road(s, ds, p, w, distance, region, pixel, flat);
+    return model_road(s, ds, p, w, distance, region, pixel, flat, sloped);
 }
 
 // The paint of the road that a mask holds at a point, its top of `material` (0 for its finish's own), over the ground
@@ -259,14 +259,14 @@ fn mask_paint(mask: Mask, material: u32, ds: mat2x2f, p: vec2f, w: f32, distance
 // The road of the one road model: the paint of the stamp's paint texture, which holds the paved labels as
 // the mask holds a road, over the ground terms (model_ground). The paint and the ground terms fade out before
 // the reach of the mask pool, as road_at's.
-fn model_road(s: vec2f, ds: mat2x2f, p: vec2f, w: f32, distance: f32, region: u32, pixel: vec2f, flat: f32) -> Road {
+fn model_road(s: vec2f, ds: mat2x2f, p: vec2f, w: f32, distance: f32, region: u32, pixel: vec2f, flat: f32, sloped: bool) -> Road {
     let level = lod(s);
     let reach = model_reach(level, distance);
     if (reach <= 0.0) {
         return Road(vec3f(0.0), 0.0, 0.0, 0.0, 0.0, 0.0);
     }
     let mask = mask_at(s, u32(ceil(level)), true);
-    let ground = reach * model_ground(s, u32(ceil(level)), mask);
+    let ground = reach * model_ground(s, u32(ceil(level)), mask, sloped);
     // The core holds the paved area, so no paint reaches a point whose core lies farther than mask_paint's reach.
     if (mask.level == 0u || mask.kind.x == 0u || mask.edge > w + 0.5) {
         return Road(vec3f(0.0), 0.0, 0.0, ground.x, ground.y, ground.z);
@@ -287,12 +287,25 @@ fn model_reach(level: f32, distance: f32) -> f32 {
 // A path's bench is road_at's, within a path's reach.
 fn ground_terms(moved: f32, edge: f32, half: f32) -> vec3f {
     let shaped = smoothstep(0.5 * MOVED_M, 1.5 * MOVED_M, moved);
-    let path = half < PATH_HALF_M && edge < PATH_SHAPED_M;
-    return vec3f(0.0, shaped, select(0.0, 1.0 - smoothstep(0.75, 1.25, edge), path));
+    return vec3f(0.0, shaped, select(0.0, 1.0 - smoothstep(0.75, 1.25, edge), by_path(edge, half)));
+}
+
+fn by_path(edge: f32, half: f32) -> bool {
+    return half < PATH_HALF_M && edge < PATH_SHAPED_M;
+}
+
+// The ground terms at a point, `shaped` only where ground_colour reads it: on `sloped` ground (SLOPED) and by a path.
+// Elsewhere it is 0, and flat ground, which is most of a picture, saves the reads.
+fn terms_at(s: vec2f, top: u32, edge: f32, half: f32, sloped: bool) -> vec3f {
+    var moved = 0.0;
+    if (sloped || by_path(edge, half)) {
+        moved = moved_at(s, top);
+    }
+    return ground_terms(moved, edge, half);
 }
 
 // The ground terms at a point, the nearest way from the feature mask.
-fn model_ground(s: vec2f, top: u32, mask: Mask) -> vec3f {
+fn model_ground(s: vec2f, top: u32, mask: Mask, sloped: bool) -> vec3f {
     let known = mask.level != 0u && mask.kind.x != 0u;
-    return ground_terms(moved_at(s, top), select(MASK_M, mask.edge, known), select(MASK_M, mask.half, known));
+    return terms_at(s, top, select(MASK_M, mask.edge, known), select(MASK_M, mask.half, known), sloped);
 }

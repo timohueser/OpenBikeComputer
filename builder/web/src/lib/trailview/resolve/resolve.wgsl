@@ -3,7 +3,7 @@
 // stands still, so the depth and the camera of the last frame reproject a pixel. Colours mix
 // tone-mapped (Karis), so a bright glint weighs no more than a dim pixel.
 // #include ../light/shade.wgsl
-// #include history.wgsl
+// #include picture.wgsl
 
 struct Resolve {
     // The last frame's view projection, without its jitter.
@@ -22,12 +22,6 @@ struct Resolve {
 @group(0) @binding(0) var<uniform> resolve: Resolve;
 @group(0) @binding(1) var scene: texture_2d<f32>;
 @group(0) @binding(2) var depth: texture_depth_2d;
-// The accumulated colour, compressed and encoded (`encode`).
-@group(0) @binding(3) var history: texture_2d<f32>;
-@group(0) @binding(4) var bilinear: sampler;
-@group(0) @binding(5) var nearest_texel: sampler;
-// The nearest depth about each pixel of the last frame, times DEPTH_SCALE.
-@group(0) @binding(6) var last_depth: texture_2d<f32>;
 
 struct Out {
     @location(0) canvas: vec4f,
@@ -53,29 +47,6 @@ fn ycocg(c: vec3f) -> vec3f {
 
 fn rgb(c: vec3f) -> vec3f {
     return vec3f(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
-}
-
-// The history at a point, tone-mapped: Catmull-Rom in five bilinear reads, so a moving view stays sharp.
-fn history_at(uv: vec2f) -> vec3f {
-    let size = vec2f(textureDimensions(history));
-    let p = uv * size;
-    let t1 = floor(p - 0.5) + 0.5;
-    let f = p - t1;
-    let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
-    let w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
-    let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
-    let w3 = f * f * (-0.5 + 0.5 * f);
-    let w12 = w1 + w2;
-    let t0 = (t1 - 1.0) / size;
-    let t3 = (t1 + 2.0) / size;
-    let t12 = (t1 + w2 / w12) / size;
-    let c = textureSampleLevel(history, bilinear, vec2f(t12.x, t0.y), 0.0).rgb * (w12.x * w0.y)
-        + textureSampleLevel(history, bilinear, vec2f(t0.x, t12.y), 0.0).rgb * (w0.x * w12.y)
-        + textureSampleLevel(history, bilinear, t12, 0.0).rgb * (w12.x * w12.y)
-        + textureSampleLevel(history, bilinear, vec2f(t3.x, t12.y), 0.0).rgb * (w3.x * w12.y)
-        + textureSampleLevel(history, bilinear, vec2f(t12.x, t3.y), 0.0).rgb * (w12.x * w3.y);
-    let total = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
-    return from_history(max(c / total, vec3f(0.0)));
 }
 
 // Moves a colour toward the centre of a box until it is inside it.
@@ -153,19 +124,11 @@ fn resolve_fragment(@builtin(position) at: vec4f) -> Out {
         }
     }
     let blended = mix(h, current, weight);
-    // The canvas sharpens the blend against the history about the point, the image of a frame
-    // before, kept within their range so that no edge rings. While the camera moves, these reads are
-    // not clipped: a stale colour widens the range and can leave a faint halo at a moving edge.
+    // While the camera moves, the reads of the sharpening are not clipped to the frame: a stale colour widens the range
+    // and can leave a faint halo at a moving edge.
     var shown = blended;
     if (weight < 1.0 && resolve.jitter.w > 0.0) {
-        let texel = 1.0 / output;
-        let a = from_history(textureSampleLevel(history, bilinear, uv + vec2f(texel.x, 0.0), 0.0).rgb);
-        let b = from_history(textureSampleLevel(history, bilinear, uv - vec2f(texel.x, 0.0), 0.0).rgb);
-        let e = from_history(textureSampleLevel(history, bilinear, uv + vec2f(0.0, texel.y), 0.0).rgb);
-        let f = from_history(textureSampleLevel(history, bilinear, uv - vec2f(0.0, texel.y), 0.0).rgb);
-        let low = min(blended, min(min(a, b), min(e, f)));
-        let high = max(blended, max(max(a, b), max(e, f)));
-        shown = clamp(blended + resolve.jitter.w * (blended - 0.25 * (a + b + e + f)), low, high);
+        shown = sharpened(blended, uv, resolve.jitter.w);
     }
     // Half a step of the 8-bit canvas and of the 10-bit history up or down by the pixel, so that the
     // slow gradients of a dark sky show no bands.

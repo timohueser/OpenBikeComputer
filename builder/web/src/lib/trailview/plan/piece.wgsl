@@ -108,7 +108,7 @@ fn piece_ground(in: PieceOut, su: vec2f, d: mat2x3f, n: vec4f, wall: f32) -> Pie
     let ground = (in.word & MAT_BITS) == MAT_GROUND;
     let edge = select(abs(in.road.x) - in.road.y, in.road.x, ground);
     let reach = model_reach(level, length(in.relative.xy));
-    let g = reach * ground_terms(moved_at(su, u32(ceil(level))), edge, in.road.y);
+    let g = reach * terms_at(su, u32(ceil(level)), edge, in.road.y, render_normal(n.xyz).z < SLOPED);
     // The ground's `along` holds the metres past the nearest asphalt road's edge (nearest_way of plan/corners.wgsl); a
     // bank's lies past VERGE_FAR_M (slot_vertex). An asphalt face that gives way to ground inside its edge (a narrow road)
     // fades the same verge in over its last 0.3 m, so the ground beyond goes on with no line. Only a road's face

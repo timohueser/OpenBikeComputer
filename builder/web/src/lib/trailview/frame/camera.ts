@@ -98,8 +98,8 @@ export const cleared = (value: number, ground: number | undefined) => Math.min(M
  * Camera-relative world (x east, y north, z up) to clip space, column-major. Reversed Z with an
  * infinite far plane: depth is NEAR / distance, 1 at the near plane and 0 at infinity.
  */
-export function viewProjection(heading: number, pitch: number, aspect: number): Float32Array {
-    const { forward, right, up } = viewAxes(heading, pitch), f = 1 / Math.tan(VFOV * RAD / 2);
+export function viewProjection(heading: number, pitch: number, aspect: number, wide = 1): Float32Array {
+    const { forward, right, up } = viewAxes(heading, pitch), f = 1 / (wide * Math.tan(VFOV * RAD / 2));
     const m = new Float32Array(16);
     for (let j = 0; j < 3; j++) m.set([f / aspect * right[j], f * up[j], 0, forward[j]], 4 * j);
     m.set([0, 0, NEAR, 0], 12);
