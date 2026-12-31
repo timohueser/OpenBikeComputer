@@ -6,24 +6,45 @@ const pose: Pose = { east: 100, north: 200, heading: 359, pitch: -12, mode: 'fly
 const step = (at: Pose, by: Partial<Record<'east' | 'north' | 'heading' | 'pitch' | 'height', number>>, frames = 1): Pose =>
     Object.entries(by).reduce((to, [key, value]) => ({ ...to, [key]: to[key as 'east'] + frames * value }), at);
 
+/** `onward` in a move that goes on evenly. */
+const even = (before: Pose, to: Pose, aspect = 1.76) => onward(step(before, { east: before.east - to.east, north: before.north - to.north, height: before.height - to.height, heading: before.heading - to.heading, pitch: before.pitch - to.pitch }), before, to, 200, aspect);
+
 describe('onward', () => {
     it('answers the pose between the next two frames, also past north', () => {
-        const next = onward(pose, { ...step(pose, { east: 2, height: -1 }), heading: 1 }, 200, 1.76)!;
+        const next = even(pose, { ...step(pose, { east: 2, height: -1 }), heading: 1 })!;
         expect(next.pose).toMatchObject({ east: 105, north: 200, height: 1497.5 });
         expect(((next.pose.heading % 360) + 360) % 360).toBeCloseTo(4);
     });
 
     it('draws a view that rests from its own pose, no wider', () => {
-        expect(onward(pose, pose, 200, 1.76)).toEqual({ pose, wide: 1 });
+        expect(even(pose, pose)).toEqual({ pose, wide: 1 });
     });
 
     it('answers nothing for a jump, a cut in the heading and a change of the mode', () => {
-        for (const to of [step(pose, { east: 500 }), step(pose, { heading: -90 }), { ...pose, mode: 'walk' as const }]) expect(onward(pose, to, 200, 1.76)).toBeUndefined();
+        for (const to of [step(pose, { east: 500 }), step(pose, { heading: -90 }), { ...pose, mode: 'walk' as const }]) expect(even(pose, to)).toBeUndefined();
+    });
+
+    it('answers nothing for a notch of the wheel, nor for the frame after it, nor where a fast turn stops or goes back', () => {
+        const notch = step(pose, { height: -50 }), turned = step(pose, { heading: 1.5 });
+        for (const [earlier, before, to] of [[pose, pose, notch], [pose, notch, notch], [pose, turned, turned], [pose, turned, pose]]) expect(onward(earlier, before, to, 200, 1.76)).toBeUndefined();
+        expect(onward(notch, notch, notch, 200, 1.76)).toBeDefined();
+    });
+
+    it('goes on through a slow drag whose moves come unevenly', () => {
+        const moved = step(pose, { heading: 0.3 });
+        expect(onward(pose, pose, moved, 200, 1.76)).toBeDefined();
+        expect(onward(pose, moved, moved, 200, 1.76)).toBeDefined();
+    });
+
+    it('goes on through a walk whose frames come unevenly, and stops with it', () => {
+        const walk = { ...pose, mode: 'walk' as const, height: 1.6 }, on = step(walk, { east: 0.15 });
+        expect(onward(walk, on, step(on, { east: 0.21 }), 1.6, 1.76)).toBeDefined();
+        expect(onward(walk, on, on, 1.6, 1.76)).toBeUndefined();
     });
 
     it('is wide enough to hold the view of both frames of a fast turn', () => {
         for (const aspect of [1.76, 0.46]) for (const turn of [{ heading: 1.5 }, { pitch: 1 }, { heading: -1, pitch: 0.7 }]) {
-            const now = step(pose, turn), next = onward(pose, now, 200, aspect)!, m = viewProjection(next.pose.heading, next.pose.pitch, aspect, next.wide);
+            const now = step(pose, turn), next = even(pose, now, aspect)!, m = viewProjection(next.pose.heading, next.pose.pitch, aspect, next.wide);
             for (const k of [1, 2]) for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
                 const at = step(now, turn, k), { forward, right, up } = viewAxes(at.heading, at.pitch), tan = Math.tan(VFOV / 2 * Math.PI / 180);
                 const ray = forward.map((v, i) => v + x * tan * aspect * right[i] + y * tan * up[i]), clip = [0, 1, 3].map(row => ray.reduce((sum, v, i) => sum + v * m[4 * i + row], 0));

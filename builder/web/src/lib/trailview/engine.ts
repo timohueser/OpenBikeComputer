@@ -53,7 +53,7 @@ import { DEBUG_VIEWS, TIME_ZONE, type View } from './view';
 const PASSES = ['terrain', 'ground', 'strokes', 'stamp', 'houses', 'vegetation', 'casters', 'shadow', 'far-casters', 'far-shadow', 'mips', 'resolve', 'pieces', 'under', 'seen', 'mark', 'once', 'show'];
 /** Metres to a view that is at another place. */
 const NEW_PLACE = 1000;
-/** The least frame rate at which each picture shows in two frames: below, the pictures would come fewer than 30 times a second. */
+/** The least wanted frame rate at which each picture shows in two frames: below, the pictures would come fewer than 30 times a second, as on a computer that misses frames. */
 const SHOWN_RATE = 60;
 /** A step of the footing this small no longer moves the view about the eye: `eyeReady` counts it as settled. */
 const SETTLED_M = 0.02;
@@ -219,7 +219,9 @@ export class TrailView {
     private camera: number[] = [];
     /** When the view last moved, the pose that the last frame showed, and whether that frame drew the picture that the next one shows too. */
     private movedAt = -Infinity;
+    /** The poses that the canvas shows and showed in the frame before. */
     private shownPose?: Pose;
+    private earlierPose?: Pose;
     private fresh = false;
     /** The camera of the last frame that could draw, without its jitter: `routeAt` projects with it. */
     private sight?: Pick<Grabbed, 'viewProj' | 'eye'>;
@@ -812,6 +814,7 @@ export class TrailView {
             this.pose = pose;
             this.fresh = !!next;
         }
+        this.earlierPose = this.shownPose;
         this.shownPose = pose;
         // Frames go on while the eye moves or settles on the ground, while the terrain or the ground has
         // work that no load waits for, and until a still view has all its jittered frames, which a held frame's change restarts.
@@ -845,8 +848,8 @@ export class TrailView {
      */
     private show(start: number): Ahead | undefined {
         const { gpu, times, targets } = this.gpuState, eye = this.eye(), group = this.groundLook.group;
-        if (!this.reuses || !eye || !group || !this.shownPose || this.lastFrame?.version !== targets.version) return undefined;
-        const next = onward(this.shownPose, this.pose, eye.above, targets.width / targets.height);
+        if (!this.reuses || !eye || !group || !this.shownPose || !this.earlierPose || this.lastFrame?.version !== targets.version) return undefined;
+        const next = onward(this.earlierPose, this.shownPose, this.pose, eye.above, targets.width / targets.height);
         if (!next || !this.resolve.shows(targets)) return undefined;
         const encoder = gpu.device.createCommandEncoder();
         this.resolve.show(encoder, targets, this.context.getCurrentTexture().createView(), group, this.sight!, times.writes('show'));
