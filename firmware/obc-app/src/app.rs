@@ -146,7 +146,8 @@ impl AppState {
             pan: None,
             compass_deg: None,
             peak_view_profile: None,
-            peak_view_peaks: [crate::PeakViewPeak::EMPTY; 64],
+            // A `const` block, so the compiler zeroes the 4 KB in place and builds no copy on the stack.
+            peak_view_peaks: const { [crate::PeakViewPeak::EMPTY; 64] },
             peak_view_peak_count: 0,
             device: DeviceStatus {
                 // Stand-in until the fuel gauge feeds a real reading.
