@@ -1383,7 +1383,7 @@
                             onSplit={session.line ? splitDayAt : undefined}
                         />
                     {:else}
-                        <RouteList {stops} loop={!!trip.loop} {selectedId} {hoveredId} onHover={(id) => hoveredId = id} measured={!!currentRoute} onInspect={inspectPoint}
+                        <RouteList {stops} {multi} loop={!!trip.loop} {selectedId} {hoveredId} onHover={(id) => hoveredId = id} measured={!!currentRoute} onInspect={inspectPoint}
                             onReorder={reorder} onRename={rename} onRemove={removePoint} />
                     {/if}
                 </div>

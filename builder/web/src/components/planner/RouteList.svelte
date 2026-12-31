@@ -8,13 +8,16 @@
     import { curve, speed, still } from '../../lib/ui/motion';
     import RouteRow, { hint, stopSign } from './RouteRow.svelte';
     import { visitNumbers, type RoutePoint } from '../../lib/planner/editor';
+    import { sleepIcon } from '../../lib/planner/search/presentation';
     import { formatAlong } from '../../lib/settings/format';
 
-    let { stops, onInspect, onReorder, onRename, onRemove, measured = true, loop = false, selectedId = null, hoveredId = null, onHover }: {
+    let { stops, onInspect, onReorder, onRename, onRemove, measured = true, loop = false, multi = false, selectedId = null, hoveredId = null, onHover }: {
         selectedId?: string | null;
         hoveredId?: string | null;
         /** The route returns to the start, which is its last row too. */
         loop?: boolean;
+        /** A trip of more days, which shows this list while it has no line: its nights are no visits. */
+        multi?: boolean;
         onHover?: (id: string | null) => void;
         measured?: boolean;
         stops: { point: RoutePoint; distance: number }[];
@@ -115,11 +118,11 @@
 
     function sign(point: RoutePoint, index: number) {
         const place = placeOf(index);
-        return place === 0 ? 'start' : (loop ? index === last : place === last) ? 'finish' : stopSign(point);
+        return place === 0 ? 'start' : (loop ? index === last : place === last) ? 'finish' : multi && point.kind === 'night' ? 'night' : stopSign(point);
     }
 
     // While a row is dragged, the numbers follow the order that the drag shows.
-    const numbers = $derived(visitNumbers((order ? [...order, ...loop ? [order[0]] : []] : [...listed.keys()]).map(i => listed[i].point), false));
+    const numbers = $derived(visitNumbers((order ? [...order, ...loop ? [order[0]] : []] : [...listed.keys()]).map(i => listed[i].point), multi));
 
     function save(id: string, field: HTMLInputElement) {
         if (editing !== id) return;
@@ -155,7 +158,7 @@
     {#each listed as { point, distance }, index (index === last && loop ? 'end' : point.id)}
         {@const closing = loop && index === last}
         {@const own = !closing}
-        <RouteRow sign={sign(point, index)} number={closing ? undefined : numbers.get(point.id)} label={closing && order ? listed[order[0]].point.label : point.label}
+        <RouteRow sign={sign(point, index)} icon={sleepIcon(point.placeKind)} number={closing ? undefined : numbers.get(point.id)} label={closing && order ? listed[order[0]].point.label : point.label}
             along={index === 0 ? 'Start' : measured ? formatAlong(distance * 1000) : index === last ? 'Finish' : ''}
             lit={hoveredId === point.id} onclick={() => onInspect(point)} onHover={on => onHover?.(on ? point.id : null)}
             class={{ selected: own && selectedId === point.id, editing: editing === point.id,
