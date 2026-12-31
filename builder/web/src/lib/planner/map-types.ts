@@ -13,6 +13,8 @@ export interface MapPoint extends PlaceSymbol {
     placeId?: string;
     color?: string;
     markerLabel?: string;
+    /** The route turns back at the point. */
+    turnaround?: true;
     /** A fixed point never moves by drag. Places are always fixed. */
     fixed?: boolean;
     /** The night a `night` or `dayend` pin ends. */

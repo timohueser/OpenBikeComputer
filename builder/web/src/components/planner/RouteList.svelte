@@ -7,7 +7,7 @@
     import Icon from '../../lib/ui/Icon.svelte';
     import { curve, speed, still } from '../../lib/ui/motion';
     import RouteRow, { hint, stopSign } from './RouteRow.svelte';
-    import type { RoutePoint } from '../../lib/planner/editor';
+    import { visitNumbers, type RoutePoint } from '../../lib/planner/editor';
     import { formatAlong } from '../../lib/settings/format';
 
     let { stops, onInspect, onReorder, onRename, onRemove, measured = true, loop = false, selectedId = null, hoveredId = null, onHover }: {
@@ -118,6 +118,9 @@
         return place === 0 ? 'start' : (loop ? index === last : place === last) ? 'finish' : stopSign(point);
     }
 
+    // While a row is dragged, the numbers follow the order that the drag shows.
+    const numbers = $derived(visitNumbers((order ? [...order, ...loop ? [order[0]] : []] : [...listed.keys()]).map(i => listed[i].point), false));
+
     function save(id: string, field: HTMLInputElement) {
         if (editing !== id) return;
         editing = null;
@@ -152,7 +155,7 @@
     {#each listed as { point, distance }, index (index === last && loop ? 'end' : point.id)}
         {@const closing = loop && index === last}
         {@const own = !closing}
-        <RouteRow sign={sign(point, index)} label={closing && order ? listed[order[0]].point.label : point.label}
+        <RouteRow sign={sign(point, index)} number={closing ? undefined : numbers.get(point.id)} label={closing && order ? listed[order[0]].point.label : point.label}
             along={index === 0 ? 'Start' : measured ? formatAlong(distance * 1000) : index === last ? 'Finish' : ''}
             lit={hoveredId === point.id} onclick={() => onInspect(point)} onHover={on => onHover?.(on ? point.id : null)}
             class={{ selected: own && selectedId === point.id, editing: editing === point.id,

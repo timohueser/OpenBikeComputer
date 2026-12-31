@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dayStage, joinDays, splitDay, releaseNight, reverseTrip, repartitionDays, closeLoop, isThereAndBack, loopTrip, oneWay, startLoopHere, thereAndBack, emptyTrip, setEndpoint, removeRoutePoint, maxRidingDays, reorderPoint, addClickedPoint, addPointNear, dayStops, guessDays, guessedTrip, insertPoint, nightOrderConflicts, orderedRoutePoints, overnightWindow, pinNight, pinNights, planTitle, planView, replacePoint, routeLegsAround, dragPointOut, fewerDays, multiDay, routeToTrip, setDrawnLeg, setDays, setLegMode, setSplit, spotNights, waypointLabel, type RoutePoint, type Trip } from './editor';
+import { dayStage, joinDays, splitDay, releaseNight, reverseTrip, repartitionDays, closeLoop, isThereAndBack, loopTrip, oneWay, startLoopHere, thereAndBack, emptyTrip, setEndpoint, removeRoutePoint, maxRidingDays, reorderPoint, addClickedPoint, addPointNear, dayStops, guessDays, guessedTrip, insertPoint, nightOrderConflicts, orderedRoutePoints, overnightWindow, pinNight, pinNights, planTitle, planView, replacePoint, routeLegsAround, dragPointOut, fewerDays, multiDay, routeToTrip, setDrawnLeg, setDays, setLegMode, setSplit, spotNights, visitNumbers, waypointLabel, type RoutePoint, type Trip } from './editor';
 import { coordinateAt, kilometres, type Coordinate } from './geo';
 import { calculateLine, type RoutingLine } from './routing';
 import { LegCache } from './route-legs';
@@ -240,6 +240,21 @@ describe('ordered overnight occurrences', () => {
         expect(view(reversed).days[1].to).toBeCloseTo(second / total);
         expect(nightOrderConflicts(reversed, testLine(reversed))).toHaveLength(1);
         expect(overnightWindow(reversed, testLine(reversed), 2).center).toBeGreaterThan(first / total);
+    });
+});
+
+describe('visit numbers', () => {
+    const point = (id: string, kind: RoutePoint['kind'], extra: Partial<RoutePoint> = {}): RoutePoint => ({ id, kind, label: id, coordinate: [8, 48], ...extra });
+    const route = [point('s', 'start'), point('a', 'waypoint'), point('v', 'via'), point('p', 'pass'), point('n', 'night', { night: 1 }),
+        point('t', 'waypoint', { turnaround: true }), point('b', 'waypoint'), point('f', 'finish')];
+
+    it('counts the visits in route order, and a night only in a route of one day', () => {
+        expect([...visitNumbers(route, true)]).toEqual([['a', 1], ['b', 2]]);
+        expect([...visitNumbers(route, false)]).toEqual([['a', 1], ['n', 2], ['b', 3]]);
+    });
+
+    it('goes by the place in the route, so a start that is dragged off its end is a visit', () => {
+        expect([...visitNumbers([route[1], route[0], route[7]], false)]).toEqual([['s', 1]]);
     });
 });
 

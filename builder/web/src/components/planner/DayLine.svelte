@@ -4,7 +4,7 @@
     import NightButton from './NightButton.svelte';
     import RouteRow, { hint, stopSign } from './RouteRow.svelte';
     import { dayColor } from '../../lib/planner/day-colors';
-    import { dayStops, orderedRoutePoints, type Day, type RoutePoint, type Trip } from '../../lib/planner/editor';
+    import { dayStops, orderedRoutePoints, visitNumbers, type Day, type RoutePoint, type Trip } from '../../lib/planner/editor';
     import type { NightChoices } from '../../lib/planner/night-stops.svelte';
     import type { RoutingLine } from '../../lib/planner/routing';
     import { sleepIcon } from '../../lib/planner/search/presentation';
@@ -30,6 +30,7 @@
 
     // A route that returns ends at its start.
     const route = $derived(orderedRoutePoints(trip));
+    const numbers = $derived(visitNumbers(route, true));
     const before = $derived(days[day.number - 2]?.pinned);
     const night = $derived(nightText(day, nights));
     /** The row of a point: a click shows the point on the map, and the pointer or the focus on the row lights its pin. */
@@ -46,7 +47,7 @@
         <RouteRow sign="suggested" label={from} sub={`Night ${day.number - 1} · suggested`} />
     {/if}
     {#each dayStops(trip, line, day) as { point, km } (point.id)}
-        <RouteRow sign={stopSign(point)} along={formatAlong(km * 1000)} {...row(point)} />
+        <RouteRow sign={stopSign(point)} number={numbers.get(point.id)} along={formatAlong(km * 1000)} {...row(point)} />
     {:else}
         <RouteRow {...hint} />
     {/each}
