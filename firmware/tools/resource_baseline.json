@@ -59,6 +59,7 @@
       "boot_chain_roots": [
         "link::init_control",
         "obc_fw_nrf54l::mount_terrain",
+        "obc_fw_nrf54l::init_idle_app",
         "mount_in_place"
       ],
       "deep_ride_high_water": 31340,

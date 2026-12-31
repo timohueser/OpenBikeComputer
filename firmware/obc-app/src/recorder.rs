@@ -1067,7 +1067,7 @@ impl RecorderMachine {
     /// Average speed (km/h) over the moving time, or `None` before any moving time has accrued.
     /// Moving-only distance over moving time, so sub-threshold creep cannot inflate it.
     pub fn avg_kmh(&self) -> Option<f32> {
-        (self.moving_s > 0.0).then(|| self.moving_m / self.moving_s * 3.6)
+        (self.moving_s > 0.0).then_some(self.moving_m / self.moving_s * 3.6)
     }
 
     /// Climb actually done (m) — barometric and dead-banded — the `climbed` stat.

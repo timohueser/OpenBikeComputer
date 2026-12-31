@@ -222,9 +222,9 @@ mod tests {
         assert_eq!(source.revision(), Revision(1));
 
         for (offset, len) in [(0u64, LEN), (0, 1), (511, 2), (1_000, 512), (LEN as u64 - 1, 1)] {
-            let mut through_seam = vec::from_elem(0u8, len);
+            let mut through_seam = vec![0u8; len];
             source.read_at(offset, &mut through_seam).expect("inside the object");
-            let mut direct = vec::from_elem(0u8, len);
+            let mut direct = vec![0u8; len];
             let got = store.read(source.handle(), offset, &mut direct).expect("the store reads");
             assert_eq!(got, len, "the store filled the window");
             assert_eq!(through_seam, direct, "the adapter changed bytes at ({offset}, {len})");
@@ -375,7 +375,7 @@ mod tests {
 
         // The row survived the close, which is the whole claim — a torn-down row would make this
         // read `Err(Io)` rather than the payload.
-        let mut after = vec::from_elem(0u8, LEN);
+        let mut after = vec![0u8; LEN];
         live.read_at(0, &mut after).expect("the live source still resolves its row");
         assert_eq!(after, payload(), "the surviving reader reads the revision it opened");
         assert_eq!(live.len(), LEN as u64);
@@ -430,7 +430,7 @@ mod tests {
 
         // A fresh read through the joiner's handle is bounded by the row, which now holds the wider
         // of the two lengths — the join adopts a longer amend and refuses a shorter one.
-        let mut whole = vec::from_elem(0u8, LEN);
+        let mut whole = vec![0u8; LEN];
         assert_eq!(
             store.read(&joiner, 0, &mut whole).expect("the joined handle reads"),
             LEN,
@@ -472,7 +472,7 @@ mod tests {
         assert_eq!(after, sequence + 1, "the commit really happened");
 
         // The source is pinned to the revision it resolved and reads it after the catalog moved.
-        let mut bytes = vec::from_elem(0u8, LEN);
+        let mut bytes = vec![0u8; LEN];
         live.read_at(0, &mut bytes).expect("the source outlived the commit");
         assert_eq!(bytes, payload());
 
