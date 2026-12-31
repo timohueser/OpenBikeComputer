@@ -1,0 +1,3 @@
+const s=trailView.show.bind(trailView); let shown=0, drew=0; trailView.show=t=>{const r=s(t); r?shown++:drew++; return r}; const out={};
+for (const f of ['fly','walk','road','meadow']) { fly(f,40); await sleep(1500); shown=drew=0; await sleep(3000); out[f]=[shown,drew]; } stop(); await trailView.waitForIdle();
+const v={...trailView.view, mode:'fly', height:1350, lat:46.816, lon:8.385, pitch:-60}; trailView.view=v; await trailView.waitForIdle(); await sleep(300); shown=drew=0; trailView.view={...v,height:1290}; for(let i=0;i<6;i++) await new Promise(requestAnimationFrame); out.notch=[shown,drew]; delete trailView.show; return JSON.stringify(out)

@@ -1,0 +1,35 @@
+diff --git a/builder/web/src/components/planner/TrailViewMiniMap.svelte b/builder/web/src/components/planner/TrailViewMiniMap.svelte
+index 3f45ec2933..f473b46b80 100644
+--- a/builder/web/src/components/planner/TrailViewMiniMap.svelte
++++ b/builder/web/src/components/planner/TrailViewMiniMap.svelte
+@@ -64,16 +64,26 @@
+     });
+     // A walk moves the eye and a look around turns it at each frame: the map moves, and paints again, only when the eye
+     // moves a pixel on it or turns half a degree. It follows at once, as the view follows the hand.
++    let last = 0, turned = $state(0), size = 0;
+     $effect(() => {
+         if (!map) return;
+-        const eye = map.project([lon, lat]), centre = map.project(map.getCenter());
+-        const turn = Math.abs(((heading - map.getBearing()) % 360 + 540) % 360 - 180);
+-        if (Math.hypot(eye.x - centre.x, eye.y - centre.y) >= 1 || turn >= 0.5) map.jumpTo({ center: [lon, lat], bearing: heading });
++        const mode = (window as any).__mini ?? 'all', now = performance.now(), centre: [number, number] = [lon, lat], bearing = heading;
++        if (mode === 'frozen') return;
++        if (mode === 'ten' && now - last < 100) return;
++        if (mode === 'css') {
++            const eye = map.project(centre), c = map.project(map.getCenter()); turned = map.getBearing() - bearing;
++            if (Math.hypot(eye.x - c.x, eye.y - c.y) >= 1) map.jumpTo({ center: centre });
++            return;
++        }
++        turned = 0;
++        const eye = map.project(centre), c = map.project(map.getCenter());
++        const turn = Math.abs(((bearing - map.getBearing()) % 360 + 540) % 360 - 180);
++        if (Math.hypot(eye.x - c.x, eye.y - c.y) >= 1 || turn >= 0.5) { last = now; map.jumpTo({ center: centre, bearing }); }
+     });
+ </script>
+ 
+ <div class="minimap obc-float" aria-hidden="true">
+-    <div class="map" bind:this={container}></div>
++    <div class="map" bind:this={container} style:rotate={turned ? `${turned}deg` : undefined}></div>
+     <svg class="eye" viewBox="-15 -29 30 35">
+         <path d="M0 0-14-24A28 28 0 0 1 14-24Z" />
+         <circle r="5" />

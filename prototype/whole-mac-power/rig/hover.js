@@ -1,0 +1,3 @@
+const c = trailView.canvas, t0 = performance.now(); let k = 0; window.__sub = 0; const q = trailView.gpu.device.queue, s = q.submit; q.submit = (...a) => { window.__sub++; s.apply(q, a); };
+while (performance.now() - t0 < 5500) { const t = (performance.now() - t0) / 1000; for (const type of ['pointermove', 'mousemove']) c.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: 700 + 400 * Math.sin(t), clientY: 400 + 150 * Math.cos(1.7 * t), pointerId: 1, pointerType: 'mouse' })); k++; await raf(); }
+delete q.submit; q.submit = s; return JSON.stringify({ events: k, submits: window.__sub, pictures: count().n });
