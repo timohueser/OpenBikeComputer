@@ -12062,7 +12062,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Resistor_SMD:R_0201_0603Metric"
+		(property "Footprint" "Resistor_SMD:R_0402_1005Metric"
 			(at 0 0 0)
 			(hide yes)
 			(show_name no)
@@ -12086,7 +12086,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "10.5k resistor, 1%, 0201"
+		(property "Description" "10.5k resistor, 1%, 0402"
 			(at 0 0 0)
 			(hide yes)
 			(show_name no)
@@ -12122,7 +12122,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "RC0201FR-0710K5L"
+		(property "MPN" "RC0402FR-0710K5L"
 			(at 0 0 0)
 			(hide yes)
 			(show_name no)
@@ -12172,12 +12172,12 @@
 				)
 			)
 		)
-		(property "Power" "50mW"
+		(property "Power" "62.5mW"
 			(at 142.24 256.54 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Voltage" "25V"
+		(property "Voltage" "50V"
 			(at 142.24 256.54 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -12187,22 +12187,22 @@
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Mouser" "https://www.mouser.es/ProductDetail/YAGEO/RC0201FR-0710K5L?qs=LWWr1WFOkdF6NEkhdN2G2w%3D%3D"
+		(property "Mouser" ""
 			(at 142.24 256.54 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price source" "https://www.mouser.es/ProductDetail/YAGEO/RC0201FR-0710K5L?qs=LWWr1WFOkdF6NEkhdN2G2w%3D%3D"
+		(property "Price source" ""
 			(at 142.24 256.54 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price breaks EUR" "1:0.086;10:0.009;100:0.007;1000:0.005"
+		(property "Price breaks EUR" ""
 			(at 142.24 256.54 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price checked" "2026-10-02"
+		(property "Price checked" ""
 			(at 142.24 256.54 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -15723,7 +15723,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Resistor_SMD:R_0201_0603Metric"
+		(property "Footprint" "Resistor_SMD:R_0402_1005Metric"
 			(at -45.72 0 0)
 			(hide yes)
 			(show_name no)
@@ -15747,7 +15747,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "36.5k resistor, 1%, 0201"
+		(property "Description" "36.5k resistor, 1%, 0402"
 			(at -45.72 0 0)
 			(hide yes)
 			(show_name no)
@@ -15783,7 +15783,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "RC0201FR-0736K5L"
+		(property "MPN" "RC0402FR-0736K5L"
 			(at -45.72 0 0)
 			(hide yes)
 			(show_name no)
@@ -15833,12 +15833,12 @@
 				)
 			)
 		)
-		(property "Power" "50mW"
+		(property "Power" "62.5mW"
 			(at 119.38 256.54 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Voltage" "25V"
+		(property "Voltage" "50V"
 			(at 119.38 256.54 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -15848,17 +15848,17 @@
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Mouser" "https://eu.mouser.com/pl/ProductDetail/YAGEO/RC0201FR-0736K5L?qs=sGAEpiMZZMtlubZbdhIBIHS8eoJJb5f12BCoYmBW8IM%3D"
+		(property "Mouser" "https://www.mouser.fr/fr/ProductDetail/YAGEO/RC0402FR-0736K5L?qs=sGAEpiMZZMtlubZbdhIBIOcXbDHk16D4gcGlcWVPCBM%3D"
 			(at 119.38 256.54 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price source" "https://eu.mouser.com/pl/ProductDetail/YAGEO/RC0201FR-0736K5L?qs=sGAEpiMZZMtlubZbdhIBIHS8eoJJb5f12BCoYmBW8IM%3D"
+		(property "Price source" "https://www.mouser.fr/fr/ProductDetail/YAGEO/RC0402FR-0736K5L?qs=sGAEpiMZZMtlubZbdhIBIOcXbDHk16D4gcGlcWVPCBM%3D"
 			(at 119.38 256.54 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price breaks EUR" "1:0.146;10:0.015;100:0.01;1000:0.009"
+		(property "Price breaks EUR" "1:0.086;10:0.009;100:0.005;2500:0.003"
 			(at 119.38 256.54 0)
 			(hide yes)
 			(effects (font (size 1 1)))
