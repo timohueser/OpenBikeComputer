@@ -326,10 +326,17 @@ pub const KEY_TXREADY_PIN: u32 = 0x20a2_0003;
 pub const KEY_TXREADY_THRESHOLD: u32 = 0x30a2_0004;
 /// `CFG-TXREADY-INTERFACE` (U1): 0 = I²C, 1 = SPI.
 pub const KEY_TXREADY_INTERFACE: u32 = 0x20a2_0005;
-/// `CFG-PM-OPERATEMODE` (U1): receiver power mode while tracking. `0` full power, `1` PSMOO,
-/// `2` PSMCT. The `power_saver` toggle drives this to `1` while riding. Applied best-effort: a
-/// wrong id degrades to full power rather than faulting.
+/// `CFG-PM-OPERATEMODE` (U1): receiver power mode while tracking, one of the `PM_*` values.
 pub const KEY_PM_OPERATEMODE: u32 = 0x20d0_0001;
+/// Full power, no power save mode.
+pub const PM_FULL: u8 = 0;
+/// Cyclic tracking (PSMCT). Never use the on/off mode (PSMOO, `1`) here: its off periods clear the
+/// RAM layer that holds our configuration, I²C cannot wake the receiver from them, and it ignores
+/// `CFG-RATE`.
+pub const PM_CYCLIC: u8 = 2;
+/// `CFG-PM-DONOTENTEROFF` (L): without a fix, keep acquiring instead of switching the receiver off
+/// between attempts.
+pub const KEY_PM_DONOTENTEROFF: u32 = 0x10d0_0008;
 
 /// Frame a UBX message into `out`, returning the total frame length or `None` if `out` is too
 /// small. The inverse of [`scan_ubx`].
@@ -375,6 +382,18 @@ pub fn cfg_gnss_running(out: &mut [u8], running: bool) -> Option<usize> {
     frame(out, CLASS_CFG, ID_CFG_RST, &[0, 0, mode, 0])
 }
 
+/// The longest navigation period (s) that cyclic tracking supports. It takes whole seconds.
+const CYCLIC_PERIOD_MAX_S: u16 = 10;
+
+/// For a fix every `interval_s` seconds in cyclic tracking: the navigation period (s) and the
+/// NAV-PVT output rate in epochs. The period is the longest supported one that divides the interval,
+/// so the receiver rests as long as it can and the interval stays exact. 0 counts as 1.
+pub fn cyclic_rate(interval_s: u16) -> (u16, u8) {
+    let interval_s = interval_s.clamp(1, u8::MAX as u16);
+    let period_s = (1..=CYCLIC_PERIOD_MAX_S).rev().find(|p| interval_s.is_multiple_of(*p)).unwrap_or(1);
+    (period_s, (interval_s / period_s) as u8)
+}
+
 /// Common VALSET payload prefix: `version=0 | layers=RAM | reserved(2) | key(4 LE)`, with the
 /// value bytes at offset 8.
 fn valset_header(payload: &mut [u8], key: u32) {
@@ -394,6 +413,16 @@ mod tests {
     #[test]
     fn checksum_matches_known_vector() {
         assert_eq!(checksum(&[0x06, 0x00, 0x00, 0x00]), (0x06, 0x18));
+    }
+
+    #[test]
+    fn cyclic_rate_is_exact_and_supported_for_every_fix_interval() {
+        for s in 1..=120u16 {
+            let (period_s, every) = cyclic_rate(s);
+            assert_eq!(period_s * every as u16, s, "{s} s");
+            assert!((1..=10).contains(&period_s), "{s} s: a period of {period_s} s");
+        }
+        assert_eq!([1, 10, 15, 120].map(cyclic_rate), [(1, 1), (10, 1), (5, 3), (10, 12)]);
     }
 
     /// Build a NAV-PVT payload with chosen fields at their real offsets.
