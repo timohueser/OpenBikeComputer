@@ -965,8 +965,9 @@ export class TrailView {
                 return pass;
             };
             let pass = begin(true, once ? 'under' : 'terrain');
-            // Before the terrain: the ground that the trees hide fails the depth test. The owned view draws the meshes and the terrain only.
+            // Before the terrain: the ground that the trees and the houses hide fails the depth test. The owned view draws the meshes and the terrain only.
             if (!owned) this.instances.draw(pass, group);
+            if (!owned) this.houses.draw(pass, group);
             if (!owned && this.terrain.surface && this.terrain.features) this.guest?.draw(pass, this.terrain.surface, group, this.terrain.features);
             if (once) {
                 this.terrain.draw(pass, group, owned, 'under');
@@ -977,7 +978,6 @@ export class TrailView {
             } else {
                 this.terrain.draw(pass, group, owned);
             }
-            if (!owned) this.houses.draw(pass, group);
             if (this.extras.debug !== 'cracks' && !owned) this.sky.draw(pass, group);
             // After the sky, which draws where nothing did: the route and its pins write no depth.
             if (!owned && this.terrain.surface && this.terrain.features) this.route.draw(pass, this.terrain.surface, this.terrain.features);
