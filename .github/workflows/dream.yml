@@ -34,7 +34,7 @@ jobs:
       through: ${{ steps.collect.outputs.through }}
     steps:
       # No token in .git/config, where the agent could read it.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Collect the merged pull requests
@@ -43,7 +43,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SINCE: ${{ inputs.since }}
         run: python3 tools/dream/collect.py --out .dream/input ${SINCE:+--since "$SINCE"}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - run: npm install -g @anthropic-ai/claude-code@2.1.314
@@ -69,14 +69,14 @@ jobs:
       # checkout runs git there; --restricted refuses the agent each write below .git.
       - name: Upload the result
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dream-result
           path: ${{ runner.temp }}/dream/result.json
           if-no-files-found: ignore
       - name: Upload the pages
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dream-pages
           path: |
@@ -91,16 +91,16 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       # A missing artifact is a failed dream run; publish.py reports it.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: dream-result
           path: ${{ runner.temp }}/dream-result
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: dream-pages

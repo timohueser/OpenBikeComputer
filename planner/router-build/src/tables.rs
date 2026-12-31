@@ -117,7 +117,7 @@ impl Tables {
             "bytes_per_road_and_profile": total as f64 / (roads * self.profiles).max(1) as f64,
             "width_1_2_4": widths, "column_copies": copies, "column_copy_bytes": copy_bytes,
             "largest": largest, "finite": finite, "below_16_bits": narrow,
-            "sha256": format!("{:x}", hash.finalize()),
+            "sha256": hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>(),
         })
     }
 }

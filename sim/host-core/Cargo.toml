@@ -18,7 +18,7 @@ obc-ports = { workspace = true }
 obc-reader = { workspace = true, features = ["alloc"] }
 obc-storage = { workspace = true }
 obc-crc = { workspace = true }
-getrandom = "0.2"
+getrandom = { workspace = true }
 unicode-normalization = "0.1.25"
 # `alloc` gives us `NavScratch::new_boxed` — a zeroed heap allocation with no giant stack temporary
 # (the ~39 KB A* table would overflow the wasm build's stack via a plain `Box::new`).
@@ -60,7 +60,7 @@ obc-file-source = { workspace = true }
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-getrandom = { version = "0.2", features = ["js"] }
+getrandom = { workspace = true, features = ["wasm_js"] }
 
 [[test]]
 name = "altitude_fusion"

@@ -5,7 +5,7 @@ No external parts are required. This image runs directly on the application core
 
 ## Build and flash
 
-Install the repository Rust toolchain, libclang, probe-rs and cargo-nextest 0.9.143.
+Install the repository Rust toolchain, libclang, probe-rs and cargo-nextest 0.9.155.
 Run from this directory:
 
 ```sh

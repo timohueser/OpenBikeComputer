@@ -38,7 +38,7 @@ pub struct Departure {
 
 /// The SHA-256 of `bytes` in hex.
 pub fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// The fields of `package.json` that a request reads.
