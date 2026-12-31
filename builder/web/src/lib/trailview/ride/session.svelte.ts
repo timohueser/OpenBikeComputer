@@ -136,7 +136,6 @@ export class RideSession {
     private stepped = 0;
     private shownAt = -Infinity;
     private keptAt = performance.now();
-    private paused = true;
     private heading = 0;
     private pitch = 0;
     /** What the rider looks to the side: the engine's own drag moves the view between two frames. */
@@ -297,9 +296,10 @@ export class RideSession {
     async connectTrainer(): Promise<void> {
         this.trainer?.close();
         const trainer = await Trainer.connect(({ watts, cadence }) => {
+            if (this.destroyed) return;
             this.reading = { watts: Math.max(0, watts ?? this.reading.watts), cadence: cadence ?? this.reading.cadence, at: performance.now() };
             if (this.reading.watts > 0) this.wake();
-        }, link => this.trainerLink = link);
+        }, link => { if (!this.destroyed) this.trainerLink = link; });
         if (this.destroyed) return trainer?.close();
         this.trainer = trainer;
         if (trainer) this.pretend = null;
@@ -307,7 +307,7 @@ export class RideSession {
 
     async connectHeart(): Promise<void> {
         this.heart?.close();
-        const heart = await HeartRate.connect(bpm => this.feel(bpm), link => this.heartLink = link);
+        const heart = await HeartRate.connect(bpm => this.feel(bpm), link => { if (!this.destroyed) this.heartLink = link; });
         if (this.destroyed) return heart?.close();
         this.heart = heart;
     }
@@ -459,7 +459,6 @@ export class RideSession {
             if (beat) [sums.beats, sums.beaten] = [sums.beats + beat * dt, sums.beaten + dt];
             this.record(watts, cadence);
         } else if (this.state === 'riding') this.state = 'standing';
-        this.paused = !moves;
         if (this.auto && cadence) this.balance(cadence, dt);
         this.engine.waterClock += dt;
         this.drive(dt);
@@ -552,11 +551,14 @@ export class RideSession {
         };
     }
 
+    /** Takes a point for each second of the shown clock: `Ghost` goes by their number. */
     private record(watts: number, cadence: number | undefined): void {
-        const timeS = Math.floor(Date.now() / 1000), [lon, lat] = this.route.at(this.metres), elevationM = this.route.height(this.metres);
-        if (timeS <= (this.samples.at(-1)?.timeS ?? 0)) return;
+        if (this.samples.length > this.seconds) return;
+        const last = this.samples.at(-1)?.timeS ?? 0, timeS = Math.max(last + 1, Math.floor(Date.now() / 1000)), [lon, lat] = this.route.at(this.metres), elevationM = this.route.height(this.metres);
         this.samples.push({
-            timeS, lat: Math.round(lat * 1e6), lon: Math.round(lon * 1e6), segmentStart: this.paused || !this.samples.length, speedMps: this.speed, powerW: Math.round(watts),
+            // A gap in the time of day is a pause: the rider rested, or a tab in the background drew nothing. Two seconds are
+            // none yet, since the two clocks do not tick together.
+            timeS, lat: Math.round(lat * 1e6), lon: Math.round(lon * 1e6), segmentStart: timeS > last + 2, speedMps: this.speed, powerW: Math.round(watts),
             ...elevationM !== undefined && { elevationM }, ...cadence !== undefined && { cadenceRpm: Math.round(cadence) }, ...!!this.beat && { hrBpm: this.beat },
         });
     }

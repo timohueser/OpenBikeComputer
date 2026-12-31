@@ -5,6 +5,7 @@ import type { Coordinate } from '../../planner/geo';
 import type { TrailView } from '../engine';
 import type { View } from '../view';
 import { updateSettings } from '../../settings/settings.svelte';
+import { writeFitRide } from '../../core/fit';
 import type { RideRecord } from '../../library/records';
 import { indoor, ridesOn } from './indoor';
 import type { RidePlan } from './plan';
@@ -15,7 +16,7 @@ import type { Street } from './roads';
 import { RideSession } from './session.svelte';
 
 vi.mock('../../core/bridge', () => ({ initCore: async () => {} }));
-vi.mock('../../core/fit', () => ({ writeFitRide: () => new Uint8Array(1) }));
+vi.mock('../../core/fit', () => ({ writeFitRide: vi.fn(() => new Uint8Array(1)) }));
 /** The roads that a test hands out in place of the worker. */
 let roads: { line: RideLine; found: (streets: Street[]) => void };
 vi.mock('./roads-ahead', () => ({
@@ -244,14 +245,19 @@ describe('a ride on the trainer', () => {
         vi.useRealTimers();
     });
 
-    it('gives back a sensor and the screen lock that come after the rider has left', async () => {
+    it('gives back a sensor and the screen lock that come after the rider has left, and hears nothing from them', async () => {
         const late = <T>() => { let come: (value: T) => void; return { promise: new Promise<T>(resolve => come = resolve), come: (value: T) => come(value) }; };
         const trainer = late<Trainer>(), heart = late<HeartRate>(), lock = late<{ release: () => void }>(), end = vi.fn();
-        vi.spyOn(Trainer, 'connect').mockReturnValue(trainer.promise);
-        vi.spyOn(HeartRate, 'connect').mockReturnValue(heart.promise);
+        const trainers = vi.spyOn(Trainer, 'connect').mockReturnValue(trainer.promise), hearts = vi.spyOn(HeartRate, 'connect').mockReturnValue(heart.promise);
         Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: () => lock.promise } });
-        const { session } = start('Late'), connected = [session.connectTrainer(), session.connectHeart()];
+        const { engine, session } = start('Late'), connected = [session.connectTrainer(), session.connectHeart()];
         session.destroy();
+        engine.asked = false;
+        const [read, trainerLink] = trainers.mock.lastCall!, [beat, heartLink] = hearts.mock.lastCall!;
+        read({ watts: 200, cadence: 90 });
+        beat(120);
+        [trainerLink, heartLink].forEach(link => link('connected'));
+        expect([session.trainerLink, session.heartLink, session.now.bpm, engine.asked]).toEqual([undefined, undefined, undefined, false]);
         trainer.come({ close: () => end('trainer') } as unknown as Trainer);
         heart.come({ close: () => end('heart') } as unknown as HeartRate);
         lock.come({ release: () => end('lock') });
@@ -303,6 +309,23 @@ describe('a ride on the trainer', () => {
         expect(next.far).toHaveBeenCalled();
         next.session.choose('again');
         expect([next.session.from, next.session.rival?.key]).toEqual([0, ride.key]);
+    });
+
+    it('has a pause in its file where the tab drew nothing and where the rider stood', async () => {
+        const { engine, session } = start('Pauses');
+        session.pretendWatts(200);
+        engine.draw(30);
+        time += 60_000;
+        engine.draw(30);
+        session.pretendWatts(0);
+        engine.draw(300);
+        time += 60_000;
+        session.pretendWatts(200);
+        engine.draw(30);
+        await session.end();
+        const { samples } = vi.mocked(writeFitRide).mock.lastCall![0], starts = samples.filter(({ segmentStart }) => segmentStart).map(({ timeS }) => timeS - samples[0].timeS);
+        expect(starts).toHaveLength(3);
+        expect(starts.slice(0, 2)).toEqual([0, 90]);
     });
 
     it('ends at the end of the route, though the rider still pedals', async () => {

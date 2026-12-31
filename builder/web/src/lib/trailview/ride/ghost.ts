@@ -1,30 +1,23 @@
 /** An earlier ride on the trainer that rides along. It is apart from `indoor.ts`, which the planner loads: this one reads files. */
 import { initCore } from '../../core/bridge';
 import type { RideRecord } from '../../library/records';
-import { metres } from '../../library/summary';
 import { rideSamples } from '../../ride/samples';
 import { indoor } from './indoor';
 
-/** Where it was on the route at each second of its moving time. */
+/** Where it was on the route at each second of its clock, which stands when the rider stands. */
 export class Ghost {
     private constructor(private readonly metres: number[], private readonly seconds: number[]) {}
 
-    /** Undefined when the file cannot be read. */
+    /** Undefined with no file. One that cannot be read covers nothing. */
     static async of(ride: RideRecord): Promise<Ghost | undefined> {
         const { indoor: part, key } = ride, file = part && await indoor.rideFile(key);
         if (!file) return undefined;
         await initCore();
-        const samples = await rideSamples(ride, file).catch(() => []), along: number[] = [], seconds: number[] = [];
-        samples.forEach((sample, i) => {
-            const last = samples[i - 1];
-            along.push(i ? along[i - 1] + metres(last, sample) : 0);
-            // A stop takes no time: the shown clock stands too.
-            seconds.push(i ? seconds[i - 1] + (sample.segmentStart ? 1 : sample.timeS - last.timeS) : 0);
-        });
-        // The points are rounded, and lie on the side of the road and up to a second apart, so the way between them is not
-        // the way along the route. The record has the two ends.
-        const share = part.to - part.from, sum = along.at(-1);
-        return sum ? new Ghost(along.map(at => part.from + share * at / sum), seconds) : undefined;
+        const speeds = (await rideSamples(ride, file).catch(() => [])).map(({ speedMps }) => speedMps ?? 0);
+        // A point for each second, with the speed along the route. The way between two points is shorter, most of all in bends.
+        let at = part.from;
+        const along = speeds.map((speed, i) => at += i && (speeds[i - 1] + speed) / 2);
+        return new Ghost(along, along.map((_, i) => i));
     }
 
     /** Whether it rode over this point. */

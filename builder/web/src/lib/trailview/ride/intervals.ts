@@ -99,7 +99,7 @@ export class Intervals {
             const hard = part % 2 === 1, span = part === this.part ? this.left : this.span(part), from = part === this.part ? this.began : at;
             for (let left = span.much; left > 1e-6 && at < line.length && at < metres + within;) {
                 const steady = Math.min(steadySpeed((hard ? share / 100 : EASY) * ftp, line.road(at), mass), line.limit(at) || 1);
-                const v = Math.max(1, steady + (speed - steady) * Math.exp(-seconds / SETTLE_S)), step = Math.min(STEP_M, line.length - at, span.in === 'm' ? left : left * v);
+                const v = Math.max(1, steady + (speed - steady) * Math.exp(-seconds / SETTLE_S)), step = Math.min(STEP_M, line.length - at, metres + within - at, span.in === 'm' ? left : left * v);
                 at += step;
                 seconds += step / v;
                 left -= span.in === 'm' ? step : step / v;

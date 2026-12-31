@@ -109,8 +109,9 @@ abstract class Sensor {
         const { gatt } = this.device;
         try {
             await this.open(await gatt.connect());
-            // `open` can wait for an answer, which a dropped connection never gives.
-            if (!gatt.connected) throw new Error('The connection dropped.');
+            // `open` can wait for an answer, which a dropped connection never gives. A try that is on its way when the sensor
+            // is closed connects all the same.
+            if (!gatt.connected || this.closed) throw new Error('The connection dropped.');
         } catch (error) {
             // On a connection that is still up, the next try would listen a second time.
             gatt.disconnect();
@@ -205,24 +206,25 @@ export class Trainer extends Sensor {
         await this.listen(await machine.getCharacteristic(BIKE_DATA), data => this.onReading(readBikeData(data)));
         const control = await machine.getCharacteristic(CONTROL_POINT).catch(() => undefined);
         if (!control) return;
-        const answers = new Map<number, (result: number) => void>();
+        const answers = new Map<number, () => void>();
         // The trainer answers each command with an indication, and refuses commands from a client that does not listen.
         await this.listen(control, value => {
             if (value.byteLength < 3) return;
             const command = value.getUint8(1), result = value.getUint8(2);
             if (result !== SUCCESS) console.warn(`The trainer refused command ${command}: result ${result}.`);
-            answers.get(command)?.(result);
+            // Another app can hold the control. A refusal ends the connection, however late it comes, and the next try asks again.
+            if (result !== SUCCESS && command === REQUEST_CONTROL) this.device.gatt.disconnect();
+            answers.get(command)?.();
         });
-        /** Whether the trainer does this. One that gives no answer may do it all the same. */
-        const accepts = async (command: number): Promise<boolean> => {
-            const answer = new Promise<number>(resolve => answers.set(command, resolve));
+        /** Waits for the answer of the trainer. One that gives none may do the command all the same. */
+        const ask = async (command: number): Promise<void> => {
+            const answer = new Promise<void>(resolve => answers.set(command, resolve));
             await control.writeValueWithResponse(new Uint8Array([command]));
-            return await Promise.race([answer, new Promise<number>(resolve => setTimeout(resolve, ANSWER_MS, SUCCESS))]) === SUCCESS;
+            await Promise.race([answer, new Promise<void>(resolve => setTimeout(resolve, ANSWER_MS))]);
         };
-        // Another app can hold the control.
-        if (!await accepts(REQUEST_CONTROL)) throw new Error('The trainer does not give its control.');
+        await ask(REQUEST_CONTROL);
         // A trainer that is always ready may refuse this one and still take the grade.
-        await accepts(START);
+        await ask(START);
         this.control = control;
     }
 

@@ -74,6 +74,7 @@ describe('Intervals', () => {
         const long = new Intervals({ ...short, warm: { in: 's', much: 0 }, hard: { in: 'm', much: 20_000 } }, 1000);
         const { stretches: [{ from, to }] } = long.ahead(flat, 1000, 8, FTP, MASS, 4000);
         expect([from, to]).toEqual([1000, 5000]);
+        expect(long.ahead(flat, 1000, 8, FTP, MASS, 4001).stretches[0].to).toBe(5001);
         expect(long.ahead(flat, 1000, 8, FTP, MASS).stretches[0].to).toBeCloseTo(21_000);
     });
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Trainer, type Link, type Reading } from './sensors';
 
-const FTMS = 0x1826, BIKE_DATA = 0x2ad2, CONTROL_POINT = 0x2ad9, START = 0x07, SET_SIMULATION = 0x11;
+const FTMS = 0x1826, BIKE_DATA = 0x2ad2, CONTROL_POINT = 0x2ad9, REQUEST_CONTROL = 0x00, START = 0x07, SET_SIMULATION = 0x11;
 const SUCCESS = 1, NOT_PERMITTED = 5;
 
 class Characteristic extends EventTarget {
@@ -106,6 +106,24 @@ describe('the control of a trainer', () => {
         sensor!.close();
     });
 
+    it('is lost with a refusal that comes after the wait for it, before the connection is complete and after', async () => {
+        const device = trainer();
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        device.result = command => command === REQUEST_CONTROL ? NOT_PERMITTED : SUCCESS;
+        device.lateMs = 2600;
+        expect(await connect(device, 5000)).toMatchObject({ sensor: undefined, links: [] });
+        expect([device.gatt.connected, device.log]).toEqual([false, ['asked 0', 'asked 7', 'answered 0', 'answered 7']]);
+
+        device.lateMs = 5000;
+        const { sensor, links } = await connect(device, 4500);
+        sensor!.setGrade(3, true);
+        expect([links, sensor!.controls, device.grades.at(-1)]).toEqual([['connected'], true, 3]);
+        await vi.advanceTimersByTimeAsync(1000);
+        sensor!.setGrade(6, true);
+        expect([links, sensor!.controls, device.grades.at(-1)]).toEqual([['connected', 'reconnecting'], false, 3]);
+        sensor!.close();
+    });
+
     it('is not kept by a connection that drops while the trainer is asked', async () => {
         const device = trainer(), { sensor, links } = await connect(device);
         device.result = () => undefined;
@@ -138,6 +156,16 @@ describe('a trainer that drops its connection', () => {
         device.bike.send(0x40, 0, 0, 0, 200, 0);
         expect(readings).toEqual([{ watts: 200 }]);
         sensor!.close();
+    });
+
+    it('is let go when it comes back only after the rider has left', async () => {
+        const device = trainer(), { sensor, links } = await connect(device), { gatt } = device, back = gatt.connect;
+        gatt.connect = () => new Promise(resolve => setTimeout(() => resolve(back()), 1000));
+        device.lose();
+        await vi.advanceTimersByTimeAsync(500);
+        sensor!.close();
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect([device.connects, gatt.connected, links]).toEqual([2, false, ['connected', 'reconnecting']]);
     });
 
     it('is no connection when the first one fails, and is given up after a minute', async () => {
