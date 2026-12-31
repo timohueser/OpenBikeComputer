@@ -14,6 +14,8 @@ export interface LookInput {
     /** The eye: metres above sea level, and metres east and north in the frame. */
     altitude: number;
     place: [number, number];
+    /** The clock of the water in seconds. */
+    clock: number;
     /** The view ray of clip point (x, y) is forward + x right + y up. */
     camera: { right: number[]; up: number[]; forward: number[] };
     /** The finest ground level, the materials and lithologies of the vocabulary, and 0. */
@@ -40,7 +42,7 @@ export function lookUniform(input: LookInput): ArrayBuffer {
     floats.set([...eye.shadow, eye.saturation], 20);
     floats.set([...eye.light, eye.weather.wet], 24);
     floats.set([eye.hazeKm * 1000 * eye.weather.haze, eye.hazeHeight, eye.mistTop, input.altitude], 28);
-    floats.set([...input.place, 0, 0], 32);
+    floats.set([...input.place, input.clock, 0], 32);
     VARIEGATED.forEach((hex, i) => floats.set([...linear(hex), 0], 36 + 4 * i));
     floats.set([...input.camera.right, 0, ...input.camera.up, 0, ...input.camera.forward, 0], 48);
     words.set(input.codes, LOOK_CODES / 4);

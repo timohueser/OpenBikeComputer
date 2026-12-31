@@ -26,6 +26,8 @@ struct WaterOut {
     @location(11) @interpolate(flat) bed_page: vec2u,
     @location(12) @interpolate(flat) bed_scale: vec2f,
     @location(13) @interpolate(flat) bed_origin: vec2i,
+    // A ribbon's flow in metres a second.
+    @location(14) flow: vec2f,
 }
 
 // The fragment shader reads what the vertex shader writes.

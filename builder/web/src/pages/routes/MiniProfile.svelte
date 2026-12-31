@@ -2,7 +2,7 @@
 <script lang="ts">
     import type { Summary } from '../../lib/library/records';
 
-    let { summary, reverse = false, back = false }: { reverse?: boolean; back?: boolean; summary: Pick<Summary, 'line' | 'heights'> } = $props();
+    let { summary, reverse = false, back = false, done = 0 }: { reverse?: boolean; back?: boolean; /** The share of the way that is done, which is amber. */ done?: number; summary: Pick<Summary, 'line' | 'heights'> } = $props();
 
     const WIDTH = 200, HEIGHT = 50;
 
@@ -36,6 +36,7 @@
         <g transform={`translate(${direction < 0 ? WIDTH : 0} 0) scale(${back ? direction / 2 : direction} 1)`}>
             {#each paths as path, i (i)}
                 <path class="area" d={path.area} />
+                {#if done}<svg class="done" width={done * WIDTH} height={HEIGHT}><path d={path.area} /></svg>{/if}
                 <path class="top" d={path.top} />
             {/each}
         </g>
@@ -43,13 +44,16 @@
 </svg>
 
 <style>
-    svg {
+    svg:not(.done) {
         display: block;
         width: 100%;
         height: 100%;
     }
     .area {
         fill: var(--tan-1);
+    }
+    .done {
+        fill: var(--amber);
     }
     .top {
         fill: none;

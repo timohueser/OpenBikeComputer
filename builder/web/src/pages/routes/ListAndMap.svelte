@@ -1,6 +1,5 @@
 <!-- The frame of a page with a list beside a map: the head, the list, the map in a frame, and the card of the selected item
-     in the sidebar or over the map. The tabs of the page are the title of the head, since the top bar names the page; a page with no tabs
-     shows its title there. On a phone the map is under the list, and the card is at the bottom of the screen. A row and
+     in the sidebar or over the map. On a phone the map is under the list, and the card is at the bottom of the screen. A row and
      the lines of its row light together: under the pointer on either side, or when a key focuses the row. -->
 <script lang="ts">
     import { tick, untrack, type Snippet } from 'svelte';
@@ -12,6 +11,7 @@
     import type { Box, Item } from './filter';
     import type { MapOverlay } from './RoutesMap.svelte';
     import { HoverState } from './hover.svelte';
+    import PageHead from './PageHead.svelte';
 
     let { title, wide = false, sidebar = false, failure, items, shown, selected, marked, fit, place, look, credits, together, onselect, onview, overlay, pick, tabs, actions, bar, list, mapButtons, card }: {
         title: string;
@@ -35,7 +35,7 @@
         onview: (view: Box) => void;
         overlay?: MapOverlay;
         pick?: { text: string; cancel: () => void; onpick: (at: [number, number]) => void };
-        /** `Tabs` with `title`: they stand for the title, which stays for a screen reader. */
+        /** In place of the title. */
         tabs?: Snippet;
         /** The keys at the end of the head: small ones (`obc-small`) when `small` is true. */
         actions: Snippet<[small: boolean]>;
@@ -190,16 +190,12 @@
 <svelte:window onkeydown={event => { if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) hover.blur(); }} />
 
 <div class="routes-page">
-    <header>
-        <h1 class:visually-hidden={tabs}>{title}</h1>
-        {#if tabs}<div class="tabs">{@render tabs()}</div>{/if}
-        <nav class="buttons" aria-label={title}>
-            {@render actions(phone.current)}
-            {#if phone.current && overlay}
-                <button bind:this={mapButton} class="obc-key obc-small obc-square" type="button" aria-label="Show map" title="Show map" onclick={showMap}><Icon name="map" size={18}/></button>
-            {/if}
-        </nav>
-    </header>
+    <PageHead {title} {tabs}>
+        {@render actions(phone.current)}
+        {#if phone.current && overlay}
+            <button bind:this={mapButton} class="obc-key obc-small obc-square" type="button" aria-label="Show map" title="Show map" onclick={showMap}><Icon name="map" size={18}/></button>
+        {/if}
+    </PageHead>
     <div class="body">
         {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
         {@render bar?.()}
@@ -238,30 +234,6 @@
         display: flex;
         flex-direction: column;
         height: 100%;
-    }
-    header {
-        display: flex;
-        flex: none;
-        align-items: center;
-        gap: 20px;
-        padding: 0 16px;
-        border-bottom: 1px solid var(--line);
-    }
-    /* A title is as an open tab, so the head has one form with tabs and with none. */
-    h1, .tabs {
-        margin: 0;
-        font: 800 20px/1 var(--sans);
-        letter-spacing: -.01em;
-    }
-    h1, .tabs :global([role="tab"]) {
-        min-height: calc(var(--page-bar-height) - 1px);
-        align-content: center;
-    }
-    .buttons {
-        display: flex;
-        gap: 8px;
-        margin-left: auto;
-        padding-bottom: 2px;
     }
     .body {
         display: flex;
@@ -364,32 +336,6 @@
     @media (max-width: 760px) {
         .routes-page {
             height: auto;
-        }
-        /* The title or the tabs have the first row and the line of the head. The keys are under the line, on the page,
-           on either tab in the same place. In a narrow window the words are smaller and nearer, so that long counts have
-           room: the gap goes from 16 px at 320 px to 26 px from 360 px. */
-        header {
-            flex-wrap: wrap;
-            gap: 0;
-            padding: 0;
-            border-bottom: 0;
-        }
-        h1, .tabs {
-            box-sizing: border-box;
-            width: 100%;
-            padding-inline: 16px;
-            border-bottom: 1px solid var(--line);
-        }
-        .tabs :global([role="tablist"]) {
-            column-gap: clamp(16px, 25vw - 64px, 26px);
-        }
-        .buttons {
-            flex-wrap: wrap;
-            box-sizing: border-box;
-            width: 100%;
-            margin: 0;
-            padding: 12px 16px 0;
-            background: var(--panel);
         }
         .body {
             padding: 12px 16px;

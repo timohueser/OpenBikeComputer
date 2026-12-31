@@ -12,11 +12,12 @@ use crate::browser::{coded_error, error};
 /// elevation, speed, heart rate, cadence, power and temperature.
 const SAMPLE_VALUES: usize = 10;
 
-const SPORTS: [(Sport, &str); 7] = [
+const SPORTS: [(Sport, &str); 8] = [
     (Sport::Road, "road"),
     (Sport::Gravel, "gravel"),
     (Sport::Mtb, "mtb"),
     (Sport::Bike, "bike"),
+    (Sport::Indoor, "indoor"),
     (Sport::Foot, "foot"),
     (Sport::Other, "other"),
     (Sport::Unknown, "unknown"),

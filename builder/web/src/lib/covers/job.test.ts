@@ -125,6 +125,41 @@ describe('the cover job', () => {
         expect(first.stills[0].job).toMatchObject({ width: 1920, height: 1280, sideLight: true, view: { date: '2026-08-15', time: '10:00', weather: 'sunny' } });
     });
 
+    it('renders the cover of a ride on the trainer into its own library, in the light of a route', async () => {
+        const indoor = new Library(new IDBFactory()), { renderer, stills } = fake(), key = '20260815T190000Z';
+        const { days: _, ...summary } = route(key).summary!;
+        await indoor.keepRide({
+            key, name: 'Indoors', source: 'file', format: 'fit', maxHr: null, ftp: null, indoor: { route: 'a', from: 0, to: 3000 },
+            summary: { ...summary, start: Date.UTC(2026, 7, 15, 19) / 1000, seconds: 600, movingS: 600 },
+        }, new Blob(['fit']));
+        await start(renderer);
+        wantCover(key, 'page', indoor);
+        await settle();
+        expect(stills[0].job).toMatchObject({ sideLight: true, view: { date: '2026-08-15', time: '10:00' } });
+        stills[0].resolve(result);
+        await settle();
+        expect(await indoor.cover(key)).toMatchObject({ state: 'done' });
+        expect(await library.cover(key)).toBeUndefined();
+    });
+
+    it('renders the covers of a ride and of its copy in the other library, which has the same id', async () => {
+        const indoor = new Library(new IDBFactory(), 'obc-indoor'), { renderer, stills } = fake();
+        await saved('a');
+        await indoor.saveRoute(route('a'));
+        document.hidden = true;
+        await start(renderer);
+        wantCover('a', 'row');
+        wantCover('a', 'card', indoor);
+        document.hidden = false;
+        document.dispatchEvent(new Event('visibilitychange'));
+        await settle();
+        stills[0].resolve(result);
+        await settle();
+        stills[1].resolve(result);
+        await settle();
+        expect(await Promise.all([library.cover('a'), indoor.cover('a')])).toMatchObject([{ state: 'done' }, { state: 'done' }]);
+    });
+
     it('waits while the page is hidden', async () => {
         await saved('a');
         const { renderer, stills } = fake();

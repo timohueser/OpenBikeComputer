@@ -74,6 +74,8 @@ export interface RideRecord {
     device?: string;
     /** The id of the photo that the rider chose for the cards of the ride. With no such photo, the cards show the cover. */
     photo?: string;
+    /** Only for a ride on the trainer: the key of its route (`routeKey`), and where on it the ride began and ended, in metres. */
+    indoor?: { route: string; from: number; to: number };
 }
 
 /** `key` is the trip key of the device in decimal; `day` counts from 1. */
@@ -241,7 +243,8 @@ export function isRideRecord(value: unknown): value is RideRecord {
     return isRecord(value) && isString(value.key) && rideKey.test(value.key) && isString(value.name)
         && ['device', 'file'].includes(value.source as string) && ['obcride', 'fit', 'gpx'].includes(value.format as string)
         && isRideSummary(value.summary) && (value.maxHr === null || isNumber(value.maxHr)) && (value.ftp === null || isNumber(value.ftp))
-        && optional(value.trip, isTrip) && optional(value.device, isString) && optional(value.photo, isString);
+        && optional(value.trip, isTrip) && optional(value.device, isString) && optional(value.photo, isString)
+        && optional(value.indoor, indoor => isRecord(indoor) && isString(indoor.route) && isNumber(indoor.from) && isNumber(indoor.to));
 }
 
 export const isPhotoEntry = (value: unknown): value is PhotoEntry => isRecord(value) && isString(value.id) && /^[\w-]+$/.test(value.id)

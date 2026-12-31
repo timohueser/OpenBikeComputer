@@ -36,13 +36,15 @@ test('Planned and My routes read summaries, and only the recorded view or a run 
   await expect(page.getByRole('tab', { name: 'Recorded 1' })).toBeVisible();
   await list.first().click();
   await expect(page.getByRole('region', { name: 'Other' })).toBeVisible();
-  expect(await page.evaluate(() => window.reads)).toEqual([['ride-keys', 'count']]);
+  // One count for each of the two libraries of rides: the recorded ones, and the ones on the trainer.
+  const counts = [['ride-keys', 'count'], ['ride-keys', 'count']];
+  await expect.poll(() => page.evaluate(() => window.reads)).toEqual(counts);
 
   await list.last().click();
   await expect(page.getByRole('region', { name: 'Lake → Hill' })).toContainText('recorded once');
   await writer.evaluate(() => window.coverTest.library.renameRoute('one', 'Lake tour'));
   await expect(page.getByRole('region', { name: 'Lake tour' })).toContainText('recorded once');
-  expect(await page.evaluate(() => window.reads)).toEqual([['ride-keys', 'count'], ['rides', 'getAll']]);
+  expect(await page.evaluate(() => window.reads)).toEqual([...counts, ['rides', 'getAll']]);
 
   await page.goto('/planner.html?picker#/planner');
   await page.getByRole('button', { name: 'More', exact: true }).click();
