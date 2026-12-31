@@ -1429,6 +1429,11 @@ impl SettingsMachine {
         true
     }
 
+    /// Whether the store holds the live settings.
+    pub(crate) fn is_persisted(&self) -> bool {
+        self.persist == PersistState::Clean
+    }
+
     /// Test hook: arm a pending save without driving a real edit.
     #[cfg(test)]
     pub(crate) fn arm_save(&mut self) {
