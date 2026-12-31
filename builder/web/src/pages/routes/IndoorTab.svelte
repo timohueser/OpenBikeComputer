@@ -21,15 +21,16 @@
     /** The routes that show before the rider asks for all. */
     const FIRST = 8;
     let rides = $state.raw<RideRecord[]>(), saved = $state.raw<RouteListing[]>([]), ridden = $state.raw<RouteListing[]>([]);
-    let gone = $state.raw(untrack(() => deleted)), all = $state(false), failure = $state('');
+    let gone = $state.raw(untrack(() => deleted)), all = $state(false), failure = $state(''), unread = $state('');
     let undoKey = $state<HTMLButtonElement>();
     const lineId = $props.id();
 
     const past = $derived([...rides ?? []].sort((a, b) => b.summary.start - a.summary.start));
+    const rideable = $derived(saved.filter(({ plan, summary }) => plan && summary && summary.bike !== 'hiking'));
     /** A route that was never saved, or that has another line since or is deleted, is still among the ridden copies. */
-    const open = $derived(canRide() ? unfinished(past, [...saved, ...ridden]) : undefined);
+    const open = $derived(canRide() ? unfinished(past, [...rideable, ...ridden]) : undefined);
     const left = $derived(open && unitApart(formatDistance(open.route.summary!.lengthM - open.at)));
-    const routes = $derived(canRide() ? saved.filter(({ plan, summary }) => plan && summary && summary.bike !== 'hiking').sort((a, b) => b.updatedAt - a.updatedAt) : []);
+    const routes = $derived(canRide() ? [...rideable].sort((a, b) => b.updatedAt - a.updatedAt) : []);
     const shown = $derived(all ? routes : routes.slice(0, FIRST));
     /** Five or six cards make rows of three: four in a row would leave one or two alone in the last. */
     const columns = $derived(shown.length === 5 || shown.length === 6 ? 3 : 4);
@@ -39,9 +40,9 @@
         const run = ++revision;
         try {
             const [nextRides, copies, plans] = await Promise.all([indoor.rides(), indoor.routeList(), library.routeList()]);
-            if (run === revision) [rides, ridden, saved] = [nextRides, copies.routes, plans.routes];
+            if (run === revision) [rides, ridden, saved, unread] = [nextRides, copies.routes, plans.routes, ''];
         } catch (reason) {
-            if (run === revision) failure = reason instanceof Error ? reason.message : String(reason);
+            if (run === revision) unread = reason instanceof Error ? reason.message : String(reason);
         }
     }
 
@@ -68,7 +69,7 @@
 
 <PageHead title="Indoor" {tabs} />
 <div class="body">
-    {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
+    {#if failure || unread}<p class="failure" role="alert">{failure || unread}</p>{/if}
     {#if gone}
         {@const { name, undo } = gone}
         <!-- A status that comes filled may go unspoken, so "Undo" carries its text too. -->

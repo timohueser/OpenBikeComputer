@@ -1309,7 +1309,7 @@
             { label: 'Save a copy…', rule: true, disabled: !trip.points.length, run: saveCopy },
             { label: 'Discard changes', disabled: !session.changed, run: discard },
             ...hasTrailView(config) && canRide() && trip.bike !== 'hiking' ? [{ label: 'Ride indoors', note: 'On a trainer, in TrailView', rule: true, disabled: coordinates.length < 2,
-                run: () => void rideIndoors(session.snapshot()) }] : [],
+                run: () => void rideIndoors(session.snapshot()).catch((error: unknown) => notice = error instanceof Error ? error.message : String(error)) }] : [],
         ]}
     />
     {/key}
