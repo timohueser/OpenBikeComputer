@@ -67,13 +67,13 @@ export class Library {
     private listeners = new Set<Changed>();
     private channel?: BroadcastChannel;
     private written = false;
-    private cleared = false;
+    private cleared?: Promise<void>;
     /** Another tab changed the version of the database; each later call fails. */
     private outdated = false;
 
     /** Without `factory`, `open` reads `indexedDB`, so a browser that blocks storage gives a rejected promise. Libraries
      * with another `name` share no record. */
-    constructor(private factory?: IDBFactory, private readonly name = 'obc-library') {
+    constructor(private factory?: IDBFactory, readonly name = 'obc-library') {
         // Storage may be blocked. Notifications carry keys only, never rider data.
         try { if (!factory) this.channel = new BroadcastChannel(name); } catch { /* local changes only */ }
     }
@@ -650,14 +650,13 @@ export class Library {
     }
 
     /** Empties all stores after the writes before it. From this call on, this object refuses each write, so a later
-     * save of a page brings nothing back: the page reloads. After a failed clear it takes writes again. */
+     * save of a page brings nothing back: the page reloads. After a failed clear it takes writes again, and after a
+     * good one a second call is done at once. */
     clear(): Promise<void> {
-        const first = !this.cleared, cleared = this.write(STORES, tx => {
+        return this.cleared ??= this.write(STORES, tx => {
             for (const store of STORES) tx.objectStore(store).clear();
             return () => {};
-        });
-        this.cleared = true;
-        return cleared.catch(error => { if (first) this.cleared = false; throw error; });
+        }).catch(error => { this.cleared = undefined; throw error; });
     }
 
     async close(): Promise<void> {

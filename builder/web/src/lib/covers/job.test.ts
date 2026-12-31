@@ -142,6 +142,24 @@ describe('the cover job', () => {
         expect(await library.cover(key)).toBeUndefined();
     });
 
+    it('renders the covers of a ride and of its copy in the other library, which has the same id', async () => {
+        const indoor = new Library(new IDBFactory(), 'obc-indoor'), { renderer, stills } = fake();
+        await saved('a');
+        await indoor.saveRoute(route('a'));
+        document.hidden = true;
+        await start(renderer);
+        wantCover('a', 'row');
+        wantCover('a', 'card', indoor);
+        document.hidden = false;
+        document.dispatchEvent(new Event('visibilitychange'));
+        await settle();
+        stills[0].resolve(result);
+        await settle();
+        stills[1].resolve(result);
+        await settle();
+        expect(await Promise.all([library.cover('a'), indoor.cover('a')])).toMatchObject([{ state: 'done' }, { state: 'done' }]);
+    });
+
     it('waits while the page is hidden', async () => {
         await saved('a');
         const { renderer, stills } = fake();

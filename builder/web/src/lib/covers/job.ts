@@ -78,10 +78,11 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
         early.length = 0;
         return () => {};
     }
-    // `asks` holds the ids that a card, a page or the job asked for, until their work ends, and whether a card asked.
-    // `rows` holds the waiting ids that only rows asked for, the oldest first. Only such an id leaves the queue unasked.
+    // The records of two libraries can have one id, so a key names a record here and `records` has what it stands for.
+    // `asks` holds the keys that a card, a page or the job asked for, until their work ends, and whether a card asked.
+    // `rows` holds the waiting keys that only rows asked for, the oldest first. Only such a key leaves the queue unasked.
     const queue: string[] = [], asks = new Map<string, boolean>(), rows = new Set<string>();
-    const homes = new Map<string, Library>(), parked = new Set<string>(), settling = new Map<string, ReturnType<typeof setTimeout>>(), stops: (() => void)[] = [];
+    const records = new Map<string, { home: Library; id: string }>(), parked = new Set<string>(), settling = new Map<string, ReturnType<typeof setTimeout>>(), stops: (() => void)[] = [];
     // A phone gets no covers, as a browser with no WebGPU: its cards show the map picture.
     let engine: Promise<Renderer | undefined> | undefined, off = !('gpu' in navigator) || matchMedia('(pointer: coarse)').matches, busy = false, stopped = false;
     let rendering: AbortController | undefined, drawing: AbortController | undefined, retry: ReturnType<typeof setTimeout> | undefined;
@@ -96,14 +97,15 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
         if (asked === want) asked = undefined;
     };
     const want = (id: string, place: Place, home = library) => {
-        homes.set(id, home);
+        const key = `${home.name} ${id}`;
+        records.set(key, { home, id });
         // A row asks for the cover only, so with covers off it has nothing to ask for.
         if (place === 'row' && off) return;
-        rows.delete(id);
-        if (place !== 'row') asks.set(id, asks.get(id) || place === 'card');
-        else if (!asks.has(id)) rows.add(id);
-        if (queue.includes(id)) queue.splice(queue.indexOf(id), 1);
-        queue.unshift(id);
+        rows.delete(key);
+        if (place !== 'row') asks.set(key, asks.get(key) || place === 'card');
+        else if (!asks.has(key)) rows.add(key);
+        if (queue.includes(key)) queue.splice(queue.indexOf(key), 1);
+        queue.unshift(key);
         trim();
         void pump();
     };
@@ -115,12 +117,12 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
             queue.splice(queue.indexOf(old), 1);
         }
     };
-    /** An id that comes back to the queue unworked keeps its row ask, so the limit still counts it. */
-    const requeue = (id: string, first: boolean) => {
-        if (queue.includes(id)) return;
-        if (first) queue.unshift(id);
-        else queue.push(id);
-        if (!asks.has(id)) rows.add(id);
+    /** A key that comes back to the queue unworked keeps its row ask, so the limit still counts it. */
+    const requeue = (key: string, first: boolean) => {
+        if (queue.includes(key)) return;
+        if (first) queue.unshift(key);
+        else queue.push(key);
+        if (!asks.has(key)) rows.add(key);
         trim();
     };
 
@@ -129,7 +131,7 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
         if (!loaded) return undefined;
         stops.push(loaded.onTrailViewOpen(() => {
             if (loaded.trailViewOpen()) return rendering?.abort();
-            for (const id of parked) requeue(id, false);
+            for (const key of parked) requeue(key, false);
             parked.clear();
             void pump();
         }));
@@ -142,13 +144,13 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
         busy = true;
         try {
             while (queue.length && !waits()) {
-                // An ask during the work puts the id in the queue again, for the line that it has then.
-                const id = queue.shift()!;
-                rows.delete(id);
-                const outcome = await navigator.locks.request(LOCK, { ifAvailable: true }, lock => lock && work(id));
-                if (outcome === 'park') parked.add(id);
-                else if (outcome === 'next') { if (!queue.includes(id)) asks.delete(id); }
-                else requeue(id, true);
+                // An ask during the work puts the key in the queue again, for the line that its record has then.
+                const key = queue.shift()!;
+                rows.delete(key);
+                const outcome = await navigator.locks.request(LOCK, { ifAvailable: true }, lock => lock && work(key));
+                if (outcome === 'park') parked.add(key);
+                else if (outcome === 'next') { if (!queue.includes(key)) asks.delete(key); }
+                else requeue(key, true);
                 if (!outcome) {
                     retry = setTimeout(() => void pump(), RETRY_MS);
                     return;
@@ -164,8 +166,8 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
 
     /** The work for one record, inside the lock. `stay` puts the record first in the queue again; `park` keeps it until
      * the planner closes TrailView. */
-    async function work(id: string): Promise<'next' | 'stay' | 'park'> {
-        const home = homes.get(id)!, item = await home.coverItem(id);
+    async function work(key: string): Promise<'next' | 'stay' | 'park'> {
+        const { home, id } = records.get(key)!, item = await home.coverItem(id);
         let cover = await home.cover(id);
         // A record that is gone.
         if (!item?.summary) return 'next';
@@ -180,7 +182,7 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
             }
         }
         const coverless = off || (settled(item, cover) && cover!.state !== 'done');
-        return !!asks.get(id) && coverless && wantsPicture(item, cover, appearance.dark) ? draw(home, id, item, cover) : 'next';
+        return !!asks.get(key) && coverless && wantsPicture(item, cover, appearance.dark) ? draw(home, id, item, cover) : 'next';
     }
 
     /** One cover. */
