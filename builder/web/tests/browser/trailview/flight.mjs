@@ -102,6 +102,7 @@ try {
         await page.goto(`${origin}/trailview.html${flight.from}${values.cracks ? '&debug=cracks' : ''}${values.query ? `&${values.query}` : ''}`);
         await page.waitForFunction(() => window.trailView, null, { timeout: 60_000 });
         await page.evaluate(() => window.trailView.waitForIdle());
+        await page.evaluate(() => { window.trailView.reuse = false; });
         if (values.cracks) await page.addStyleTag({ content: '#hud { display: none; }' });
         if (values.gpu) await page.evaluate(heat);
         const start = await page.evaluate(() => ({ ...window.trailView.view }));
