@@ -31,12 +31,12 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 axum = { version = "0.8", optional = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"], optional = true }
-tower-http = { version = "0.6", features = ["compression-br", "compression-gzip", "compression-zstd", "cors"], optional = true }
+tower-http = { version = "0.7", features = ["compression-br", "compression-gzip", "compression-zstd", "cors"], optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["process"] }
 planner-router-build = { workspace = true }
 # The hashes of the package of the install test.
-sha2 = "0.10"
+sha2 = "0.11"
 
 tower = { version = "0.5", features = ["util"] }

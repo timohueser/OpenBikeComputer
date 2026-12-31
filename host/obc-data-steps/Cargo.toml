@@ -38,7 +38,7 @@ obc-trailview-features = { path = "../obc-trailview-features" }
 serde = { version = "1", features = ["derive"] }
 # The road class table of the TrailView features ranks the classes in its key order.
 serde_json = { workspace = true, features = ["preserve_order"] }
-toml = "0.9"
+toml = "1.2"
 zip = { workspace = true, features = ["deflate-flate2"] }
 # The server of `obc data ui`.
 axum = "0.8"
@@ -54,7 +54,7 @@ tiff = { version = "0.11", default-features = false }
 # The empty `wiki` shard of the planner build test.
 zstd = "0.14"
 # Reads the search databases of the planner build test.
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 [[test]]
 name = "terrain_fixture"

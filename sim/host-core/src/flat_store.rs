@@ -367,7 +367,7 @@ impl HostStore {
     fn new(media: HostMedia) -> Result<Self, ImportError> {
         let persistent = !matches!(media, HostMedia::Memory(_));
         let mut identity = [0; 16];
-        getrandom::getrandom(&mut identity).map_err(|error| io::Error::other(error.to_string()))?;
+        getrandom::fill(&mut identity).map_err(|error| io::Error::other(error.to_string()))?;
         Ok(Self(Arc::new(Mutex::new(MountedStore::new(FlatStore::initialize(media, StoreId(identity))?, persistent)))))
     }
 

@@ -19,11 +19,11 @@ schemars = { workspace = true, features = ["preserve_order"] }
 geos = { version = "11.1.1", features = ["v3_14_0"] }
 osmpbf = "0.3.8"
 sha2 = { workspace = true, default-features = true }
-scraper = { version = "0.27", default-features = false }
+scraper = { version = "0.29", default-features = false }
 image = { workspace = true, features = ["jpeg", "png"] }
 obc-render = { workspace = true }
 percent-encoding = "2"
-sha1 = "0.10.6"
+sha1 = "0.11"
 zlib-rs = { workspace = true }
 url = "2"
 # The `wiki` shards: tar under zstd.

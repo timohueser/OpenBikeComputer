@@ -22,12 +22,12 @@ obc-host-core = { workspace = true }
 serde_json = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 sha2 = { workspace = true }
-obc-flat-device = { workspace = true, optional = true }
 obc-link = { workspace = true, features = ["client"] }
 obc-storage = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 obc-fit = { workspace = true }
+obc-flat-device = { workspace = true, optional = true }
 wasm-bindgen = { workspace = true }
 js-sys = { workspace = true }
 console_error_panic_hook = { workspace = true }

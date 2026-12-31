@@ -733,7 +733,7 @@ pub fn write(input: &Input, output: &Path) -> Result<Summary, String> {
     };
     write(PACKAGE, &package)?;
     write(DIRECTORY, &directory)?;
-    summary.identity = format!("{:x}", Sha256::digest(&directory));
+    summary.identity = planner_router::region::digest(&directory);
     summary.roads = roads.into();
     summary.turns = turns.into();
     summary.download_level = download_level as u8;
