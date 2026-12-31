@@ -363,6 +363,24 @@ fn mount_terrain(
     Some(unsafe { init_static(core::ptr::addr_of_mut!(TERRAIN), terrain) })
 }
 
+/// Build the resident [`App`] in [`APP`] at its power-on state, with the camera at the given point.
+/// Call it once per boot.
+///
+/// `#[inline(never)]` is load-bearing. `init_idle` takes the `AppState` by value, about 4.2 KB with
+/// its Peak View summits. Inlined into the ride task's async block, that temporary becomes a
+/// permanent slot in the poll frame. The name keeps `init_idle` in it, because CI limits the frame
+/// of every symbol that matches it.
+#[inline(never)]
+fn init_idle_app(cam_lon: i32, cam_lat: i32) -> &'static mut App {
+    // SAFETY: sole owner of APP, called once per boot; `init_idle` fully initialises the slot before
+    // the `&mut` reads it.
+    unsafe {
+        let slot = core::ptr::addr_of_mut!(APP) as *mut App;
+        App::init_idle(slot, AppState::new(cam_lon, cam_lat, zoom_for_mpp(INIT_MPP)));
+        &mut *slot
+    }
+}
+
 /// Build a `'static` value into a `.bss` [`MaybeUninit`] slot and return the sole `&'static mut`
 /// to it — the warm-reset-safe replacement for `StaticCell`. `StaticCell`'s one-shot `used` flag
 /// panics if it is non-zero on entry, which on this board's debug-reset path it can be; an
@@ -1001,12 +1019,7 @@ async fn main(_spawner: Spawner) {
 
         // Boot to Home: the rider drives Home, Route menu, Map with the buttons. Built in place in
         // `.bss`, never on the stack.
-        // SAFETY: sole owner of APP; `init_idle` fully initialises it before the `&mut` below reads it.
-        let app: &mut App = unsafe {
-            let slot = core::ptr::addr_of_mut!(APP) as *mut App;
-            App::init_idle(slot, AppState::new(cam_lon, cam_lat, zoom_for_mpp(INIT_MPP)));
-            &mut *slot
-        };
+        let app: &mut App = init_idle_app(cam_lon, cam_lat);
         {
             // Routes and trips are flat-store objects. One bounded snapshot seeds the menu, newest
             // first, so a fresh upload stays visible on a card with more than the UI cap. The ride

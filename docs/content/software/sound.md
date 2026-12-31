@@ -20,7 +20,7 @@ give each cue its own sound:
 | Tick | Got it | key click, hold done |
 | Heads-up | Look at the screen soon | climb starts |
 | Good | Resolved | back on route, GPS back, arrived, the volume preview |
-| Problem | Something went wrong | off route, GPS lost, sensor dropped, battery low |
+| Problem | Something went wrong | off route, GPS lost, sensor dropped, battery low, the panel stopped, a restart cut the ride |
 | Urgent | Act now | recording error, storage lost, battery critical |
 
 Rhythm is the primary signal: the number of notes and their length. Rhythm stays audible in wind,

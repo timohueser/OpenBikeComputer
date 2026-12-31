@@ -274,7 +274,7 @@ fn estimate<'c>(costs: &'c Costs, step: &Step, bytes_in: Option<u64>) -> Option<
 /// first sample of its memory gets the part that an unmeasured step reserves for its process: it
 /// cannot hold more for longer than that run. `wall_ms` counts also the start and the end of the
 /// process, so a run up to 100 ms past the first sample can have ended before it.
-fn peak(receipt: &Receipt) -> Option<u64> {
+pub(super) fn peak(receipt: &Receipt) -> Option<u64> {
     let short = receipt.wall_ms < super::process::SAMPLE.as_millis() as u64 + 100;
     receipt.peak_rss_bytes.or(short.then_some(super::runs::UNMEASURED.0)).filter(|_| receipt.own_process)
 }

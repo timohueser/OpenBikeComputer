@@ -10,7 +10,7 @@ import tempfile
 from . import planner_mvt as mvt, planner_grid_pack as pack, planner_offline as offline, step_request
 
 # A copy of the basemap text fields: protomaps `layers(..., {lang: "en"})` in `map-style.ts`, and
-# the place names: `planner-poi-icons` in `companion-ios/ReplayAssets/prepare.mjs` and `PlaceMarks.svelte`. A style,
+# the place names: `planner-poi-icons` in `companion-ios/WebAssets/prepare.mjs` and `PlaceMarks.svelte`. A style,
 # `lang` or protomaps change must update it.
 LABEL_KEYS ={"name", "name:en", "pgf:name", "name2", "pgf:name2", "name3", "pgf:name3",
               "ref", "ref:en", "shield_text", "addr_housenumber"}

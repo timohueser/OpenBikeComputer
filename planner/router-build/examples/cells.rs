@@ -1,4 +1,4 @@
-//! Measures the package of format 10 on the layers of a bake.
+//! Measures the routing package on the layers of a bake.
 //!
 //! `cells write ROADS COSTS OUT [LEVEL]` writes the package of the roads and the costs layer
 //! folders into OUT with zstd level LEVEL (default `cells::LEVEL`), with `download_level` of

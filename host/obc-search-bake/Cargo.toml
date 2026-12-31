@@ -16,7 +16,7 @@ osmpbfreader = { workspace = true, features = ["serde"] }
 postcard = { version = "1", default-features = false, features = ["alloc"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
-sha2 = "0.10"
+sha2 = "0.11"
 geo = { version = "0.31", default-features = false, features = ["use-serde"] }
 rstar = "0.12"
 rayon = "1"

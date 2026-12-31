@@ -56,7 +56,7 @@ jobs:
       jobs: ${{ steps.plan.outputs.jobs }}
       base: ${{ steps.plan.outputs.base }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -95,7 +95,7 @@ jobs:
   guards:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           # The merge commit and its first parent, the base: the tune guard compares the two.
@@ -103,7 +103,7 @@ jobs:
       - name: A tune region branch changes only its region
         if: github.event_name == 'pull_request'
         run: node tune/scope.mjs HEAD^1
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: TrailView height-model shader budgets
@@ -116,19 +116,19 @@ jobs:
         run: python3 tools/check_paths.py
       - name: The colours and curves of the styles are tokens
         run: python3 tools/check_style_literals.py
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version-file: .python-version
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: &python-uv-version "0.8.17"
+          version: &python-uv-version "0.14.0"
       - name: Install Python test reporter
         run: uv sync --locked --group dev --group planner-snow --group forest-reference --group route-sources
       - name: Test plan drift, and the job table against this workflow
         run: uv run --locked --group dev python tools/test_plan.py check
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
-          just-version: "1.57.0"
+          just-version: "1.60.0"
       - name: Prepare native area-union tool
         uses: ./.github/actions/apt-install
         with:
@@ -140,7 +140,7 @@ jobs:
           uv run --locked --group dev --group planner-snow --group forest-reference --group route-sources python -m xmlrunner discover -s tools/tests -v -o .artifacts/python/repository-tools
       - name: Upload repository Python test results
         if: ${{ !cancelled() && (steps.python-repository-tools.outcome == 'success' || steps.python-repository-tools.outcome == 'failure') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: python-repository-tools-${{ github.run_attempt }}
           path: .artifacts/python/repository-tools/*.xml
@@ -152,7 +152,7 @@ jobs:
           uv run --locked --group trailview --group dev python -m xmlrunner discover -s tools/trailview/tests -v -o .artifacts/python/trailview
       - name: Upload TrailView tool Python test results
         if: ${{ !cancelled() && (steps.python-trailview.outcome == 'success' || steps.python-trailview.outcome == 'failure') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: python-trailview-${{ github.run_attempt }}
           path: .artifacts/python/trailview/*.xml
@@ -166,10 +166,10 @@ jobs:
     if: contains(fromJSON(needs.selection.outputs.jobs), 'fmt')
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           cache: false
       - name: cargo fmt --check (every Cargo root)
@@ -181,10 +181,10 @@ jobs:
     if: contains(fromJSON(needs.selection.outputs.jobs), 'clippy')
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           cache: false
       - uses: Swatinem/rust-cache@v2
@@ -210,10 +210,10 @@ jobs:
     env:
       OBC_SELECTED_SUITES: ${{ join(fromJSON(needs.selection.outputs.plan).selected_suite_ids, ' ') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           cache: false
       # `shared-key` (not `key`) so the three jobs that build the host workspace — this one, the
@@ -233,8 +233,8 @@ jobs:
       - uses: ./.github/actions/setup-host-deps
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-nextest@0.9.143
-      - uses: actions/setup-node@v4
+          tool: cargo-nextest@0.9.155
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Prepare locked planner artifact readers
@@ -245,20 +245,20 @@ jobs:
         with:
           packages: osmium-tool
       # The planner Python steps run under uv: obc-data-steps runs one in its tests.
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
       # The obc-data tests run Python steps on the system Python that .python-version names.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version-file: .python-version
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: *python-uv-version
       - name: Restore content-addressed developer fixtures
         id: fixtures-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/openbikecomputer/fixtures
           key: obc-fixtures-${{ hashFiles('fixtures/catalog.toml') }}
@@ -272,7 +272,7 @@ jobs:
         run: bash tools/ci/test.sh nextest-fixtures
       - name: Save content-addressed developer fixtures
         if: github.event_name == 'push' && steps.fixtures-cache.outputs.cache-hit != 'true' && steps.nextest-fixtures.outcome == 'success'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/.cache/openbikecomputer/fixtures
           key: obc-fixtures-${{ hashFiles('fixtures/catalog.toml') }}
@@ -294,7 +294,7 @@ jobs:
           uv run --locked --group terrain-reference --group dev python -m xmlrunner discover -s host/obc-dem/reference/tests -v -o .artifacts/python/dem-reference
       - name: Upload reference archive Python test results
         if: ${{ !cancelled() && (steps.python-dem-reference.outcome == 'success' || steps.python-dem-reference.outcome == 'failure') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: python-dem-reference-${{ github.run_attempt }}
           path: .artifacts/python/dem-reference/*.xml
@@ -305,14 +305,14 @@ jobs:
         run: bash tools/ci/test.sh bench-golden
       - name: Upload firmware-tools Python test results
         if: ${{ !cancelled() && (steps.python-firmware-tools.outcome == 'success' || steps.python-firmware-tools.outcome == 'failure') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: python-firmware-tools-${{ github.run_attempt }}
           path: .artifacts/python/firmware-tools/*.xml
           if-no-files-found: error
       - name: Upload Rust test results
         if: ${{ !cancelled() && (steps.nextest.outcome == 'success' || steps.nextest.outcome == 'failure') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rust-test-${{ github.run_attempt }}
           path: |
@@ -321,7 +321,7 @@ jobs:
           if-no-files-found: error
       - name: Upload Rust fixture test results
         if: ${{ !cancelled() && (steps.nextest-fixtures.outcome == 'success' || steps.nextest-fixtures.outcome == 'failure') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: rust-fixtures-${{ github.run_attempt }}
           path: target/nextest/fixtures/junit.xml
@@ -340,10 +340,10 @@ jobs:
     if: contains(fromJSON(needs.selection.outputs.jobs), 'ui-snapshots')
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           cache: false
       - uses: Swatinem/rust-cache@v2
@@ -353,7 +353,7 @@ jobs:
           save-if: false
       - uses: ./.github/actions/setup-host-deps
       - name: Restore content-addressed developer fixtures
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/openbikecomputer/fixtures
           key: obc-fixtures-${{ hashFiles('fixtures/catalog.toml') }}
@@ -368,7 +368,7 @@ jobs:
           python3 -m ui_frames --check "$RUNNER_TEMP/ui-snapshots"
       - name: Upload UI review frames
         if: ${{ !cancelled() && (steps.ui-snapshots.outcome == 'success' || steps.ui-snapshots.outcome == 'failure') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ui-snapshots-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ui-snapshots/*.png
@@ -383,10 +383,10 @@ jobs:
     if: contains(fromJSON(needs.selection.outputs.jobs), 'packer-python')
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           cache: false
       - uses: Swatinem/rust-cache@v2
@@ -395,10 +395,10 @@ jobs:
           shared-key: host-tests
           save-if: false
       - uses: ./.github/actions/setup-host-deps
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version-file: .python-version
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: *python-uv-version
       # A debug build: the restored cache holds debug dependencies, and the tests pack a tiny corpus.
@@ -420,7 +420,7 @@ jobs:
           uv run --locked --group packer-test python -m pytest host/obc-bake/tests/test_routing_profiles.py -v --junitxml=.artifacts/python/packer.xml
       - name: Upload packer Python test results
         if: ${{ !cancelled() && (steps.python-packer.outcome == 'success' || steps.python-packer.outcome == 'failure') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: python-packer-${{ github.run_attempt }}
           path: .artifacts/python/packer.xml
@@ -444,14 +444,16 @@ jobs:
           # RAM and flash regions.
           - { name: "build (default = LS021/FLPR, release)", section: build }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           cache: false
           # An exported RUSTFLAGS value overrides the board crate's target rustflags wholesale.
           rustflags: ""
+          # Cargo calls a dependency unused when one feature set has no use for it (`debug-uart`: the sensors).
+          build-warnings: warn
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: firmware/obc-fw-nrf54l
@@ -462,7 +464,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         if: matrix.name == 'build (default = LS021/FLPR, release)'
         with:
-          tool: cargo-nextest@0.9.143
+          tool: cargo-nextest@0.9.155
       - name: Sensor simulator tests, lint and device build
         if: matrix.name == 'build (default = LS021/FLPR, release)'
         run: bash tools/ci/obc-sensor-sim.sh
@@ -535,10 +537,10 @@ jobs:
     if: contains(fromJSON(needs.selection.outputs.jobs), 'boot')
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           cache: false
           # Preserve the boot crate's target-specific +strict-align Cargo configuration.
@@ -570,10 +572,10 @@ jobs:
     if: contains(fromJSON(needs.selection.outputs.jobs), 'device')
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           cache: false
       - uses: Swatinem/rust-cache@v2
@@ -594,10 +596,10 @@ jobs:
     if: contains(fromJSON(needs.selection.outputs.jobs), 'deny')
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           cache: false
       - uses: taiki-e/install-action@v2
@@ -636,10 +638,10 @@ jobs:
     if: contains(fromJSON(needs.selection.outputs.jobs), 'wasm')
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           cache: false
       - uses: Swatinem/rust-cache@v2
@@ -649,10 +651,10 @@ jobs:
           save-if: ${{ github.event_name == 'push' }}
       - uses: taiki-e/install-action@v2
         with:
-          tool: trunk@0.21.14
+          tool: trunk@0.22.3
       - name: trunk build (obc-web-demo → wasm)
         run: bash tools/ci/wasm.sh web-demo
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Install web demo browser runner
@@ -670,7 +672,7 @@ jobs:
         run: test "$JOURNEY_OUTCOME" = success
       - name: Upload web demo browser evidence
         if: ${{ !cancelled() && (steps.browser-journey.outcome == 'success' || steps.browser-journey.outcome == 'failure') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: web-demo-browser-${{ github.run_attempt }}
           path: .artifacts/web-demo/
@@ -687,10 +689,10 @@ jobs:
     if: contains(fromJSON(needs.selection.outputs.jobs), 'wasm-bridges')
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           cache: false
       - uses: Swatinem/rust-cache@v2
@@ -700,8 +702,8 @@ jobs:
           save-if: ${{ github.event_name == 'push' }}
       - uses: taiki-e/install-action@v2
         with:
-          tool: wasm-pack@0.15.0
-      - uses: actions/setup-node@v4
+          tool: wasm-pack@0.15.2
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Build builder core, test device, ground plan, parts and WebP bridges
@@ -717,47 +719,46 @@ jobs:
       - name: Ground plan check 7, native and WASM bytes
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ground-plan-bytes')
         run: bash builder/ground-plan-wasm/check-bytes.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: obc-builder-bridge-pkg
           path: builder/web/src/lib/core/pkg
           retention-days: 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: obc-ground-plan-bridge-pkg
           path: builder/web/src/lib/trailview/plan/pkg
           retention-days: 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: obc-trailview-parts-bridge-pkg
           path: builder/web/src/lib/trailview/structures/pkg
           retention-days: 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: obc-webp-bridge-pkg
           path: builder/web/src/lib/trailview/stream/webp
           retention-days: 1
       # The test device. No size budget: it ships to nobody and only the `web` job downloads it.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: obc-flat-device-pkg
           path: builder/web/test-support/flat-device/pkg
           retention-days: 1
 
   # Render the docs site (stdlib-only Python, no pip) and fail on error, plus the cross-page
-  # anchor audit AGENTS.md otherwise asks for by hand: every internal ../page/#anchor must
-  # resolve to a real heading id.
+  # anchor audit: every internal ../page/#anchor must resolve to a real heading id.
   docs:
     needs: selection
     if: contains(fromJSON(needs.selection.outputs.jobs), 'docs')
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
         with:
-          just-version: "1.57.0"
+          just-version: "1.60.0"
       - name: Documentation build and link check
         run: just check-docs
 
@@ -776,19 +777,19 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.5.app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - name: Prepare replay assets
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.replay-camera') || contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'swift.obckit-host')
-        run: npm ci --prefix companion-ios/ReplayAssets
-      - name: Test camera engine
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.replay-camera')
-        run: npm test --prefix companion-ios/ReplayAssets
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - name: Prepare web assets
+        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.web-assets') || contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'swift.obckit-host')
+        run: npm ci --prefix companion-ios/WebAssets
+      - name: Test web assets
+        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ios.web-assets')
+        run: npm test --prefix companion-ios/WebAssets
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'swift.obckit-host')
         with:
           cache: false
@@ -812,7 +813,7 @@ jobs:
           xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/ios-unit.xcresult" > .artifacts/ios-unit/tests.json
       - name: Upload native Swift results
         if: ${{ !cancelled() && (steps.swift-tests.outcome == 'success' || steps.swift-tests.outcome == 'failure') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ios-tests-coverage-${{ github.run_attempt }}
           path: |
@@ -826,14 +827,14 @@ jobs:
         run: bash companion-ios/PlannerNative/test-tiles.sh 2>&1 | tee "$RUNNER_TEMP/planner-tiles.log"
       - name: Upload planner PMTiles results
         if: ${{ !cancelled() && (steps.planner-tiles.outcome == 'success' || steps.planner-tiles.outcome == 'failure') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: planner-tiles-${{ github.run_attempt }}
           path: ${{ runner.temp }}/planner-tiles.log
           if-no-files-found: error
 
   # iOS app builds. Each build follows the selected suite IDs. `test-weekly.yml` runs the Release
-  # build and the companion website screenshots.
+  # build.
   ios-app:
     needs: selection
     if: contains(fromJSON(needs.selection.outputs.jobs), 'ios-app')
@@ -841,16 +842,16 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.5.app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Install XcodeGen
         run: brew install xcodegen
       # Xcode resolves the selected target's Rust framework before its script phases run.
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           cache: false
       - uses: Swatinem/rust-cache@v2
@@ -861,25 +862,20 @@ jobs:
       - name: Pack the iOS host (simulator slice)
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-device-build') || contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-app-build')
         run: tools/build-ios-host.sh --sim-only
+      # The project step packs TrailView, whose WebAssembly parts are Rust.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack@0.15.2
       - name: xcodegen generate
         working-directory: companion-ios
         run: xcodegen generate
-      # build-for-testing, not build: the same pass compiles the OBCCompanionUITests bundle that
-      # the weekly suites run.
       - name: Build (Debug, simulator SDK)
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-app-build')
         working-directory: companion-ios
         run: |
-          xcodebuild build-for-testing -project OBCCompanion.xcodeproj -scheme OBCCompanion \
+          xcodebuild build -project OBCCompanion.xcodeproj -scheme OBCCompanion \
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO
-      # -r -a over the whole bundle: in Debug the app code lives in the debug dylib
-      # (OBCCompanion.debug.dylib), not the stub executable; -a forces byte matching in
-      # binaries regardless of grep flavor.
-      - name: Mock marker present in Debug
-        if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-app-build')
-        working-directory: companion-ios
-        run: grep -raq "OBCMock:DEBUG-only" DerivedData/Build/Products/Debug-iphonesimulator/OBCCompanion.app
       - name: Build OBCDevice (Debug, simulator SDK)
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'ci.ios-device-build')
         working-directory: companion-ios
@@ -906,31 +902,31 @@ jobs:
       run:
         working-directory: builder/web
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: obc-builder-bridge-pkg
           path: builder/web/src/lib/core/pkg
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: obc-ground-plan-bridge-pkg
           path: builder/web/src/lib/trailview/plan/pkg
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: obc-trailview-parts-bridge-pkg
           path: builder/web/src/lib/trailview/structures/pkg
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: obc-webp-bridge-pkg
           path: builder/web/src/lib/trailview/stream/webp
       # The device the USB suites run against. The shipped bundle must not contain this package.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: obc-flat-device-pkg
           path: builder/web/test-support/flat-device/pkg
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -947,7 +943,7 @@ jobs:
       - name: Restore the WGSL validator
         id: naga
         if: contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.trailview-wgsl')
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cargo/bin/naga
           key: naga-cli-30.0.1-${{ runner.os }}
@@ -957,7 +953,7 @@ jobs:
         run: cargo install naga-cli --version 30.0.1 --locked
       - name: Save the WGSL validator
         if: github.event_name == 'push' && contains(fromJSON(needs.selection.outputs.plan).selected_suite_ids, 'web.trailview-wgsl') && steps.naga.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/.cargo/bin/naga
           key: naga-cli-30.0.1-${{ runner.os }}
@@ -966,7 +962,7 @@ jobs:
         run: npm run check:wgsl
       - name: Upload builder test results
         if: ${{ !cancelled() && (steps.builder-vitest.outcome == 'success' || steps.builder-vitest.outcome == 'failure') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: web-builder-${{ github.run_attempt }}
           path: ${{ runner.temp }}/web-builder-junit.xml
@@ -986,31 +982,31 @@ jobs:
     if: contains(fromJSON(needs.selection.outputs.jobs), 'web-browser')
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: obc-builder-bridge-pkg
           path: builder/web/src/lib/core/pkg
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: obc-ground-plan-bridge-pkg
           path: builder/web/src/lib/trailview/plan/pkg
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: obc-trailview-parts-bridge-pkg
           path: builder/web/src/lib/trailview/structures/pkg
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: obc-webp-bridge-pkg
           path: builder/web/src/lib/trailview/stream/webp
       # The planner build of the browser tests holds the pretend device of `?fake-device`.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: obc-flat-device-pkg
           path: builder/web/test-support/flat-device/pkg
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -1042,7 +1038,7 @@ jobs:
         run: node --test tune/hub/test/browser/*.test.mjs tune/test/browser/*.test.mjs
       - name: Upload builder browser evidence
         if: ${{ !cancelled() && (steps.browser-journey.outcome == 'success' || steps.browser-journey.outcome == 'failure') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: web-builder-browser-${{ github.run_attempt }}
           path: .artifacts/web-builder/
@@ -1054,19 +1050,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: planner/search/package-lock.json
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version-file: .python-version
       - run: npm ci --prefix planner/search
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: *python-uv-version
       - run: UV_PROJECT_ENVIRONMENT="$PWD/planner/search/.venv" uv sync --locked --group search-test
@@ -1088,7 +1084,7 @@ jobs:
     needs: [selection, guards, fmt, clippy, test, ui-snapshots, packer-python, embedded, boot, device, deny, wasm, wasm-bridges, docs, ios-unit, ios-app, web, web-browser, planner-search]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Verify selected suites and required jobs

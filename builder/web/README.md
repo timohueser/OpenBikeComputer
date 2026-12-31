@@ -10,7 +10,7 @@ npm run check
 npm test
 ```
 
-`obc site` does these steps, builds the planner and serves it on port 4173.
+`obc site` does the first three steps, builds the planner and serves it on port 4173.
 
 To look at the planner with a route of two days, open `http://localhost:4173/planner.html?cover=none`, run this in the
 browser console, then open `http://localhost:4173/planner.html#/planner`. The page loads the planner's catalogue and
@@ -25,6 +25,15 @@ const plan = { id: 'two', name: 'Two days', updatedAt: 0, summary: null, trip: {
   drawn('flat', 'waypoint', 8.15, 600, 600), drawn('finish', 'finish', 8.2, 600, 400)] } };
 await coverTest.library.saveRoute(plan); await coverTest.library.setState('active', plan.id);
 ```
+
+## The Arena
+
+`npm run dev`, then `http://localhost:5173/planner.html#/arena`: two routes between the same places, by engines that the
+page names after your answer. A click on a letter on the map opens TrailView there. It reads
+`pairs.json` from the folder that `OBC_ARENA` names (default `~/obc-route-arena`) and adds each
+answer to `votes.jsonl` there; the last answer on a pair counts.
+`src/lib/planner/arena.ts` has the format of both. The routes must lie in the area of the planner's release. No build has
+the page.
 
 ## Commands
 

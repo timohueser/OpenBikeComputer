@@ -51,7 +51,7 @@ name rather than on a timeout.
 
 The map is `sim/desktop/assets/grimsel-demo.obcm`, whose sources, producer and digests are pinned
 in `fixtures/sources/ride-assistant/grimsel-demo-v20.json`. Nothing is assembled at run time, and
-the digest is checked before the first byte moves. Its length is exactly 19,715 whole
+the digest is checked before the first byte moves. Its length is a whole number of
 **card blocks** of 512 bytes, so the device's last write carries no partial tail. The producer
 pads the authored style tail so the complete paired-style map ends on the boundary.
 

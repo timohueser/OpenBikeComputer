@@ -970,7 +970,7 @@ AUDITED_PATHS = (
     ".github/workflows/bake.yml",
     "tools/testing/suites.toml",
     "builder/web/src/lib/example.ts",
-    "companion-ios/Packages/OBCKit/Sources/OBCFormats/example.swift",
+    "companion-ios/Packages/OBCKit/Sources/OBCDomain/example.swift",
     "docs/index.md",
 )
 

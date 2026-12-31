@@ -38,7 +38,7 @@ one section; `obc check NAME` runs every section.
 the first failure. Before a suite runs, it installs each npm project of the suite's CI job whose lock file changed, and it
 builds the wasm bridges when they are missing or the change reaches them. A
 suite whose `platforms` exclude the host is reported as skipped, never as passed. Every Cargo
-command needs the CI-pinned runner: `cargo install cargo-nextest --version 0.9.143 --locked`.
+command needs the CI-pinned runner: `cargo install cargo-nextest --version 0.9.155 --locked`.
 The Python suites need `uv sync --locked --group dev --group planner-snow --group forest-reference --group route-sources`.
 
 ## Routes
@@ -49,16 +49,15 @@ The Python suites need `uv sync --locked --group dev --group planner-snow --grou
 | --- | --- |
 | `ordinary` | the change selects it (the default for every Rust package) |
 | `required` | it runs whenever one of its CI jobs starts |
-| `manual` | its own command only: generators, probes, captured-source checks, iOS application tests |
+| `manual` | its own command only: generators, probes, captured-source checks |
 | `live` | it contacts a live service; its own command only |
 
 Selection is per suite, never per test function. A binary that mixes ordinary work with
 captured-fixture, live or manual work is split into separate units. Captured fixtures are ordinary
 work gated on `required-features = ["external-fixtures"]`; a missing package fails with the exact
 `obc fixtures sync` command. Physical procedures have no route; they live in their issue.
-Each Monday, `test-weekly.yml` runs the manual iOS suites (the application tests, the companion
-website screenshots and the Release build), ordinary storage tests with default features, and every
-fuzz target of `firmware/fuzz` for five minutes.
+Each Monday, `test-weekly.yml` runs the iOS Release build, ordinary storage tests with default
+features, and every fuzz target of `firmware/fuzz` for five minutes.
 
 ## The plan documents
 
@@ -103,7 +102,7 @@ The iOS suites are scoped. They follow their source, tests, build inputs and lin
 Rust tests, examples, binaries and Markdown do not select a linked library build. A changed suite
 entry selects that suite; an unrelated entry does not select iOS. Changes to the selector, aggregate
 or CI workflow select scoped suites too.
-Within `ios-unit`, only selected camera, OBCKit and PMTiles suites execute.
+Within `ios-unit`, only the selected suites execute.
 
 ## Real time in tests
 
@@ -116,13 +115,9 @@ Every job uploads its native results after success or failure; a skipped step up
 and a missing expected file fails the upload. Download with
 `gh run download RUN_ID --pattern '<prefix>*' --dir test-results`.
 
-| Artifact | Holds |
-| --- | --- |
-| `rust-test-ATTEMPT`, `rust-fixtures-ATTEMPT` | nextest JUnit XML for the fast and fixture tiers; the fast artifact also holds `doctests.log` and `formats-default.log` |
-| `python-repository-tools-ATTEMPT`, `python-firmware-tools-ATTEMPT`, `python-packer-ATTEMPT` | unittest and pytest XML |
-| `web-builder-ATTEMPT` | Vitest JUnit XML |
-| `web-builder-browser-ATTEMPT`, `web-demo-browser-ATTEMPT` | the Chromium journeys of the web app and of the landing page, with a screenshot and trace on failure |
-| `ios-tests-coverage-ATTEMPT`, `ios-screenshots-ATTEMPT`, `ios-application-ATTEMPT` | `.xcresult` bundles; restore the suffix and open in Xcode |
+The name of an artifact is its job or suite and the run attempt. `rust-test-ATTEMPT` also holds
+`doctests.log` and `formats-default.log`. A browser artifact holds a screenshot and trace on
+failure. The `ios-*` artifacts hold `.xcresult` bundles; restore the suffix and open in Xcode.
 
 The exit status and the CI log stay authoritative; an artifact does not prove a passing run.
 

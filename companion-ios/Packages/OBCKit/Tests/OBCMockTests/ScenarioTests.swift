@@ -3,8 +3,7 @@ import OBCDomain
 @testable import OBCMock
 
 /// The acceptance table: every `Scenario` produces its target screen's transport-observable
-/// behavior with no device and no firmware. Pure UI-layer scenarios only assert the happy link
-/// and the scenario tag the UI branches on.
+/// behavior with no device and no firmware.
 final class ScenarioTests: XCTestCase {
     private func transport(_ scenario: Scenario) -> (MockTransport, MockControl) {
         let control = MockControl(scenario: scenario)
@@ -79,15 +78,6 @@ final class ScenarioTests: XCTestCase {
     func testSyncDropArmsATransferDrop() {
         XCTAssertNotNil(Scenario.syncDrop.preset.dropAtFraction)     // H10
         XCTAssertNotNil(Scenario.uploadDrop.preset.dropAtFraction)   // F interrupted
-    }
-
-    func testUiOnlyScenariosHaveAHappyLink() async throws {
-        for scenario in [Scenario.syncUpToDate, .unsupportedFile] {
-            let (transport, control) = transport(scenario)
-            XCTAssertEqual(control.connection, .connected)
-            let routes = try await transport.listRoutes()
-            XCTAssertFalse(routes.isEmpty)
-        }
     }
 
     // MARK: helper

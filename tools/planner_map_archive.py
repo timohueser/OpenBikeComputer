@@ -51,7 +51,7 @@ def lossless(data):
     from PIL import Image
     with Image.open(io.BytesIO(data)) as image:
         output = io.BytesIO()
-        image.save(output, format="WEBP", lossless=True, method=6, quality=75, exact=True)
+        image.save(output, format="WEBP", lossless=True, method=4, quality=75, exact=True)
     encoded = output.getvalue()
     original = pixels(data)
     if pixels(encoded) != original:

@@ -2,10 +2,11 @@
 use crate::{
     base::{narrow, Dictionary, Topology},
     column::{split_mut, Column},
-    junction::{self, Junctions},
+    junction::{self, Junctions, Passage},
+    risk::{self, Risk},
     road_bike,
-    source::{Data, Way},
-    suitability, Graph, CHUNK,
+    source::{signs, Way},
+    suitability, town, traffic, walking, Graph, CHUNK,
 };
 use planner_router::{
     closures::{Closure, Kind},
@@ -14,26 +15,30 @@ use planner_router::{
 };
 use rayon::prelude::*;
 
-/// A road that the rider may have no access to costs three times its length. An ordinary route
-/// takes it only where every other way is more than three times as long as the road; a shaping
-/// point on the road still takes the route through it.
-const UNCERTAIN_ACCESS: f64 = 3.0;
+/// A road that the tags ask the mode to leave for the way beside it costs three times its length.
+const BESIDE: f64 = 3.0;
+/// Fast traffic with no lane costs up to this much more than the same road without it. Riders of a
+/// road bike disagree about big roads, so theirs costs a tenth of it: a quiet road wins, and a big
+/// one stays in reach.
+const EXPOSURE: f64 = 4.0;
+const ROAD_BIKE_EXPOSURE: f64 = 0.4;
+/// The share of the exposure that a signed route keeps: its makers looked for a calm way, and the
+/// cars are still there. Where a national route takes a main road, the valley has no better way.
+const SIGNED_EXPOSURE: f64 = 0.5;
+const NATIONAL_EXPOSURE: f64 = 0.15;
+/// The rank of a national route (`osm::route_ranks`).
+const NATIONAL: u8 = 4;
+/// Boarding a boat costs as much as 1000 km, so a route takes one only where no land way leads on
+/// or where the rider puts a point on it.
+const BOARD_M: f64 = 1_000_000.0;
+/// What a metre of signed mountain-bike route costs the `mtb` profiles.
+const MTB_ROUTE: f64 = 0.75;
 
-/// Passing a node that the rider may have no access to, such as a private gate, costs as much as
-/// 300 m of good road. A factor on the arriving road would cost nothing where the gate is near a
-/// junction.
-const UNCERTAIN_NODE: f64 = 300.0;
-
-/// The modes that the closures of a way or a node make doubtful. Seasonal and conditional closures
-/// depend on the ride, so they are not doubts. The owner decided that a farm or forest road is open
-/// to a rider: its closure is a doubt for pushing and walking only.
+/// The modes that a closure sends to the way beside this one. Nothing shuts the road itself; a
+/// closure that may shut it has a `Risk`.
 pub fn doubts(closures: &[(u8, Closure)]) -> u8 {
-    let doubted = |(modes, closure): &(u8, Closure)| match closure.kind {
-        Kind::Farm => modes & !BIKE,
-        kind if kind.avoided() => *modes,
-        _ => 0,
-    };
-    closures.iter().map(doubted).fold(0, |modes, doubted| modes | doubted)
+    let beside = closures.iter().filter(|(_, closure)| matches!(closure.kind, Kind::Sidepath | Kind::Discouraged));
+    beside.fold(0, |all, (modes, _)| all | modes)
 }
 
 /// The cost basis of each way, direction and profile, before the shape of a road adds its curve.
@@ -68,7 +73,8 @@ impl WayBases {
 /// The basis of each routable way, direction with access and profile, from the facts and the tags
 /// of the way. The chunks of `CHUNK` ways run in parallel, each with a dictionary of its own; the
 /// dictionaries are joined in chunk order, so the IDs do not depend on the thread count.
-pub fn way_bases(osm: &Data, profiles: &[Profile]) -> Result<WayBases, String> {
+pub fn way_bases(graph: &Graph, profiles: &[Profile]) -> Result<WayBases, String> {
+    let (osm, towns) = (&graph.osm, town::towns(graph));
     let ways = osm.ways.len();
     let mut columns: Vec<Column<u32>> = profiles.iter().map(|_| Column::filled(2 * ways, 0)).collect();
     let mut parts: Vec<Vec<&mut [u32]>> = (0..ways.div_ceil(CHUNK)).map(|_| Vec::new()).collect();
@@ -81,12 +87,15 @@ pub fn way_bases(osm: &Data, profiles: &[Profile]) -> Result<WayBases, String> {
         .map(|(chunk, mut parts)| {
             let mut dictionary = Dictionary::default();
             let start = chunk * CHUNK;
-            for row in start..ways.min(start + CHUNK) {
+            for (row, &town) in towns.iter().enumerate().skip(start).take(CHUNK) {
                 let way = osm.ways.row(row);
                 for reversed in [false, true] {
                     let entry = 2 * (row - start) + usize::from(reversed);
                     for (profile, ids) in profiles.iter().zip(&mut parts) {
-                        let basis = way_basis(&way, reversed, profile);
+                        let mut basis = way_basis(&way, reversed, profile);
+                        if let Some(basis) = basis.as_mut().filter(|basis| !basis.ferry) {
+                            basis.factor *= town::factor(town, profile);
+                        }
                         ids[entry] = basis.map(|basis| dictionary.intern(basis)).transpose()?.unwrap_or(0);
                     }
                 }
@@ -139,16 +148,29 @@ pub(crate) fn in_order<T>(results: Vec<Result<T, String>>) -> Result<Vec<T>, Str
 
 /// The basis of `road`, a direction of `way` with an empty shape.
 fn basis(road: &Road, way: &Way, profile: &Profile) -> Option<CostBasis> {
-    if !profile.permits(road) {
+    let (facts, mode, side) = (way.facts, profile.mode(road), usize::from(road.reversed));
+    let signed = facts.signs[side] & signs::of(profile) != 0;
+    // A signed trail stays open one grade above the limit: it often is the only way to a hut.
+    let above = profile.walking
+        && signed
+        && road.access & FOOT != 0
+        && road.hiking_difficulty == Some(profile.max_difficulty + 1);
+    if !above && !profile.permits(road) {
         return None;
     }
-    let (facts, mode) = (way.facts, profile.mode(road));
+    let beside = if facts.doubts[side] & mode != 0 { BESIDE } else { 1.0 };
+    let doubtful = beside * risk::length_factor(Risk(facts.risks[side]).steps(mode, signed));
+    if profile.walking {
+        let mut cost = walking::way(road, &way.tags, signed, profile)?;
+        cost.factor *= doubtful;
+        return Some(cost);
+    }
     let suitability = match &profile.weighting {
         Weighting::RoadBike(_) => road_bike::way(road, &way.tags, facts.country(), mode == PUSH),
         Weighting::Weighted { .. } => suitability::way(road, &way.tags, facts.country(), profile),
     }?;
     let (mut cost, mut minimum_factor) = (suitability.basis, suitability.minimum_factor);
-    let rank = facts.ranks[usize::from(road.reversed)];
+    let rank = facts.ranks[side];
     if mode == BIKE && !cost.ferry {
         // A signed route in the direction of the road, or a way made for cycling, vouches for the
         // surface.
@@ -163,10 +185,20 @@ fn basis(road: &Road, way: &Way, profile: &Profile) -> Option<CostBasis> {
             let kept = 1.0 - f64::from(rank) * profile.route_bonus;
             cost.factor = minimum_factor + preference * kept.max(0.0);
         }
+        let exposure = match profile.weighting {
+            Weighting::RoadBike(_) => ROAD_BIKE_EXPOSURE,
+            Weighting::Weighted { .. } => EXPOSURE,
+        } * match rank {
+            0 => 1.0,
+            NATIONAL.. => NATIONAL_EXPOSURE,
+            _ => SIGNED_EXPOSURE,
+        };
+        cost.factor *= 1.0 + exposure * traffic::exposure(&way.tags, road.reversed, facts.country());
+        if signs::of(profile) & facts.signs[side] & signs::MTB != 0 {
+            cost.factor *= MTB_ROUTE;
+        }
     }
-    if facts.doubts[usize::from(road.reversed)] & mode != 0 {
-        cost.factor *= UNCERTAIN_ACCESS;
-    }
+    cost.factor *= doubtful;
     Some(cost)
 }
 
@@ -190,7 +222,7 @@ pub(crate) fn road_cost(
 /// Fails where the graph lacks a column that the costs read.
 pub(crate) fn check_nodes(graph: &Graph) -> Result<(), String> {
     let points = graph.points.len();
-    if [graph.node_access.len(), graph.node_ids.len(), graph.signals.len(), graph.node_doubts.len()]
+    if [graph.node_access.len(), graph.node_ids.len(), graph.signals.len(), graph.node_risks.len()]
         .iter()
         .any(|&len| len != points)
     {
@@ -200,15 +232,15 @@ pub(crate) fn check_nodes(graph: &Graph) -> Result<(), String> {
 }
 
 /// The cost of the turn from road `before` to road `after`, whose bases are `wa` and `wb`, or
-/// `None` where the profile may not take it. A cycling profile adds `turn`, the cost of the junction
-/// (`Junctions::cost`).
+/// `None` where the profile may not take it: that of the junction (`Passage::cost`) and that of a
+/// stretch that may be shut.
 pub(crate) fn transition(
     graph: &Graph,
     profile: &Profile,
     (wa, wb): (Option<CostBasis>, Option<CostBasis>),
     before: u32,
     after: u32,
-    turn: u64,
+    passage: &Passage,
 ) -> Option<u64> {
     let roads = &graph.roads;
     let (a, b) = (&roads.attributes(before as usize), &roads.attributes(after as usize));
@@ -228,19 +260,23 @@ pub(crate) fn transition(
     if (pushing(a) || pushing(b) || access & BIKE == 0) && !graph.permits_turn(before, after, true) {
         return None;
     }
-    let doubt = passes && graph.node_doubts.values()[node] & profile.mode(b) != 0;
-    let mut cost = if doubt { UNCERTAIN_NODE } else { 0.0 };
-    if profile.walking {
-        return Some(cost as u64);
+    let mut cost = passage.cost(profile);
+    if passes {
+        let steps = |road: u32, mode: u8| {
+            let facts = graph.osm.ways.row(roads.way_row(road as usize) as usize).facts;
+            let side = usize::from(roads.reversed(road as usize));
+            Risk(facts.risks[side]).steps(mode, facts.signs[side] & signs::of(profile) != 0)
+        };
+        // A rider gets off at a node that lets nobody ride.
+        let crossing = if profile.mode(b) == BIKE && access & BIKE == 0 { PUSH } else { profile.mode(b) };
+        let gate = Risk(graph.node_risks.values()[node]).steps(crossing, false);
+        cost += risk::entry(steps(before, profile.mode(a)), steps(after, profile.mode(b)), gate);
     }
-    cost += turn as f64;
-    if matches!(profile.weighting, Weighting::RoadBike(_)) {
-        if wb.ferry && !wa.ferry {
-            cost += 10_000.0;
-        }
-        if !pushing(a) && (pushing(b) || access & BIKE == 0) {
-            cost += 300.0;
-        }
+    if wb.ferry && !wa.ferry {
+        cost += BOARD_M;
+    }
+    if matches!(profile.weighting, Weighting::RoadBike(_)) && !pushing(a) && (pushing(b) || access & BIKE == 0) {
+        cost += 300.0;
     }
     Some(cost.round() as u64)
 }
@@ -256,7 +292,7 @@ pub(crate) struct RoadCosts {
 }
 
 /// The costs of `profiles`, `group` profiles at a time. The chunks of `CHUNK` roads run in
-/// parallel; a chunk reads each road and its shape and computes the cost of each junction once for
+/// parallel; a chunk reads each road and its shape and computes each passage of a junction once for
 /// the group, and writes its own range of each column.
 pub(crate) fn road_pass(
     graph: &Graph,
@@ -295,22 +331,22 @@ pub(crate) fn road_pass(
         }
         let results = parts.into_par_iter().enumerate().map(|(chunk, mut outputs)| {
             let (start, end) = (starts[chunk], starts[chunk + 1]);
-            let (mut road, mut junction_costs) = (Road::default(), Vec::new());
+            let (mut road, mut passages) = (Road::default(), Vec::new());
             for id in start..end {
                 roads.get(id, &mut road);
                 let arcs = first[id] as usize..first[id + 1] as usize;
                 let onward = junction::onward(graph, topology, id as u32);
-                junction_costs.clear();
-                junction_costs
-                    .extend(head[arcs.clone()].iter().map(|&after| junctions.cost(graph, id as u32, after, onward)));
+                passages.clear();
+                passages
+                    .extend(head[arcs.clone()].iter().map(|&after| junctions.passage(graph, id as u32, after, onward)));
                 for ((profile, &index), [totals, ids, turns]) in profiles.iter().zip(indices).zip(&mut outputs) {
                     let (total, basis) = road_cost(graph, profile, (bases, index), id, &road)?;
                     (totals[id - start], ids[id - start]) = (total, basis);
                     let wa = bases.value(basis);
-                    for (arc, &turn) in arcs.clone().zip(&junction_costs) {
+                    for (arc, passage) in arcs.clone().zip(&passages) {
                         let after = head[arc];
                         let wb = bases.get(index, roads.way_row(after as usize), roads.reversed(after as usize));
-                        let cost = transition(graph, profile, (wa, wb), id as u32, after, turn);
+                        let cost = transition(graph, profile, (wa, wb), id as u32, after, passage);
                         turns[arc - first[start] as usize] = narrow(cost)?;
                     }
                 }
@@ -378,8 +414,8 @@ impl<'a> Costing<'a> {
 
     pub fn transition(&self, before: u32, after: u32) -> Option<u64> {
         let onward = junction::onward(self.graph, &self.topology, before);
-        let turn = self.junctions.cost(self.graph, before, after, onward);
-        transition(self.graph, self.profile, (self.basis(before), self.basis(after)), before, after, turn)
+        let passage = self.junctions.passage(self.graph, before, after, onward);
+        transition(self.graph, self.profile, (self.basis(before), self.basis(after)), before, after, &passage)
     }
 }
 
@@ -412,7 +448,7 @@ mod tests {
     }
     fn cost(road: &Road, name: &str) -> RoadCost {
         let profile = Profile::presets().into_iter().find(|p| p.name == name).unwrap();
-        CostBasis { factor: 1.0, turn: 90.0, ferry: false }.compile(road, &profile).unwrap()
+        CostBasis { factor: 1.0, fall: 0.0, ferry: false }.compile(road, &profile).unwrap()
     }
     fn point(lon: i32, elevation: f32) -> Point {
         Point { lat: 0, lon, elevation }
@@ -435,15 +471,23 @@ mod tests {
     fn linked(graph: &Graph) -> Graph {
         let mut graph = graph.clone();
         graph.link_ways();
-        let ranks: Vec<_> = crate::osm::cycle_ranks(&graph.osm.relations).collect();
-        let rank = |id| ranks.iter().find(|(way, _)| *way == id).map_or([0, 0], |(_, ranks)| *ranks);
-        let facts = graph.osm.ways.iter().map(|way| WayFacts { ranks: rank(way.id), ..way.facts }).collect();
+        let ranks = signs::ROUTES.map(|kinds| crate::osm::route_ranks(&graph.osm.relations, kinds).collect::<Vec<_>>());
+        let facts = graph.osm.ways.iter().map(|way| {
+            let mut facts = way.facts;
+            for (bit, ranks) in ranks.iter().enumerate() {
+                if let Some((_, ranks)) = ranks.iter().find(|(id, _)| *id == way.id) {
+                    facts.sign(1 << bit, *ranks);
+                }
+            }
+            facts
+        });
+        let facts = facts.collect();
         graph.osm.ways.set_facts(facts);
         graph
     }
 
     fn costing<'a>(graph: &'a Graph, profile: &'a Profile, dictionary: &'a mut Dictionary) -> Costing<'a> {
-        let bases = way_bases(&graph.osm, std::slice::from_ref(profile)).unwrap();
+        let bases = way_bases(graph, std::slice::from_ref(profile)).unwrap();
         Costing::new(graph, profile, &bases, dictionary).unwrap()
     }
 
@@ -521,15 +565,15 @@ mod tests {
         set(&mut graph, template.clone());
         local.2[0].1 = "";
         graph.osm.relations = relations(&[&local, &parent]);
-        // The traffic floor stays: a signed main road costs more than a signed quiet road. A quiet
-        // road with no route pays its class, so touring leaves the signed main road for it only
-        // where it is shorter.
-        let quiet = cost(&graph, "touring");
+        // The sign takes no traffic away: a signed main road costs more than a quiet road with no
+        // route, so touring leaves the main road for it. A national route has a good reason for one.
         set(&mut graph, Road { class: 2, ..template.clone() });
         graph.osm.ways = way(&[0, 1], &[("highway", "primary"), ("maxspeed", "90")]);
+        let national = cost(&graph, "touring");
+        graph.osm.relations = relations(&[&local]);
         let main = cost(&graph, "touring");
-        assert!(main > quiet && cost(&graph, "road") > quiet);
-        assert!(main > quiet * 4 / 3 && main < ordinary && main > ordinary * 9 / 10);
+        assert!(main > 2 * ordinary && cost(&graph, "road") > floor);
+        assert!(ordinary < national && 3 * national < 2 * main);
         graph.osm.ways = way(&[0, 1], &[("highway", "residential")]);
         set(&mut graph, Road { access: FOOT | PUSH, ..template });
         let pushing = cost(&graph, "touring");
@@ -628,59 +672,171 @@ mod tests {
     }
 
     #[test]
-    fn an_access_value_costs_a_road_three_times_and_a_node_a_fixed_charge() {
-        use planner_router::closures::Kind;
-        let points = [point(0, 0.0), point(1000, 0.0), point(2000, 0.0)];
-        let mut graph = Graph {
-            node_ids: [0, 1, 2].into_iter().collect(),
-            node_access: Column::filled(3, BIKE | FOOT | PUSH),
-            roads: [road(points[..2].to_vec()), Road { from: 1, to: 2, way: 2, ..road(points[1..].to_vec()) }]
-                .into_iter()
-                .collect(),
-            points: points.iter().copied().collect(),
-            ..Graph::default()
+    fn a_way_that_may_be_shut_costs_an_entry_and_the_walk_back() {
+        let points = [point(0, 0.0), point(1000, 0.0), point(2000, 0.0), point(3000, 0.0)];
+        let roads = [0, 1, 2].map(|i| Road {
+            from: i,
+            to: i + 1,
+            way: i64::from(i) + 1,
+            access: BIKE | FOOT | PUSH,
+            ..road(points[i as usize..i as usize + 2].to_vec())
+        });
+        let graph = |tags: [&[(&str, &str)]; 3], signed: bool| {
+            let mut graph = Graph {
+                node_ids: [0, 1, 2, 3].into_iter().collect(),
+                node_access: Column::filled(4, BIKE | FOOT | PUSH),
+                roads: roads.iter().cloned().collect(),
+                points: points.iter().copied().collect(),
+                ..Graph::default()
+            };
+            let mut ways = Builder::<Ways>::default();
+            for (i, more) in (0..).zip(tags) {
+                let tags = [&[("highway", "residential")], more].concat();
+                ways.push(i + 1, &[i, i + 1], &Tags::from_pairs(tags));
+            }
+            graph.osm.ways = ways.finish().0;
+            if signed {
+                let route = |kind| vec![("type", "route"), ("route", kind)];
+                let members: Vec<_> = [1, 2, 3].map(|way| (Id::Way(way), "")).into();
+                let routes = [(10, route("bicycle"), members.clone()), (11, route("hiking"), members)];
+                graph.osm.relations = relations(&routes.each_ref());
+            }
+            linked(&graph)
         };
-        graph.osm.ways = ways(&[(1, &[0, 1]), (2, &[1, 2])], &[("highway", "residential")]);
-        let closure = |kind| (BIKE, Closure { kind, condition: String::new() });
-        assert_eq!(doubts(&[closure(Kind::Seasonal), closure(Kind::Conditional)]), 0);
-        assert_eq!(doubts(&[closure(Kind::Discouraged)]), BIKE);
-        // A farm or forest road is open to a rider; pushing and walking keep the doubt.
-        let tagged = |key, value| doubts(&crate::source::closures([(key, value)].into_iter(), &["forward"]));
-        assert_eq!(tagged("access", "agricultural"), FOOT | PUSH);
-        assert_eq!(tagged("access", "forestry;destination"), FOOT | PUSH);
-        assert_eq!(tagged("vehicle", "agricultural;forestry"), 0);
-        assert_eq!(tagged("access", "private"), BIKE | FOOT | PUSH);
-        let graph = linked(&graph);
-        let mut doubted_graph = graph.clone();
-        let facts = doubted_graph.osm.ways.iter().zip([BIKE, FOOT | PUSH]);
-        let facts = facts.map(|(way, modes)| WayFacts { doubts: [modes, 0], ..way.facts }).collect();
-        doubted_graph.osm.ways.set_facts(facts);
-        doubted_graph.node_doubts.values_mut()[1] = BIKE;
-        for name in ["touring", "road"] {
+        let private: &[_] = &[("access", "private")];
+        for name in ["touring", "road", "hiking"] {
             let profile = Profile::presets().into_iter().find(|p| p.name == name).unwrap();
-            let (mut a, mut b) = (Dictionary::default(), Dictionary::default());
-            let open = costing(&graph, &profile, &mut a);
-            let doubted = costing(&doubted_graph, &profile, &mut b);
-            let total = |costing: &Costing, road: usize| costing.totals.values()[road];
-            assert!(total(&doubted, 0).abs_diff(3 * total(&open, 0)) <= 2, "{name}");
-            assert_eq!(total(&doubted, 1), total(&open, 1), "{name}");
-            assert_eq!(doubted.transition(0, 1), open.transition(0, 1).map(|cost| cost + 300), "{name}");
+            // The cost of each road, and of the two turns.
+            let priced = |graph: &Graph| {
+                let mut dictionary = Dictionary::default();
+                let costing = costing(graph, &profile, &mut dictionary);
+                let totals = costing.totals.values().to_vec();
+                (totals, [(0, 1), (1, 2)].map(|(a, b)| costing.transition(a, b).unwrap()))
+            };
+            let near = |found: u32, expected: f64| (f64::from(found) - expected).abs() <= 1.0;
+            for (signed, entry, factor) in [(false, 1750, 1.7), (true, 250, 1.1)] {
+                let (open, _) = priced(&graph([&[]; 3], signed));
+                // Two private ways in a row are one stretch, and leaving it costs nothing.
+                let (totals, turns) = priced(&graph([&[], private, private], signed));
+                assert!(near(totals[1], f64::from(open[1]) * factor), "{name}, signed {signed}");
+                assert_eq!((totals[0], turns), (open[0], [entry, 0]), "{name}, signed {signed}");
+                assert_eq!(priced(&graph([private, &[], &[]], signed)).1, [0, 0]);
+            }
+            // A farm road is open, and `use_sidepath` sends the mode to the way beside the road.
+            let (open, _) = priced(&graph([&[]; 3], false));
+            let farm: &[_] = &[("access", "agricultural;forestry")];
+            assert_eq!(priced(&graph([&[], farm, &[]], false)), (open.clone(), [0, 0]), "{name}");
+            let beside: &[_] = &[("bicycle", "use_sidepath"), ("foot", "use_sidepath")];
+            let (totals, turns) = priced(&graph([&[], beside, &[]], false));
+            assert!(near(totals[1], f64::from(open[1]) * 3.0) && turns == [0, 0], "{name}");
+            let mut gated = graph([&[]; 3], false);
+            gated.node_risks.values_mut()[1] =
+                Risk::of(&[(BIKE | FOOT, Closure { kind: Kind::Locked, condition: String::new() })]).0;
+            assert_eq!(priced(&gated), (open, [3000, 0]), "{name}");
         }
+        // Each way has the chance of the mode that the rider uses on it: riding is open, pushing private.
+        let walk: &[_] = &[("bicycle", "yes"), ("foot", "private")];
+        let mut mixed = graph([walk, walk, &[]], false);
+        mixed.roads.access.values_mut()[1] = FOOT | PUSH;
+        let touring = Profile::presets().into_iter().find(|p| p.name == "touring").unwrap();
+        assert_eq!(costing(&mixed, &touring, &mut Dictionary::default()).transition(0, 1), Some(1750));
+        // A rider gets off at a gate that is locked for riding alone.
+        let mut gate = graph([&[]; 3], false);
+        gate.node_access.values_mut()[1] = FOOT | PUSH;
+        gate.node_risks.values_mut()[1] =
+            Risk::of(&[(BIKE, Closure { kind: Kind::Locked, condition: String::new() })]).0;
+        assert_eq!(costing(&gate, &touring, &mut Dictionary::default()).transition(0, 1), Some(0));
     }
 
     #[test]
-    fn a_bend_coefficient_puts_the_cost_of_a_bend_on_the_curve_where_the_road_bends() {
-        let a = point(0, 0.0);
-        let b = point(1000, 0.0);
-        let c = Point { lat: 1000, ..b };
-        let bent = road(vec![a, b, c]);
-        let compiled = cost(&bent, "road");
-        assert_eq!(compiled.total(), bent.length_m as u64 + 90);
-        let before = compiled.prefix(0.49).unwrap();
-        let after = compiled.prefix(0.5).unwrap();
-        assert!((92..=93).contains(&(after - before)));
-        let prefixes: Vec<_> = [0.0, 0.2, 0.49, 0.5, 0.9, 1.0].iter().map(|&f| compiled.prefix(f).unwrap()).collect();
-        assert_eq!(prefixes.windows(2).map(|p| p[1] - p[0]).sum::<u64>(), compiled.total());
+    fn a_signed_trail_stays_open_one_grade_above_the_limit() {
+        let shape = vec![point(0, 0.0), point(1000, 0.0)];
+        let costs = |grade: u8, signed: bool| {
+            let access = BIKE | FOOT | PUSH;
+            let trail = Road { class: 4, access, hiking_difficulty: Some(grade), ..road(shape.clone()) };
+            let mut graph = Graph {
+                points: shape.iter().copied().collect(),
+                node_ids: [0, 1].into_iter().collect(),
+                node_access: Column::filled(2, BIKE | FOOT | PUSH),
+                roads: [trail].into_iter().collect(),
+                ..Graph::default()
+            };
+            graph.osm.ways = way(&[0, 1], &[("highway", "path")]);
+            if signed {
+                let route = (10, vec![("type", "route"), ("route", "hiking")], vec![(Id::Way(1), "")]);
+                graph.osm.relations = relations(&[&route]);
+            }
+            let profile = Profile::presets().into_iter().find(|p| p.name == "hiking").unwrap();
+            costing(&linked(&graph), &profile, &mut Dictionary::default()).totals.values()[0]
+        };
+        assert_eq!(costs(3, true), costs(2, true));
+        assert_eq!([costs(3, false), costs(4, true)], [u32::MAX; 2]);
+    }
+
+    #[test]
+    fn a_signed_route_halves_the_cost_of_fast_traffic_and_an_mtb_route_draws_the_mtb_only() {
+        let cost = |tags: &[(&str, &str)], class, kind, name: &str| {
+            let shape = vec![point(0, 0.0), point(1000, 0.0)];
+            let mut graph = Graph {
+                points: shape.iter().copied().collect(),
+                node_ids: [0, 1].into_iter().collect(),
+                node_access: Column::filled(2, BIKE | FOOT | PUSH),
+                roads: [Road { class, ..road(shape) }].into_iter().collect(),
+                ..Graph::default()
+            };
+            graph.osm.ways = way(&[0, 1], tags);
+            let route = (10, vec![("type", "route"), ("route", kind)], vec![(Id::Way(1), "")]);
+            graph.osm.relations = relations(&[&route]);
+            let profile = Profile::presets().into_iter().find(|p| p.name == name).unwrap();
+            costing(&linked(&graph), &profile, &mut Dictionary::default()).totals.values()[0]
+        };
+        let main = |speed, kind| cost(&[("highway", "primary"), ("maxspeed", speed)], 2, kind, "touring");
+        let extra = |kind| f64::from(main("90", kind)) / f64::from(main("50", kind));
+        assert!(extra("bicycle") > 2.0 && extra("hiking") > 1.5 * extra("bicycle"), "{}", extra("hiking"));
+        let laned = [("highway", "primary"), ("maxspeed", "90"), ("cycleway:both", "lane")];
+        assert!(cost(&laned, 2, "bicycle", "touring") < main("90", "bicycle") / 2);
+        let track = [("highway", "track")];
+        assert!(cost(&track, 3, "mtb", "mtb") < cost(&track, 3, "hiking", "mtb"));
+        assert_eq!(cost(&track, 3, "mtb", "gravel"), cost(&track, 3, "hiking", "gravel"));
+    }
+
+    #[test]
+    fn a_hiking_trail_that_falls_steeply_costs_a_rider_the_fall_beyond_the_slope() {
+        let slope = |far: f32| road(vec![point(0, 100.0), point(1000, 100.0 - far)]);
+        let extra = |road: &Road, name: &str, tags: &[(&str, &str)]| {
+            let mut graph = Graph {
+                points: road.shape.iter().copied().collect(),
+                node_ids: [0, 1].into_iter().collect(),
+                node_access: Column::filled(2, BIKE | FOOT | PUSH),
+                roads: [road.clone()].into_iter().collect(),
+                ..Graph::default()
+            };
+            graph.osm.ways = way(&[0, 1], tags);
+            let profile = Profile::presets().into_iter().find(|p| p.name == name).unwrap();
+            let total =
+                |graph: &Graph| costing(&linked(graph), &profile, &mut Dictionary::default()).totals.values()[0];
+            let steep = total(&graph);
+            graph.roads = [Road { shape: slope(0.0).shape, ..road.clone() }].into_iter().collect();
+            graph.points = graph.roads.iter().next().unwrap().shape.iter().copied().collect();
+            steep - total(&graph)
+        };
+        let trail = Road { class: 4, surface: Surface::Gravel, access: BIKE | FOOT | PUSH, ..slope(26.7) };
+        let path = [("highway", "path"), ("surface", "gravel")];
+        // 26.7 m over 111 m: 10 m beyond the slope.
+        for (name, asphalt) in [("touring", 1.0), ("gravel", 1.6), ("gravel/more-gravel", 2.8)] {
+            let price = |found: u32| (f64::from(found) / asphalt - 1200.0).abs() < 5.0;
+            let found = extra(&trail, name, &path);
+            assert!(price(found), "{name}: {found}");
+            assert_eq!(extra(&Road { shape: slope(16.0).shape, ..trail.clone() }, name, &path), 0);
+            assert_eq!(extra(&Road { difficulty: 0, ..trail.clone() }, name, &path), 0);
+            let pushed = extra(&Road { access: FOOT | PUSH, ..trail.clone() }, name, &path);
+            assert!(price(pushed), "{name}: {pushed}");
+            for graded in [("tracktype", "grade2"), ("bicycle", "designated")] {
+                assert_eq!(extra(&trail, name, &[&path[..], &[graded]].concat()), 0, "{graded:?}");
+            }
+            assert_eq!(extra(&Road { class: 3, ..trail.clone() }, name, &[("highway", "track")]), 0);
+        }
+        assert_eq!(extra(&trail, "mtb", &path), 0);
     }
 
     #[test]
@@ -701,6 +857,6 @@ mod tests {
             }
             costing.transition(before, bent)
         });
-        assert_eq!(turns, [Some(100); 2]);
+        assert_eq!(turns, [Some(130); 2]);
     }
 }

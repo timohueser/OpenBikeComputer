@@ -49,7 +49,7 @@ pub fn off(p: P, d: f64, dir: [f64; 2]) -> P {
 pub fn unit(a: P, b: P) -> Option<[f64; 2]> {
     let (x, y) = (f64::from(b[0] - a[0]), f64::from(b[1] - a[1]));
     let len = (x * x + y * y).sqrt();
-    (len > 0.0).then(|| [x / len, y / len])
+    (len > 0.0).then_some([x / len, y / len])
 }
 
 /// The left normal of a direction (x east, y south: a quarter turn from +x toward +y).

@@ -80,6 +80,8 @@ holds the source areas, reads the canonical boxes from `data/regions/`, and writ
   maintainer packs and publishes it again. The simulator, the UI frames and the tests read the
   published copy, not the file in Git. Name the republish in the pull request and give the
   maintainer the steps.
+- A republish of a map package changes its identity in two places: the three catalog values and
+  the `archive` block of its build record in `sources/ride-assistant/`. No check compares them.
 - Never take an extract box from a map header: the header box is wider than the extract, so the
   box grows on every repack.
 - The `grimsel-demo` target of `build-map-package.sh` is not a fixture. It writes the shipped

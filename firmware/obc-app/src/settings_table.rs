@@ -1,9 +1,10 @@
 //! The one settings-blob table.
 //!
 //! [`settings_table!`] takes one row per persisted field and writes the struct field, the `DEFAULT`
-//! entry, the link in the offset chain, the `encode` and `decode` lines, and any `sanitize` clamp
-//! or `adopt_ble_fields` assignment. The declaration is the contract: the blob's layout is the
-//! table's order, so a field cannot be declared in one place and forgotten in another.
+//! entry, the link in the offset chain, the `encode` and `decode` lines, any `sanitize` clamp, and
+//! the field's place in the Config object that the phone reads and writes. The declaration is the
+//! contract: the blob's layout is the table's order, so a field cannot be declared in one place and
+//! forgotten in another.
 //!
 //! The macro knows nothing about bytes. How a value packs is [`SettingCodec`], one impl per field
 //! kind, all of them below. The version byte's meaning, the supported floor, the CRC and the
@@ -218,8 +219,9 @@ macro_rules! setting_enum_codec {
 ///
 /// After `since` come any of four optional markers:
 ///
-/// - `ble_writable` — the phone owns this field, so the generated `adopt_ble_fields` pulls it
-///   across. Its absence is what makes every other field device-only.
+/// - `ble_writable` — the phone may change this field, so it is part of the Config object
+///   (`specs/ble-interface.md` §7.3). Its absence is what makes every other field device-only. A
+///   mark on a row above the last marked one moves the fields after it on the wire.
 /// - `range(MIN, MAX)` — clamp on decode. Its absence is meaningful: a field with no `range` is
 ///   deliberately never clamped, and says why in its own doc.
 /// - `sanitize_with(path::to::fn)` — call `f(&mut field)` on decode instead of a clamp.
@@ -227,8 +229,8 @@ macro_rules! setting_enum_codec {
 ///   written as zeros and ignored on decode, holding the layout of every field after it.
 ///
 /// Generated: the struct with every row's doc, `Default`, the named `const` default, the `off::…`
-/// offset chain and `off::END`, `payload_len`, `encode`, `decode`, `sanitize` and
-/// `adopt_ble_fields`. The offset chain starts at byte 1, because byte 0 is the version, which is
+/// offset chain and `off::END`, `payload_len`, `encode`, `decode`, `sanitize`, `ble_config` and
+/// `adopt_ble_config`. The offset chain starts at byte 1, because byte 0 is the version, which is
 /// not a field.
 macro_rules! settings_table {
     (
@@ -244,9 +246,6 @@ macro_rules! settings_table {
 
         $(#[$dm:meta])*
         $dvis:vis const $DEFAULT:ident;
-
-        $(#[$am:meta])*
-        $avis:vis fn $adopt:ident;
 
         $(#[$zm:meta])*
         $zvis:vis fn $sanitize:ident;
@@ -273,9 +272,26 @@ macro_rules! settings_table {
             $(#[$dm])*
             $dvis const $DEFAULT: $S = $S { $( $name: $default, )+ };
 
-            $(#[$am])*
-            $avis fn $adopt(&mut self, other: &$S) {
-                $($( $( $crate::settings_table::settings_table!(@adopt $mk $(( $($arg)* ))?, self, other, $name); )+ )?)+
+            /// The length of the Config object.
+            pub const BLE_CONFIG_LEN: usize =
+                0 $($( $( + $crate::settings_table::settings_table!(@ble_len $mk $(( $($arg)* ))?, $ty) )+ )?)+;
+
+            /// The Config object: every `ble_writable` field in table order, packed as in the blob.
+            pub fn ble_config(&self) -> [u8; Self::BLE_CONFIG_LEN] {
+                let mut out = [0; Self::BLE_CONFIG_LEN];
+                let mut rest = &mut out[..];
+                $($( $( $crate::settings_table::settings_table!(@ble_put $mk $(( $($arg)* ))?, self, rest, $name: $ty); )+ )?)+
+                debug_assert!(rest.is_empty());
+                out
+            }
+
+            /// Take over the fields of a Config object. A field that `config` is too short for keeps
+            /// its value, so an older app cannot reset what it does not know.
+            pub fn adopt_ble_config(&mut self, config: &[u8]) {
+                let mut rest = config;
+                $($( $( $crate::settings_table::settings_table!(@ble_take $mk $(( $($arg)* ))?, self, rest, $name: $ty); )+ )?)+
+                let _ = rest;
+                self.$sanitize();
             }
 
             $(#[$zm])*
@@ -289,8 +305,8 @@ macro_rules! settings_table {
             }
 
             /// Table-driven coverage for every declared field: `other` moves every row off `base`,
-            /// and `adopted` — `base` after
-            #[doc = concat!("[`", stringify!($adopt), "`](Self::", stringify!($adopt), ") of `other` — took the fields named in `ble_writable` and no others.")]
+            /// and `adopted` — `base` after the Config object of `other` — took the fields named in
+            /// `ble_writable` and no others.
             ///
             /// Generated with the table so a new row is covered the moment it is declared, but the
             /// expectation is not: `ble_writable` is a hand-written list of names. Deriving it from
@@ -426,8 +442,25 @@ macro_rules! settings_table {
     (@gap reserved($n:literal)) => { $n };
     (@gap $mk:ident $(( $($arg:tt)* ))?) => { 0 };
 
-    (@adopt ble_writable, $s:ident, $o:ident, $name:ident) => { $s.$name = $o.$name; };
-    (@adopt $mk:ident $(( $($arg:tt)* ))?, $s:ident, $o:ident, $name:ident) => {};
+    (@ble_len ble_writable, $ty:ty) => { <$ty as $crate::settings_table::SettingCodec>::LEN };
+    (@ble_len $mk:ident $(( $($arg:tt)* ))?, $ty:ty) => { 0 };
+
+    (@ble_put ble_writable, $s:ident, $rest:ident, $name:ident: $ty:ty) => {
+        let (field, after) = $rest.split_at_mut(<$ty as $crate::settings_table::SettingCodec>::LEN);
+        <$ty as $crate::settings_table::SettingCodec>::write(&$s.$name, field);
+        $rest = after;
+    };
+    (@ble_put $mk:ident $(( $($arg:tt)* ))?, $s:ident, $rest:ident, $name:ident: $ty:ty) => {};
+
+    (@ble_take ble_writable, $s:ident, $rest:ident, $name:ident: $ty:ty) => {
+        if let Some((field, after)) = $rest.split_at_checked(<$ty as $crate::settings_table::SettingCodec>::LEN) {
+            $s.$name = <$ty as $crate::settings_table::SettingCodec>::read(field);
+            $rest = after;
+        } else {
+            $rest = &[];
+        }
+    };
+    (@ble_take $mk:ident $(( $($arg:tt)* ))?, $s:ident, $rest:ident, $name:ident: $ty:ty) => {};
 
     (@sanitize range($lo:expr, $hi:expr), $s:ident, $name:ident) => { $s.$name = $s.$name.clamp($lo, $hi); };
     (@sanitize sanitize_with($f:path), $s:ident, $name:ident) => { $f(&mut $s.$name); };

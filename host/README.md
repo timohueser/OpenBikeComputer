@@ -23,11 +23,9 @@ workspace.
 In `obc-data`, open `src/product.rs` (the `Product` trait) and `src/engine.rs` (`Layer`, `Step`,
 `Run`, `Function`). In `obc-data-steps`, open `src/device.rs`, `src/planner.rs` and
 `src/functions.rs`. `src/planner.rs` assembles the planner graph: the sources, the optional parts
-and the order. The layers and steps of each part are modules of `src/planner/` (`routing.rs`,
-`search.rs`, `terrain.rs`, `climate.rs`, `snow.rs`, `trailview.rs`, `grids.rs`, `catalog.rs`,
-`survey_dates.rs`), with their own tests; the tests of the whole graph are in
-`src/planner/tests.rs`. `src/planner/bake.rs` holds the test-area bakes of `obc data bake`. The
-contracts are the `specs/obc-data-*.md` files.
+and the order. The layers and steps of each part are modules of `src/planner/` with their own
+tests; the tests of the whole graph are in `src/planner/tests.rs`. `src/planner/bake.rs` holds the
+test-area bakes of `obc data bake`. The contracts are the `specs/obc-data-*.md` files.
 
 ## Run and test
 
@@ -45,10 +43,11 @@ Cargo target of the checkout. GEOS 3.14 or newer is a dependency of `obc-pbf`, `
 update also needs Osmium, uv, Java 21 with Maven, and Node; `obc data setup` lists what the
 machine has.
 
-Some tests need tools that a fresh container lacks. `obc test -p obc-bake` needs `rclone` on the
+Some tests need tools that a fresh container lacks. `obc test -p obc-data` needs `rclone` on the
 path. The planner tests of `obc-data-steps` need the uv groups `planner-relief`, `planner-search`,
 `planner-snow` and `dev` synced, and `npm ci --prefix builder/web`; without them they fail and
-name the missing tool.
+name the missing tool. The tests of `obc-data` share one stop flag, so a plain `cargo test` fails
+dozens of them: run them on nextest (`obc test`), or one process per test.
 
 Before you drop a test because another test holds it, run the mutants of its functions. Such a
 verdict is often wrong: the holder only ran the code or held a neighbouring case.
@@ -75,7 +74,8 @@ Before you add a step or a product:
   options needs none: the layer is already stale ("options changed"). A change of how
   `tools/planner_grid_maps.py` or `tools/planner_grid_pack.py` packs or names its files raises
   `PACKING` of `obc-data-steps/src/planner/grids.rs`, an option of the steps that they run: the
-  grids pack again without the producers of their layers.
+  grids pack again without the producers of their layers. `TERRAIN_CODING` there is the same for the
+  encoding of the terrain tiles alone.
   A step that reads a grid runs again, as the TrailView features and materials read the terrain
   grid.
 - A test binary that runs a Rust step needs a `#[test] fn obc_data_step()` that calls
@@ -84,6 +84,17 @@ Before you add a step or a product:
   that its bytes depend on.
 - Each step name of a product starts with `<product>/`, and each source that a product reads is
   a row of `data/sources.toml`. Tests hold both.
+
+A planner grid step writes the files that a client finds by name below `named/` of its output,
+and a release gives each step a folder of its own (`releases/<digest>/`), so a step whose files
+did not change keeps its keys and URLs. A named file is a client file of an output, so its bytes
+are in the pool too: one that a step index also lists has the transport `identity`, or the target
+holds it three times. A step reads the folder of another with `layer_files(step, &["named/"])`.
+A tile pack holds only the format keys that a reader of one pack needs and the bounds of its own
+square: a copy of the layer's metadata (an OSM hash, a routing package) would give every pack a
+new key with each road data day. The Python `pmtiles` writer takes the zooms of a header from the
+tiles it wrote, but its bounds and centre from the header it is given, so each pack passes its own
+(`tools/planner_grid_maps.py`).
 
 Releases move one way. `obc data update` bakes only into a folder target (`local`); an R2 target
 refuses. Production changes only through `obc data publish`, which copies the release that
@@ -112,8 +123,8 @@ foreground check, the detached run and the page all read it.
   `firmware/tools/dependency_rules.json`, or `firmware/tools/check_dependencies.py` fails. A
   new crate here goes in the group `host`. Device crates must not depend on that group: this is
   what keeps host code off the device.
-- `obc-file-source` lives here but is a foundation crate: it depends only on `heapless`, `libm`
-  and other foundation crates.
+- `obc-file-source` is in the group `host`, but it may depend only on `heapless`, `libm` and the
+  crates of `closed_dependencies` in the same file.
 - `obc-data` must not depend on a GPL crate (`tools/check_obc_data_licence.py`). The operator
   page is in `obc-data-steps` for that reason.
 - `obcm-assemble`, `obc-dem`, `obc-ground-plan` and `obc-trailview-parts` also compile to
@@ -135,8 +146,8 @@ foreground check, the detached run and the page all read it.
   ingest (`obc-places/src/links.rs`). A change of what a link holds changes that file, so raise
   the `revision` of `device/map`.
 - The coast and summit shapes of `obc-dem` (`Terrain::shaped`) are applied only by the planner's
-  terrain step (`obc-dem/src/step.rs`). The router opens the terrain without them, so a shape rule
-  moves no route slope.
+  terrain step (`obc-dem/src/step.rs`) and by `planner-dem --osm`. The router opens the terrain
+  without them, so a shape rule moves no route slope.
 - `GOLDEN` in `obc-data-steps/tests/cells_fixture.rs` holds Linux digests; macOS bakes some cells
   differently, so take the values from `obc ci --pr N`. A presentation value in
   `builder/presets/schema.json` is in every cell's bake key: an edit re-bakes every cell.
@@ -158,7 +169,28 @@ foreground check, the detached run and the page all read it.
 - A committed TrailView fixture cannot be baked again byte for byte: it needs the owner's OSM and
   the terrain outside the box. Measure a bake change by baking develop and the branch from the
   same inputs. `planner-dem` without `--reference` makes the terrain of a fixture folder in
-  seconds.
+  seconds. A change of the producer and the reader needs two comparisons: hold the reader fixed
+  to isolate the bake, then compare both branches.
+- A better count of a TrailView check is not a fix on its own. Fewer closed crossings can hide
+  crossings that turned at grade or vanished and ways that got steeper; zero folded chords can
+  hide a tunnel that left its way. A face between two carriageways shows only from the lower
+  one: look from each lane before you call a step new. Test a tunnel rule on connected branches
+  too: a constraint on the lower line moves the upper one through their shared junctions. Score
+  the ways on the ground beside the bridges: a lighter terrain weight that scored better on
+  bridges raised short dead-end paths by up to 5 m.
+- A small tune box hides a cost of the TrailView features step that grows with holes × ways, as
+  the tunnel heads once did: the share of the parts stage grows with the region. Compare the
+  stage times of two sizes.
+- Rounding a contour point near a tile edge can add a crossing in one neighbour only: compare
+  the decoded edge vertices, not only the contacts in the buffer (`tools/planner_contours.py`).
+  The baker checks contacts within each visible interval, so a style that draws two intervals
+  at once can show contacts between them.
+- `obc_places::kind` (`obc-places/src/kind.rs`) is the one rule from OSM tags to a place kind:
+  the search dump writes it into each record; the device's `classify` shares its water rule. A
+  record without `kind` falls back to its tag value, so a hand-made test record sets `kind`.
+- A step without a measured run of the same layer, format and revision reserves 512 MiB plus 16
+  bytes per input byte (`UNMEASURED` in `obc-data/src/engine/runs.rs`). A raised revision can so
+  reserve less than the last peak of a step with a small input, until its first run.
 - Servers answer `HEAD` and `GET` differently. On a 403 to `HEAD`, `obc data` reads the headers
   of a `GET`. A `GET` without `Last-Modified` passes only when the expected SHA-256 or the listed
   size identifies it (`obc-data/src/fetch/http.rs`).
@@ -189,7 +221,13 @@ foreground check, the detached run and the page all read it.
   the release name the decoded size and SHA-256. A directory target keeps plain files.
 - A publish asks an R2 bucket for each key of the release, one HEAD each, and uploads those that
   it lacks: its requests follow the release, not the bucket, and a stopped upload resumes. It
-  lists and deletes nothing, so nothing reclaims the old releases of a bucket.
+  lists and deletes nothing, so nothing reclaims the old releases of a bucket. rclone does that
+  only with flags (`obc-data/src/r2.rs`): `lsjson --files-from-raw` lists every folder of a named
+  key without `--no-traverse`, and `copy` sends a bare PUT only with `--no-check-dest` and
+  `--s3-no-head`. It types a key by its extension; only an unknown one (`.pbf`) needs a header.
+- A bake has no hard memory stop. A step records the time and peak of each stage
+  (`obc_data::engine::Stages`); a design that does not fit the 32 GB bake PC is fixed in the
+  design, not stopped at a limit.
 - The follower's gate (`obc-data/src/serve/gate.rs`) gives each client a fair share of each
   service: the next turn goes to the client with the least work in the last minute. The shape
   cap lives inside the one gate, because a request that waits at a second gate holds its slot in

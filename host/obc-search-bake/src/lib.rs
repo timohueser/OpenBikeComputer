@@ -38,7 +38,7 @@ fn hash(path: &Path) -> Result<String, Box<dyn std::error::Error>> {
         }
         digest.update(&buffer[..n]);
     }
-    Ok(format!("{:x}", digest.finalize()))
+    Ok(digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 /// Write the search dump of `osm` to `output`, which must not exist. Returns the report: the

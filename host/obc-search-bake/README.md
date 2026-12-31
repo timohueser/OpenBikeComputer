@@ -48,7 +48,7 @@ The planner also searches categories that the device does not display.
 ## Test
 
 Run `obc test -p obc-search-bake` and
-`cargo clippy -p obc-search-bake --all-targets -- -D warnings`.
+`obc exec cargo clippy -p obc-search-bake --all-targets -- -D warnings`.
 The tests compare device and search POI identities, categories, and coordinates.
 Run `npm test --prefix planner/search` for search tests.
 

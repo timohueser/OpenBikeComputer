@@ -3,11 +3,7 @@ import Foundation
 import OBCDomain
 
 /// A named bundle of `MockControl` knobs that reproduces design screens with no device and
-/// no firmware. The `rawValue` is also the launch-arg token (`-OBCScenario happyPath`).
-///
-/// Some scenarios are UI-layer states the transport cannot originate: `unsupportedFile` is
-/// import validation and `syncUpToDate` means "no new rides". Their preset is a happy link and
-/// the UI branches on `scenario`. The rest are transport-driven.
+/// no firmware.
 public enum Scenario: String, CaseIterable, Sendable {
     case happyPath
     case emptyLibrary
@@ -16,18 +12,12 @@ public enum Scenario: String, CaseIterable, Sendable {
     case outOfRange
     case deviceUnreachable
     case noDevice
-    case onboarding
-    case onboardingNearby
-    case onboardingUpdate
-    case onboardingUpdateNeeded
     case pairingTimeout
     case pairingRejected
     case bluetoothOff
     case permissionDenied
-    case syncUpToDate
     case syncDrop
     case uploadDrop
-    case unsupportedFile
     case oldFirmware
 }
 
@@ -94,8 +84,6 @@ extension Scenario {
             // Bonded but the device never answers: connect() parks on the huge latency the
             // way a real scan parks on an absent peripheral. Launch must time out, not hang.
             return ScenarioPreset(connection: .disconnected, latency: .seconds(3_600))
-        case .onboarding, .onboardingNearby, .onboardingUpdate, .onboardingUpdateNeeded:
-            return ScenarioPreset(fixtures: "onboarding", connection: .disconnected, bonded: false)
         case .noDevice:
             return ScenarioPreset(connection: .disconnected, bonded: false)
         case .pairingTimeout:
@@ -106,14 +94,10 @@ extension Scenario {
             return ScenarioPreset(connection: .disconnected, bonded: false, radio: .off)
         case .permissionDenied:
             return ScenarioPreset(connection: .disconnected, bonded: false, radio: .unauthorized)
-        case .syncUpToDate:
-            return ScenarioPreset()
         case .syncDrop:
             return ScenarioPreset(dropAtFraction: 0.42)
         case .uploadDrop:
             return ScenarioPreset(dropAtFraction: 0.62)
-        case .unsupportedFile:
-            return ScenarioPreset()
         case .oldFirmware:
             // A supported peer without clock sync; a happy link otherwise.
             return ScenarioPreset(supportsClockSync: false)

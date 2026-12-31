@@ -29,9 +29,14 @@ pub struct Net<'a> {
 }
 
 /// Whether `tags` are those of a signed route of the activity of `profile`: a hiking route for a
-/// walking profile, else a cycle route.
+/// walking profile, a mountain bike route for `mtb`, else a cycle route.
 pub fn signed(profile: &Profile, tags: &Tags) -> bool {
-    junction::signed(tags, if profile.walking { &["hiking", "foot"] } else { &["bicycle"] })
+    let kinds: &[&str] = match profile.name.split('/').next() {
+        _ if profile.walking => &["hiking", "foot"],
+        Some("mtb") => &["mtb"],
+        _ => &["bicycle"],
+    };
+    junction::signed(tags, kinds)
 }
 
 impl<'a> Net<'a> {

@@ -4,8 +4,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { defaultView } from '../../lib/trailview/view';
 import TrailViewConditions from './TrailViewConditions.svelte';
 
-// happy-dom has no Web Animations, which the card's transition needs.
-Element.prototype.animate ??= () => ({ cancel() {} }) as unknown as Animation;
+// The card's transition needs an animation that does not play in real time.
+Element.prototype.animate = () => ({ cancel() {} }) as unknown as Animation;
 
 let shown: ReturnType<typeof mount> | undefined;
 afterEach(() => {

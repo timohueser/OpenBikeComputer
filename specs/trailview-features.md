@@ -323,9 +323,13 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
    of whose samples the terrain falls across it more steeply than 1:1. No path lies on such a
    cliff, but on a ledge or a structure that the decks continue. In the solve of the heights it is a
    bridge whose two ends stand on the terrain (rule 3); the beds, the openings, the clearances, the
-   passes and the sidewalks take it as a way on the ground. A tunnel keeps to a straight line
-   between the two ends of its chain of tunnel ways that meet end to end. The line weighs less than the
-   ground: the ground at a portal and the limits along the tunnel bend it. The line breaks at the
+   passes and the sidewalks take it as a way on the ground. The grid of the terrain rounds off the
+   edge of the gap under a bridge, so along the ways on the ground, the terrain within 8 m of the
+   end of a bridge weighs a tenth: there a way runs on from farther back. It does so only where firm
+   ground follows, a point at least 16 m from every bridge and tunnel and at most 32 m farther along.
+   A tunnel keeps to a straight line between the two ends of its chain of tunnel ways that meet end
+   to end. The line weighs less than the ground: the ground at a portal and the limits along the
+   tunnel bend it. The line breaks at the
    vertex nearest to a way that the line alone passes too close under (rule 12), so a crossing near
    one portal does not move the other portal. A break keeps a distance from both ends: the length in
    which the class leaves the terrain by the 8 m of rule 3 at its grade. A class with a grade limit of
@@ -336,18 +340,19 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
    meets no way runs level from its other end: a row as heavy as the line holds that end at the
    height of the other one. A bridge never sags under the straight line between the two ends of its
    chain of bridge ways.
-10. Clearance: a bridge that is not a culvert rises where it crosses a waterway, or a road, a path
-    or a track on the ground that it does not meet. Its road lies over the way below by at least
-    the clearance plus a deck of 1 m, or 0.4 m for a path:
+10. Clearance: a bridge rises where it crosses water, or a road, a path or a track on the ground that
+    it does not meet. Its road lies over the way below by at least the clearance plus a deck of 1 m,
+    or 0.4 m for a path:
 
     | Below | Clearance |
     | --- | --- |
-    | Water | 1.5 m |
+    | Water | 0.5 m |
     | Road | 4.5 m |
     | Path | 2.5 m |
     | Track | 6 m |
 
-    Over a lake the road lies at least 0.5 m plus the deck over the water, from shore to shore.
+    Over a lake the clearance holds from shore to shore. Where the level of a waterway lies over the
+    terrain at the crossing, the terrain is its level.
 
     The way below may sink to give the room. Over a way the room holds where the middle lines cross
     and where the bridge passes each edge of the way's carriageway: along the bridge by that way's
@@ -458,7 +463,8 @@ After the solve, the bake runs the same test on its own vertices: a pair where a
   stream: it has no cover, and the roads over it keep their heights.
 - A bridge shorter than 8 m whose deck lies no more than 1 m above the terrain after the first
   solve is a culvert, unless rule 10 raises it over a way. The tiles keep such a bridge without its
-  `bridge` tag, as a road on the ground, and it holds the cover over the water that it crosses.
+  `bridge` tag, as a road on the ground, and it holds the clearance of rule 10 over the water that
+  it crosses.
 - A tunnel whose terrain lies less than its bore (5 m, 2.6 m for a path, 6.5 m for a track) over it
   everywhere, and that rises nowhere more than 5 m over the terrain, is shallow: the tiles keep it
   as a way of its class, with its `tunnel` tag. A tunnel under a road, a path or a track stays a
@@ -799,8 +805,8 @@ tiles do not hold these areas.
     chord by at most `curve_off_max_m`.
 13. The bake works on the points and levels before the tiles round them to tile units and
     centimetres.
-14. The rules of the ways at water (fords, covers, culverts) read the levels at the vertices of the
-    map and the straight line between them.
+14. The rules of the ways at water (fords, clearances, covers, culverts) read the levels at the kept
+    vertices and the straight line between them.
 
 #### Lakes
 

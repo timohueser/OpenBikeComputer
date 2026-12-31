@@ -99,8 +99,8 @@ never changes.
 <figcaption>Release clients stage an update package. The install itself starts on the device.</figcaption>
 </figure>
 
-The companion app uploads a package over Bluetooth, and it can also upload a local file. The web
-app uploads a published package over USB from its Device page. The card is not user-accessible, so a computer cannot copy a
+The companion app uploads a published package over Bluetooth, and the web app uploads one over USB
+from its Device page. The card is not user-accessible, so a computer cannot copy a
 package onto it directly.
 
 Both clients check the package header, the CRCs, and the size before they upload, and check the

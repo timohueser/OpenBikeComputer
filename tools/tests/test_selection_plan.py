@@ -569,10 +569,10 @@ class ShippedPlanTests(unittest.TestCase):
         steps = yaml.safe_load((self.root / ".github/workflows/ci.yml").read_text())["jobs"]["ios-unit"]["steps"]
         cases = [
             ("companion-ios/PlannerNative/tests/PMTilesArchiveTests.swift", {"Planner PMTiles reader"}),
-            ("companion-ios/ReplayAssets/test/camera.test.js", {"Prepare replay assets", "Test camera engine"}),
-            ("companion-ios/Packages/OBCKit/Tests/DomainTests.swift", {"Prepare replay assets", "OBCKit package tests (XCTest and Swift Testing, host)"}),
+            ("companion-ios/WebAssets/tests/map-style.test.mjs", {"Prepare web assets", "Test web assets"}),
+            ("companion-ios/Packages/OBCKit/Tests/DomainTests.swift", {"Prepare web assets", "OBCKit package tests (XCTest and Swift Testing, host)"}),
         ]
-        routed = {"Prepare replay assets", "Test camera engine", "OBCKit package tests (XCTest and Swift Testing, host)", "Planner PMTiles reader"}
+        routed = {"Prepare web assets", "Test web assets", "OBCKit package tests (XCTest and Swift Testing, host)", "Planner PMTiles reader"}
         operand = r"contains\(fromJSON\(needs.selection.outputs.plan\).selected_suite_ids, '([^']+)'\)"
         for path, expected in cases:
             with self.subTest(path=path):
@@ -600,7 +600,7 @@ class ShippedPlanTests(unittest.TestCase):
 
         workflow = yaml.safe_load((self.root / ".github/workflows/ci.yml").read_text())
         steps = workflow["jobs"]["ios-app"]["steps"]
-        app = {"Build (Debug, simulator SDK)", "Mock marker present in Debug"}
+        app = {"Build (Debug, simulator SDK)"}
         pack = {"Pack the iOS host (simulator slice)"}
         device = pack | {"Build OBCDevice (Debug, simulator SDK)"}
         routed = app | device
@@ -609,11 +609,6 @@ class ShippedPlanTests(unittest.TestCase):
             ("sim/host-core/src/lib.rs", app | device),
             ("planner/search/server.mjs", set()),
             ("planner/search/native.mjs", app | pack),
-            ("companion-ios/scripts/generate-website-fixture.py", app | pack),
-            # The weekly workflow checks the website pictures.
-            ("companion-ios/scripts/capture-website-screenshots.sh", set()),
-            # build-for-testing compiles the UI tests.
-            ("companion-ios/OBCCompanionUITests/WebsiteScreenshotTests.swift", app | pack),
             ("companion-ios/OBCCompanion/App.swift", app | pack),
             ("companion-ios/OBCCompanion/Assets.xcassets/AppIcon.appiconset/Contents.json", routed),
             ("companion-ios/project.yml", routed),
@@ -692,8 +687,10 @@ class JobPackageTableTests(unittest.TestCase):
             return tomllib.load(handle)["package"]["name"]
 
     def test_wasm_bridges_matches_the_build_script(self) -> None:
-        script = (self.root / "builder/build-wasm-bridges.sh").read_text(encoding="utf-8")
-        directories = re.findall(r"\bwasm-pack\s+build\s+(\S+)", script)
+        # The first script runs the second one.
+        scripts = ["builder/build-wasm-bridges.sh", "builder/build-trailview-bridges.sh"]
+        text = "\n".join((self.root / script).read_text(encoding="utf-8") for script in scripts)
+        directories = re.findall(r"\bwasm-pack\s+build\s+(\S+)", text)
         self.assertEqual(
             {self.package_name(self.root / directory) for directory in directories},
             set(plan.JOBS["wasm-bridges"].packages),

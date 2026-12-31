@@ -1,8 +1,7 @@
 [workspace]
-# The host workspace root. It lives at the repo root rather than under firmware/ because its
-# members no longer all belong to the firmware: the device-reachable crates stay in firmware/,
-# the host tools and test oracles live in host/, and the shells that drive them live in apps/.
-# One root keeps a single Cargo.lock and a single target/ across all three.
+# The host workspace root. One root keeps a single Cargo.lock and a single target/ for every crate
+# that builds on the host: the device-reachable crates in firmware/, the host tools and test
+# oracles in host/, the planner's crates, the simulators and the WebAssembly bridges.
 members = [
     # firmware/ — reachable from the device image through normal dependencies.
     "firmware/obc-formats",
@@ -120,7 +119,7 @@ embedded-graphics = "0.8"
 heapless = "0.9"
 libm = { version = "0.2", default-features = false }
 miniz_oxide = { version = "0.8.9", default-features = false }
-pollster = "0.3"
+pollster = "1.0"
 serde_json = "1"
 sha2 = { version = "0.11", default-features = false }
 zlib-rs = "0.6.7"
@@ -133,7 +132,7 @@ image-webp = "0.2"
 js-sys = "0.3"
 osmpbfreader = "0.19"
 rfd = "0.14"
-rusqlite = "0.41"
+rusqlite = "0.44"
 schemars = "1"
 serde = "1"
 tempfile = "3"

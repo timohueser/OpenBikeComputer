@@ -155,9 +155,9 @@ pub fn way(road: &Road, tags: &Tags, country: Country, pushing: bool) -> Option<
     if !pushing && !ferry {
         let stress = traffic::stress(tags, road.reversed, country);
         minimum_factor *= 1.0 + stress;
-        factor *= 1.0 + 2.0 * stress;
+        factor *= 1.0 + 1.2 * stress;
     }
-    Some(Suitability { basis: CostBasis { factor, turn: 0.0, ferry }, minimum_factor, relief: 1.0 })
+    Some(Suitability { basis: CostBasis { factor, fall: 0.0, ferry }, minimum_factor, relief: 1.0 })
 }
 
 #[cfg(test)]
@@ -196,12 +196,12 @@ mod tests {
     fn highway_traffic_and_track_preferences_keep_missing_surface_context() {
         // Factors with default speed limits, before terrain and access penalties.
         for (highway, factor) in [
-            ("trunk", 28.0),
-            ("primary", 2.3),
-            ("secondary", 2.0),
-            ("tertiary", 1.7),
-            ("unclassified", 1.6),
-            ("residential", 1.2),
+            ("trunk", 20.8),
+            ("primary", 1.78),
+            ("secondary", 1.6),
+            ("tertiary", 1.42),
+            ("unclassified", 1.12),
+            ("residential", 1.12),
             ("service", 1.0),
             ("cycleway", 1.0),
             ("path", 5.0),
@@ -222,9 +222,9 @@ mod tests {
         let unrecognized = tags(&[("highway", "residential"), ("surface", "unrecognized")]);
         assert_eq!(way(&road(), &unknown, false).unwrap().factor, way(&road(), &unrecognized, false).unwrap().factor);
         let gravel = tags(&[("highway", "tertiary"), ("surface", "gravel")]);
-        assert!(way(&road(), &gravel, false).unwrap().factor >= 10.0);
+        assert!(way(&road(), &gravel, false).unwrap().factor > 8.0);
         let sett = tags(&[("highway", "residential"), ("surface", "sett")]);
-        assert!((way(&road(), &sett, false).unwrap().factor - 1.8).abs() < 1e-9);
+        assert!((way(&road(), &sett, false).unwrap().factor - 1.68).abs() < 1e-9);
         assert!(way(&road(), &tags(&[("highway", "path"), ("smoothness", "impassable")]), false).is_none());
     }
 

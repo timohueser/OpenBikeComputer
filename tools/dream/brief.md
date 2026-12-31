@@ -22,8 +22,11 @@ it is the truth about the present.
 
 ## The pages
 
-- The area pages are the `README.md` of each top-level directory. `AGENTS.md` at the root is the
-  index, and its section "Memory" says what a page holds.
+- The area pages are the `README.md` of each top-level directory. The section "Memory" of
+  `AGENTS.md` says what a page holds.
+- A line belongs in `AGENTS.md` only when an agent needs it in any area and cannot find it in the
+  tree. It is a plain sentence with its reason, without a description of folders and without
+  emphasis in capitals. Propose the removal of a line that no longer meets this.
 - The other `README.md` files hold the build, flash and run instructions of the code next to
   them.
 - `specs/` holds the contracts and `docs/content/` holds the public guide. You do not edit

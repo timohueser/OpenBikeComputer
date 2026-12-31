@@ -72,6 +72,8 @@ const phrases: Record<Warning, (conditions: string[]) => string> = {
     seasonal: conditions => `May be closed ${conditions.length ? [...new Set(conditions.map(season))].join(', ') : 'seasonally'}`,
     conditional: conditions => `May be closed${listed(conditions.map(condition => condition.replace(/\s*-\s*/g, '–')))}`,
     unclear: values => `Access unclear${listed(values)}`,
+    locked: () => 'Locked gate',
+    reported: notes => `Reported closed: “${[...new Set(notes)].join(' ')}”`,
 };
 
 /** The phrases of one stretch, such as "Permit needed · May be closed Nov–May". */

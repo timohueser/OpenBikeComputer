@@ -45,16 +45,17 @@ export function paceFactor(trip: { bike?: BikeType; pace?: string }): number {
 
 /** The preset title of each profile ID suffix: `touring/less-climbing` is the Less climbing preset of the touring bike. The
  * routing region says which profiles it serves (`GET /v1/region`). Technical (MTB) and Alpine (hiking) allow harder trails. */
-const presetTitles: Record<string, string> = { '': 'Balanced', 'less-climbing': 'Less climbing', technical: 'Technical', alpine: 'Alpine' };
+const presetTitles: Record<string, string> = { '': 'Balanced', 'less-climbing': 'Less climbing', 'more-gravel': 'More gravel', technical: 'Technical', alpine: 'Alpine' };
 /** The presets of each activity, Balanced first (`specs/planner-plan.md`). */
 const activityPresets: Record<BikeType, string[]> = {
     road: ['Balanced', 'Less climbing'],
-    gravel: ['Balanced', 'Less climbing'],
+    gravel: ['Balanced', 'Less climbing', 'More gravel'],
     touring: ['Balanced', 'Less climbing'],
     mtb: ['Balanced', 'Technical'],
     hiking: ['Balanced', 'Alpine'],
 };
-const skillPresets = ['Technical', 'Alpine'];
+/** Presets that some region does not serve: a menu shows them only when the region names them. */
+const regionPresets = ['Technical', 'Alpine', 'More gravel'];
 
 /** The preset that a plan routes with: its own preset when its activity has it, else Balanced. A saved plan can hold a
  * preset that its activity does not have. */
@@ -69,7 +70,7 @@ export function presetProfile(bike: BikeType = 'touring', preset?: string): stri
     return suffix ? `${bike}/${suffix}` : bike;
 }
 
-/** The presets of `bike` that the region's `profiles` serve; while the region is unknown, its presets without a skill preset. */
+/** The presets of `bike` that the region's `profiles` serve; while the region is unknown, those that every region serves. */
 export function servedPresets(bike: BikeType, profiles: string[] | undefined): string[] {
-    return activityPresets[bike].filter(title => profiles ? profiles.includes(presetProfile(bike, title)) : !skillPresets.includes(title));
+    return activityPresets[bike].filter(title => profiles ? profiles.includes(presetProfile(bike, title)) : !regionPresets.includes(title));
 }

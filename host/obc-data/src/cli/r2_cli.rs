@@ -260,7 +260,7 @@ fn delete(
     if let Some(key) = keys.iter().find(|key| legacy_key(key)).filter(|_| !allow_legacy) {
         return Err(Code::Usage
             .error(format!("{key} is a key of the legacy pipelines; nothing was deleted"))
-            .fix("Legacy keys go only after the cutover, from the owner-approved list, with --legacy."));
+            .fix("Legacy keys go only from the owner-approved list, with --legacy."));
     }
     let objects = bucket.plan_delete(&keys).map_err(|e| failed(format!("{e}; nothing was deleted")))?;
     let bytes: u64 = objects.iter().map(|object| object.bytes).sum();
@@ -347,7 +347,7 @@ fn remove(store: &Store, target: &Target, args: &LegacyArgs) -> Result<(), Error
 fn unused((name, target): (&str, &Target), roots: &[PathBuf], prefix: Option<&str>) -> Result<Legacy, Error> {
     if release::serving(target)?.is_none() {
         return Err(Code::Blocked
-            .error(format!("target `{name}` serves no release; nothing is legacy before the cutover"))
+            .error(format!("target `{name}` serves no release, so no key is legacy yet"))
             .fix(format!("Run `obc data update {name}` first.")));
     }
     if prefix == Some(LEGACY[2]) {
@@ -460,7 +460,7 @@ mod tests {
         for key in OLD {
             target.put(key, b"{}", &crate::target::Condition::Any).unwrap();
         }
-        assert_eq!(unused(("local", &target), &[], None).err().map(|e| e.code), Some(Code::Blocked), "no cutover");
+        assert_eq!(unused(("local", &target), &[], None).err().map(|e| e.code), Some(Code::Blocked), "no release");
         for device in ["device a", "device b"] {
             let (id, _) = crate::serve::tests::release_at(&target, device, device.as_bytes(), 1, "https://api.test");
             assert!(release::switch(&target, release::serving(&target).unwrap().as_ref(), &id).unwrap());

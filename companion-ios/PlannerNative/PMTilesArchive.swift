@@ -1,15 +1,17 @@
 import Foundation
 import zlib
 
-/// An immutable PMTiles v3 archive. Only requested directories and tiles are decoded.
-final class PMTilesArchive {
+/// An immutable PMTiles v3 archive, read in byte ranges. Only requested directories and tiles are decoded.
+actor PMTilesArchive {
+    /// The bytes of a range, or fewer where the archive ends inside it.
+    typealias Read = @Sendable (Range<UInt64>) async throws -> Data
     private struct Entry {
         var id: UInt64
         var offset: UInt64 = 0
         var length: UInt64 = 0
         var run: UInt64 = 0
     }
-    private let file: Data
+    private let read: Read
     private let internalCompression: UInt8
     private let tileCompression: UInt8
     private let leafOffset: UInt64
@@ -18,28 +20,32 @@ final class PMTilesArchive {
     private let tileLength: UInt64
     private let root: [Entry]
     private var leaves: [(UInt64, [Entry])] = []
-    private let lock = NSLock()
 
-    init(_ url: URL) throws {
-        let file = try Data(contentsOf: url, options: .mappedIfSafe)
-        guard file.count >= 127, file.prefix(8) == Data([80, 77, 84, 105, 108, 101, 115, 3]),
-              [1, 2].contains(file[97]), [1, 2].contains(file[98]) else { throw URLError(.cannotParseResponse) }
-        func number(_ offset: Int) -> UInt64 { file.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt64.self).littleEndian } }
-        self.file = file
-        internalCompression = file[97]; tileCompression = file[98]
-        leafOffset = number(40); leafLength = number(48)
-        tileOffset = number(56); tileLength = number(64)
-        for (offset, length) in [(number(8), number(16)), (leafOffset, leafLength), (tileOffset, tileLength)] {
-            guard offset <= file.count, length <= UInt64(file.count) - offset else { throw URLError(.cannotParseResponse) }
-        }
-        guard number(8) >= 127, number(8) + number(16) <= 16384 else { throw URLError(.cannotParseResponse) }
-        root = try Self.directory(Self.slice(file, number(8), number(16)), compression: internalCompression)
+    init(_ url: URL) async throws {
+        let file = try Data(contentsOf: url, options: .mappedIfSafe), end = UInt64(file.count)
+        try await self.init { file.subdata(in: Int(min($0.lowerBound, end))..<Int(min($0.upperBound, end))) }
     }
 
-    func tile(z: Int, x: Int, y: Int) throws -> Data? {
+    /// The first 16 KiB of an archive hold its header and its root directory.
+    init(read: @escaping Read) async throws {
+        let head = try await read(0..<16384)
+        guard head.count >= 127, head.prefix(8) == Data([80, 77, 84, 105, 108, 101, 115, 3]),
+              [1, 2].contains(head[97]), [1, 2].contains(head[98]) else { throw URLError(.cannotParseResponse) }
+        let number = { (offset: Int) in head.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt64.self).littleEndian } }
+        self.read = read
+        internalCompression = head[97]; tileCompression = head[98]
+        leafOffset = number(40); leafLength = number(48)
+        tileOffset = number(56); tileLength = number(64)
+        let start = number(8), length = number(16)
+        guard start >= 127, start <= 16384, length <= 16384 - start, start + length <= head.count,
+              !leafOffset.addingReportingOverflow(leafLength).overflow, !tileOffset.addingReportingOverflow(tileLength).overflow
+        else { throw URLError(.cannotParseResponse) }
+        root = try Self.directory(head.subdata(in: Int(start)..<Int(start + length)), compression: internalCompression)
+    }
+
+    func tile(z: Int, x: Int, y: Int) async throws -> Data? {
         guard (0...22).contains(z), (0..<(1 << z)).contains(x), (0..<(1 << z)).contains(y) else { throw URLError(.badURL) }
         let wanted = Self.tileID(z: z, x: x, y: y)
-        lock.lock(); defer { lock.unlock() }
         var directory = root
         for _ in 0..<4 {
             var low = 0, high = directory.count
@@ -52,25 +58,25 @@ final class PMTilesArchive {
             if entry.run > 0 {
                 guard wanted - entry.id < entry.run else { return nil }
                 guard entry.offset <= tileLength, entry.length <= tileLength - entry.offset else { throw URLError(.cannotParseResponse) }
-                let data = try Self.slice(file, tileOffset + entry.offset, entry.length)
+                let data = try await slice(tileOffset + entry.offset, entry.length)
                 return tileCompression == 2 ? try Self.inflate(data) : data
             }
             guard entry.offset <= leafLength, entry.length <= leafLength - entry.offset else { throw URLError(.cannotParseResponse) }
             if let index = leaves.firstIndex(where: { $0.0 == entry.offset }) {
                 let cached = leaves.remove(at: index); leaves.append(cached); directory = cached.1
             } else {
-                directory = try Self.directory(Self.slice(file, leafOffset + entry.offset, entry.length), compression: internalCompression)
+                directory = try Self.directory(await slice(leafOffset + entry.offset, entry.length), compression: internalCompression)
                 leaves.append((entry.offset, directory))
                 if leaves.count > 4 { leaves.removeFirst() }
             }
         }
         throw URLError(.cannotParseResponse)
     }
-    private static func slice(_ data: Data, _ offset: UInt64, _ length: UInt64) throws -> Data {
-        guard offset <= data.count, length <= UInt64(data.count) - offset, length <= 32 * 1024 * 1024 else {
-            throw URLError(.dataLengthExceedsMaximum)
-        }
-        return data.subdata(in: Int(offset)..<Int(offset + length))
+    private func slice(_ offset: UInt64, _ length: UInt64) async throws -> Data {
+        guard length <= 32 * 1024 * 1024 else { throw URLError(.dataLengthExceedsMaximum) }
+        let data = try await read(offset..<offset + length)
+        guard data.count == length else { throw URLError(.cannotParseResponse) }
+        return data
     }
     private static func directory(_ data: Data, compression: UInt8) throws -> [Entry] {
         let data = compression == 2 ? try inflate(data) : data
@@ -152,12 +158,4 @@ final class PMTilesArchive {
             }
         }
     }
-}
-
-/// Finds the installed map pack of offline block format 4 that holds a tile: the deepest pack file that exists,
-/// from the tile zoom back to the base level 0, 7 or 9 of the tile zoom.
-func offlinePack(_ root: URL, kind: String, z: Int, x: Int, y: Int) -> URL? {
-    stride(from: z, through: z < 7 ? 0 : z < 9 ? 7 : 9, by: -1).lazy
-        .map { root.appendingPathComponent("maps/tiles/\(kind)/\($0)-\(x >> (z - $0))-\(y >> (z - $0)).pmtiles") }
-        .first { FileManager.default.fileExists(atPath: $0.path) }
 }

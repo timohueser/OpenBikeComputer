@@ -1,18 +1,12 @@
 """Derive the steepness and trail grade tiles of the ways from `ways.sqlite` of the routing bake."""
 
-from contextlib import closing
 import gzip
 from pathlib import Path
-import sqlite3
 
 from . import planner_mvt as mvt, step_pool, step_request
-from .planner_overlays import BLOCK_ZOOM, MAX_ZOOM, coordinates, merge, tiles_of
+from .planner_overlays import BLOCK_ZOOM, MAX_ZOOM, connect, coordinates, merge, tiles_of
 
 MIN_ZOOM = 12
-
-
-def connect(database):
-    return closing(sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True))
 
 
 def block_tiles(job):
@@ -56,7 +50,7 @@ def derive(database, destination, bounds, credit):
     destination.parent.mkdir(parents=True, exist_ok=True)
     # An interrupted bake leaves no archive that looks complete.
     partial = destination.with_name(destination.name + ".partial")
-    workers = step_pool.worker_count()
+    workers = step_pool.worker_count(384 << 20)
     with step_pool.pool(workers) as pool, write(partial) as writer:
         # At most 4 results per worker wait to be written, so a slow block does not hold all those after it.
         for (_, zoom, block), tiles in zip(jobs, pool.map(block_tiles, jobs, buffersize=4 * workers)):

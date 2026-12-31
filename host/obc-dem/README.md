@@ -4,7 +4,7 @@
 ([`obct-terrain.md`](../../specs/obct-terrain.md)). It has no native dependency.
 
 ```sh
-# The tiles a box needs, from the AWS Open Data mirror (~44 MB each).
+# Link the tiles a box needs from the store; it downloads the tiles that the store lacks.
 cargo run --release -p obc-dem -- fetch \
     --bbox 46.48261,8.15034,46.72070,8.46007 --out /tmp/dem
 
@@ -34,4 +34,4 @@ is the `copernicus-glo-30` entry of [`data/sources.toml`](../../data/sources.tom
 For a published catalog, use `obc bake terrain`, which drives this crate as a library over the
 curated coverage (usage: the `bake` recipe in [`tools/justfile`](../../tools/justfile), or
 `just --show bake`). [`fixtures/build-map-package.sh terrain`](../../fixtures/build-map-package.sh)
-regenerates the two committed terrain sidecars.
+regenerates the terrain sidecars of the fixtures.

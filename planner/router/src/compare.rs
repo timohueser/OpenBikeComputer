@@ -171,7 +171,7 @@ pub enum Outcome {
 
 /// The answer of a route without the name of its package.
 fn answer(route: &crate::Route) -> Value {
-    let mut answer = crate::answer::answer(route)["routes"][0].take();
+    let mut answer = json!(crate::answer::answer(route))["routes"][0].take();
     if let Some(answer) = answer.as_object_mut() {
         answer.remove("package");
     }

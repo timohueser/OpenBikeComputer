@@ -7,7 +7,7 @@ ride from `fixtures/sources/sim-grimsel/`. The ride is the route's own track, cl
 
 ## Build and test
 
-Needs Rust with the `wasm32-unknown-unknown` target, Trunk 0.21.14, Node.js 22 and Python 3.11 or
+Needs Rust with the `wasm32-unknown-unknown` target, Trunk 0.22.3, Node.js 22 and Python 3.11 or
 newer. Run from the repository root:
 
 ```sh
@@ -41,6 +41,8 @@ to Home, opens Rides and Ride detail, switches to Send route, waits for reset co
 received, saves another ride, then reloads and completes a fresh demo. It checks readiness, screen and reset-status exports, nonblank canvas
 output, and a changed frame after navigation. Errors, panics, failed resets and stalled
 transitions fail the suite. One worker, bounded state waits, no retries.
+
+`start.test.js` holds that the page downloads the demo at the first press and not before.
 
 It covers page, WASM, rendering, controls and reset integration. It asserts no saved-object count,
 identity or sample byte: the native Demo and storage tests own those.

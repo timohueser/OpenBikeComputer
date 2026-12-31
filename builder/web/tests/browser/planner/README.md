@@ -17,8 +17,8 @@ The map host serves `basemap`, `places`, `overlays`, `ways`, `terrain`, `glyphs`
 After a deliberate change, set each limit by the rule in `basis`.
 
 `places` counts the places TileJSON and the indexes and ranges for zoom 11 place tiles that the place marks read for
-the view. The marks read tiles only from zoom 16, or from zoom 12 with a highlighted kind, so this
-session reads none. `places.test.js` counts the place tiles that the marks read while the map pans. `overlays` counts the route network and access TileJSON, indexes and ranges.
+the view. The marks read tiles only from zoom 16, or from zoom 12 with a highlighted kind. The
+visit of this session reads the place tile it is on for its name. `places.test.js` counts the place tiles that the marks read while the map pans. `overlays` counts the route network and access TileJSON, indexes and ranges.
 
 ## Tile pictures
 
@@ -40,8 +40,9 @@ the planner release. The pictures `steepness` and `trail-grade` need a release w
   answers the others too, or the shared stub (`stubs.js`) fills them in.
 - The shared stub's long-trail files are empty. A test that wants trails answers
   `/routes/tiles/trails/7-X-Y.json` itself, as `explore-trails.test.js` does.
-- A row asks for its cover only once its IntersectionObserver reports it near the view, which
-  sometimes never happens in a container. A test that needs the ask selects the row.
+- A row or a card asks for its cover only once its IntersectionObserver reports it near the view,
+  which sometimes never happens in a container. A test that needs the ask selects a card of a
+  shelf, which then holds its cover. A selected row (`RouteRow.svelte`) still waits for the observer.
 - A wheel can scroll the page on past the end of a list, and Explore's page sometimes scrolls by
   itself on a phone. A test that needs one scroll box scrolls that box. A wheel step in headless
   Chromium is one jump of 100 px.

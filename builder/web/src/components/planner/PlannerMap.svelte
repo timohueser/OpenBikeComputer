@@ -95,6 +95,7 @@
         onPointPreview?: (id: string, coordinate: Coordinate | null) => void;
         onPointMove?: (id: string, coordinate: Coordinate) => void;
         onDayEndDrag?: (night: number, progress: number) => void;
+        /** Without it, the line takes no pointer: a drag on it moves the map. */
         onLegClick?: (legEndId: string, coordinate: Coordinate) => void;
         onInsert?: (legEndId: string, coordinate: Coordinate) => void;
         onDrawn?: (legEndId: string, coordinates: Coordinate[]) => void;
@@ -497,7 +498,7 @@
 
     /** The nearest point on a leg within reach of a screen position. */
     function lineHit(point: maplibregl.Point): LineHit | null {
-        if (!map || !showRoute || townAt(point)) return null;
+        if (!map || !showRoute || !onLegClick || townAt(point)) return null;
         const best = nearestOnScreen(segments, coordinate => map!.project(coordinate), at => map!.unproject([at.x, at.y]).toArray(), point, lineReach, segment => quiet(segment.day));
         if (!best) return null;
         const at = map.unproject([best.x, best.y]);

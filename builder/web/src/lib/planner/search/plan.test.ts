@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Coordinate } from '../geo';
 import contract from '../../../../../../planner/search/query/contract.json' with { type: 'json' };
 import { searchLine } from './plan';
+import { searchPlaces, type SearchContext } from './types';
 
 describe('search line', () => {
     it('drops points close to the kept line and keeps the full-line kilometres and hours', () => {
@@ -35,5 +36,35 @@ describe('search line', () => {
         const thinned = searchLine(line(limit + 1), km(limit + 1), seconds);
         expect(thinned.coordinates.length).toBeLessThanOrEqual(limit);
         expect([thinned.km[0], thinned.km.at(-1)]).toEqual([0, km(limit + 1)[limit]]);
+    });
+});
+
+describe('a search of a stretch', () => {
+    /** The plan that the request of a search carries. */
+    async function sent(plan: SearchContext['plan'], stretch?: [number, number]) {
+        let body = '';
+        vi.stubGlobal('fetch', async (_: string, init: RequestInit) => { body = init.body as string; return Response.json({}); });
+        try {
+            await searchPlaces('', { view: [7, 46, 9, 49], plan }, 80, new AbortController().signal, undefined, stretch);
+        } finally { vi.unstubAllGlobals(); }
+        return JSON.parse(body).plan;
+    }
+
+    it('sends the points of the full simplified line around it, and nothing else of the trip', async () => {
+        // Out and back over a winding road: a part that is simplified by itself keeps other points.
+        const out: Coordinate[] = Array.from({ length: 200 }, (_, i) => [8 + i * .001, 48 + .0004 * Math.sin(i / 3) + .0002 * Math.sin(i * 1.7)]);
+        const coordinates = [...out, ...out.slice(0, -1).reverse()], km = coordinates.map((_, i) => i * .08);
+        const plan = { hiking: true, coordinates, km, seconds: km.map(at => at * 200), days: [{ number: 1, from: 0, to: km.at(-1)! }],
+            points: [{ id: 'a', label: 'Start', coordinate: coordinates[0], kind: 'start' }] };
+        const full = await sent(plan), part = await sent(plan, [12.3, 18.7]);
+        const first = full.km.indexOf(part.km[0]), last = first + part.km.length;
+        expect(part).toEqual({ hiking: true, coordinates: full.coordinates.slice(first, last), km: full.km.slice(first, last), days: [], points: [] });
+        expect(part.km.length).toBeLessThan(full.km.length / 2);
+        expect([part.km[0] < 12.3, part.km[1] >= 12.3, part.km.at(-2) <= 18.7, part.km.at(-1) > 18.7]).toEqual([true, true, true, true]);
+    });
+    it('keeps a point beyond an end that lies on a point, and stops at the ends of the route', async () => {
+        const plan = { coordinates: [0, 1, 2, 3, 4].map((i): Coordinate => [8 + i * .1, 48 + i % 2 * .1]), km: [0, 10, 20, 30, 40], days: [], points: [] };
+        const kept = async (from: number, to: number) => (await sent(plan, [from, to])).km;
+        expect([await kept(20, 30), await kept(0, 5), await kept(35, 40.1)]).toEqual([[10, 20, 30, 40], [0, 10], [30, 40]]);
     });
 });

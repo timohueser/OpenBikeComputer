@@ -847,11 +847,11 @@ pub fn partition(points: &Column<Point>, ends: &Column<(u32, u32)>, sizes: &[u32
     }
     hash.update(cells.widths.values());
     eprintln!(
-        "Partition: {j} junctions, {arcs} arcs, need {} MiB, {:.1} s, {} levels, SHA-256 {:x}",
+        "Partition: {j} junctions, {arcs} arcs, need {} MiB, {:.1} s, {} levels, SHA-256 {}",
         need >> 20,
         started.elapsed().as_secs_f64(),
         starts.len(),
-        hash.finalize()
+        hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>()
     );
     Ok(Partition { order, rank, cells })
 }

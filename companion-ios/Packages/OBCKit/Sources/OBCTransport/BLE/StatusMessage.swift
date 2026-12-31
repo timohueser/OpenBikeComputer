@@ -24,20 +24,6 @@ public enum StatusMessage: Equatable, Sendable {
     case commandResult(CommandResult)
     case unknown(UInt8)
 
-    public func encode() -> Data {
-        var data = Data()
-        switch self {
-        case .commandResult(let result):
-            data.append(3)
-            data.append(result.command)
-            data.append(result.status.rawValue)
-            data.append(result.detail)
-        case .unknown(let message):
-            data.append(message)
-        }
-        return data
-    }
-
     public init(decoding data: Data) throws {
         guard let message = data.first else { throw StatusMessageError.truncated }
         let base = data.startIndex

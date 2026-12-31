@@ -12,7 +12,7 @@ import Foundation
 /// So `write` only enqueues and hops the pump over, and a stall watchdog on the same run loop
 /// backstops whatever slips through: a parked read or write that moves no bytes for
 /// [`stallTimeout`] fails the channel, which the layers above already treat as a drop. The device
-/// discards its partial when the CoC closes, and the upload sheet offers Resume instead of hanging.
+/// discards its partial when the CoC closes, and the transfer starts over.
 ///
 /// Public so host tooling can wrap a `CBL2CAPChannel` in the same byte layer as `BLETransport`.
 public final class L2CAPByteChannel: NSObject, ByteChannel, StreamDelegate, @unchecked Sendable {

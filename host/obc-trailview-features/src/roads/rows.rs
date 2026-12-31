@@ -965,9 +965,8 @@ fn chord(net: &Network, v: usize) -> ([f64; 2], [f64; 2]) {
 }
 
 /// The rows of the cover over a culvert, and per row its way: where a road or a track on the ground
-/// crosses a culvert part, where a bridge of one crosses a waterway, and at each `untagged` crossing,
-/// z ≥ the water there + the cover of the waterway. The solve holds the rows of a bridge only where it
-/// is a culvert. A path, a tunnel, a culvert part without a level and a crossing whose water lies over
+/// crosses a culvert part, and at each `untagged` crossing, z ≥ the water there + the cover of the
+/// waterway. A path, a bridge, a tunnel, a culvert part without a level and a crossing whose water lies over
 /// the terrain have none: the levels there are not those of the pipe, which runs under the ground. Per
 /// row, its way and the most that the cover may lift it, and its untagged crossing, None for a tagged row.
 pub(crate) fn covers(
@@ -978,20 +977,16 @@ pub(crate) fn covers(
     terrain: &dyn Terrain,
 ) -> (Pins<3>, Vec<(usize, f64)>, Vec<Option<usize>>) {
     // A crossing at a shared vertex counts on the segment that it ends.
-    let water = |list: &[&River]| -> Vec<Water> {
-        let pairs = list.iter().flat_map(|r| (1..r.points.len()).map(move |k| (r, k)));
-        let known = pairs.filter(|(r, k)| !r.levels[k - 1].is_nan() && !r.levels[*k].is_nan());
-        let segment = |(r, k): (&&River, usize)| {
-            (r.points[k - 1], r.points[k], (r.levels[k - 1], r.levels[k], r.cover, r.lift, k + 1 == r.points.len()))
-        };
-        known.map(segment).collect()
+    let pairs = culverts.iter().flat_map(|r| (1..r.points.len()).map(move |k| (r, k)));
+    let known = pairs.filter(|(r, k)| !r.levels[k - 1].is_nan() && !r.levels[*k].is_nan());
+    let segment = |(r, k): (&&River, usize)| {
+        (r.points[k - 1], r.points[k], (r.levels[k - 1], r.levels[k], r.cover, r.lift, k + 1 == r.points.len()))
     };
-    let (under, over) = (water(culverts), water(rivers));
-    let grids = [&under, &over].map(|segments| Grid::new(segments.iter().map(|s| (s.0, s.1))));
+    let segments: Vec<Water> = known.map(segment).collect();
+    let grid = Grid::new(segments.iter().map(|s| (s.0, s.1)));
     let mut pins = Pins::default();
     let mut ways = Vec::new();
-    for w in (0..net.free.len()).filter(|&w| !net.tunnel[w] && net.rule[w] < classes.path) {
-        let (segments, grid) = if net.free[w] { (&over, &grids[1]) } else { (&under, &grids[0]) };
+    for w in (0..net.free.len()).filter(|&w| !net.free[w] && net.rule[w] < classes.path) {
         for v in net.way_first[w]..net.way_last[w] {
             let (p, q) = (net.vertex_xy[v], net.vertex_xy[v + 1]);
             for number in grid.near(p, q) {
@@ -1023,16 +1018,15 @@ pub(crate) fn covers(
     (pins, ways, crossing_of)
 }
 
-/// The rows of the decks over what they cross, and per row its bridge: where a bridge segment
-/// crosses a waterway, z ≥ water + CLEAR_WATER_M + its deck; over a lake, from shore to shore,
-/// z ≥ lake + CLEAR_LAKE_M + its deck; where it crosses a road, a path or a
-/// track on the ground that it does not meet, z − z_below ≥ CLEAR_ROAD_M, CLEAR_PATH_M or
+/// The rows of the decks over what they cross, and per row its bridge: where a bridge segment crosses a
+/// waterway, and over a lake from shore to shore, z ≥ water + CLEAR_WATER_M + its deck; where it crosses a
+/// road, a path or a track on the ground that it does not meet, z − z_below ≥ CLEAR_ROAD_M, CLEAR_PATH_M or
 /// CLEAR_RAIL_M + its deck; but a bridge whose end lies on that road, within its outer half-width, meets it
-/// there and has no row. Where a bridge lands at a height that it cannot move (`landings`), its deck
-/// climbs no steeper than it runs: a crossing that asks more lies where the bridge lands and has no row.
-/// The room over a way holds over its edges too (`edges`), but for an edge that asks a deck steeper than it runs
-/// from an end of the bridge: there the bridge comes down beside the way.
-/// Last every crossing, with its row or the rule that gives it none.
+/// there and has no row. Where a bridge lands at a height that it cannot move (`landings`), its deck climbs
+/// no steeper than it runs: a crossing that asks more lies where the bridge lands and has no row. The room
+/// over a way holds over its edges too (`edges`), but for an edge that asks a deck steeper than it runs from
+/// an end of the bridge: there the bridge comes down beside the way. Last every crossing, with its row or the
+/// rule that gives it none.
 pub(crate) fn clearances(
     net: &Network,
     (rivers, lakes): (&[&River], &[&Lake]),
@@ -1105,7 +1099,10 @@ pub(crate) fn clearances(
                 let (other, k) = match *crossed {
                     Below::Water(river, z0, z1) => {
                         let (variables, coefficients) = ([va, vb, va, va], [1.0 - u, u, 0.0, 0.0]);
+                        // A level over the terrain is that of the water farther on. NaN stays NaN.
                         let level = z0 + (z1 - z0) * tr;
+                        let bed = terrain.height([p[0] + u * (q[0] - p[0]), p[1] + u * (q[1] - p[1])]);
+                        let level = if level > bed { bed } else { level };
                         let value = level + CLEAR_WATER_M + deck;
                         let row = if level.is_nan() {
                             Err(Rule::WaterLevel)
@@ -1176,7 +1173,7 @@ pub(crate) fn clearances(
                 let shores = edges.filter_map(|(a, b)| Some(crossing(p, q, a, b)?.0));
                 let inside = [(0.0, p), (1.0, q)].into_iter().filter(|end| contains(&rings, end.1)).map(|end| end.0);
                 for u in shores.chain(inside) {
-                    let (value, at) = (lake.level + CLEAR_LAKE_M + deck, along[v - first] + u * net.length[v - w]);
+                    let (value, at) = (lake.level + CLEAR_WATER_M + deck, along[v - first] + u * net.length[v - w]);
                     let _ = add([va, vb, va, va], [1.0 - u, u, 0.0, 0.0], value, value, at);
                 }
             }

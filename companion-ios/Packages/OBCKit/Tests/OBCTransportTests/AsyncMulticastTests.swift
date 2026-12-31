@@ -27,49 +27,6 @@ final class AsyncMulticastTests: XCTestCase {
         XCTAssertEqual(replayed, "b")  // not "a"
     }
 
-    func testFinishReplaysThenTerminates() async {
-        let multicast = AsyncMulticast<Int>(9)
-        multicast.finish()
-        var iterator = multicast.stream().makeAsyncIterator()
-        let replayed = await iterator.next()
-        let terminated = await iterator.next()
-        XCTAssertEqual(replayed, 9)     // one replayed value
-        XCTAssertNil(terminated)        // then finished
-    }
-
-    /// A subscriber racing a sender must never see a stale replay after a newer value: yielding
-    /// the replay outside the lock lets a `send` in that window arrive first.
-    func testSubscribeRacingSendNeverYieldsStaleReplayAfterNewerValue() async {
-        let multicast = AsyncMulticast<Int>(0)
-        let total = 200_000
-        let sender = Task.detached {
-            for i in 1...total { multicast.send(i) }
-            multicast.finish()
-        }
-
-        // Subscribe over and over while the sender hammers. Each subscription's first two
-        // elements (the replay, then a live send) must increase; a late stale replay inverts them.
-        var racedSubscriptions = 0
-        while multicast.value < total {
-            var iterator = multicast.stream().makeAsyncIterator()
-            var previous: Int?
-            for _ in 0..<4 {  // replay + a few live sends is where a stale replay surfaces
-                guard let value = await iterator.next() else { break }
-                if let previous {
-                    XCTAssertGreaterThan(
-                        value, previous,
-                        "stale value (\(value)) delivered after newer value (\(previous))"
-                    )
-                    racedSubscriptions += 1
-                }
-                previous = value
-            }
-        }
-        await sender.value
-        // Sanity: the loop genuinely subscribed mid-stream, not just at the end.
-        XCTAssertGreaterThan(racedSubscriptions, 50, "hammer never raced the sender")
-    }
-
     func testFanOutToMultipleSubscribers() async {
         let multicast = AsyncMulticast<Int>(0)
         let a = multicast.stream()

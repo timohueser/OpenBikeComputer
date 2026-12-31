@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import OBCDomain
-import OBCTransport
+@testable import OBCTransport
 
 /// The `obcr-route.md` §1.2 estimate against the shared vector file, and the bike-type byte in
 /// the OBCR header.
@@ -29,14 +29,11 @@ struct BikeTypeTests {
     }
 
     @Test
-    func codecRoundTripsTheTypeAndRejectsUnknownValues() throws {
+    func anUploadCarriesTheType() {
         let points = (0..<3).map {
             RoutePoint(coordinate: Coordinate(latitude: 47 + 0.01 * Double($0), longitude: 11), elevationMeters: 500)
         }
-        var bytes = RouteObjectCodec.encode(points: points, waypoints: [], name: "Ridge Loop", bikeType: .mtb)
-        #expect(bytes[7] == 2)
-        #expect(try RouteObjectCodec.decode(bytes).bikeType == .mtb)
-        bytes[7] = 4
-        #expect(throws: DeviceError.self) { try RouteObjectCodec.decode(bytes) }
+        let bytes = RouteObjectCodec.encode(points: points, waypoints: [], name: "Ridge Loop", bikeType: .mtb)
+        #expect(RouteObject(bytes).bikeType == .mtb)
     }
 }

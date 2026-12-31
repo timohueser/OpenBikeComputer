@@ -37,6 +37,7 @@
         device: { label: 'Device', load: () => import('./pages/Device.svelte') },
         // The page reads the grid of the map cells.
         area: { load: () => initCore().then(() => import('./pages/Area.svelte')) },
+        ...import.meta.env.DEV && { arena: { load: () => import('./pages/Arena.svelte') } },
     };
 </script>
 

@@ -149,40 +149,6 @@ extension PlannerPlan {
         }
     }
 
-    /// The ID of the point that ends the leg of `route` whose straight line passes nearest `coordinate`.
-    static func nearestLegEnd(_ route: [PlanPoint], to coordinate: Coordinate) -> String {
-        let line = MeasuredLine(coordinates: route.map(\.coordinate))
-        let along = line.project(coordinate, near: line.length / 2, window: line.length)
-        return route[max(1, line.vertices.firstIndex { $0.distance >= along } ?? route.count - 1)].id
-    }
-
-    /// A trip kept as it is: one drawn leg per day, a night at each day end, and a transfer leg
-    /// to a plain route point where the next day starts farther than ``Trip/transferMinMeters``
-    /// from where a day ends. Nil for a trip of more than ``maxDays`` days.
-    public static func keptLine(_ trip: Trip) -> PlannerPlan? {
-        let days = trip.dayLines().map(\.points).filter { $0.count > 1 }
-        guard let first = days.first?.first?.coordinate, days.count == trip.dayCount, days.count <= maxDays else { return nil }
-        var points = [PlanPoint(id: "start", label: trip.startName ?? "Start", coordinate: first, kind: .start)]
-        var here = first
-        for (day, line) in days.enumerated() {
-            if let start = line.first?.coordinate, start.distance(to: here) > Trip.transferMinMeters {
-                points.append(PlanPoint(id: "day-\(day + 1)", label: trip.dayEnds[day - 1].resumeName ?? "Start of day \(day + 1)",
-                                        coordinate: start, kind: .via, leg: .transfer))
-                here = start
-            }
-            let end = line[line.count - 1].coordinate, isLast = day == days.count - 1
-            points.append(PlanPoint(id: isLast ? "finish" : "night-\(day + 1)", label: trip.dayEnds[day].name ?? (isLast ? "Finish" : "End of day \(day + 1)"),
-                                    coordinate: end, kind: isLast ? .finish : .night, night: isLast ? nil : day + 1,
-                                    leg: .drawn, drawn: drawnLeg(from: here, along: line)))
-            here = end
-        }
-        let order = points.dropFirst().dropLast().map(\.id)
-        points += trip.waypoints.enumerated().map { index, stop in
-            PlanPoint(id: "waypoint-\(index + 1)", label: stop.name, coordinate: stop.coordinate, kind: .marker)
-        }
-        return PlannerPlan(points: points, mode: .trip, routeOrder: order)
-    }
-
     /// The inner line of a drawn leg from `start` along `line` to its last point. Only the
     /// coordinate and the elevation of a vertex stay. A plan point has no elevation, so an end with
     /// one stays in the line, where the leg reads it.
@@ -211,61 +177,5 @@ extension WaypointCategory {
     public init?(placeKind: String) {
         guard let category = Self.allCases.first(where: { $0.placeKind == placeKind }) else { return nil }
         self = category
-    }
-}
-
-// MARK: Imports
-
-extension PlannerPlan {
-    /// A line planned on roads: its start, a shaping point for each inner point, its finish, and the
-    /// waypoints as markers.
-    public static func shaped(_ points: [Coordinate], turnarounds: [Int], waypoints: [Waypoint] = []) -> PlannerPlan? {
-        guard points.count > 1 else { return nil }
-        let last = points.count - 1
-        let route = points.indices.map { index in
-            PlanPoint(id: index == 0 ? "start" : index == last ? "finish" : UUID().uuidString,
-                      label: index == 0 ? "Start" : index == last ? "Finish" : "Shaping point", coordinate: points[index],
-                      kind: index == 0 ? .start : index == last ? .finish : .via, turnaround: turnarounds.contains(index))
-        }
-        return PlannerPlan(points: route + markers(waypoints) { nearestLegEnd(route, to: $0) }, mode: .route,
-                           routeOrder: route.dropFirst().dropLast().map(\.id))
-    }
-
-    /// The most days a plan has, as `specs/planner-plan.md` caps `days`: the device's trip progress record holds 32 days.
-    public static let maxDays = 32
-
-    /// Route plans as the days of one trip, in ride order. Nil for more than ``maxDays`` days. Each finish but the last is a night. A day that
-    /// starts farther than ``Trip/transferMinMeters`` from the night before starts with a transfer leg; a
-    /// nearer day continues from that night.
-    public static func trip(days: [PlannerPlan]) -> PlannerPlan? {
-        guard (1...maxDays).contains(days.count) else { return nil }
-        var points: [PlanPoint] = [], markers: [PlanPoint] = []
-        for (day, plan) in days.enumerated() {
-            var route = plan.routePoints
-            guard route.count > 1, let end = route.last?.id else { return nil }
-            if let night = points.last {
-                if route[0].coordinate.distance(to: night.coordinate) > Trip.transferMinMeters {
-                    route[0].id = "day-\(day + 1)"; route[0].label = "Start of day \(day + 1)"
-                    // A plain route point, not a stop: the day starts there.
-                    route[0].kind = .via; route[0].leg = .transfer; route[0].drawn = nil
-                } else {
-                    route.removeFirst()
-                }
-            }
-            if day < days.count - 1 {
-                let end = route.count - 1
-                route[end].id = "night-\(day + 1)"; route[end].label = "End of day \(day + 1)"
-                route[end].kind = .night; route[end].night = day + 1
-            }
-            points += route
-            markers += plan.markers.map { marker in
-                var marker = marker
-                marker.id = "d\(day + 1)-\(marker.id)"
-                if marker.legEnd == end { marker.legEnd = route[route.count - 1].id }
-                return marker
-            }
-        }
-        return PlannerPlan(points: points + markers, mode: .trip, bike: days[0].bike,
-                           routeOrder: points.dropFirst().dropLast().map(\.id))
     }
 }

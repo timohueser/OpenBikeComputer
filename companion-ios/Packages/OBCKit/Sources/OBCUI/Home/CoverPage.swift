@@ -1,0 +1,144 @@
+#if os(iOS)
+import OBCDomain
+import SwiftUI
+
+/// A page with a picture up to the edges of the screen, words and keys over it, and a drawer over its lower end.
+/// It scrolls only where it does not fit.
+struct CoverPage<Picture: View, Keys: View, Words: View, Drawer: View>: View {
+    /// The height of the picture under the status bar. With nil it takes what the drawer leaves.
+    var height: CGFloat?
+    var hasDrawer = true
+    /// What a tap on the picture does.
+    var tap: (() -> Void)?
+    var onHeight: (CGFloat) -> Void = { _ in }
+    @ViewBuilder let picture: Picture
+    @ViewBuilder let keys: Keys
+    @ViewBuilder let words: Words
+    @ViewBuilder let drawer: Drawer
+    /// How far the drawer lies over the picture.
+    private let lap: CGFloat = 18
+
+    var body: some View {
+        GeometryReader { area in
+            ScrollView {
+                VStack(spacing: -lap) {
+                    cover
+                        .frame(minHeight: height ?? 340, maxHeight: height ?? .infinity)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onHeight($0) }
+                        .background { picture.overlay { shade }.padding(.top, -area.safeAreaInsets.top) }
+                    if hasDrawer {
+                        VStack(alignment: .leading, spacing: 0) { drawer }.frame(maxWidth: .infinity, alignment: .leading)
+                            .background {
+                                UnevenRoundedRectangle(topLeadingRadius: 16, topTrailingRadius: 16).fill(Look.parchment)
+                                    .shadow(color: .black.opacity(0.25), radius: 12, y: -3)
+                                    // The shadow of the lower edge stays out of sight.
+                                    .padding(.bottom, -30)
+                            }
+                    }
+                }
+                .frame(minHeight: area.size.height, alignment: .top)
+            }
+            .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
+        }
+        .background { Look.parchment }
+    }
+
+    private var cover: some View {
+        ZStack(alignment: .top) {
+            if let tap { Button(action: tap) { says }.buttonStyle(TapPress()) } else { says }
+            HStack(spacing: 0) { keys }.padding(.horizontal, Look.edge).padding(.top, 6)
+        }
+    }
+    private var says: some View {
+        VStack(alignment: .leading, spacing: 4) { words }
+            .foregroundStyle(.white).shadow(color: .black.opacity(0.4), radius: 3, y: 1)
+            .padding(.horizontal, Look.edge).padding(.bottom, hasDrawer ? lap + 22 : 22)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .contentShape(Rectangle())
+    }
+    /// The status bar and the words stand on a darker part of the picture.
+    private var shade: some View {
+        LinearGradient(stops: [.init(color: .black.opacity(0.35), location: 0), .init(color: .clear, location: 0.2),
+                               .init(color: .clear, location: 0.48), .init(color: .black.opacity(0.72), location: 1)],
+                       startPoint: .top, endPoint: .bottom)
+    }
+}
+
+/// The land before the first ride: Rigi Kulm in TrailView. It is part of the app, so the first start needs no signal.
+struct StartPicture: View {
+    private static let image = UIImage(contentsOfFile: Bundle.module.url(forResource: "start", withExtension: "heic", subdirectory: "Pictures")!.path)!
+
+    var body: some View {
+        Color.clear.overlay { Image(uiImage: Self.image).resizable().scaledToFill() }.clipped().accessibilityHidden(true)
+    }
+}
+
+/// Where the picture is. The "i" shows whose data it is made of.
+struct StartCaption: View {
+    @State private var showsCredits = false
+    private static let credits = """
+        TrailView. Data © swisstopo, LGL (dl-de/by-2-0), IGN (Licence Ouverte), Regione Piemonte, BEV and INGV (CC BY 4.0), OpenStreetMap \
+        contributors, ESA WorldCover, BKG, BGR, EuroGeoSurveys, ISPRA, Resolve, Price et al. (WSL), NASA, and European Union, Copernicus Land \
+        Monitoring Service. Contains modified Copernicus Sentinel data 2025. Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and \
+        © Airbus Defence and Space GmbH 2014-2018.
+        """
+
+    var body: some View {
+        Button { withAnimation(.arrive) { showsCredits.toggle() } } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 7) { Text("Rigi Kulm at sunset").font(.look(17)); Icon(.info, 17).opacity(0.85) }
+                if showsCredits { Text(Self.credits).font(.look(12)).multilineTextAlignment(.leading).transition(.opacity) }
+            }
+            .padding(.vertical, 4).contentShape(Rectangle())
+        }
+        .buttonStyle(QuietPress()).accessibilityHint("Shows the credits of the picture")
+    }
+}
+
+/// The line of a ride on the dark map. The lower part is darker still, so no name of the map shows through the words.
+struct RideCover: View {
+    let line: [Coordinate]
+    let stills: RouteStills
+
+    var body: some View {
+        RouteStill(line: line, look: .cover, stills: stills).environment(\.colorScheme, .dark)
+            .overlay { LinearGradient(stops: [.init(color: .clear, location: 0.42), .init(color: .black.opacity(0.6), location: 0.75)], startPoint: .top, endPoint: .bottom) }
+    }
+}
+
+/// Distance, climb and time in white, for the words over a picture.
+struct CoverFigures: View {
+    let ride: RideSummary
+
+    var body: some View {
+        HStack(spacing: 20) {
+            figure(LookNumber.length(ride.distanceMeters), LookNumber.lengthUnit)
+            HStack(spacing: 6) { Icon(.up, 12); figure(LookNumber.height(ride.climbMeters), LookNumber.heightUnit) }
+            figure(LookNumber.time(ride.movingTime), "h")
+        }
+    }
+    private func figure(_ value: String, _ unit: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) { Text(value).font(.figures(20)); Text(unit).font(.figures(13)) }
+    }
+}
+
+extension View {
+    /// As on every page of iOS, a pull from the left edge leads back.
+    func pullsBack(_ close: @escaping () -> Void) -> some View { modifier(PullBack(close: close)) }
+}
+
+private struct PullBack: ViewModifier {
+    let close: () -> Void
+    @State private var pull: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content.offset(x: pull)
+            .overlay(alignment: .leading) {
+                Color.clear.frame(width: 18).contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 8).onChanged { pull = max(0, $0.translation.width) }.onEnded { drag in
+                        if drag.predictedEndTranslation.width > 140 { close() } else { withAnimation(.settle) { pull = 0 } }
+                    })
+            }
+    }
+}
+#endif

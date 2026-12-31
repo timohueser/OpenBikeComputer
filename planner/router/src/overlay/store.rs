@@ -5,6 +5,8 @@ use std::mem::size_of;
 
 /// The slots of a table after `reset`.
 const START_SLOTS: usize = 1024;
+/// The most bytes that a queue keeps for the next search. A usual search needs less.
+const QUEUE_KEPT: usize = 1 << 20;
 const EMPTY: u32 = u32::MAX;
 
 /// The label of a road on one side. A road with no label reads as all-ones.
@@ -140,8 +142,11 @@ impl Queue {
         self.capacity * size_of::<Entry>()
     }
 
-    /// An empty queue that keeps its room.
+    /// An empty queue. It keeps its room up to `QUEUE_KEPT`.
     pub fn clear(&mut self) {
+        if self.bytes() > QUEUE_KEPT {
+            *self = Self::default();
+        }
         self.buckets.iter_mut().for_each(Vec::clear);
         self.last = 0;
     }
@@ -173,11 +178,12 @@ impl Queue {
                 return Ok(None);
             };
             self.last = self.buckets[index].iter().map(|entry| entry.cost).min().unwrap_or(self.last);
-            let moved = std::mem::take(&mut self.buckets[index]);
-            self.capacity -= moved.capacity();
-            for &entry in &moved {
-                self.push(entry, room.saturating_sub(moved.capacity() * size_of::<Entry>()))?;
-            }
+            // Each entry moves to a lower bucket, so this one gets its room back.
+            let mut moved = std::mem::take(&mut self.buckets[index]);
+            let pushed = moved.iter().try_for_each(|&entry| self.push(entry, room));
+            moved.clear();
+            self.buckets[index] = moved;
+            pushed?;
         }
         Ok(self.buckets[0].last().copied())
     }

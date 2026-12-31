@@ -61,7 +61,7 @@ impl Gate {
     }
 }
 
-/// The service on `workers` routers over the install of format 10 in `install`.
+/// The service on `workers` routers over the install in `install`.
 pub fn app(install: &std::path::Path, workers: usize) -> Result<axum::Router, Error> {
     if workers == 0 {
         return Err(Error::InvalidRequest("Use at least 1 worker".into()));
@@ -77,8 +77,8 @@ pub fn app(install: &std::path::Path, workers: usize) -> Result<axum::Router, Er
         .route("/v1/region", get(region))
         .route("/v1/{call}", post(call))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
-        // At brotli's default quality 4, a route answer is larger than with gzip. Quality 6 costs about as much as gzip 6.
-        .layer(CompressionLayer::new().quality(CompressionLevel::Precise(6)))
+        // A higher level costs each encoding more CPU for an answer that is at most a few percent smaller.
+        .layer(CompressionLayer::new().quality(CompressionLevel::Precise(3)))
         .with_state(state))
 }
 

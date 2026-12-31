@@ -67,7 +67,7 @@ fn graph(state: &mut u64, sizes: &[u32]) -> Option<Graph> {
         node_ids: (0..junctions as i64).collect(),
         node_access: std::iter::repeat_n(BIKE | FOOT | PUSH, junctions).collect(),
         signals: std::iter::repeat_n(0, junctions).collect(),
-        node_doubts: std::iter::repeat_n(0, junctions).collect(),
+        node_risks: std::iter::repeat_n(0, junctions).collect(),
         node_closures: std::iter::repeat_n(u32::MAX, junctions).collect(),
         roads: roads.into_iter().collect(),
         ..Graph::default()
@@ -140,8 +140,8 @@ struct Install {
 
 impl Install {
     /// The spans, as the views give them, of the two lists and the table of the cell `id` of
-    /// `level` for `profile`; with `blocks`, of the topology block and the group block of a
-    /// level-1 cell.
+    /// `level` for `profile`; with `blocks`, of the topology block, the group block and the turn
+    /// cost table of a level-1 cell.
     fn spans(&self, level: u8, id: u32, profile: &Costed, blocks: bool) -> Vec<Span> {
         let view = Directory::new(&self.directory).unwrap();
         let record = view.find(level.max(view.header.download_level), id).unwrap().unwrap() as u32;
@@ -153,8 +153,9 @@ impl Install {
             let index = (0..topology.cells).find(|&k| topology.level1(k).unwrap().id == id).unwrap();
             let level1 = topology.level1(index).unwrap();
             let block = costs.level1(index, &level1).unwrap().span().unwrap();
+            let turns = costs.turn_table().unwrap();
             return match blocks {
-                true => vec![span(0, topology.block(&level1).unwrap()), span(group, block)],
+                true => vec![span(0, topology.block(&level1).unwrap()), span(group, block), span(group, turns)],
                 false => {
                     vec![
                         span(0, topology.leaving_list(&level1).unwrap()),
@@ -225,7 +226,7 @@ fn install(objects: &Path, target: &Path, cells: Option<&[u32]>) -> Install {
             let level1 = topology.level1(index).unwrap();
             let cell = costs.level1(index, &level1).unwrap();
             for road in 0..level1.roads {
-                cost[(base + road) as usize] = costs.cost(&cell, place, road).unwrap();
+                cost[(base + road) as usize] = costs.costs(&cell, place).unwrap().finite(road).unwrap();
                 if k == 0 {
                     roads.push(base + road);
                 }
@@ -234,7 +235,7 @@ fn install(objects: &Path, target: &Path, cells: Option<&[u32]>) -> Install {
         let mut list = vec![Vec::new(); total];
         each(*group as usize, &mut |topology, costs, index, base| {
             let level1 = topology.level1(index).unwrap();
-            let cell = costs.level1(index, &level1).unwrap();
+            let turn_costs = costs.turns(topology, &level1).unwrap();
             for road in 0..level1.roads {
                 for turn in topology.turns(&level1, road).unwrap() {
                     let head = topology.head(&level1, turn).unwrap();
@@ -244,7 +245,7 @@ fn install(objects: &Path, target: &Path, cells: Option<&[u32]>) -> Install {
                         let leaving = topology.leaving(&level1, head - level1.roads).unwrap();
                         first.get(&leaving.cell).map(|first| first + leaving.index)
                     };
-                    if let (Some(to), Some(turn)) = (to, costs.turn(&cell, turn).unwrap()) {
+                    if let (Some(to), Some(turn)) = (to, turn_costs.finite(turn).unwrap()) {
                         if let Some(cost) = cost[to as usize] {
                             list[(base + road) as usize].push((to, u64::from(cost) + u64::from(turn)));
                         }

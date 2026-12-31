@@ -1,6 +1,6 @@
 //! The production codecs against the live shared `specs/vectors/` fixtures.
 
-use obc_ble::{CommandResult, Config, StatusMessage};
+use obc_ble::{CommandResult, StatusMessage};
 
 fn fixture(name: &str) -> Vec<u8> {
     let path = obc_vectors::dir().join(name);
@@ -55,16 +55,4 @@ fn valid_cmd(cmd: u8, utc: u32, offset_min: i16) -> [u8; 7] {
     bytes[1..5].copy_from_slice(&utc.to_le_bytes());
     bytes[5..7].copy_from_slice(&offset_min.to_le_bytes());
     bytes
-}
-
-#[test]
-fn config_vector() {
-    let bytes = fixture("config-v1.bin");
-    let config = Config::decode(&bytes).expect("valid config");
-    assert_eq!(config.name, b"OBC Tourer");
-    assert_eq!(config.units, 0);
-
-    let mut out = [0u8; Config::MAX_ENCODED];
-    let len = Config::encode(&config, &mut out).unwrap();
-    assert_eq!(&out[..len], &bytes[..]);
 }

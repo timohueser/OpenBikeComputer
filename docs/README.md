@@ -111,6 +111,12 @@ change, check the rendered page at desktop and phone width.
 - The demo controls send Select and Back as button edges (`down:`, `up:`, `cancel:`). The app's
   own recogniser decides between a tap and a hold and fills the hold bar. The page times only
   the pressed look; a press timed in the page never fills the bar.
+- The guided demo presses the keys and housing buttons it uses. A control lets go only of a press
+  it made itself: a pointer that leaves it must not release a key that the guided part holds.
+- The device pictures of the root README (`assets/device/`) are not UI frames, so no one
+  command renders them again. They come from `obc sim` runs with `--at`, `--heading` and
+  `--script-after`: the `map` and `statistics` frames start off route, and on the Grimsel route
+  the Climb screen takes over after about five minutes of replay.
 
 ## Decisions
 
@@ -118,6 +124,10 @@ change, check the rendered page at desktop and phone width.
   package and the Trunk hook runs anywhere.
 - The landing-page demo is the firmware render path compiled to WebAssembly. Each push rebuilds
   it, so the site never shows a stale screenshot.
+- The demo is most of the weight of the landing page, so it downloads when a visitor starts it.
+  Until then the page shows a real frame of the device. `Trunk.toml` replaces the script and the
+  preload of Trunk for this. Its loader is a plain `<script>`: a module script runs only after the
+  page is parsed, and a `#demo/<id>` link asks for the demo before that.
 - One deploy, from `develop` only. Two deploying branches would fight over one Worker.
 - The host is a Worker with static assets, not GitHub Pages: a request for a file is free, has no
   monthly limit, and is still served when the Workers spending limit is reached. Pages cached

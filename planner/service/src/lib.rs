@@ -38,21 +38,21 @@ pub fn respond(router: &mut Engine, call: &str, body: &[u8], cancelled: &AtomicB
         }
         if call == "route" {
             let request: Request = serde_json::from_slice(body).map_err(|_| invalid())?;
-            router.route(&request, &control).map(|route| planner_router::answer::answer(&route))
+            router.route(&request, &control).map(|route| encode((200, planner_router::answer::answer(&route))))
         } else {
             let request: LineRequest = serde_json::from_slice(body).map_err(|_| invalid())?;
-            planner_router::shape::answer(router, &request, control)
+            planner_router::shape::answer(router, &request, control).map(|answer| encode((200, answer)))
         }
     }));
-    encode(match result {
-        Ok(Ok(answer)) => (200, answer),
-        Ok(Err(error)) => error_body(error),
+    match result {
+        Ok(Ok(reply)) => reply,
+        Ok(Err(error)) => encode(error_body(error)),
         Err(_) => {
             // The panic can leave the router's caches half updated. A fork shares only complete data.
             *router = Router::new(router.package().fork());
-            internal(&format!("A {call} call panicked; its router was rebuilt"))
+            encode(internal(&format!("A {call} call panicked; its router was rebuilt")))
         }
-    })
+    }
 }
 
 /// The calls that `respond` answers.
@@ -60,8 +60,8 @@ pub(crate) fn known(call: &str) -> bool {
     matches!(call, "route" | "shape")
 }
 
-pub(crate) fn encode((status, value): (u16, Value)) -> (u16, Vec<u8>) {
-    (status, serde_json::to_vec(&value).expect("JSON value serializes"))
+pub(crate) fn encode((status, answer): (u16, impl serde::Serialize)) -> (u16, Vec<u8>) {
+    (status, serde_json::to_vec(&answer).expect("an answer serializes"))
 }
 
 pub(crate) fn not_found(call: &str) -> (u16, Value) {

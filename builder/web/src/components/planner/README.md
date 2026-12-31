@@ -13,7 +13,7 @@ obc data update local --region baden-wuerttemberg-switzerland
 obc data serve
 ```
 
-`obc data update` publishes a target, and the VPS follower of
+`obc data publish prod` publishes the release, and the VPS follower of
 [`tools/vps/README.md`](../../../../../tools/vps/README.md) runs the planner services of `prod`.
 The [release contract](../../../../../specs/planner-release.md) defines the files. The
 [runtime target](../../../../../specs/obc-data-products.md#service-runtimes) of the services is in

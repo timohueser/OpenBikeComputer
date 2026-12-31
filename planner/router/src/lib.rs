@@ -21,7 +21,7 @@ pub use router::{Control, Request, Route, Router};
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
-/// Opens the install of format 10 in `path`, which `install.bin` marks complete; with `silent`, on
+/// Opens the install in `path`, which `install.bin` marks complete; with `silent`, on
 /// a host whose `announce` does nothing, which only a measurement uses.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn open(path: &Path, silent: bool) -> Result<region::Region<host::Maps>> {

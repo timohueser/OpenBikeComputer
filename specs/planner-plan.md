@@ -36,7 +36,7 @@ The web planner requires `points`, `routeOrder` and `days`. The companion app al
 | `mode` | Optional `route` or `trip` |
 | `name` | Optional signed-route name |
 | `bike` | Optional activity: `road`, `gravel`, `touring`, `mtb` or `hiking` |
-| `preset` | Optional preset: `Balanced`, `Less climbing` (`touring`, `road` and `gravel` only), `Technical` (`mtb` only) or `Alpine` (`hiking` only). A reader uses `Balanced` for a preset that the activity does not have |
+| `preset` | Optional preset: `Balanced`, `Less climbing` (`touring`, `road` and `gravel` only), `More gravel` (`gravel` only), `Technical` (`mtb` only) or `Alpine` (`hiking` only). A reader uses `Balanced` for a preset that the activity does not have |
 | `pace` | Optional pace of a ride: `easy`, `moderate`, `sporty` or `fast`. The web planner shows the times at `moderate` for a missing or unknown value |
 | `startDate` | Optional valid calendar date in `YYYY-MM-DD` form |
 | `loop` | Optional `true`; the start also ends the route |

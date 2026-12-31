@@ -90,7 +90,7 @@ fn lazy_snapshot_populates_on_first_draw() {
 
     let _ = render(&mut app, &bytes); // the first draw takes the snapshot
     assert!(!app.base_needs_reader(), "once snapshotted the POI list draws without the Reader");
-    assert_eq!(app.poi_snapshot_len(), 3, "all three Water POIs snapshotted (nearest-16, only 3 exist)");
+    assert_eq!(app.poi_snapshot_len(), 3, "all three Water POIs snapshotted (only 3 exist)");
 }
 
 /// The snapshot is static: a fix that moves after the first draw does not change the frozen list.

@@ -5,15 +5,15 @@
 //! links serve the same identity bytes, so the codecs live here and each transport decides only how
 //! to address and deliver them.
 
-use core::cell::{Cell, RefCell};
+use core::cell::Cell;
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex as BlockingMutex;
-use obc_ble::Config;
+use obc_app::settings::DeviceName;
+use obc_app::Settings;
 use obc_dfu::{ImageHeader, FW_VERSION_LEN};
 
 use crate::link_control::LinkControl;
-use crate::SharedSettings;
 
 /// `FICR.INFO.DEVICEID[0]`, the low word of the 64-bit factory device id. Read raw, because
 /// embassy-nrf's `pac` re-export does not expose FICR. [`serial_string`] builds the full
@@ -120,37 +120,7 @@ pub(crate) fn firmware_revision() -> heapless::String<FW_VERSION_LEN> {
 
 pub(crate) const HARDWARE_REVISION: &str = "nrf54lm20-dk";
 
-/// The canonical Config blob from the persisted settings: the stored rename, or the factory name
-/// when unset, plus the units. Every caller copies out of the returned buffer immediately.
-pub(crate) fn config_bytes(store: &LinkControl) -> ([u8; Config::MAX_ENCODED], usize) {
-    let name = resolved_name(store);
-    let units = if store.settings().units.is_imperial() { 1 } else { 0 };
-    let cfg = Config { name: name.as_bytes(), units };
-    let mut buf = [0u8; Config::MAX_ENCODED];
-    let len = cfg.encode(&mut buf).unwrap_or(0); // both name sources are ≤ 48 by construction
-    (buf, len)
-}
-
-/// Validate and apply a `config` write: units and a rename persist to the RRAM settings. Returns
-/// whether the blob was accepted; a malformed blob or a non-UTF-8 name changes nothing, and the
-/// caller reports the rejection in its own transport's vocabulary.
-pub(crate) fn apply_config_write(data: &[u8], store: &RefCell<LinkControl>, shared: &mut SharedSettings) -> bool {
-    match Config::decode(data) {
-        Some(cfg) => match core::str::from_utf8(cfg.name) {
-            Ok(name) => {
-                // A write naming an interval this build cannot honour is refused whole rather than
-                // applied in part: the rename in the same blob is not a consolation prize when the
-                // setting beside it was silently dropped.
-                //
-                // An absent field is not a request to reset anything, so nothing is written for it.
-                // That is what keeps an old app's rename from resetting a rider who deliberately
-                // chose `Off` back to 30-minute wakeups; `apply_config` leaves the stored interval
-                // untouched.
-                store.borrow_mut().apply_config(shared, name, cfg.units);
-                true
-            }
-            Err(_) => false,
-        },
-        None => false,
-    }
+/// The Config object from the persisted settings, with the factory name when no rename is stored.
+pub(crate) fn config_bytes(store: &LinkControl) -> [u8; Settings::BLE_CONFIG_LEN] {
+    Settings { device_name: DeviceName::from_str_lossy(&resolved_name(store)), ..*store.settings() }.ble_config()
 }

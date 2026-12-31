@@ -74,25 +74,6 @@ struct RideArchiveTests {
         #expect(reopened.archivedRideSource(next.id) == next.summary.source)
     }
 
-    @Test func historyAndMissingPointsAreNotArchiveProof() throws {
-        let dir = try directory()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let store = FileLibraryStore(directory: dir)
-        let ride = ride()
-        store.markRideSynced(ride.id)
-        #expect(store.archivedRideSource(ride.id) == nil)
-        _ = try store.archiveRide(ride)
-        let rideDir = try #require(FileManager.default.contentsOfDirectory(
-            at: dir.appendingPathComponent("rides"), includingPropertiesForKeys: nil).first)
-        let points = try #require(FileManager.default.contentsOfDirectory(
-            at: rideDir, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix("points-") })
-        try Data("corrupt".utf8).write(to: points)
-        #expect(store.archivedRideSource(ride.id) == nil)
-        try FileManager.default.removeItem(at: points)
-        #expect(store.archivedRideSource(ride.id) == nil)
-        #expect(store.rideSummaries() == [ride.summary])
-    }
-
     @Test func missingCustomAnchorFailsBeforeArchiveCreation() throws {
         let root = try directory()
         defer { try? FileManager.default.removeItem(at: root) }

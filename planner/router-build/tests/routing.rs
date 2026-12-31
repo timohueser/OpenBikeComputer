@@ -2,7 +2,7 @@ use planner_router::cost::RoadCost;
 use planner_router::{
     answer::answer,
     host::Memory,
-    model::{Pace, Point, Profile, Road, Surface, BIKE, FOOT, NO_ELEVATION, PUSH},
+    model::{height, Pace, Point, Profile, Road, Surface, BIKE, FOOT, NO_ELEVATION, PUSH},
     region::Region,
     snap::{Candidate, Policy, Position, REACH_M},
     Control, Error, Request, Route, Router,
@@ -26,7 +26,7 @@ fn region_with_profiles(graph: &mut Graph, profiles: &[Profile]) -> Region<Memor
         let junctions = graph.points.len();
         if graph.signals.values().is_empty() {
             graph.signals = std::iter::repeat_n(0, junctions).collect();
-            graph.node_doubts = std::iter::repeat_n(0, junctions).collect();
+            graph.node_risks = std::iter::repeat_n(0, junctions).collect();
             graph.node_closures = std::iter::repeat_n(u32::MAX, junctions).collect();
         }
         planner_router_build::layout::order(graph, &SIZES, None).unwrap();
@@ -45,7 +45,7 @@ fn upper(router: &Router<Memory>) -> usize {
 }
 /// One value for each edge of the route, from the runs of one edge channel of its answer.
 fn edges(route: &Route, channel: &str) -> Value {
-    let answer = answer(route);
+    let answer = json!(answer(route));
     let runs = answer["routes"][0]["edges"][channel].as_array().unwrap().clone();
     runs.iter().flat_map(|run| vec![run[0].clone(); run[1].as_u64().unwrap() as usize]).collect()
 }
@@ -149,7 +149,7 @@ fn with_sources(mut graph: Graph) -> Graph {
     graph
 }
 fn costing<'a>(graph: &'a Graph, profile: &'a Profile, dictionary: &'a mut Dictionary) -> Costing<'a> {
-    let bases = way_bases(&graph.osm, std::slice::from_ref(profile)).unwrap();
+    let bases = way_bases(graph, std::slice::from_ref(profile)).unwrap();
     Costing::new(graph, profile, &bases, dictionary).unwrap()
 }
 // Independent arrival-road Dijkstra. The target is a partial transition, not a compact state.
@@ -583,7 +583,7 @@ fn order_with_terrain(
     graph.node_ids = (0..junctions as i64).collect();
     graph.node_access = std::iter::repeat_n(0, junctions).collect();
     graph.signals = std::iter::repeat_n(0, junctions).collect();
-    graph.node_doubts = std::iter::repeat_n(0, junctions).collect();
+    graph.node_risks = std::iter::repeat_n(0, junctions).collect();
     graph.node_closures = std::iter::repeat_n(u32::MAX, junctions).collect();
     let heights = || Box::new(height) as planner_router_build::terrain::Height;
     planner_router_build::layout::order(graph, &[4096], Some(&heights)).unwrap().values().to_vec()
@@ -678,7 +678,7 @@ fn closed_packages_route_across_multiple_checked_blocks() {
 #[test]
 fn a_leg_adds_the_sub_metre_climb_of_its_pieces_before_it_rounds() {
     let template = roads(&fixture())[0].clone();
-    let points: Vec<_> = (0..11).map(|i| Point { lon: i * 100, lat: 0, elevation: i as f32 * 0.4 }).collect();
+    let points: Vec<_> = (0..11).map(|i| Point { lon: i * 100, lat: 0, elevation: height(i * 4) }).collect();
     let mut roads = vec![];
     for i in 0..10u32 {
         for (a, b) in [(i, i + 1), (i + 1, i)] {
@@ -716,7 +716,7 @@ fn each_leg_smooths_its_own_heights() {
     let template = roads(&fixture())[0].clone();
     // Heights that alternate by ±0.5 m every 15 m, and climb at 2 % in the second half.
     let shape: Vec<_> = (0..=100)
-        .map(|i| Point { lon: i * 135, lat: 0, elevation: (i % 2) as f32 - 0.5 + 0.3 * (i - 50).max(0) as f32 })
+        .map(|i| Point { lon: i * 135, lat: 0, elevation: height((i % 2) * 10 - 5 + 3 * (i - 50).max(0)) })
         .collect();
     let mut back = shape.clone();
     back.reverse();

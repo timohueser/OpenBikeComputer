@@ -53,6 +53,7 @@ test('Save, browse a ride, reset for route upload, Save again, and reload', asyn
 
   try {
     await page.goto('/');
+    await page.getByRole('button', { name: 'Start the demo' }).click();
     await ready();
     await expect(page.getByRole('tab', { name: 'Roll out', exact: true })).toHaveAttribute('aria-selected', 'true');
     await saveRide();

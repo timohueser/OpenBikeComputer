@@ -2,7 +2,7 @@
 //! catalog share. No source object enters the routing package.
 use crate::column::{Column, Layout, Lists};
 use crate::country::Country;
-use crate::sort;
+use crate::{risk, sort};
 pub use obc_places::routing::access::{cycleway, oneway, Oneway};
 use planner_router::closures::{Closure, Kind, Set};
 use planner_router::model::{Point, Surface, BIKE, FOOT, NO_ELEVATION, PUSH};
@@ -57,7 +57,8 @@ pub fn doubt(value: &str) -> Option<Kind> {
 /// worldwide defaults, unless the way's country differs.
 pub fn highway_access(highway: &str, country: Country) -> Option<(u8, u8)> {
     let (class, modes) = match highway {
-        "cycleway" => (0, BIKE),
+        // Many cycleways have no word on walkers; the import reports that as a possible closure.
+        "cycleway" => (0, BIKE | FOOT | PUSH),
         "residential" | "living_street" | "unclassified" | "service" | "tertiary" | "tertiary_link" => {
             (1, BIKE | FOOT | PUSH)
         }
@@ -149,6 +150,15 @@ pub fn closures<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>, directions: 
                 }
             }
         }
+    }
+    // `access=no` with an open foot tag means "no vehicles" where a tag names them, and may be a
+    // closure that left the foot tag behind where none does.
+    let vehicles = ["vehicle", "bicycle", "motor_vehicle"].iter().any(|key| get(key).is_some());
+    if get("access") == Some("no") && get("foot").is_some_and(granted) && !vehicles {
+        found.push((FOOT | PUSH, Kind::Unclear, "access=no"));
+    }
+    if let Some((modes, note)) = risk::reported(tags.iter().map(|(key, value)| (*key, *value))) {
+        found.push((modes, Kind::Reported, note));
     }
     for (mode, bits) in [("foot", FOOT | PUSH), ("bicycle", BIKE)] {
         if oneway(get, mode) == Oneway::Reversible {
@@ -350,15 +360,19 @@ pub struct WayFacts {
     /// The `Country` of the first present node: its row of defaults, and 1 for left-hand traffic.
     pub defaults: u8,
     pub left_hand: u8,
-    /// The doubtful modes of those sets (`cost::doubts`).
+    /// The modes of those sets that have a better way beside this one (`cost::doubts`).
     pub doubts: [u8; 2],
+    /// The `Risk` of those sets.
+    pub risks: [u8; 2],
+    /// The `signs` forward and backward: which activities have a signed route here.
+    pub signs: [u8; 2],
     /// The highest cycle route rank forward and backward, 0 for none. A way in a cycle route has a
     /// rank in at least one direction.
     pub ranks: [u8; 2],
     pub padding: [u8; 2],
 }
 
-const _: () = assert!(size_of::<WayFacts>() == 8 + 1 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 2 + 2 + 2);
+const _: () = assert!(size_of::<WayFacts>() == 8 + 1 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 2 + 2 + 2 + 2 + 2);
 
 impl Default for WayFacts {
     fn default() -> Self {
@@ -375,8 +389,28 @@ impl Default for WayFacts {
             defaults,
             left_hand,
             doubts: [0; 2],
+            risks: [0; 2],
+            signs: [0; 2],
             ranks: [0; 2],
             padding: [0; 2],
+        }
+    }
+}
+
+/// The activities whose signed routes a profile follows, as bits of `WayFacts::signs`.
+pub mod signs {
+    use planner_router::model::Profile;
+    pub const CYCLING: u8 = 1;
+    pub const HIKING: u8 = 2;
+    pub const MTB: u8 = 4;
+    /// The `route` values of each bit, in bit order.
+    pub const ROUTES: [&[&str]; 3] = [&["bicycle"], &["hiking", "foot"], &["mtb"]];
+
+    pub fn of(profile: &Profile) -> u8 {
+        match profile.name.split('/').next() {
+            _ if profile.walking => HIKING,
+            Some("mtb") => CYCLING | MTB,
+            _ => CYCLING,
         }
     }
 }
@@ -392,6 +426,18 @@ impl WayFacts {
 
     pub fn hiking_difficulty(&self) -> Option<u8> {
         hiking(self.hiking_difficulty)
+    }
+
+    /// Records the ranks of the signed routes of the activity `sign`. A hiking route has no direction.
+    pub fn sign(&mut self, sign: u8, ranks: [u8; 2]) {
+        if sign == signs::CYCLING {
+            self.ranks = ranks;
+        }
+        for (side, signs) in self.signs.iter_mut().enumerate() {
+            if ranks[side] != 0 || sign == signs::HIKING {
+                *signs |= sign;
+            }
+        }
     }
 
     pub fn structure(&self) -> bool {

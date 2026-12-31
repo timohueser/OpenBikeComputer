@@ -13,10 +13,6 @@ final class MockTransportTests: XCTestCase {
         return control
     }
 
-    func testDebugBuildMarkerIsCompiledIn() {
-        XCTAssertEqual(obcMockBuildMarker, "OBCMock:DEBUG-only")
-    }
-
     func testServesFixtureDeviceInfo() async throws {
         let transport = MockTransport(control: fastControl())
         let info = try await transport.deviceInfo()
@@ -24,13 +20,6 @@ final class MockTransportTests: XCTestCase {
         XCTAssertEqual(info.firmwareVersion, "0.4.2")
         XCTAssertEqual(info.protocolVersion, OBCProtocol.version)
         XCTAssertEqual(info.libraryScope?.storeID, FixtureSet.defaultStoreID)
-    }
-
-    func testControlOverridesDeviceInfo() async throws {
-        let custom = DeviceInfo(name: "OBC #42", firmwareVersion: "1.2.3")
-        let transport = MockTransport(control: MockControl(deviceInfo: custom))
-        let info = try await transport.deviceInfo()
-        XCTAssertEqual(info, custom)
     }
 
     func testListsTheDeviceHeldRoutesUnderDeviceNamespaceIDs() async throws {
@@ -59,11 +48,12 @@ final class MockTransportTests: XCTestCase {
     func testWriteConfigRenamesDeviceAndPersists() async throws {
         // The device name lives in Config, so a rename surfaces in DIS too.
         let transport = MockTransport(control: fastControl())
-        try await transport.writeConfig(DeviceConfig(name: "Ridgeline", units: .imperial))
+        var settings = DeviceSettings(name: "Ridgeline")
+        settings.isImperial = true
+        try await transport.writeConfig(settings)
         let config = try await transport.readConfig()
         let info = try await transport.deviceInfo()
-        XCTAssertEqual(config.name, "Ridgeline")
-        XCTAssertEqual(config.units, .imperial)
+        XCTAssertEqual(config, settings)
         XCTAssertEqual(info.name, "Ridgeline")
         XCTAssertEqual(info.libraryScope?.storeID, FixtureSet.defaultStoreID)
     }

@@ -25,6 +25,7 @@ use crate::tiles::{frame_point, Tiles};
 use crate::{metres, roads, Part, Tags, Terrain};
 use floor::Floor;
 
+pub(crate) use heads::Surface;
 pub use ladder::Kind;
 
 /// What the pass reads: the ways of kind `tunnel` that the zoom-13 tiles hold with an id (their tags and parts as
@@ -42,6 +43,7 @@ pub(crate) struct Input<'a> {
     pub widths: &'a WidthRules,
     pub class_names: &'a [String],
     pub classes: &'a Classes,
+    pub surface: Surface,
 }
 
 /// What the pass gives: the features to place (kind, tags, the part with the floor heights), the tag `parts` of each

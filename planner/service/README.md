@@ -15,7 +15,7 @@ target/release/planner-service --formats
 The argument is an install of the [route package](../../specs/route-package.md), which
 `--install` writes; the service fails at its start when the install does not open. `--scrub` reads
 each installed file again and names those whose SHA-256 differs. `--formats` prints the format of
-the routing package that the service reads: `{"planner/routing":10}`. `obc data serve` starts no
+the routing package that the service reads: `{"planner/routing":N}`. `obc data serve` starts no
 release in another format of `planner/routing`, and starts one service for each planner release
 that it serves, on `<planner folder>/route-cells/`. The planner calls the `routing` prefix of its
 config; see the [planner README](../../builder/web/src/components/planner/README.md).
@@ -90,6 +90,10 @@ standard error. A worker that panicked gets a new router.
 ## Pitfalls
 
 - Put a public service behind TLS and an OS memory and CPU limit.
+- The install does not have to fit in RAM: the system keeps the parts in use in its page cache and
+  reads the others from the disk. When the install is much larger than the RAM, use a local SSD and
+  set `read_ahead_kb` of its block device to 16: requests read small, scattered ranges, and the
+  usual 128 pushes useful pages out of the cache.
 - The default worker count is the number of CPUs of the process, which includes a systemd
   `CPUQuota`.
 - Keep the install read-only while the service runs. To replace it, start a new service instance on

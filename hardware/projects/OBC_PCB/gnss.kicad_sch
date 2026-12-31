@@ -3208,7 +3208,7 @@
 				)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0201_0603Metric"
+		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
 			(at 100.33 69.85 0)
 			(hide yes)
 			(show_name no)
@@ -3220,7 +3220,7 @@
 				(justify left)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.murata.com/en-us/products/productdetail?partno=GJM1555C1H220JB01%23"
 			(at 100.33 71.12 0)
 			(hide yes)
 			(show_name no)
@@ -3256,7 +3256,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "GJM0335C1E220JB01D"
+		(property "MPN" "GJM1555C1H220JB01D"
 			(at -317.5 -7.62 0)
 			(hide yes)
 			(show_name no)
@@ -3268,7 +3268,7 @@
 				(justify left)
 			)
 		)
-		(property "Voltage" "25V"
+		(property "Voltage" "50V"
 			(at 97.79 74.93 90)
 			(hide yes)
 			(show_name no)
@@ -3328,22 +3328,22 @@
 				)
 			)
 		)
-		(property "Price source" "https://www.digikey.de/en/products/detail/murata-electronics/GJM0335C1E220JB01D/4904162"
+		(property "Price source" ""
 			(at 97.79 66.04 90)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price breaks EUR" "1:0.09;10:0.026;50:0.0172;100:0.0146;500:0.01038;15000@15000:0.00541;45000@15000:0.00472"
+		(property "Price breaks EUR" ""
 			(at 97.79 66.04 90)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price checked" "2026-12-16"
+		(property "Price checked" ""
 			(at 97.79 66.04 90)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "DigiKey" "https://www.digikey.de/en/products/detail/murata-electronics/GJM0335C1E220JB01D/4904162"
+		(property "DigiKey" ""
 			(at 97.79 71.12 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -4533,7 +4533,7 @@
 				)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0201_0603Metric"
+		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
 			(at 116.84 71.12 0)
 			(hide yes)
 			(show_name no)
@@ -4544,7 +4544,7 @@
 				)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.murata.com/en-us/products/productdetail?partno=GJM1555C1H120JB01%23"
 			(at 116.84 71.12 0)
 			(hide yes)
 			(show_name no)
@@ -4578,7 +4578,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "GJM0335C1E120JB01D"
+		(property "MPN" "GJM1555C1H120JB01D"
 			(at -317.5 -7.62 0)
 			(hide yes)
 			(show_name no)
@@ -4590,7 +4590,7 @@
 				(justify left)
 			)
 		)
-		(property "Voltage" "25V"
+		(property "Voltage" "50V"
 			(at 116.84 74.93 90)
 			(hide yes)
 			(show_name no)
@@ -4650,7 +4650,7 @@
 				)
 			)
 		)
-		(property "DigiKey" "https://www.digikey.com/en/products/detail/murata-electronics/GJM0335C1E120JB01D/4904150"
+		(property "DigiKey" ""
 			(at 116.84 71.12 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -5014,7 +5014,7 @@
 				(justify left)
 			)
 		)
-		(property "Footprint" "Capacitor_SMD:C_0201_0603Metric"
+		(property "Footprint" "Capacitor_SMD:C_0402_1005Metric"
 			(at 105.41 83.82 0)
 			(hide yes)
 			(show_name no)
@@ -5025,7 +5025,7 @@
 				)
 			)
 		)
-		(property "Datasheet" "https://pim.murata.com/asset/pim4/ceramicCapacitorSMD/GJM0335C1E100JB01-31A-EN_PDF_CERAMICCAPACITORSMD"
+		(property "Datasheet" "https://www.murata.com/en-us/products/productdetail?partno=GJM1555C1H100JB01%23"
 			(at 105.41 83.82 0)
 			(hide yes)
 			(show_name no)
@@ -5059,7 +5059,7 @@
 				(justify left)
 			)
 		)
-		(property "MPN" "GJM0335C1E100JB01D"
+		(property "MPN" "GJM1555C1H100JB01D"
 			(at -317.5 -7.62 0)
 			(hide yes)
 			(show_name no)
@@ -5071,7 +5071,7 @@
 				(justify left)
 			)
 		)
-		(property "Voltage" "25V"
+		(property "Voltage" "50V"
 			(at 107.95 86.36 0)
 			(hide yes)
 			(show_name no)
@@ -5133,22 +5133,22 @@
 				)
 			)
 		)
-		(property "DigiKey" "https://www.digikey.de/en/products/detail/murata-electronics/GJM0335C1E100JB01D/5973328"
+		(property "DigiKey" ""
 			(at 105.41 83.82 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price source" "https://www.digikey.de/en/products/detail/murata-electronics/GJM0335C1E100JB01D/5973328"
+		(property "Price source" ""
 			(at 105.41 83.82 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price breaks EUR" "1:0.09;10:0.027;50:0.0184;100:0.0156;500:0.011"
+		(property "Price breaks EUR" ""
 			(at 105.41 83.82 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price checked" "2026-10-02"
+		(property "Price checked" ""
 			(at 105.41 83.82 0)
 			(hide yes)
 			(effects (font (size 1 1)))

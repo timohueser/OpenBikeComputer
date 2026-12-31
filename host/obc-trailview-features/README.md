@@ -20,7 +20,9 @@ target/release/trailview-features --osm OSM.pbf --terrain TERRAIN.mbtiles --boun
 
 `builder/web/tests/browser/trailview/box.sh` and the engine fixture recipe use it. With
 `--crossings CROSSINGS.jsonl` it also writes a JSON line per crossing of the road solver: the OSM
-IDs of both ways, the room that the rule asks and gets, and what became of the rule.
+IDs of both ways, the room that the rule asks and gets, and what became of the rule. The id of a
+water crossing holds its place, which moves when the solve changes: match the crossings of two
+reports by the two OSM IDs and the nearest place.
 
 | Variable | Effect |
 | --- | --- |
@@ -53,7 +55,7 @@ systemd-run --user --scope -p MemoryMax=1G -p MemorySwapMax=0 nice -n 19 target/
 
 | Output | Holds |
 | --- | --- |
-| `OUT/census.jsonl` | One line per cell: the state (`ok`, `empty`, `error`, `mesh_error`, `panic`, `timeout`, `memory`, `crash`), the stage times, the heap, the counts, the metres of guard rail (`rail_m`), the caps of `obc_ground_plan::probe`, the crate's checks, and the checks with the west and north neighbours |
+| `OUT/census.jsonl` | One line per cell: the state (`ok`, `empty`, `error`, `mesh_error`, `panic`, `timeout`, `memory`, `killed`, `crash`), the stage times, the heap, the counts, the metres of guard rail (`rail_m`), the caps of `obc_ground_plan::probe`, the crate's checks, and the checks with the west and north neighbours |
 | `OUT/summary.json` | The counts per state and per cap, the metres of guard rail, the checks, the border faults, each failed cell with its latitude and longitude, the slowest and largest cells |
 | `OUT/workers.log` | The stderr of the workers |
 

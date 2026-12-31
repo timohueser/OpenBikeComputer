@@ -236,6 +236,22 @@ test('each riding day, night window and anchor uses its own pass on a simplified
   assert.deepEqual([hoursAt(first[1],ctx),hoursAt(last[1],ctx)],[.2,2.6]);
 });
 
+test('an interval finds the same places on the part of the line around it as on the full line',t=>{
+  const {db,conn}=database([.01,.03,.05,.07,.09].map((lon,i)=>['n9'+i,'Inn '+i,'hotel',lon,0,'Town',0]));
+  t.after(()=>{db.close();conn.close();});
+  // Out and back over one road: the part holds the way back, and the full line passes each inn twice.
+  const coordinates=[[0,0],[.05,0],[.1,0],[.07,0],[.03,0],[0,0]], km=[0,5,10,13,17,20];
+  const stops=(first,last,from,to)=>findPlaces(db,{type:'places',what:['hotel'],radius:{value:.25,unit:'km'},
+    where:{scope:'route',along:{ref:'start',from:{value:from,unit:'km'},to:{value:to,unit:'km'}}}},
+    {...context,plan:{coordinates:coordinates.slice(first,last),km:km.slice(first,last),days:[],points:[]}})
+    .results.map(p=>[p.source,+p.position.along.toFixed(5)]);
+  const back=stops(2,6,12,18);
+  assert.deepEqual(back,[['n93',13],['n92',15],['n91',17]]);
+  assert.deepEqual(back,stops(0,6,12,18));
+  // The interval ends on points of the line, and the part has a point beyond each.
+  assert.deepEqual(stops(2,6,13,17),stops(0,6,13,17));
+});
+
 test('a later, farther pass survives a partial overlap and a strict empty day stays empty',t=>{
   const {db,conn}=database([['n80','Spring','drinking_water',.05,0,'',0]]);
   t.after(()=>{db.close();conn.close();});

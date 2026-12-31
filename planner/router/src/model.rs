@@ -7,6 +7,17 @@ pub const FOOT: u8 = 2;
 pub const PUSH: u8 = 4;
 pub const NO_ELEVATION: f32 = f32::MIN;
 
+/// The height of a whole number of decimetres. The heights of the bake and of the routing package
+/// are on this grid, so the stored costs of a road and its curve agree.
+pub fn height(decimetres: i32) -> f32 {
+    (f64::from(decimetres) / 10.0) as f32
+}
+
+/// The decimetres of the grid height that is nearest to `metres`.
+pub fn decimetres(metres: f64) -> i32 {
+    (metres * 10.0).round() as i32
+}
+
 /// `#[repr(C)]`: the routing bake stores points as 12-byte records.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -109,8 +120,8 @@ impl Profile {
                 name: "gravel".into(),
                 walking: false,
                 weighting: Weighting::Weighted {
-                    surface: [1.3, 1.4, 1.0, 1.0, 1.5, 3.5],
-                    road: [1.1, 1.2, 4.0, 1.0, 1.7, 8.0, 2.0],
+                    surface: [1.3, 1.6, 1.0, 1.0, 1.5, 4.0],
+                    road: [1.1, 1.2, 4.0, 1.0, 2.0, 8.0, 2.0],
                     climb: 6.0,
                 },
                 mtb_pace: false,
@@ -129,7 +140,7 @@ impl Profile {
                 name: "hiking".into(),
                 walking: true,
                 weighting: Weighting::Weighted {
-                    surface: [1.2, 1.3, 1.1, 1.0, 1.0, 1.5],
+                    surface: [1.2, 1.3, 1.1, 1.0, 1.0, 1.1],
                     road: [1.4, 2.0, 8.0, 1.1, 1.0, 1.2, 2.0],
                     climb: 4.0,
                 },
@@ -158,12 +169,22 @@ impl Profile {
                 p.name = format!("{}/less-climbing", profile.name);
                 match &mut p.weighting {
                     Weighting::RoadBike(road) => *road = RoadBike::LessClimbing,
-                    Weighting::Weighted { climb, .. } => *climb *= 3.0,
+                    Weighting::Weighted { climb, .. } => *climb *= 8.0,
                 }
                 p
             })
             .collect();
         profiles.extend(variants);
+        // A detour for gravel. Trails get dearer with asphalt, so the farm and forest roads win and not
+        // the footpaths.
+        let mut more = profiles.iter().find(|p| p.name == "gravel").unwrap().clone();
+        more.name = "gravel/more-gravel".into();
+        more.weighting = Weighting::Weighted {
+            surface: [1.3, 2.8, 1.0, 1.0, 1.5, 5.0],
+            road: [1.1, 1.2, 4.0, 1.0, 3.5, 8.0, 2.0],
+            climb: 6.0,
+        };
+        profiles.push(more);
         // Explicit skill choices up to the highest known grade, so an unknown grade value (255)
         // stays refused. Alpine keeps off T5 and T6 paths only through their cost factors.
         for (base, name, difficulty) in [("mtb", "mtb/technical", 6), ("hiking", "hiking/alpine", 6)] {

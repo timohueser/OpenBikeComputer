@@ -2139,13 +2139,11 @@ pub(crate) async fn run_app(
                 }
             }
 
-            // A BLE Config write persists units and name to RRAM, but the live `App` copy never
-            // learns. Reload the BLE-owned fields before the change-detection save below, so the UI
-            // re-captions in the same session and the app's diff save cannot clobber the phone's
-            // write with its own stale copy. Only units and name are BLE-writable.
-            if crate::link_control::take_ble_config_written() {
-                // Merge only the BLE-owned fields. `merge_ble_settings` preserves a pending device
-                // edit, so neither the phone's write nor the rider's edit is lost.
+            // A BLE Config write persists to RRAM, but the live `App` copy never learns. Reload the
+            // fields a phone may write before the save below, so the UI follows in the same session
+            // and the save cannot clobber the phone's write with its own stale copy.
+            let mut settings_stored = crate::link_control::take_ble_config_written();
+            if settings_stored {
                 app.merge_ble_settings(&settings_store.load().unwrap_or_default());
             }
 
@@ -2159,12 +2157,7 @@ pub(crate) async fn run_app(
                         let saved = settings_store.save(app.settings());
                         match saved.and_then(|()| if erase { settings_store.erase_stale_settings() } else { Ok(()) }) {
                             Ok(()) => {
-                                // Push a changed GPS fix interval to the sensor task → it re-VALSETs the M10's rate.
-                                #[cfg(not(feature = "debug-uart"))]
-                                if app.settings().fix_interval_s != prev_interval {
-                                    prev_interval = app.settings().fix_interval_s;
-                                    control.set_rate(prev_interval);
-                                }
+                                settings_stored = true;
                                 SettingsOutcome::Persisted { token, revision }
                             }
                             Err(error) => SettingsOutcome::PersistFailed { token, revision, error },
@@ -2172,6 +2165,12 @@ pub(crate) async fn run_app(
                     }
                 };
                 RideExec::deliver(&mut exec.outcomes.settings, outcome, "settings");
+            }
+            // Push a changed GPS fix interval to the sensor task, which re-VALSETs the M10's rate.
+            #[cfg(not(feature = "debug-uart"))]
+            if settings_stored && app.settings().fix_interval_s != prev_interval {
+                prev_interval = app.settings().fix_interval_s;
+                control.set_rate(prev_interval);
             }
 
             // Every effect this frame carried has now been offered a home. Anything left is a domain

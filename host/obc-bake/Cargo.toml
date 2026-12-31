@@ -29,8 +29,8 @@ obc-map-scene = { workspace = true }
 # The normative OBCM version the bake and the published-catalog guard compare against, and the
 # OBCT facts the terrain stage validates a pairing with.
 obc-formats = { workspace = true }
-# The data registry and the one R2 client: the regions a bake reads, the credits a catalog carries,
-# and `obc bake publish --target r2`. A GPL crate may depend on this MIT crate; never the reverse.
+# The data registry: the regions a bake reads and the credits a catalog carries.
+# A GPL crate may depend on this MIT crate; never the reverse.
 obc-data = { workspace = true }
 # The terrain stage drives `obc-dem` as a library rather than as a subprocess: `bake_cell`
 # is already a pure function of (mosaic, cell) and `write_cell_file` already writes the one

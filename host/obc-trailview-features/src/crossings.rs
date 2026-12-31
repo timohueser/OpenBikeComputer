@@ -21,8 +21,6 @@ pub enum Rule {
     /// The heights of the solve hold it, or miss it by more than SHORT_M.
     Met,
     Short,
-    /// The bridge is a culvert, where the rule costs nothing.
-    Culvert,
     /// A segment leaves a bed.
     BedEnd,
     /// The bridge ends within the outer half-width of the way under it.
@@ -44,10 +42,9 @@ pub enum Rule {
 }
 
 impl Rule {
-    const ALL: [Rule; 12] = [
+    const ALL: [Rule; 11] = [
         Rule::Met,
         Rule::Short,
-        Rule::Culvert,
         Rule::BedEnd,
         Rule::Tip,
         Rule::Landed,
@@ -64,7 +61,6 @@ impl Rule {
         match self {
             Rule::Met => ("met", None),
             Rule::Short => ("short", None),
-            Rule::Culvert => ("inactive", Some("culvert")),
             Rule::BedEnd => ("dropped", Some("bed_end")),
             Rule::Tip => ("dropped", Some("tip")),
             Rule::Landed => ("dropped", Some("landed")),

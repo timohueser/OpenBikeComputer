@@ -52,7 +52,7 @@ public enum RideObjectCodec {
         data.appendLE(trip?.key ?? 0)
         data.append(UInt8(clamping: trip?.dayIndex ?? 0))
         data.append(UInt8(clamping: trip?.dayCount ?? 0))
-        data.append(summary.bikeType.rawValue)
+        data.append((summary.activity.bikeType ?? .touring).rawValue)
         data.append(UInt8(tripName.count))
         data.append(tripName)
         data.append(Data(repeating: 0, count: nameCapacity - tripName.count))
@@ -146,7 +146,7 @@ public enum RideObjectCodec {
             trackPreview: TrackPreview.normalizing(points.map(\.coordinate)),
             avgHeartRate: avgHR, maxHeartRate: maxHR, avgCadence: avgCadence,
             avgPower: avgPower, maxPower: maxPower, energyKJ: energy == noEnergy ? nil : Int(energy),
-            bikeType: bikeType, trip: trip, zoneLimits: zoneLimits, isDemo: flags & 1 != 0)
+            activity: RouteActivity(bikeType), trip: trip, zoneLimits: zoneLimits, isDemo: flags & 1 != 0)
         return Ride(summary: summary, points: points)
     }
 

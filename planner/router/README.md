@@ -55,23 +55,6 @@ Physical phone performance and complete-country preparation need separate valida
 
 ## Reference
 
-| Module | Responsibility |
-| --- | --- |
-| `model` | Directed roads, prepared profiles, surface data, separate pace |
-| `snap` | Nearest accessible directed road attachments |
-| `geometry` | Nearest points of segments, points along lines |
-| `cost` | Prepared road costs and partial-road prefixes |
-| `closures` | The kinds of possible closures of a road |
-| `router` | Ordered points, direction continuity, route pieces and leg totals |
-| `answer` | The wire answer of [the route API](../../specs/route-api.md) |
-| `compare` | Native: the request set and the check that compare two installs, and the table for the download level |
-| `cells` | Read views of the cell directory and of the parts of a cell, the road record |
-| `install` | Native: installs a set of cells as files, checks the objects, reads the files again |
-| `host` | Lends the bytes of the installed parts. `Maps` (native) maps each file at its first use; `Memory` (WebAssembly, tests) holds the parts |
-| `region` | The request data of an install through a host: snapping, roads, costs, turns, closures, and the cells with a cost table |
-| `overlay` | The search from both ends. Labels in a hash table by road ID, the reverse turns of an open cell built when the backward side enters it |
-| `overlay/unpack` | The roads of the chosen legs. Level by level, it announces what the steps read, then finds the path of each step in its cell |
-
 A cell is closed for a search when it has a cost table and holds no level-1 cell of a seed road.
 The search crosses the highest closed cell of a junction in one step with the table, and uses the
 turns at each other junction.

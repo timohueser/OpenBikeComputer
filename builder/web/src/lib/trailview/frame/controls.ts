@@ -7,6 +7,8 @@ export interface Camera {
     moved(pose: Pose): void;
     /** The ground under the eye; undefined while no tile knows it. */
     ground(): number | undefined;
+    /** The distance from the eye to the land along a direction of length 1; undefined for the sky. */
+    reach?(direction: [number, number, number]): Promise<number | undefined>;
 }
 
 /** What the controls tell of the pointer, in CSS pixels of the element: a click, and a move with no button at most once a display frame. */
@@ -20,7 +22,7 @@ const KEYS = new Set(['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arr
 const DRAG_PX = 4, CLICK_MS = 300;
 
 /**
- * W A S D or the arrows move, Q and E sink and rise in flight, Shift runs, F walks or flies, a drag looks, the wheel zooms,
+ * The mouse and the keys; `Fingers` hears the touch. W A S D or the arrows move, Q and E sink and rise in flight, Shift runs, F walks or flies, a drag looks, the wheel zooms,
  * a short press with no drag clicks.
  * An abort of `signal` removes every listener, also those on the window.
  */
@@ -36,10 +38,12 @@ export class Controls {
             return [event.clientX - box.left, event.clientY - box.top];
         };
         element.addEventListener('pointerdown', event => {
+            if (event.pointerType === 'touch') return;
             press = { x: event.clientX, y: event.clientY, time: event.timeStamp, drag: event.button !== 0 };
             element.setPointerCapture(event.pointerId);
         }, { signal });
         element.addEventListener('pointermove', event => {
+            if (event.pointerType === 'touch') return;
             if (!press) {
                 if (event.buttons || !onhover) return;
                 if (!hover) requestAnimationFrame(() => {

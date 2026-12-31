@@ -11,7 +11,7 @@ folder: `obc data publish prod` publishes it.
 ## Setup
 
 `obc data deploy` checks the one-time setup over
-SSH and print each missing step with its command: the user `obc-data`, `/opt/obc-data`, Rust,
+SSH and prints each missing step with its command: the user `obc-data`, `/opt/obc-data`, Rust,
 uv and the uv Python of [`.python-version`](../../.python-version) of that user, `build-essential`,
 Node of [`data/planner-runtime.toml`](../../data/planner-runtime.toml), the unit, and after the
 first deploy the Caddy route. The site block imports `/etc/caddy/planner/*.caddy`. Caddy comes from
@@ -58,7 +58,7 @@ tools/vps/deploy-services.sh HOST [COMMIT]     # COMMIT defaults to HEAD
 - `/opt/obc-data/previous` keeps the build before. To go back, deploy that commit again.
 - A release in a format that the services do not read does not start. Deploy services that read
   it before `obc data publish prod` publishes it: the publish refuses a follower that answers
-  another release manifest format, and waits up to 24 h for a follower that cannot read a layer,
+  an older release manifest format, and waits up to 24 h for a follower that cannot read a layer,
   then leaves prod as it was.
 - The follower keeps the objects of the releases that prod names, and nothing else, in
   `/var/lib/obc-data/store/follower/prod/`.
@@ -137,12 +137,3 @@ Turn it off when the rate rule has blocked no request to `releases.` for a day, 
 order: open the firewall, set the records to DNS only, and after their TTL take `releases.` out
 of the rule if you added it, and the lines out of Caddy. Caddy renews its certificate when a third
 of its lifetime is left, so a shield of some days does not touch it.
-
-## Reference
-
-| File | Use |
-| --- | --- |
-| `deploy-services.sh` | Builds a commit on the VPS and restarts the follower; `obc data deploy services` runs it |
-| `obc-data-serve.service` | The unit of the follower |
-| `obc-data.sysctl` | `vm.max_map_count` for the memory maps of the routing service |
-| `obc-data-serve.caddy` | The Caddy route of `/planner-api/*` |

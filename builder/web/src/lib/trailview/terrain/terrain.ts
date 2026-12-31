@@ -4,6 +4,7 @@ import { worldPixel } from '../../planner/layers/mercator';
 import { VFOV } from '../frame/camera';
 import { CURVATURE, RAD, type Frame } from '../frame/frame';
 import { anchorAt, cubic, lodSpace, renderMap, UNITS, type Anchor } from '../frame/space';
+import { frustum } from './frustum';
 import type { Gpu } from '../gpu/device';
 import { hashBytes, hashRegions, type Region } from '../gpu/hashes';
 import { CLIP_DISTANCES } from '../gpu/include';
@@ -50,9 +51,8 @@ const MAX_HOLES = 64;
 const MAX_NODES = 4096;
 /** The grid cell that a level has at the far end of its range, in pixels. */
 const CELL_PIXELS = 4;
-/** Heights that a node of unknown range may have, and the margin about a known range: micro-relief and bicubic overshoot. */
+/** Heights that a node of unknown range may have. */
 const ANY_HEIGHT: [number, number] = [-500, 9000];
-const MARGIN = 50;
 /** Pages per texture array layer: 8 × 8, so a device with the least layers that WebGPU allows holds every pool. */
 const LAYER_PAGES = 64;
 /** Points of a check at most. */
@@ -524,8 +524,8 @@ export class Terrain {
         const anchor = anchorAt(...view.lonLat), eye = { anchor, above: view.above };
         const quality = this.quality, rule = this.rule(eye, view.pixels, quality);
         const forward = renderMap(this.frame, anchor);
-        const start = performance.now();
-        const { nodes, wanted } = select(rule, this.bounds, node => this.visible(node, eye, forward, view));
+        const start = performance.now(), visible = this.visibility(anchor, forward, view);
+        const { nodes, wanted } = select(rule, this.bounds, visible);
         this.selection = performance.now() - start;
         // Below COARSEST_MESH the meshes rest: their cells stay, but build after the target and wish for no stamp.
         const meshes = meshCells(rule, eye), resting = rule.finest < COARSEST_MESH, ground = { anchor, above: 0 };
@@ -535,19 +535,20 @@ export class Terrain {
         const restamped = this.stamps.takeRestamped();
         for (const node of restamped) this.pages.unstampNode(node);
         this.pieces.restamp(restamped);
-        if (!r) return this.sendStamps(resting ? [] : meshes, eye, forward, view);
+        if (!r) return this.sendStamps(resting ? [] : meshes, eye, visible);
         this.frameNumber++;
         const far = (node: Node) => Math.hypot((node.x + 0.5) * size(node.level) - ex, (node.y + 0.5) * size(node.level) - ey) / size(node.level);
-        const order = (a: Node, b: Node) => a.level - b.level || far(a) - far(b), keys = new Set(wanted.map(key));
+        const ordered = (list: Node[]) => list.map(node => ({ node, far: far(node) })).sort((a, b) => a.node.level - b.node.level || a.far - b.far).map(({ node }) => node);
+        const keys = new Set(wanted.map(key)), metres = nodes.map(node => distances(ground, node)[0]);
         // The ground takes the selection alone: with its own reads it would want the ground of coarser and coarser pages.
-        this.wantedNodes = wanted.sort(order);
-        const field = (metres: number) => nodes.filter(node => distances({ anchor, above: 0 }, node)[0] <= metres);
+        this.wantedNodes = ordered(wanted);
+        const field = (reach: number) => nodes.filter((_, i) => metres[i] <= reach);
         const nearField = new Set(field(NEAR_M).map(key));
         // The eye field: its nodes and the parents that they morph toward.
         const eyeField = new Set(field(EYE_M).flatMap(({ level, x, y }) => [key({ level, x, y }), key({ level: level - 1, x: x >> 1, y: y >> 1 })]).filter(name => keys.has(name)));
         const camera = [...anchor.whole, ...anchor.part, ...view.viewProj], moving = camera.some((v, i) => v !== this.camera[i]);
         this.camera = camera;
-        const work = this.pages.update([...wanted, ...reads.filter(node => !keys.has(key(node)))].sort(order), anchor, nearField, eyeField, moving);
+        const work = this.pages.update(ordered([...wanted, ...reads.filter(node => !keys.has(key(node)))]), anchor, nearField, eyeField, moving);
         // After the update, so that a page draws in the frame that it arrives in. The nodes that draw the
         // detail of the look come first, those with a tunnel's portal first of all, with its hole. A node
         // coarser than NEAR draws without the detail only when its distance keeps it from splitting: the
@@ -568,9 +569,9 @@ export class Terrain {
         const records = this.records;
         // The corners read the drawn and the raw stored heights of the finest level and coarser: the LOD map changes with them.
         const meshed = this.pieces.update(rule, eye, node => records.block(node), (box, stored) => this.pages.reads(box, FINEST, stored), work.touched,
-            node => this.visible(node, eye, forward, view), node => records.settled(node));
+            visible, node => records.settled(node));
         // The slots per pool that the pages coarser than the meshes' levels need at a quality, from its own selection.
-        const coarse = (quality: number) => this.pages.demand([...select(this.rule(eye, view.pixels, quality), this.bounds, node => this.visible(node, eye, forward, view)).wanted, ...reads],
+        const coarse = (quality: number) => this.pages.demand([...select(this.rule(eye, view.pixels, quality), this.bounds, visible).wanted, ...reads],
             anchor, COARSEST_MESH);
         const short = this.pages.left.some((pages, level) => pages > 0 && level < COARSEST_MESH), { capacity } = this.pages;
         ({ quality: this.quality, calm: this.calm, held: this.held } = stepQuality({ quality: this.quality, calm: this.calm, held: this.held }, short, this.pages.missing === 0, moving,
@@ -595,7 +596,7 @@ export class Terrain {
         const level = { anchor, above: 0 }, pages = [...work.uploads, ...work.syntheses, ...work.stamps.filter(({ mode }) => mode & MODE.HEIGHTS)];
         this.reshaped = structures ? 0 : Math.min(...pages.map(({ page }) => distances(level, page.node)[0]));
         this.newContent = this.write(r, anchor, rule, forward, work, view.above) || water || structures || planned || meshed || !!(work.map || work.masks || work.uploads.length || work.syntheses.length || work.stamps.length);
-        this.sendStamps(resting ? [] : meshes, eye, forward, view);
+        this.sendStamps(resting ? [] : meshes, eye, visible);
     }
 
     /**
@@ -604,11 +605,11 @@ export class Terrain {
      * the eye's own do. A mesh's nodes are wished for before it comes, so its corners need not wait; those of a mesh out of view
      * wait their turn.
      */
-    private sendStamps(meshes: { node: Node }[], eye: { anchor: Anchor; above: number }, forward: Float64Array, view: View): void {
+    private sendStamps(meshes: { node: Node }[], eye: { anchor: Anchor; above: number }, visible: (node: Node) => boolean): void {
         const shown = new Set<string>(), hidden = new Set<string>(), level = { anchor: eye.anchor, above: 0 };
         for (const { node: cell } of meshes) {
             if (this.pieces.ready(cell)) continue;
-            const nodes = this.visible(cell, eye, forward, view) ? shown : hidden;
+            const nodes = visible(cell) ? shown : hidden;
             for (const node of stampNodes(cell)) {
                 this.stamps.get(node);
                 nodes.add(key(node));
@@ -1032,25 +1033,14 @@ export class Terrain {
         return cdlod(eye, Math.max(lod.least, bestRange(lod, pixels) * 2 ** (-quality / 4)), lod.morph, this.finest);
     }
 
-    /** Whether a node's box can show: render space corners at its range of heights, against the frustum. */
-    private visible(node: Node, eye: { anchor: Anchor; above: number }, forward: Float64Array, view: View): boolean {
-        if (view.z === undefined) return true;
-        const [lo, hi] = this.pages.range(node) ?? ANY_HEIGHT;
-        return this.inFrustum(node, lo, hi, eye, forward, view);
-    }
-
-    /** Whether the square of a node between heights `lo` and `hi` meets the frustum. */
-    private inFrustum(node: Node, lo: number, hi: number, eye: { anchor: Anchor; above: number }, forward: Float64Array, view: View): boolean {
-        const z = view.z!, [near, far] = distances({ ...eye, above: 0 }, node).map(d => d * d * CURVATURE);
-        const s = size(node.level), [x0, y0] = lodSpace(eye.anchor, node.x * s, node.y * s), [x1, y1] = lodSpace(eye.anchor, (node.x + 1) * s, (node.y + 1) * s);
-        const points: number[][] = [];
-        for (const fx of [0, 0.5, 1]) for (const fy of [0, 0.5, 1]) {
-            const sx = x0 + (x1 - x0) * fx, sy = y0 + (y1 - y0) * fy, rx = cubic(forward, sx, sy, 0), ry = cubic(forward, sx, sy, 10);
-            points.push([rx, ry, lo - MARGIN - z - far], [rx, ry, hi + MARGIN - z - near]);
-        }
-        const m = view.viewProj, row = (i: number) => [m[i], m[4 + i], m[8 + i], m[12 + i]];
-        const planes = [[3, 0, 1], [3, 0, -1], [3, 1, 1], [3, 1, -1], [3, 2, -1]].map(([w, axis, sign]) => row(w).map((v, k) => v + sign * row(axis)[k]));
-        return planes.every(plane => points.some(([x, y, z]) => plane[0] * x + plane[1] * y + plane[2] * z + plane[3] >= 0));
+    /** Whether a node can show in a view: its box at its range of heights against the frustum. Every node shows while the eye's height is unknown. */
+    private visibility(anchor: Anchor, forward: Float64Array, view: View): (node: Node) => boolean {
+        if (view.z === undefined) return () => true;
+        const meets = frustum(view.viewProj, forward, anchor, view.z);
+        return node => {
+            const [lo, hi] = this.pages.range(node) ?? ANY_HEIGHT;
+            return meets(node, lo, hi);
+        };
     }
 
     /**

@@ -127,16 +127,14 @@ to the new `--out` directory. The returned `out` names the scene to use in eithe
 
 ## R2 client
 
-The R2 client in `host/obc-data` reaches the bucket for `obc bake publish --target r2`,
-`obc bake clean-r2`, `obc fixtures publish` and the firmware publish workflow. rclone moves the
-bytes. `obc data r2` is plumbing for scripts: those commands call it, and a person deletes a key with
-`obc data r2 delete`. It does not change the state of a release. Once the bucket has the
-`release.json` of `obc data`, `obc bake publish --target r2` refuses to run, and `obc data r2 put`
-and `delete` refuse `release.json`, `lock.json`, a pointer key, a key
-under `objects/` or `releases/`. `obc data r2 delete` refuses a key under `sources/<id>/` of a
+The R2 client in `host/obc-data` reaches the bucket for `obc data publish`, `obc fixtures publish`
+and the firmware publish workflow. rclone moves the bytes. `obc data r2` is plumbing for scripts,
+and a person deletes a key with `obc data r2 delete`. It does not change the state of a release. Once the bucket has the `release.json` of `obc data`,
+`obc data r2 put` and `delete` refuse `release.json`, `lock.json`, a pointer key, and a key under
+`objects/` or `releases/`. `obc data r2 delete` refuses a key under `sources/<id>/` of a
 prepared source while the [archive](obc-data-prepared.md#prepared-sources) lacks a version that
 `sources/<id>/versions.json` of the bucket lists, with its manifest SHA-256 and that manifest.
-`obc bake clean-r2` refuses to run when the pointer of its prefix has `release`, or is not JSON. `obc data` never writes under `reference/v1/`.
+`obc data` never writes under `reference/v1/`.
 
 ### Credentials
 
@@ -177,7 +175,7 @@ Rules:
 - `delete --prefix P` resolves `P` to its keys first. Then explicit keys and a prefix have the
   same rules: a key that the bucket does not hold is refused, `removed.jsonl` is refused, a key
   under `cell-catalog/`, `planner/` or `reference/` is refused without `--legacy`, and then nothing
-  is deleted. Legacy keys go only after the cutover, from the list that the owner approved.
+  is deleted. Legacy keys go only from the list that the owner approved.
 - `legacy` lists each key under `cell-catalog/` and `planner/`, or under the one `--prefix`, that
   `obc data` does not write. It refuses while the target serves no release. It refuses
   `reference/v1` while `reference/v1/index.json` is missing or does not parse, and while the

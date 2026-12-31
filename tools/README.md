@@ -17,7 +17,7 @@ request on standard input. Their product logic belongs to `host/` and `data/`.
 | Test selection | `test_plan.py` (the selector and the table of CI jobs), `testing/suites.toml` (what Cargo cannot see), `ready.py` (`obc ready`), `ci/*.sh` (the body of each CI job), `ci_aggregate.py` (the final CI gate) |
 | Guards | `check_paths.py` (pages, links, named tasks), `check_data_sources.py`, `check_obc_data_licence.py`, `check_fixture_policy.py`, `check_height_shaders.mjs` (inlined WGSL, Node 22.18+), `check_style_literals.py` (colours and curves of the web styles); the firmware guards are in `firmware/tools/` |
 | Reading GitHub | `ci_log.py` (`obc ci`), the `pr` recipe |
-| Fixtures | `fixtures.py` (see [`fixtures/README.md`](../fixtures/README.md)), `fixture_catalog.py` and `loopback_port.mjs` for the browser suites |
+| Fixtures | `fixtures.py` (see [`fixtures/README.md`](../fixtures/README.md)), `fixture_catalog.py`, `loopback_port.mjs` and `loopback_server.py` for the browser suites |
 | Steps of `obc data` | `step_request.py`, `step_pool.py`, `data_registry.py`; `planner_runtime.py` is the hub of the planner bake |
 | Boards and machines | `board.py`, `install-geos.sh`, `install-riscv.sh`, [`vps/`](vps/README.md) (the planner server and its Cloudflare shield) |
 | Licences | `licenses/` (`gen-third-party.sh`, `deny.toml`) |
@@ -75,7 +75,7 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
   that only such a trigger matches has no owner, so selection still fails closed. Prefer it to
   a positive list, which misses a new file.
 - Selection fails closed. A selector error publishes no plan, and the final job `ci` fails on a
-  missing plan and on a selected suite that did not run.
+  missing plan and on a selected suite that did not run, except an iOS job that got no runner.
 
 ## Gotchas
 
@@ -93,7 +93,12 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 - A test target that a suite owns (`targets` in `suites.toml`, such as `cells_fixture` or
   `fixture_census`) runs in CI only when the plan selects that suite. A new input of such a
   target needs a trigger, or a change of the input runs nothing.
-- Uncommitted and untracked files are part of the selection.
+- Uncommitted and untracked files are part of the selection: an untracked file under a
+  production path with no owner stops `obc ready`. Run it in a clean worktree of the commit.
+- `obc ready` diffs against the local `origin/develop`. A stale ref plans gates for every path
+  merged since; `git fetch origin develop` first.
+- A browser suite serves its pages through `loopback_server.py` (a listen queue of 128), never
+  `python3 -m http.server`: its queue of 5 makes macOS reset the connections of a page reload.
 - The format gate of `obc ready` writes files and then stops. Commit them and run it again.
 - `obc test -p` uses default features; the fast tier of CI uses `--all-features`. A test behind
   a feature can pass locally because it did not run.
@@ -138,6 +143,8 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 
 ## Decisions
 
+- A rule is a check, or it is one sentence in a page. A number in a gate says where it came from:
+  measured on a named build, or chosen by the owner for a stated reason.
 - Cargo's graph is the truth about Rust; `suites.toml` holds only what Cargo cannot see.
 - One selector for the local run and for CI, so the two cannot disagree.
 - The test job runs `--workspace`, not the packages of the plan: a trigger claims only its own
@@ -145,10 +152,13 @@ see: suites that are not Rust, and path triggers. The same selector runs locally
 - The repository keeps no release machinery (no release workflow, verification console or
   requirement links) until a release is near ([#3881](https://github.com/timohueser/OpenBikeComputer/pull/3881)).
   Do not add a `Requirements:` line.
-- Slow checks that guard no pull request run in `test-weekly.yml`: the iOS Release build with
-  its mock-marker grep, the website screenshot check, and the fuzz targets.
+- Slow checks that guard no pull request run in `test-weekly.yml`;
+  [`docs/testing.md`](../docs/testing.md) lists them.
 - State that a weekly job keeps from run to run, such as the fuzz corpus, goes in an artifact:
   GitHub drops a cache entry after seven days without a read, and scheduled runs start late.
+- GitHub cancels a job that no hosted runner takes in 15 minutes, which happens to macOS jobs when
+  its arm64 pool is full. The gate accepts that for `ios-unit` and `ios-app` and lists the suites
+  that did not run: run those on a Mac. A real iOS failure still fails.
 - A selection of the whole graph is CI's work: it does not say that one machine should compile
   the whole repository again.
 - Each script of `ci/` is the one definition of the steps of its CI job; `obc check NAME` runs the

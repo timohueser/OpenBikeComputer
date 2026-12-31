@@ -4,7 +4,7 @@ Run these commands from the repository root:
 
 ```sh
 ./tools/obc test -p obc-osm
-cargo clippy -p obc-osm --all-targets -- -D warnings
+./tools/obc exec cargo clippy -p obc-osm --all-targets -- -D warnings
 ```
 
 Prepare Osmium on PATH, or set `OBC_OSMIUM` to its executable. The Osmium cases run when

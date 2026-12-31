@@ -1,6 +1,6 @@
 //! What publishing to prod and each deploy need, checked now from this machine, each with the fix
 //! that a person applies. A check only reads: an SSH login that runs [`PROBE`], the host key of the
-//! VPS, two GETs of the Cloudflare API, and a fetch of `origin/develop`.
+//! VPS, and a fetch of `origin/develop`.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

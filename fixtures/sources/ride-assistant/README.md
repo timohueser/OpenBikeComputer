@@ -6,7 +6,7 @@ store; country-scale raw landmark captures stay in a local map-baker source cach
 
 ## Acquire and verify
 
-Run from a clean worktree. Needs Python 3.11 or newer, `osmium-tool`, and the normal map build
+Run from a clean worktree. Needs Python 3.14 or newer, `osmium-tool`, and the normal map build
 dependencies.
 
 ```sh

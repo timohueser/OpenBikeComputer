@@ -605,7 +605,7 @@ pub struct Prepare<'a, 'd> {
     pub route: Option<&'a RouteReader<'a>>,
     /// The App-owned POI-list snapshot buffer; the POI list fills it here.
     pub poi_scratch: &'a mut PoiScratch,
-    /// The rider's current fix, `(lon, lat)` µdeg: the POI list's nearest-16 query origin.
+    /// The rider's current fix, `(lon, lat)` µdeg: the origin of the POI list's query.
     pub user_fix: Option<Fix>,
     /// Copy of the active route identity and live matched progress at this frame's prepare boundary.
     /// The Detour chooser advances its selection anchor with the rider before resolving geometry.
@@ -1014,7 +1014,7 @@ screens! {
     WhatsNext(WhatsNextScreen) => Caps::nav().place().key(RenderKeyKind::UpAhead),
     FindPlace(FindPlaceScreen) => Caps::map().place(),
     VisitReview(VisitReviewScreen) => Caps::map().place(),
-    /// One category's distance-sorted nearest-16 with live bearing arrows.
+    /// One category's nearest places, one page at a time by distance, with live bearing arrows.
     PoiList(PoiListScreen) => Caps::nav().place().reader(ReaderNeed::PoiSnapshot),
     /// The map-first comparison of one frozen, measured alternative candidate.
     Easier(EasierScreen) => Caps::map().place(),
@@ -1026,9 +1026,9 @@ screens! {
     /// The route-planning failure card. Info-only: any press or Back returns to the detail.
     NavFail(NavFailScreen) => Caps::nav().place(),
     RouteMenu(RouteMenuScreen) => Caps::nav(),
+    RouteCleanup(RouteCleanupScreen) => Caps::nav(),
     /// The trip cascade-delete confirm, reached by long-pressing a trip folder row. A completed
     /// hold records the trip's durable id for the host to delete the trip and its member routes.
-    RouteCleanup(RouteCleanupScreen) => Caps::nav(),
     TripDelete(TripDeleteScreen) => Caps::nav(),
     /// The stored-rides list, with a trip's rides in one folder; a folder press pushes the trip's
     /// rides, a ride press opens the Ride detail.

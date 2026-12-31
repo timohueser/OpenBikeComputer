@@ -23,16 +23,4 @@ public enum WaypointCategory: UInt8, CaseIterable, Sendable {
     public init?(wireID: UInt8) {
         self.init(rawValue: wireID)
     }
-
-    /// Stable, device-facing label; it matches the firmware's `PoiCategory::name`.
-    public var label: String {
-        switch self {
-        case .water: return "Water"
-        case .campsite: return "Campsite"
-        case .accommodation: return "Lodging"
-        case .resupply: return "Resupply"
-        case .pharmacy: return "Pharmacy"
-        case .bikeShop: return "Bike shop"
-        }
-    }
 }

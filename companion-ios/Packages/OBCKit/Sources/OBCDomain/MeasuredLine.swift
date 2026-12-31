@@ -2,11 +2,10 @@ import Foundation
 
 /// A polyline measured along its length: every vertex carries its cumulative distance,
 /// elevation and cumulative climb, so a position on the line is one number, a distance in
-/// metres. The marker-on-line control, trips and ride trims all speak in these
-/// distances.
+/// metres.
 ///
-/// A line is made of pieces. The segment into a piece start is a gap: it carries no distance,
-/// nothing projects onto it and nothing is drawn across it.
+/// A line is made of pieces. The segment into a piece start is a gap: it carries no distance and no
+/// climb, nothing projects onto it and nothing is drawn across it.
 public struct MeasuredLine: Equatable, Sendable {
     public struct Vertex: Equatable, Sendable {
         public let coordinate: Coordinate
@@ -14,11 +13,15 @@ public struct MeasuredLine: Equatable, Sendable {
         public let distance: Double
         /// Elevation in metres. A missing source value repeats the last known one.
         public let elevation: Double
-        /// Cumulative climb in metres, with the same hysteresis as `RouteStats`.
+        /// Cumulative climb in metres, counted from a rise of `climbHysteresisMeters`.
         public let climb: Double
         /// Cumulative descent in metres, with the same hysteresis.
         public let descent: Double
     }
+
+    /// Climb counts only after a rise this far above the last confirmed elevation. The device uses the same
+    /// band (`ELE_DEADBAND_M` in `obc-elevation`).
+    public static let climbHysteresisMeters = 3.0
 
     public let vertices: [Vertex]
     /// Vertex indices that start a new piece. Never contains 0.
@@ -45,19 +48,22 @@ public struct MeasuredLine: Equatable, Sendable {
         var confirmed: Double?
         var elevation = elevations.lazy.compactMap { $0 }.first ?? 0
         for (index, coordinate) in coordinates.enumerated() {
-            if index < elevations.count, let known = elevations[index] { elevation = known }
-            if index > 0, !starts.contains(index) {
+            let known = index < elevations.count ? elevations[index] : nil
+            if let known { elevation = known }
+            if starts.contains(index) {
+                confirmed = nil
+            } else if index > 0 {
                 distance += distanceBetween(coordinates[index - 1], coordinate)
             }
             if let last = confirmed {
-                if elevation >= last + RouteStats.climbHysteresisMeters {
+                if elevation >= last + Self.climbHysteresisMeters {
                     climb += elevation - last
                     confirmed = elevation
-                } else if elevation <= last - RouteStats.climbHysteresisMeters {
+                } else if elevation <= last - Self.climbHysteresisMeters {
                     descent += last - elevation
                     confirmed = elevation
                 }
-            } else {
+            } else if known != nil {
                 confirmed = elevation
             }
             vertices.append(Vertex(
@@ -125,17 +131,11 @@ public struct MeasuredLine: Equatable, Sendable {
         return (0..<count).map { elevation(at: length * Double($0) / Double(count - 1)) }
     }
 
-    /// A ride's profile card: `RouteStats.profileSampleCount` samples on a distance axis.
-    public static func elevationProfile(ridePoints: [RidePoint]) -> [Double] {
-        MeasuredLine(ridePoints: ridePoints).elevationProfile(count: RouteStats.profileSampleCount)
-    }
-
     /// Climb between two distances, from the cumulative walk: O(log n), so it can run on
     /// every drag frame.
     public func climb(from: Double, to: Double) -> Double {
         max(0, cumulative(\.climb, at: to) - cumulative(\.climb, at: from))
     }
-
     public func descent(from: Double, to: Double) -> Double {
         max(0, cumulative(\.descent, at: to) - cumulative(\.descent, at: from))
     }
@@ -157,19 +157,14 @@ public struct MeasuredLine: Equatable, Sendable {
 
     // MARK: Projection
 
-    /// The distance along the line of the point nearest `point`, searched only within
-    /// `window` metres of `near`. The window is what keeps a dragged marker on its own part
-    /// of an out-and-back or a switchback: the finger over the other leg is not "near".
-    /// Gap segments are skipped, so a result never lies inside a gap.
-    public func project(_ point: Coordinate, near: Double, window: Double) -> Double {
-        projection(of: point, near: near, window: window).distance
-    }
-
-    /// `project` with how far the point is from the line at that distance, in metres. Two
-    /// candidates within `tieMeters` of each other count as a tie, and the one nearer `near`
-    /// wins it: a finger on the lane between the legs of an out-and-back stays on its leg.
+    /// The distance on the line that is nearest to `point`, and how far the point is from it, in
+    /// metres. Two candidates within `tieMeters` of each other count as a tie, and the one nearer
+    /// `near` wins it: a finger on the lane between the legs of an out-and-back stays on its leg.
+    ///
+    /// A traveller who came from `behind` is on the leg that runs the same way, also when another
+    /// leg is up to `besideMeters` nearer. That leg can be outside the window.
     public func projection(
-        of point: Coordinate, near: Double, window: Double
+        of point: Coordinate, near: Double, window: Double, from behind: Coordinate? = nil
     ) -> (distance: Double, error: Double) {
         guard vertices.count > 1 else { return (0, 0) }
         let first = index(at: max(near - window, 0))
@@ -180,8 +175,9 @@ public struct MeasuredLine: Equatable, Sendable {
         func planar(_ c: Coordinate) -> (x: Double, y: Double) {
             ((c.longitude - origin.longitude) * metersPerDegreeLon, (c.latitude - origin.latitude) * 111_320)
         }
-        let p = planar(point)
-        var best = (distance: near, error: Double.infinity)
+        let p = planar(point), course = behind.map(planar).map { (x: p.x - $0.x, y: p.y - $0.y) }
+        // The nearest place on the legs that run the way of the traveller, and on those against it.
+        var ahead = (distance: near, error: Double.infinity), against = ahead
         let tie = Self.tieMeters * Self.tieMeters
         for i in first..<last where !pieceStarts.contains(i + 1) {
             let a = planar(vertices[i].coordinate), b = planar(vertices[i + 1].coordinate)
@@ -194,15 +190,21 @@ public struct MeasuredLine: Equatable, Sendable {
             let error = dx * dx + dy * dy
             let segment = vertices[i + 1].distance - vertices[i].distance
             let candidate = vertices[i].distance + t * segment
-            let closer = error < best.error - tie
-            let tied = abs(error - best.error) <= tie && abs(candidate - near) < abs(best.distance - near)
-            if closer || tied {
-                best = (candidate, error)
+            func isBetter(than best: (distance: Double, error: Double)) -> Bool {
+                error < best.error - tie || abs(error - best.error) <= tie && abs(candidate - near) < abs(best.distance - near)
             }
+            if let course, ab.x * course.x + ab.y * course.y < 0 {
+                if isBetter(than: against) { against = (candidate, error) }
+            } else if isBetter(than: ahead) { ahead = (candidate, error) }
         }
+        let isAgainst = ahead.error.squareRoot() > against.error.squareRoot() + Self.besideMeters
+        if isAgainst, window < length { return projection(of: point, near: near, window: length, from: behind) }
+        let best = isAgainst ? against : ahead
         return (min(max(best.distance, near - window), near + window), best.error.squareRoot())
     }
 
     /// Projection candidates closer to each other than this are one place.
     public static let tieMeters = 1.0
+    /// How far apart the two directions of one road can lie, with the error of a phone.
+    public static let besideMeters = 15.0
 }

@@ -53,7 +53,7 @@ struct OfflineMapsTests {
             "sprites": host + "/sprites", "terrain": host + "/{z}/{x}/{y}.webp", "terrain_attribution": "Terrain",
             "search": host + "/search", "routing": host + "/routing", "manifest": host + "/manifest.json",
             "overlays": host + "/overlays.json"]
-        let catalog = try JSONSerialization.data(withJSONObject: ["format": 1, "active": active])
+        let catalog = try JSONSerialization.data(withJSONObject: ["format": 2, "active": active])
         let planner = PlannerService(catalogURL: URL(string: host + "/planner/catalog.json")!) { request in
             (catalog, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
@@ -337,7 +337,7 @@ struct OfflineMapsTests {
         #expect(await online.calls.last == "search")
     }
 
-    @Test func searchRadiusMustFitInsideTheDownload() async throws {
+    @Test func onlyTheServiceReadsSentencesWhileItAnswers() async throws {
         let root = temporary()
         defer { try? FileManager.default.removeItem(at: root) }
         let (quote, bytes) = try fixture()
@@ -346,21 +346,19 @@ struct OfflineMapsTests {
         try await store.install(quote, allowMobileData: false) { _, _, _ in }
         let local = RecordingSource(local: true), online = RecordingSource(local: false)
         let planner = LocalFirstPlanner(store: store, online: online) { _, _, _ in local }
-        let release = try await planner.release()
-        var query = PlannerSearchQuery(text: "water", view: [8.98,48,8.999,48.01])
-        query.kinds = ["water"]; query.alongRoute = true
-        query.route = [Coordinate(latitude: 48, longitude: 8.99), Coordinate(latitude: 48.01, longitude: 8.995)]
-        for radius: Double? in [nil, 5_000] {
-            query.radiusMeters = radius
-            _ = try await planner.search(query, release: release)
+        let release = try await planner.release(), inside = [8, 48, 8.1, 48.1], across = [8.9, 48, 9.1, 48.1]
+        func asks(_ bounds: [Double], isSentence: Bool) async throws -> [Int] {
+            let before = [await local.asked, await online.asked]
+            _ = try await planner.ask(.init(body: Data(), bounds: bounds, isSentence: isSentence), release: release)
+            return [await local.asked - before[0], await online.asked - before[1]]
         }
-        query.alongRoute = false; query.radiusMeters = 5_000
-        _ = try await planner.search(query, release: release)
-        #expect(await online.calls.filter { $0 == "search" }.count == 3)
-        #expect(await local.calls.filter { $0 == "search" }.isEmpty)
-        query.view = [8,48,8.1,48.1]; query.route = []; query.radiusMeters = 1_000
-        _ = try await planner.search(query, release: release)
-        #expect(await local.calls.last == "search")
+        #expect(try await asks(inside, isSentence: false) == [1, 0])
+        #expect(try await asks(across, isSentence: false) == [0, 1])
+        #expect(try await asks(inside, isSentence: true) == [0, 1])
+        await online.fail(.unavailable)
+        #expect(try await asks(inside, isSentence: true) == [1, 1])
+        #expect(try await asks(across, isSentence: false) == [1, 1])
+        await #expect(throws: PlannerFailure.offlineUnavailable) { try await asks([10, 48, 10.1, 48.1], isSentence: false) }
     }
 }
 
@@ -439,6 +437,7 @@ private actor FakeRouting: OfflineRouting {
 private actor RecordingSource: PlannerDataSource {
     var calls: [String] = []
     var searchViews: [[Double]] = []
+    var asked = 0
     var failure: PlannerFailure?
     var cancelled = false
     let local: Bool
@@ -461,6 +460,11 @@ private actor RecordingSource: PlannerDataSource {
         if cancelled { throw CancellationError() }
         if let failure { throw failure }
         return PlannedPath(points: [], distance: 1, ascent: 0, seconds: 1, pointIndices: [], elapsed: [])
+    }
+    func ask(_ question: PlannerQuestion, release: PlannerRelease) throws -> PlannerAnswer {
+        asked += 1
+        if let failure { throw failure }
+        return try PlannerAnswer(json: "{}")
     }
     func search(_ query: PlannerSearchQuery, release: PlannerRelease) -> [PlannerPlace] {
         calls.append("search")

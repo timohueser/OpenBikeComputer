@@ -8,7 +8,7 @@ public struct DeviceInfo: Equatable, Sendable {
     public static let unnamed = "OBC"
 
     /// User-facing device name, as the last-read config reported it. A rename goes through
-    /// `DeviceConfig.name`.
+    /// `DeviceSettings.name`.
     public let name: String
     /// Firmware revision string (DIS 0x2A26).
     public let firmwareVersion: String
@@ -16,13 +16,11 @@ public struct DeviceInfo: Equatable, Sendable {
     public let hardwareVersion: String
     /// Serial number string (DIS 0x2A25).
     public let serial: String
-    /// Wire `protocol_version` the device reports. A mismatch with `OBCProtocol.version`
-    /// surfaces as `DeviceError.protocolMismatch`, never a crash.
+    /// Wire `protocol_version` the device reports. On a mismatch with `OBCProtocol.version` the
+    /// device page says which side needs an update.
     public let protocolVersion: UInt16
     /// The full StoreId learned from the first v4 LIST, as 32 lowercase hex digits.
     public let storeID: String?
-    /// The map-format version when a transport explicitly supplies it. Unknown on BLE v4.
-    public let obcmVersion: UInt8?
 
     public init(
         name: String,
@@ -30,8 +28,7 @@ public struct DeviceInfo: Equatable, Sendable {
         hardwareVersion: String = "",
         serial: String = "",
         protocolVersion: UInt16 = OBCProtocol.version,
-        storeID: String? = nil,
-        obcmVersion: UInt8? = nil
+        storeID: String? = nil
     ) {
         self.name = name
         self.firmwareVersion = firmwareVersion
@@ -39,6 +36,5 @@ public struct DeviceInfo: Equatable, Sendable {
         self.serial = serial
         self.protocolVersion = protocolVersion
         self.storeID = storeID
-        self.obcmVersion = obcmVersion
     }
 }

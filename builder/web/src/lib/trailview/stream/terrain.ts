@@ -93,24 +93,31 @@ export interface EyeTiles {
     terrain: TerrainSource['fetch'];
     features: ReturnType<typeof featureTiles>;
     stamps: ReturnType<typeof bakedNodes>;
-    /** Settles when both tiles under the eye have arrived or failed. */
+    /** Settles when the deepest terrain tile and the feature tile under the eye have arrived or failed. */
     arrived: Promise<unknown>;
 }
 
 /**
- * The tiles of a release, with the deepest terrain tile and the feature tile under the eye started at
- * once: they load while the engine opens the ground and compiles its pipelines. The first fetch of the
- * terrain tile takes its body. `caps` of the budget size the feature bodies kept. An abort of `stop` ends every request.
+ * The tiles of a release, with the terrain tiles of the two deepest zooms and the feature tile under the eye started at
+ * once: they load while the engine opens the ground and compiles its pipelines. The ground plan cells about the eye wait
+ * for both terrain tiles. The first fetch of a terrain tile takes its body. `caps` of the budget size the feature bodies
+ * kept. An abort of `stop` ends every request.
  */
 export function eyeTiles(config: PlannerConfig, lonLat: [number, number], caps: Budget['caps'], stop: AbortSignal, features = featureTiles(config, stop, caps.featureBodies)): EyeTiles {
     const fetch = releaseTiles(config, stop), at = (z: number) => worldPixel(lonLat, 2 ** z).map(Math.floor);
-    const [ex, ey] = at(TILE_ZOOM), [fx, fy] = at(DEEPEST);
-    let early: Promise<ArrayBuffer | undefined> | undefined = fetch(TILE_ZOOM, ex, ey);
-    // The features keep their body; a view that never asks for the terrain tile leaves its failure unseen.
-    const arrived = Promise.allSettled([early, features?.(DEEPEST, fx, fy)]);
+    const [fx, fy] = at(DEEPEST);
+    const early = new Map([TILE_ZOOM, TILE_ZOOM - 1].map(z => {
+        const [x, y] = at(z);
+        return [`${z}/${x}/${y}`, fetch(z, x, y)];
+    }));
+    const bodies = [...early.values()];
+    // A view that never asks for a terrain tile leaves its failure unseen.
+    void Promise.allSettled(bodies);
+    // The features keep their body.
+    const arrived = Promise.allSettled([bodies[0], features?.(DEEPEST, fx, fy)]);
     const terrain: TerrainSource['fetch'] = (z, x, y) => {
-        const body = z === TILE_ZOOM && x === ex && y === ey ? early : undefined;
-        if (body) early = undefined;
+        const name = `${z}/${x}/${y}`, body = early.get(name);
+        early.delete(name);
         return body ?? fetch(z, x, y);
     };
     return { terrain, features, stamps: bakedNodes(config, stop), arrived };

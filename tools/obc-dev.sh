@@ -43,9 +43,9 @@ obc_init() {
   # such as OBC_CATALOG_URL reach the Rust binaries and the desktop process without
   # making every local line repeat `export`.
   if [[ -f "$local_file" ]]; then
-    # Agents and tools read `obc.local`, so a secret in it leaks. `obc data` and
-    # `obc bake publish` read secrets from the credentials file. `sed -n` exits 0
-    # without a match, so `set -euo pipefail` in the recipes holds.
+    # Agents and tools read `obc.local`, so a secret in it leaks. `obc data`
+    # reads secrets from the credentials file. `sed -n` exits 0 without a match, so
+    # `set -euo pipefail` in the recipes holds.
     local secrets
     secrets="$(sed -nE 's/^[[:space:]]*(export[[:space:]]+)?([A-Za-z0-9_]*(TOKEN|PASSWORD|API_KEY|SECRET_KEY|SECRET_ACCESS_KEY|ACCESS_KEY_ID))=.*/\2/p' "$local_file" | tr '\n' ' ')"
     if [[ -n "$secrets" ]]; then

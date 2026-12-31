@@ -53,7 +53,7 @@ fn one_road() -> Graph {
     ways.push(1, &[0, 1], &Tags::default());
     let mut graph = Graph {
         signals: [0; 2].into_iter().collect(),
-        node_doubts: [0; 2].into_iter().collect(),
+        node_risks: [0; 2].into_iter().collect(),
         node_closures: [u32::MAX; 2].into_iter().collect(),
         node_ids: [0, 1].into_iter().collect(),
         node_access: [BIKE | FOOT; 2].into_iter().collect(),
@@ -75,7 +75,7 @@ impl Drop for Cleanup {
     }
 }
 
-/// The package of format 10 of `one_road()` for `touring` in `scratch/objects`, and its install of
+/// The routing package of `one_road()` for `touring` in `scratch/objects`, and its install of
 /// all cells in `scratch/install`. Returns the install folder and `directory.bin`.
 fn install(scratch: &Path) -> (PathBuf, Vec<u8>) {
     let mut graph = one_road();
@@ -176,18 +176,20 @@ async fn http_contract_uses_a_closed_package_and_returns_typed_failures() {
             None => assert_eq!(value, serde_json::json!({"points": [[0.001, 0.0], [0.009, 0.0]], "turnarounds": []})),
         }
     }
-    let response = app
-        .clone()
-        .oneshot(
-            Request::post("/v1/route")
-                .header("content-type", "application/json")
-                .header("accept-encoding", "gzip, br")
-                .body(Body::from(serde_json::to_string(&request).unwrap()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.headers()["content-encoding"], "br");
+    for (accepted, encoding) in [("gzip, br, zstd", "zstd"), ("gzip, br", "br")] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::post("/v1/route")
+                    .header("content-type", "application/json")
+                    .header("accept-encoding", accepted)
+                    .body(Body::from(serde_json::to_string(&request).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.headers()["content-encoding"], encoding);
+    }
     // Every failure, also a body over the limit or an unknown call, has the error contract.
     for (path, body, status, code) in [
         ("/v1/shape", "x".repeat(65 * 1024), StatusCode::BAD_REQUEST, "invalid_request"),
@@ -228,7 +230,7 @@ async fn http_contract_uses_a_closed_package_and_returns_typed_failures() {
 }
 
 #[tokio::test]
-async fn the_service_opens_an_install_of_format_10() {
+async fn the_service_opens_an_install() {
     let scratch = std::env::temp_dir().join(format!("route-server-cells-{}", std::process::id()));
     let _cleanup = Cleanup(scratch.clone());
     let (target, directory) = install(&scratch);
@@ -258,5 +260,5 @@ async fn the_service_opens_an_install_of_format_10() {
 fn the_program_prints_the_format_of_each_package_that_it_reads() {
     let output = Command::new(env!("CARGO_BIN_EXE_planner-service")).arg("--formats").output().unwrap();
     assert!(output.status.success());
-    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), r#"{"planner/routing":10}"#);
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), r#"{"planner/routing":12}"#);
 }

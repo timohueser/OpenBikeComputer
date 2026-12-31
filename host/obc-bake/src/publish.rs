@@ -11,10 +11,8 @@
 //! manifest as one object. A failure anywhere before that last step leaves the previous manifest,
 //! and therefore the previous complete catalog, exactly as it was.
 //!
-//! [`ObjectStore`] has two implementations. [`DirStore`] copies into a local directory: it is the
-//! dry-run target, the test target, and a real one, since a tree published to a directory can be
-//! served by any static host — so no test in this crate needs a credential. [`R2Store`] uploads
-//! through the R2 client of `obc-data`, the one place that builds the rclone remote.
+//! [`DirStore`] copies into a local directory, which any static host can serve. Production is not a
+//! destination: `obc data publish` alone writes its bucket.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -22,27 +20,6 @@ use std::path::{Path, PathBuf};
 use obc_pack::catalog::DEFAULT_MANIFEST_NAME;
 
 use crate::util::{human_bytes, sorted_dir};
-
-/// Cache lifetime for the manifest: at most 60 s, because a consumer cannot compensate for an
-/// over-cached manifest — a fresh bake stays invisible for as long as the cache says it is.
-pub const MANIFEST_CACHE_CONTROL: &str = "public, max-age=60, must-revalidate";
-/// Mutable producer metadata is not referenced by a catalog root, but it keeps a short TTL so
-/// direct inspection never presents an old sidecar as current.
-pub const MUTABLE_CACHE_CONTROL: &str = "public, max-age=3600, must-revalidate";
-/// Every root-referenced object is published at `objects/<sha256>`. Such a key is immutable:
-/// a later root points at a different key, while a browser still using the previous root can finish
-/// against the previous bytes without a mixed-generation digest failure.
-pub const PINNED_CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
-
-/// Object category, used to select its cache policy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ObjectKind {
-    Mutable,
-    /// Digest-addressed content referenced and pinned by the root.
-    Pinned,
-    /// Exactly one, and always last.
-    Manifest,
-}
 
 /// Where a published tree keeps its root and the root's named records, beside the object pool
 /// `objects/`: the layout of an `obc data` target (`obcc-catalog.md` §9).
@@ -56,27 +33,6 @@ pub struct PlannedObject {
     pub key: String,
     pub path: PathBuf,
     pub bytes: u64,
-    pub kind: ObjectKind,
-}
-
-impl PlannedObject {
-    pub fn cache_control(&self) -> &'static str {
-        match self.kind {
-            ObjectKind::Manifest => MANIFEST_CACHE_CONTROL,
-            ObjectKind::Pinned => PINNED_CACHE_CONTROL,
-            ObjectKind::Mutable => MUTABLE_CACHE_CONTROL,
-        }
-    }
-
-    pub fn content_type(&self) -> &'static str {
-        if self.key.ends_with(".json") {
-            "application/json"
-        } else if self.key.ends_with(".png") {
-            "image/png"
-        } else {
-            "application/octet-stream"
-        }
-    }
 }
 
 /// Somewhere objects can be put and then looked up again.
@@ -134,7 +90,7 @@ fn collect(tree: &Path, dir: &Path, skipped: &BTreeSet<String>, out: &mut Vec<Pl
             continue;
         }
         let bytes = std::fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?.len();
-        out.push(PlannedObject { key: format!("{ROOT_DIR}/{key}"), path, bytes, kind: ObjectKind::Mutable });
+        out.push(PlannedObject { key: format!("{ROOT_DIR}/{key}"), path, bytes });
     }
     Ok(())
 }
@@ -197,7 +153,7 @@ pub fn publish(tree: &Path, store: &dyn ObjectStore, publish_opts: PublishOption
 
 fn publish_planned_objects(store: &dyn ObjectStore, objects: &[PlannedObject], verbose: bool) -> Result<(), String> {
     let (root_object, content) = objects.split_last().ok_or("nothing to publish")?;
-    debug_assert_eq!(root_object.kind, ObjectKind::Manifest);
+    debug_assert!(root_object.key.ends_with(DEFAULT_MANIFEST_NAME));
     let content_bytes: u64 = content.iter().map(|object| object.bytes).sum();
     let started = std::time::Instant::now();
     if verbose {
@@ -306,18 +262,18 @@ pub fn plan(tree: &Path, generated: &obc_pack::catalog::GeneratedCatalog) -> Res
     for (rel_path, bytes, sha256) in pins {
         let path = tree.join(rel_path.replace('/', std::path::MAIN_SEPARATOR_STR));
         let bytes = verify_generated_pin(&path, bytes, sha256)?;
-        objects.push(PlannedObject { key: format!("objects/{sha256}"), path, bytes, kind: ObjectKind::Pinned });
+        objects.push(PlannedObject { key: format!("objects/{sha256}"), path, bytes });
     }
     // The producer records: `schema.json` because the generator reads the style-id assignment out
     // of it and a re-generation on another machine needs it, and `terrain.json` for the same reason
-    // on the other revision track. Neither is root-pinned, so both keep their stable key and a
-    // revalidating cache policy. `LICENSE.txt` rides the same class: the store's provenance and
-    // licence statement, stable-keyed because a person, not a pin, is its consumer.
+    // on the other revision track. Neither is root-pinned, so both keep their stable key.
+    // `LICENSE.txt` rides the same class: the store's provenance and licence statement,
+    // stable-keyed because a person, not a pin, is its consumer.
     for name in ["schema.json", crate::terrain::TERRAIN_DOC, obc_pack::catalog::LICENSE_NAME] {
         let path = tree.join(name);
         if path.is_file() {
             let bytes = std::fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?.len();
-            objects.push(PlannedObject { key: format!("{ROOT_DIR}/{name}"), path, bytes, kind: ObjectKind::Mutable });
+            objects.push(PlannedObject { key: format!("{ROOT_DIR}/{name}"), path, bytes });
         }
     }
     objects.sort_by(|a, b| a.key.cmp(&b.key));
@@ -326,12 +282,7 @@ pub fn plan(tree: &Path, generated: &obc_pack::catalog::GeneratedCatalog) -> Res
 
     let root = tree.join(DEFAULT_MANIFEST_NAME);
     let bytes = std::fs::metadata(&root).map_err(|e| format!("{}: {e}", root.display()))?.len();
-    objects.push(PlannedObject {
-        key: format!("{ROOT_DIR}/{DEFAULT_MANIFEST_NAME}"),
-        path: root,
-        bytes,
-        kind: ObjectKind::Manifest,
-    });
+    objects.push(PlannedObject { key: format!("{ROOT_DIR}/{DEFAULT_MANIFEST_NAME}"), path: root, bytes });
     Ok(objects)
 }
 
@@ -402,41 +353,6 @@ impl ObjectStore for DirStore {
     }
 }
 
-/// Publish to R2 through the `obc-data` R2 client, at the bucket's root: the root's folder and
-/// `objects/` are siblings (`obcc-catalog.md` §9).
-pub struct R2Store {
-    bucket: obc_data::r2::Bucket,
-}
-
-impl R2Store {
-    /// The bucket from the `OBC_R2_*` environment, or the name of the variable that is missing.
-    /// Refused once the bucket has the `release.json` of `obc data`.
-    pub fn from_env() -> Result<Self, String> {
-        let bucket = obc_data::r2::Bucket::from_env(obc_data::r2::Credentials::Main)?;
-        obc_data::r2::refuse_older_publish(&bucket)?;
-        Ok(Self { bucket })
-    }
-}
-
-impl ObjectStore for R2Store {
-    fn describe(&self) -> String {
-        self.bucket.describe().to_string()
-    }
-
-    fn put(&self, object: &PlannedObject) -> Result<(), String> {
-        let upload = obc_data::r2::Upload {
-            cache_control: Some(object.cache_control()),
-            content_type: Some(object.content_type()),
-            ..Default::default()
-        };
-        self.bucket.put(&object.path, &object.key, &upload).map(drop)
-    }
-
-    fn head(&self, key: &str) -> Result<Option<u64>, String> {
-        Ok(self.bucket.stat(&[key.to_string()])?.remove(key).map(|object| object.bytes))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -489,17 +405,17 @@ mod tests {
         }
     }
 
-    fn recorded_object(key: &str, bytes: u64, kind: ObjectKind) -> PlannedObject {
-        PlannedObject { key: key.to_string(), path: PathBuf::new(), bytes, kind }
+    fn recorded_object(key: &str, bytes: u64) -> PlannedObject {
+        PlannedObject { key: key.to_string(), path: PathBuf::new(), bytes }
     }
 
     #[test]
     fn publication_uploads_all_content_then_proves_it_then_swaps_the_root() {
         let store = RecordingStore::new([("cells/a.obcm", Some(11)), ("regions/a.json", Some(7))]);
         let objects = [
-            recorded_object("cells/a.obcm", 11, ObjectKind::Pinned),
-            recorded_object("regions/a.json", 7, ObjectKind::Mutable),
-            recorded_object("catalog.json", 5, ObjectKind::Manifest),
+            recorded_object("cells/a.obcm", 11),
+            recorded_object("regions/a.json", 7),
+            recorded_object("catalog.json", 5),
         ];
 
         publish_planned_objects(&store, &objects, false).expect("publish");
@@ -517,45 +433,10 @@ mod tests {
             (Some(9), "cells/a.obcm: published as 9 bytes but the tree has 11 — refusing to swap the root in"),
         ] {
             let store = RecordingStore::new([("cells/a.obcm", remote)]);
-            let objects = [
-                recorded_object("cells/a.obcm", 11, ObjectKind::Pinned),
-                recorded_object("catalog.json", 5, ObjectKind::Manifest),
-            ];
+            let objects = [recorded_object("cells/a.obcm", 11), recorded_object("catalog.json", 5)];
 
             assert_eq!(publish_planned_objects(&store, &objects, false), Err(refusal.to_string()));
             assert_eq!(store.events(), ["put cells/a.obcm", "head cells/a.obcm"]);
         }
-    }
-
-    #[test]
-    fn cache_policy_follows_the_spec() {
-        let manifest =
-            PlannedObject { key: "catalog.json".into(), path: PathBuf::new(), bytes: 0, kind: ObjectKind::Manifest };
-        let artifact = PlannedObject {
-            key: "cells/fine/1204/1052.obcm".into(),
-            path: PathBuf::new(),
-            bytes: 0,
-            kind: ObjectKind::Mutable,
-        };
-        let preview = PlannedObject {
-            key: format!("previews/default.{}.png", "a".repeat(64)),
-            path: PathBuf::new(),
-            bytes: 0,
-            kind: ObjectKind::Pinned,
-        };
-        // The manifest is short-lived. Mutable producer records also revalidate; root-referenced
-        // content is immutable and may be cached for a year.
-        assert!(manifest.cache_control().contains("max-age=60"));
-        assert!(manifest.cache_control().contains("must-revalidate"));
-        assert_eq!(manifest.content_type(), "application/json");
-        assert!(artifact.cache_control().contains("max-age=3600"));
-        assert!(
-            artifact.cache_control().contains("must-revalidate"),
-            "a rewritten key must never be served from an edge without revalidating"
-        );
-        assert_eq!(artifact.content_type(), "application/octet-stream");
-        assert_eq!(preview.content_type(), "image/png");
-        assert!(preview.cache_control().contains("max-age=31536000"));
-        assert!(preview.cache_control().contains("immutable"));
     }
 }

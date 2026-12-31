@@ -46,15 +46,4 @@ public final class AsyncMulticast<Element: Sendable>: @unchecked Sendable {
         lock.unlock()
         for continuation in targets { continuation.yield(value) }
     }
-
-    /// Finish every subscriber's stream; later subscribers get one replayed value
-    /// then a finished stream.
-    public func finish() {
-        lock.lock()
-        finished = true
-        let targets = Array(continuations.values)
-        continuations.removeAll()
-        lock.unlock()
-        for continuation in targets { continuation.finish() }
-    }
 }

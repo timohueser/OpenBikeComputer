@@ -133,15 +133,11 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         }
     }
 
-    public var catalogChanges: AsyncStream<CatalogChange> {
-        AsyncStream { $0.finish() }
-    }
-
     public func connect() async throws {
         // The two phases back to back. A bonded reconnect raises no sheet, because iOS
         // re-encrypts from the stored keys; a fresh pair does, which is why the launch flow
         // calls the phases separately.
-        try await discover()
+        try await discover(selecting: nil)
         try await authenticate()
     }
 
@@ -170,10 +166,6 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
 
     public func discover(_ candidate: PairingDevice) async throws {
         try await discover(selecting: candidate.id)
-    }
-
-    public func discover() async throws {
-        try await discover(selecting: nil)
     }
 
     private func discover(selecting candidateID: UUID?) async throws {
@@ -312,7 +304,8 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         let storeID: String?
         // Discovery must not touch protected objects before the rider confirms pairing.
         if version == OBCProtocol.version, stateMulticast.value == .connected {
-            storeID = try await transferClient.storeID().description
+            // A device without a usable card refuses the list until it restarts, and its settings can still go over.
+            do { storeID = try await transferClient.storeID().description } catch WireError.remote(let refusal) where refusal.code == .readOnly { storeID = nil }
         } else {
             storeID = nil
         }
@@ -323,12 +316,12 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         return info
     }
 
-    public func readConfig() async throws -> DeviceConfig {
-        try ConfigObjectCodec.decode(try await read(GATT.config))
+    public func readConfig() async throws -> DeviceSettings {
+        try DeviceSettingsCodec.decode(try await read(GATT.config))
     }
 
-    public func writeConfig(_ config: DeviceConfig) async throws {
-        try await write(ConfigObjectCodec.encode(config), to: GATT.config)
+    public func writeConfig(_ config: DeviceSettings) async throws {
+        try await write(DeviceSettingsCodec.encode(config), to: GATT.config)
     }
 
     public func deleteRoute(_ id: DeviceObjectID) async throws {
@@ -376,21 +369,7 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
             return RideSummary(id: id, name: entry.displayName, date: .distantPast,
                                distanceMeters: 0, source: source)
         }
-        return RideCatalog(rides: rides, hiddenRideCount: 0)
-    }
-
-    public func listTrips() async throws -> [TripCatalogEntry] {
-        // Badge and reconcile input, like routes. Stage details are fetched only by a download.
-        try await headEntries(kind: .trip).map { entry in
-            TripCatalogEntry(
-                id: DeviceObjectID(entry.objectID.rawValue), name: entry.displayName,
-                distanceMeters: 0, elevationGainMeters: 0,
-                stageCount: 0, crc32: entry.payloadCRC32)
-        }
-    }
-
-    public func deleteTrip(_ id: DeviceObjectID) async throws {
-        try await remove(id)
+        return RideCatalog(rides: rides)
     }
 
     private func headEntries(kind: ObjectKind) async throws -> [CatalogEntry] {
@@ -494,7 +473,7 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
 
     // MARK: DeviceTransport — data plane
 
-    /// The shared upload service for route, trip, and firmware objects. It borrows this
+    /// The shared upload service for route and firmware objects. It borrows this
     /// transport's queue-confined connection/channel engine; it does not own another manager,
     /// queue, or channel.
     private enum UploadService {
@@ -518,8 +497,7 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
             return TransferHandle(
                 progress: stream, outcome: outcome,
                 assignedObjectID: reportsAssignedID ? assignedID : nil, firmwareReceipt: receipt,
-                onCancel: { Task { await runner.cancel() } },
-                onResume: {}
+                onCancel: { Task { await runner.cancel() } }
             )
         }
     }
@@ -530,15 +508,6 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         UploadService.start(
             over: self, payload: route.payload, kind: .route,
             objectID: route.targetObjectID, displayName: route.summary.name,
-            reportsAssignedID: true
-        )
-    }
-
-    public func uploadTrip(_ trip: TripBlob) -> TransferHandle {
-        // The trip sibling of `uploadRoute`. A whole-trip push sends it last, after the stages.
-        UploadService.start(
-            over: self, payload: trip.payload, kind: .trip,
-            objectID: trip.targetObjectID, displayName: trip.name,
             reportsAssignedID: true
         )
     }
@@ -614,17 +583,13 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         guard result.status == .ok else { throw DeviceError.writeFailed }
     }
 
-    public func downloadRides(_ ids: [RideID]) -> RideDownload {
-        // Device downloads require the exact source from the catalog.
-        ids.isEmpty ? .finished() : .finished(.failed(.transferRejected))
-    }
-
-    public func downloadRides(from summaries: [RideSummary]) -> RideDownload {
+    public func downloadRides(_ summaries: [RideSummary]) -> RideDownload {
         guard !summaries.isEmpty else { return .finished() }
         if stateMulticast.value == .disconnected {
             return .finished(.failed(.notConnected))
         }
         var requests: [(id: RideID, source: RideSource)] = []
+        // A download needs the exact source from the catalog.
         for summary in summaries {
             guard let source = summary.source, source.matches(summary.id) else {
                 return .finished(.failed(.transferRejected))
@@ -641,8 +606,7 @@ public final class BLETransport: NSObject, DeviceTransport, @unchecked Sendable 
         Task { await runner.start() }
         let handle = TransferHandle(
             progress: progressStream, outcome: outcome,
-            onCancel: { Task { await runner.cancel() } },
-            onResume: {}
+            onCancel: { Task { await runner.cancel() } }
         )
         return RideDownload(handle: handle, rides: rideStream)
     }

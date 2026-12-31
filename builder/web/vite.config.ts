@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig, loadEnv } from "vite";
+import { arena } from "./vite/arena";
 import { bundleVersions } from "./vite/bundle-version";
 import { modelFiles } from "./vite/model-files";
 import { stampVersion } from "./vite/stamp-bundle";
@@ -11,8 +12,8 @@ import { plannerConfig } from "./src/lib/planner/config";
 import { testConfig } from "./test-support/planner/config";
 
 // Modes that build one page of their own, into `dist/MODE`: the product, the operator page
-// of `obc data ui` and the TrailView 3D view.
-const PAGES: Record<string, string> = { planner: "planner.html", data: "data.html", trailview: "trailview.html" };
+// of `obc data ui`, the TrailView 3D view and the TrailView of the iPhone app.
+const PAGES: Record<string, string> = { planner: "planner.html", data: "data.html", trailview: "trailview.html", "trailview-app": "trailview-app.html" };
 
 // `vite` adds the mode development and vitest the mode test. Anything else is a typo, and
 // quietly building a mistyped deploy target is the one outcome worth failing over.
@@ -42,7 +43,7 @@ export default defineConfig(({ mode }) => {
         // base "./" keeps every asset URL relative, so a built page works under any sub-path.
         base: "./",
         // The licence notices ride along with the bundle, which is a distribution.
-        plugins: [svelte(), thirdPartyLicenses(), stampVersion(), bundleVersions(), modelFiles()],
+        plugins: [svelte(), thirdPartyLicenses(), stampVersion(), bundleVersions(), modelFiles(), arena()],
         // Always a string, so a build without it drops the pretend device of `planner.ts` with its wasm.
         define: {
             "import.meta.env.VITE_FAKE_DEVICE": JSON.stringify(process.env.VITE_FAKE_DEVICE ?? ""),

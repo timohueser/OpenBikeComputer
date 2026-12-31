@@ -1,8 +1,11 @@
 {
   "permissions": {
     "allow": [
-      "Bash(obc data deploy)",
-      "Bash(obc data deploy services *)"
+      "Bash(obc data deploy)"
+    ],
+    "deny": [
+      "Read(/tools/obc.local)",
+      "Read(~/.config/openbikecomputer/**)"
     ]
   }
 }

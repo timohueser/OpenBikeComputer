@@ -61,6 +61,8 @@ with `obc ios-host`; see [`companion-ios/README.md`](../companion-ios/README.md)
   are the host tests of those board files. After an edit there, run `obc test -p obc-host-core`.
 - `host-core` must stay free of a GUI, and free of the file system on wasm. `builder/wasm` and
   `host/obcm-assemble` use it too, so a change reaches the web planner.
+- A dispatch test of `host-core` builds its map with `nav_map` (in `host-core/src/dispatch.rs`).
+  A loop of cases serializes the map once and gives each case its own card, app and host.
 - The memory stores and the counted byte source of `host-core` are behind its `test-support`
   feature, which dependents enable only in `[dev-dependencies]`. Code that only this crate's tests
   call is `#[cfg(test)]`. Neither is in a product build.

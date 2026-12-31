@@ -13,14 +13,10 @@
     {
       "id": "kettle-moraine-loop",
       "deviceObjectID": 7,
-      "lastUsedDaysAgo": 5,
       "name": "Kettle Moraine Loop",
       "distanceMeters": 62400,
       "elevationGainMeters": 840,
       "estimatedDuration": 12000,
-      "source": "gpx",
-      "maxGradePercent": 9,
-      "payloadBytes": 2300000,
       "track": [
         { "lat": 42.8672, "lon": -88.4471, "ele": 262 },
         { "lat": 42.8801, "lon": -88.4402, "ele": 291 },
@@ -43,14 +39,10 @@
     {
       "id": "sugar-river-trail",
       "deviceObjectID": 12,
-      "lastUsedDaysAgo": 3,
       "name": "Sugar River Trail",
       "distanceMeters": 38100,
       "elevationGainMeters": 210,
       "estimatedDuration": 6900,
-      "source": "gpx",
-      "maxGradePercent": 4,
-      "payloadBytes": 1180000,
       "track": [
         { "lat": 42.8139, "lon": -89.6318, "ele": 247 },
         { "lat": 42.7842, "lon": -89.6001, "ele": 258 },
@@ -66,9 +58,6 @@
       "distanceMeters": 84700,
       "elevationGainMeters": 1240,
       "estimatedDuration": 16800,
-      "source": "tcx",
-      "maxGradePercent": 13,
-      "payloadBytes": 3100000,
       "track": [
         { "lat": 43.0289, "lon": -89.8412, "ele": 259 },
         { "lat": 43.0512, "lon": -89.8004, "ele": 296 },
@@ -87,9 +76,6 @@
       "distanceMeters": 118000,
       "elevationGainMeters": 1910,
       "estimatedDuration": 172800,
-      "source": "gpx",
-      "maxGradePercent": 11,
-      "payloadBytes": 4400000,
       "track": [
         { "lat": 43.4218, "lon": -89.7301, "ele": 261 },
         { "lat": 43.4501, "lon": -89.6902, "ele": 322 },
@@ -108,9 +94,6 @@
       "distanceMeters": 47200,
       "elevationGainMeters": 620,
       "estimatedDuration": 9000,
-      "source": "gpx",
-      "maxGradePercent": 7,
-      "payloadBytes": 1450000,
       "track": [
         { "lat": 43.1142, "lon": -89.6487, "ele": 280 },
         { "lat": 43.1358, "lon": -89.6102, "ele": 305 },
