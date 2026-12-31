@@ -170,8 +170,8 @@ const KEY_RING: f32 = 61.0;
 const KEY_R: u32 = 24;
 const NEEDLE_R: f32 = 31.0;
 const NEEDLE_HALF_W: f32 = 8.0;
-/// A focused key stands this far off its lip.
-const KEY_LIFT: i32 = 2;
+/// The focused key is this much larger, which still clears the graduation and the needle.
+const FOCUS_GROW: u32 = 3;
 
 /// Walk the rim once, filling the dial's large discs with contiguous framebuffer spans.
 /// Pixel centres inside radius r + 0.5 satisfy x² + y² <= r² + r.
@@ -212,16 +212,16 @@ fn draw_dial(cv: &mut impl Surface, c: Point, selected: usize, needle_deg: f32) 
 
     for (i, item) in ITEMS.iter().copied().enumerate() {
         let sc = polar(c, i as f32 * step_deg(ITEMS.len()), KEY_RING);
-        let is_sel = i == selected;
-        let (edge, face, ink, lift) =
-            if is_sel { (WOOD, AMBER, ON_ACCENT, KEY_LIFT) } else { (RULE, PARCHMENT, INK, 0) };
-        // The kit's raised face as a disc: the olive lip, then the edge and the face.
-        let top = Point::new(sc.x, sc.y - lift);
-        let r = KEY_R as i32;
-        dial_disc(cv, Point::new(sc.x, sc.y + 1), KEY_R, SUBTEXT);
-        cv.fill(rect(sc.x - r, top.y, 2 * r + 1, lift + 1), SUBTEXT);
-        dial_disc(cv, top, KEY_R, edge);
-        dial_disc(cv, top, KEY_R - 2, face);
+        // The kit's raised face as a disc: the lip, then the edge and the face. The lip of the
+        // focused key has the colour of its edge: an olive one reads as a second rim.
+        let (top, r, lip, edge, edge_w, face, ink) = if i == selected {
+            (Point::new(sc.x, sc.y - 1), KEY_R + FOCUS_GROW, WOOD, WOOD, 1, AMBER, ON_ACCENT)
+        } else {
+            (sc, KEY_R, SUBTEXT, RULE, 2, PARCHMENT, INK)
+        };
+        dial_disc(cv, Point::new(top.x, top.y + 1), r, lip);
+        dial_disc(cv, top, r, edge);
+        dial_disc(cv, top, r - edge_w, face);
         art::station(cv, item, top, ink, face);
     }
 }
