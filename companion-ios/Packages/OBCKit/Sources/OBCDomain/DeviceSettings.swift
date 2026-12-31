@@ -5,6 +5,7 @@ public struct DeviceSettings: Equatable, Sendable {
     public enum ClimbPanel: String, CaseIterable, Sendable { case off = "Off", manual = "Manual", auto = "Auto" }
     public enum Waypoints: String, CaseIterable, Sendable { case off = "Off", approach = "Near", always = "Always" }
     public enum IdleReturn: String, CaseIterable, Sendable { case s15 = "15 s", s30 = "30 s", m1 = "1 min", m5 = "5 min", never = "Never" }
+    public enum Theme: String, CaseIterable, Sendable { case light = "Light", dark = "Dark", smyck = "Smyck" }
     public enum Sound: String, CaseIterable, Sendable { case off = "Off", quiet = "Quiet", loud = "Loud" }
     public enum Language: String, CaseIterable, Sendable { case english = "English", german = "Deutsch", french = "Français", spanish = "Español" }
     public enum MapLayer: String, CaseIterable, Sendable { case clock = "Clock", scale = "Scale bar", contours = "Contours", peaks = "Peaks", landmarks = "Landmarks" }
@@ -24,7 +25,7 @@ public struct DeviceSettings: Equatable, Sendable {
     public var hidesClosed = true, results = 4
     /// 0 to 4.
     public var brightness = 4
-    public var isDark = false, idle = IdleReturn.s30
+    public var theme = Theme.light, idle = IdleReturn.s30
     public var sound = Sound.loud, keyTones = false
     /// Seconds between two positions, 1 to 120.
     public var interval = 1
@@ -45,7 +46,7 @@ public struct DeviceSettings: Equatable, Sendable {
             if new[keyPath: field] != old[keyPath: field] { merged[keyPath: field] = new[keyPath: field] }
         }
         take(\.name); take(\.fields); take(\.flip); take(\.bikeType); take(\.climbPanel); take(\.waypoints); take(\.maxHeartRate); take(\.ftp)
-        take(\.layers); take(\.showsPlaces); take(\.kinds); take(\.hidesClosed); take(\.results); take(\.brightness); take(\.isDark); take(\.idle)
+        take(\.layers); take(\.showsPlaces); take(\.kinds); take(\.hidesClosed); take(\.results); take(\.brightness); take(\.theme); take(\.idle)
         take(\.sound); take(\.keyTones); take(\.interval); take(\.savesPower); take(\.isImperial); take(\.language)
         return merged
     }

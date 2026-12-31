@@ -39,18 +39,15 @@ const TITLE_TEXT_CY: i32 = 22;
 /// Gap (px) between the summit glyph and the elevation number it prefixes.
 const SUMMIT_FLAG_GAP: i32 = 4;
 
-/// The five grade bands' colours: green `< 3 %`, yellow `3–6 %`, amber `6–9 %`, orange `9–12 %`,
-/// red `> 12 %`.
-const BANDS: [u16; 5] = [palette::ON, palette::YELLOW, palette::AMBER, palette::WARNING, palette::RED];
-
-/// The band a local grade % falls in. A negative grade falls in the green band.
+/// The band of [`palette::GRADE`] a local grade % falls in: below 3 %, 6 %, 9 % and 12 %, and
+/// above. A negative grade falls in the first.
 fn grade_band(grade_pct: i32) -> usize {
     (grade_pct.clamp(0, 12) / 3).min(4) as usize
 }
 
 /// Map a local grade % to its stripe colour.
 pub(super) fn grade_color(grade_pct: i32) -> u16 {
-    BANDS[grade_band(grade_pct)]
+    palette::GRADE[grade_band(grade_pct)]
 }
 
 /// The gauge beside a grade: a cell per band, and over it the pointer, so a reading shows its band
@@ -203,7 +200,7 @@ fn climb_tiles(climb: &ActiveClimb, progress_m: u32, units: Units, lang: Languag
 /// over the band that `grade` falls in.
 fn gauge(cv: &mut impl Surface, at: Point, grade: i32) {
     let top = at.y - GAUGE_CELL;
-    for (i, &color) in BANDS.iter().enumerate() {
+    for (i, &color) in palette::GRADE.iter().enumerate() {
         cv.fill(rect(at.x + i as i32 * GAUGE_CELL, top, GAUGE_CELL, GAUGE_CELL), color);
     }
     let cx = at.x + grade_band(grade) as i32 * GAUGE_CELL + GAUGE_CELL / 2;
@@ -313,17 +310,22 @@ mod tests {
 
     #[test]
     fn grade_color_bands() {
-        use palette::*;
-        assert_eq!(grade_color(-5), ON, "a downhill dip is never steep → green");
-        assert_eq!(grade_color(0), ON);
-        assert_eq!(grade_color(2), ON, "just under 3 % is green");
-        assert_eq!(grade_color(3), YELLOW, "3 % is the yellow band");
-        assert_eq!(grade_color(5), YELLOW);
-        assert_eq!(grade_color(6), AMBER, "6 % is the amber band");
-        assert_eq!(grade_color(8), AMBER);
-        assert_eq!(grade_color(9), WARNING, "9 % is the orange band");
-        assert_eq!(grade_color(11), WARNING);
-        assert_eq!(grade_color(12), RED, "12 % and up is red");
-        assert_eq!(grade_color(25), RED);
+        const GREEN: (u8, u8, u8) = (0, 170, 0);
+        const YELLOW: (u8, u8, u8) = (255, 255, 0);
+        const AMBER: (u8, u8, u8) = (255, 170, 0);
+        const ORANGE: (u8, u8, u8) = (255, 85, 0);
+        const RED: (u8, u8, u8) = (255, 0, 0);
+        let panel = |grade_pct| obc_reader::rgb565_to_device64(grade_color(grade_pct));
+        assert_eq!(panel(-5), GREEN, "a downhill dip is never steep → green");
+        assert_eq!(panel(0), GREEN);
+        assert_eq!(panel(2), GREEN, "just under 3 % is green");
+        assert_eq!(panel(3), YELLOW, "3 % is the yellow band");
+        assert_eq!(panel(5), YELLOW);
+        assert_eq!(panel(6), AMBER, "6 % is the amber band");
+        assert_eq!(panel(8), AMBER);
+        assert_eq!(panel(9), ORANGE, "9 % is the orange band");
+        assert_eq!(panel(11), ORANGE);
+        assert_eq!(panel(12), RED, "12 % and up is red");
+        assert_eq!(panel(25), RED);
     }
 }

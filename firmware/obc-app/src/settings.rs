@@ -250,6 +250,7 @@ setting_enum! {
     pub enum Theme {
         Light = 0, key Msg::ThemeLight;
         Dark = 1, key Msg::ThemeDark;
+        Smyck = 2, key Msg::ThemeSmyck;
     }
     default Light;
 }

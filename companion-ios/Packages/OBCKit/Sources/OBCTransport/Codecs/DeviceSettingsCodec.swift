@@ -24,7 +24,7 @@ enum DeviceSettingsCodec {
         put(settings.hidesClosed); put(settings.results / 2 - 1)
         put(settings.layers.contains(.peaks)); put(settings.layers.contains(.landmarks)); put(settings.showsPlaces)
         put(DeviceSettings.PlaceKind.allCases.enumerated().reduce(0) { $0 | (settings.kinds.contains($1.element) ? 1 << $1.offset : 0) })
-        put(settings.isDark)
+        put(settings.theme)
         put(settings.maxHeartRate ?? 0); put16(settings.ftp ?? 0)
         put(settings.sound); put(settings.keyTones)
         return data
@@ -54,7 +54,7 @@ enum DeviceSettingsCodec {
         layer(.peaks); layer(.landmarks); settings.layers = layers
         settings.showsPlaces = isOn()
         let kinds = byte(); settings.kinds = Set(DeviceSettings.PlaceKind.allCases.enumerated().filter { kinds & 1 << $0.offset != 0 }.map(\.element))
-        settings.isDark = isOn()
+        settings.theme = choice(.light)
         let heart = byte(), ftp = byte16(); settings.maxHeartRate = heart == 0 ? nil : heart; settings.ftp = ftp == 0 ? nil : ftp
         settings.sound = choice(.loud); settings.keyTones = isOn()
         return settings

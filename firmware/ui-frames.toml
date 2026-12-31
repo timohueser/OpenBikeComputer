@@ -66,6 +66,7 @@ u5_climb_off = "B u p p d d p d p b b b"
 # Use the same settings path as the device. This commits Dark and returns to Home, so a themed
 # frame can prepend this fragment to an ordinary Home-based recipe without a simulator-only seam.
 theme_dark = "B u p d p d p d p b b b"
+theme_smyck = "B u p d p d p d d p b b b"
 
 [[frame]]
 name = "home"
@@ -2232,6 +2233,13 @@ script = "p p u d b p p p d"
 expect = "SetupTheme"
 args = ["--fresh"]
 
+[[frame]]
+name = "setup-theme-smyck"
+map = "{grimsel}"
+script = "p p u d b p p p d d"
+expect = "SetupTheme"
+args = ["--fresh"]
+
 # Setup's pairing step after the theme step: the QR code of the app link over the sim's factory
 # name. The code stays dark on light in the Dark theme.
 [[frame]]
@@ -3481,3 +3489,68 @@ name = "safe-mode-usb"
 map = "{grimsel}"
 expect = "Home"
 args = ["--safe-mode", "usb"]
+
+# --- Smyck ---------------------------------------------------------------------------------------
+# The rows and the map colours that only this theme has. Its layout is that of the other themes.
+
+[[frame]]
+name = "smyck-map"
+map = "{grimsel}"
+env = "routes"
+script = "{theme_smyck} {start_unguided}"
+expect = "Map"
+args = ["--clock", "2025-06-29T14:40", "--gpx", "{gpx}", "--at", "30"]
+
+# The skipped stretch on the map and in the legend.
+[[frame]]
+name = "smyck-detour-preview"
+map = "{monaco}"
+env = "monaco-route"
+script = "{theme_smyck} {detour_pre} C d p d d p f"
+expect = "DetourPreview"
+args = ["--gpx", "{upgpx}", "--at", "25"]
+
+[[frame]]
+name = "smyck-climb"
+map = "{grimsel}"
+env = "eta-route"
+script = "{theme_smyck} p*4 f d p"
+expect = "Climb"
+args = ["--gpx", "{gpx}", "--at", "1500"]
+
+[[frame]]
+name = "smyck-statistics-effort-graphs"
+map = "{grimsel}"
+env = "routes"
+script = "{theme_smyck} {start_unguided} b"
+expect = "Statistics"
+args = ["--gpx", "{gpx}", "--at", "330", "--sensors", "demo", "--stat-fields", "hr-graph,power-graph,kj,cadence"]
+
+[[frame]]
+name = "smyck-menu"
+map = "{grimsel}"
+script = "{theme_smyck} B w"
+expect = "Menu"
+args = ["--battery", "45"]
+
+[[frame]]
+name = "smyck-peak-view"
+map = "{grimsel}"
+script = "{theme_smyck} {peak}"
+expect = "PeakView"
+args = ["--peak-view", "gornergrat"]
+
+[[frame]]
+name = "smyck-warning"
+map = "{grimsel}"
+script = "{theme_smyck}"
+expect = "Warning"
+args = ["--inject", "warning=gps,altimeter,compass,storage"]
+
+[[frame]]
+name = "smyck-ride-start-bike-editor"
+map = "{grimsel}"
+env = "trips"
+script = "{theme_smyck} B d d w p p u p w d w"
+expect = "ContextDrawer"
+args = ["--battery", "45", "--trip-progress", "0:5000:0"]

@@ -380,7 +380,7 @@ fn draw_poi_row(
             (fix.lon, fix.lat),
             (poi.lon, poi.lat),
             heading,
-            if row.selected { ON_ACCENT } else { WOOD },
+            if row.selected { ON_ACCENT } else { WOOD_INK },
         );
         text_x = x + 2 * ARROW_R + 8;
     }

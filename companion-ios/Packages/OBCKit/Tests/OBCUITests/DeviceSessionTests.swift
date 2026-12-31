@@ -137,9 +137,9 @@ struct DeviceSessionTests {
         control.connection = .outOfRange
         try await waitFor("away") { !session.isReady }
         session.rename(to: "Top")
-        session.settings?.isDark = true
+        session.settings?.theme = .dark
         control.connection = .connected
-        try await waitFor("the next visit") { control.fixtures.config.name == "Top" && control.fixtures.config.isDark }
+        try await waitFor("the next visit") { control.fixtures.config.name == "Top" && control.fixtures.config.theme == .dark }
         try await waitFor("both agree") { !session.isBehind }
     }
 
@@ -164,8 +164,8 @@ struct DeviceSessionTests {
         let (session, control) = make()
         try await waitFor("the settings") { session.settings != nil && session.rides.isUpToDate }
         control.fixtures.config.brightness = 1
-        session.settings?.isDark = true
-        try await waitFor("the write") { control.fixtures.config.isDark }
+        session.settings?.theme = .dark
+        try await waitFor("the write") { control.fixtures.config.theme == .dark }
         #expect(control.fixtures.config.brightness == 1)
         try await waitFor("the phone knows it") { session.settings?.brightness == 1 }
     }

@@ -68,7 +68,7 @@ struct PanelPicture: View {
 
     /// The pictures with a unit come a second time with miles.
     init(_ name: String, _ settings: DeviceSettings) {
-        let colours = settings.isDark ? "dark" : "light"
+        let colours = settings.theme.rawValue.lowercased()
         self.name = ["mi-\(name)-\(colours)"].first { settings.isImperial && Self.image($0) != nil } ?? "\(name)-\(colours)"
     }
     var body: some View { Image(uiImage: Self.image(name) ?? UIImage()).interpolation(.none).resizable() }

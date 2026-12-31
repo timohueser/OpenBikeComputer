@@ -3,7 +3,7 @@ use super::{palette, COMPASS_H};
 use crate::peak_view::{panorama::ROWS, Panorama, PeakViewProfile};
 use obc_render::Surface;
 
-const TONES: [u16; 4] = [palette::PARCHMENT, palette::rgb565(170, 170, 170), palette::rgb565(85, 85, 85), palette::INK];
+const TONES: [u16; 4] = [palette::PARCHMENT, palette::STEEL, palette::CONTOUR, palette::INK];
 
 pub(super) fn draw(
     cv: &mut impl Surface,

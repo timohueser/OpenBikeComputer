@@ -21,7 +21,7 @@ pub(crate) fn draw_flag(cv: &mut impl Surface, x: i32, y: i32, lang: Language) {
             cv.fill(rect(x, y + 8, w, 4), YELLOW);
         }
         Language::Fr => {
-            cv.fill(rect(x, y, 6, h), BREADCRUMB);
+            cv.fill(rect(x, y, 6, h), FLAG_BLUE);
             cv.fill(rect(x + 6, y, 6, h), ART_WHITE);
             cv.fill(rect(x + 12, y, 6, h), RED);
         }
@@ -31,7 +31,7 @@ pub(crate) fn draw_flag(cv: &mut impl Surface, x: i32, y: i32, lang: Language) {
             cv.fill(rect(x, y + 9, w, 3), RED);
         }
         Language::En => {
-            cv.fill(rect(x, y, w, h), BREADCRUMB);
+            cv.fill(rect(x, y, w, h), FLAG_BLUE);
             // The saltire: two 3 px diagonals.
             for i in 0..w {
                 let yy = y + i * h / w;

@@ -251,7 +251,7 @@ pub(super) fn draw_needle(cv: &mut impl Surface, c: Point, deg: f32, r: f32, hal
     let [tip, tail, lit, shade] = needle_points(c, deg, r, half_w);
     cv.triangle(tip, lit, c, AMBER);
     cv.triangle(tip, c, shade, WOOD);
-    cv.triangle(tail, lit, c, art::STEEL);
+    cv.triangle(tail, lit, c, STEEL);
     cv.triangle(tail, c, shade, CONTOUR);
     // The hub scales with the radius, so it does not swallow the mini needle of the warning card.
     let hub = (r / 7.0) as i32;

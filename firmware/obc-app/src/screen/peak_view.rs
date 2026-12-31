@@ -281,7 +281,7 @@ fn draw_compass(cv: &mut impl Surface, w: i32, heading_q4: u16, fov: i32, mode: 
         if let Some(label) = cardinal {
             cv.text(label, Point::new(x, 2), Font::Label, TextAlign::Center, palette::BAR_TEXT);
         } else {
-            cv.vline(x, 22, 7, 1, palette::WOOD_LIGHT);
+            cv.vline(x, 22, 7, 1, palette::BAR_MARK);
         }
     }
     let mut heading: heapless::String<8> = heapless::String::new();
@@ -350,7 +350,7 @@ fn draw_peak_annotations(
         // The label is drawn at divisor 2, so its cells are half a Label cell wide.
         let name = fit(peak.name.as_str(), headroom * 2, Font::Label);
         let label_bottom = (summit_y - LABEL_GAP).max(COMPASS_H + 14);
-        let color = if Some(i) == selected { palette::WOOD } else { palette::INK };
+        let color = if Some(i) == selected { palette::WOOD_INK } else { palette::INK };
         let leader_top = (summit_y - LABEL_GAP + 1).max(COMPASS_H + 2);
         cv.vline(x, leader_top, (summit_y - leader_top).max(0), 1, color);
         cv.text_ccw(&name, Point::new((x - 6).clamp(0, (w - 12).max(0)), label_bottom), Font::Label, 2, color);
