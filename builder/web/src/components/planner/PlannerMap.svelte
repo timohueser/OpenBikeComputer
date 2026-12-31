@@ -530,7 +530,7 @@
         if (!placeList) return;
         const opener = placeList.opener;
         placeList = null;
-        // A popup of the page that comes back focuses itself in its first frame; the opener takes the focus after it.
+        // A popup of the page that comes back focuses itself as it mounts; the opener takes the focus after it.
         tick().then(() => requestAnimationFrame(() => (opener?.isConnected ? opener : map?.getCanvas())?.focus({ preventScroll: true })));
     }
 

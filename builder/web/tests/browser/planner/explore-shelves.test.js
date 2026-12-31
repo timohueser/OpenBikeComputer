@@ -187,6 +187,8 @@ test.describe('a laptop', () => {
   });
 
   test('a card of a shelf opens at once and closes at once while its cover waits, and a late or a failed cover changes no selection', async ({ page }) => {
+    // A card rises 6 px as it opens: without the motion, its box is final as soon as it shows.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const asked = [], held = [];

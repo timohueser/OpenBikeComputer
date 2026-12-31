@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { createRawSnippet, flushSync, mount, unmount } from 'svelte';
+import { createRawSnippet, flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, expect, it } from 'vitest';
 import Callout, { type Hint } from './Callout.svelte';
 
@@ -10,21 +10,26 @@ afterEach(() => {
     document.body.replaceChildren();
 });
 
-const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-
 /** Two buttons, the first with the focus, and the popup opened from it. */
 function open() {
     const [opener, other] = ['Opener', 'Other'].map(name => document.body.appendChild(Object.assign(document.createElement('button'), { textContent: name })));
     opener.focus();
     shown = mount(Callout, { target: document.body, props: { label: 'Place', onClose: () => {}, children: createRawSnippet(() => ({ render: () => '<p>Body</p>' })) } });
     flushSync();
-    return { other, callout: document.querySelector<HTMLElement>('.callout')! };
+    return { opener, other, callout: document.querySelector<HTMLElement>('.callout')! };
 }
 
-it('leaves the focus on a control that the rider chose before that frame', async () => {
+it('takes the focus in the update that opens it, also when its opener goes, so the next key is its own', async () => {
+    const { callout, opener } = open();
+    opener.remove();
+    await tick();
+    expect(document.activeElement).toBe(callout);
+});
+
+it('leaves the focus on a control that the rider chose meanwhile', async () => {
     const { other } = open();
     other.focus();
-    await frame();
+    await tick();
     expect(document.activeElement).toBe(other);
 });
 
