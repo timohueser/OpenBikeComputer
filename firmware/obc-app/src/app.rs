@@ -580,7 +580,6 @@ impl App {
         // render later against the map-plane clock, which is GPX-playback time in the simulator
         // and would blank them to `--` seconds into a replay.
         self.recorder.note_sensor_clock(now_ms);
-        self.recorder.note_fix_interval(self.settings.fix_interval_s);
         // A paused rider stops the totals without ending the session, so Recorder is told, not
         // asked.
         let riding = self.activity.mode == Mode::Riding;
@@ -686,10 +685,6 @@ impl App {
             // and the log lost a point.
             if self.recorder.record_fix(fix, now_ms, riding) {
                 self.on_alerts(Alert::RecordingFailed);
-            }
-            // The host gives the receiver a new interval only once the edit is persisted.
-            if self.settings_ops.is_persisted() {
-                self.recorder.settle_fix_interval(self.settings.fix_interval_s);
             }
         }
         // Electronic compass. Polled after the fix so it sees this tick's movement state, and
@@ -2526,6 +2521,7 @@ impl App {
     /// triggers a needless write-back.
     pub fn set_settings(&mut self, settings: Settings) {
         self.settings = settings;
+        self.recorder.set_fix_interval(self.settings.fix_interval_s);
         // Stamp the wall clock to the persisted local set-point so it resumes from the stored
         // time. The seed is display-only until a real source stamps the clock this boot.
         self.wall_clock.set(self.settings.local_clock(), self.ui.now_ms);
@@ -2541,6 +2537,16 @@ impl App {
         }
     }
 
+    /// Take the answer to a settings write. Returns `true` when the write failed and the rider must
+    /// be told.
+    pub(crate) fn apply_settings_outcome(&mut self, outcome: crate::settings::SettingsOutcome) -> bool {
+        let failed = self.settings_ops.apply_outcome(outcome, self.ui.now_ms);
+        if self.settings_ops.is_persisted() {
+            self.recorder.set_fix_interval(self.settings.fix_interval_s);
+        }
+        failed
+    }
+
     /// Merge the `ble_writable` fields of a phone Config write into the live settings. The BLE plane
     /// already persisted the phone's write, so this deliberately does not touch the revision
     /// handshake: a pending device edit still fires and writes the merged blob, and with nothing
@@ -2549,6 +2555,7 @@ impl App {
     pub fn merge_ble_settings(&mut self, other: &Settings) {
         let before = self.settings;
         self.settings.adopt_ble_config(&other.ble_config());
+        self.recorder.set_fix_interval(self.settings.fix_interval_s);
         // A host seam between passes: the pass's render-key comparison cannot see this change.
         self.ui.map_dirty |= self.settings != before;
     }
@@ -3714,21 +3721,18 @@ mod tests {
 
         fn ack(&mut self, app: &mut App, revision: u16) {
             let token = self.token.take().expect("a write is in flight to answer");
-            let now_ms = app.ui.now_ms;
-            let _ =
-                app.settings_ops.apply_outcome(crate::settings::SettingsOutcome::Persisted { token, revision }, now_ms);
+            let _ = app.apply_settings_outcome(crate::settings::SettingsOutcome::Persisted { token, revision });
         }
 
         /// The write failed: the app keeps the revision dirty, re-arms the backoff, and warns.
         fn fail(&mut self, app: &mut App, revision: u16) {
             let token = self.token.take().expect("a write is in flight to answer");
-            let now_ms = app.ui.now_ms;
             let outcome = crate::settings::SettingsOutcome::PersistFailed {
                 token,
                 revision,
                 error: obc_ports::SettingsSaveError::Backend,
             };
-            if app.settings_ops.apply_outcome(outcome, now_ms) {
+            if app.apply_settings_outcome(outcome) {
                 app.on_alerts(Alert::SettingsNotSaved);
             }
         }
@@ -4245,12 +4249,10 @@ mod tests {
         app
     }
 
-    /// Edit the interval during a ride and run the pass that sees the edit. The write stays owed.
-    fn edit_interval(app: &mut App, interval_s: u16, now_ms: u32) {
+    /// Edit the interval during a ride. The write stays owed.
+    fn edit_interval(app: &mut App, interval_s: u16) {
         app.settings.fix_interval_s = interval_s;
         app.settings_ops.note_edited();
-        app.ui.now_ms = now_ms;
-        app.tick(RideClock(now_ms), Sensors::new(&mut OneFix(None)), None);
     }
 
     fn persist_edit(app: &mut App) {
@@ -4317,7 +4319,8 @@ mod tests {
     fn a_longer_fix_interval_set_during_a_ride_loses_no_point() {
         let mut app = ride_at_interval(1);
         tick_fix(&mut app, fix_at_5_mps(2), 2_000);
-        edit_interval(&mut app, 120, 2_500);
+        edit_interval(&mut app, 120);
+        persist_edit(&mut app);
         for t_s in [122, 242] {
             tick_fix(&mut app, fix_at_5_mps(t_s), t_s * 1_000);
         }
@@ -4330,7 +4333,7 @@ mod tests {
     #[test]
     fn a_shorter_fix_interval_set_during_a_ride_loses_no_point() {
         let mut app = ride_at_interval(120);
-        edit_interval(&mut app, 1, 50_000);
+        edit_interval(&mut app, 1);
         for t_s in [121, 241] {
             tick_fix(&mut app, fix_at_5_mps(t_s), t_s * 1_000);
         }
@@ -4347,12 +4350,38 @@ mod tests {
         assert_eq!(app.recorder.staged().len(), 5, "30 s without a fix is a dropout at the new interval");
     }
 
+    /// An unsaved edit does not reach the receiver, so it must not stretch the dropout limit.
+    #[test]
+    fn an_unsaved_longer_fix_interval_does_not_hide_a_dropout() {
+        let mut app = ride_at_interval(1);
+        edit_interval(&mut app, 120);
+        tick_fix(&mut app, fix_at_5_mps(31), 31_000);
+        assert_eq!((app.recorder.staged().len(), app.recorder.ridden_m()), (1, 0.0));
+    }
+
+    /// The phone's write is stored before it reaches the app, while an edit on the device may still
+    /// be owed.
+    #[test]
+    fn a_fix_interval_from_the_phone_counts_beside_an_unsaved_edit() {
+        let mut app = ride_at_interval(60);
+        app.settings_ops.note_edited();
+        app.merge_ble_settings(&Settings { fix_interval_s: 1, ..Settings::default() });
+        for t_s in [61, 62] {
+            tick_fix(&mut app, fix_at_5_mps(t_s), t_s * 1_000);
+        }
+        assert_eq!((app.recorder.staged().len(), segment_starts(&app)), (3, 1), "the switch loses no point");
+
+        let before = app.recorder.ridden_m();
+        tick_fix(&mut app, fix_at_5_mps(92), 92_000);
+        assert_eq!((app.recorder.staged().len(), app.recorder.ridden_m()), (3, before), "30 s is a dropout now");
+    }
+
     #[test]
     fn a_fix_interval_set_and_taken_back_between_two_fixes_loses_no_point() {
         let mut app = ride_at_interval(1);
-        edit_interval(&mut app, 60, 1_500);
+        edit_interval(&mut app, 60);
         persist_edit(&mut app);
-        edit_interval(&mut app, 1, 40_000);
+        edit_interval(&mut app, 1);
         persist_edit(&mut app);
         tick_fix(&mut app, fix_at_5_mps(41), 41_000);
         assert_eq!((app.recorder.staged().len(), segment_starts(&app)), (2, 1));
