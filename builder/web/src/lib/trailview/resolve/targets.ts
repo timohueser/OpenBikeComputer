@@ -8,7 +8,7 @@ export const HISTORY: GPUTextureFormat = 'rgb10a2unorm';
 /** The history's depth: the nearest depth about each pixel of the last frame. */
 export const HISTORY_DEPTH: GPUTextureFormat = 'r16float';
 /** The render scales that the address takes. The frame and the depth are made for MAX_SCALE. */
-const MIN_SCALE = 0.25;
+export const MIN_SCALE = 0.25;
 export const MAX_SCALE = 0.75;
 const DEFAULT_SCALE = 0.7;
 

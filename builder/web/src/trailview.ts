@@ -8,6 +8,7 @@ import { TrailView } from './lib/trailview/engine';
 import { Gpu } from './lib/trailview/gpu/device';
 import { hud } from './lib/trailview/hud';
 import { landmarkNames } from './lib/trailview/names';
+import { motionOf } from './lib/trailview/motion';
 import { preload } from './lib/trailview/plan/bridge';
 import { scaleOf } from './lib/trailview/resolve/targets';
 import { canRenderStills } from './lib/trailview/gpu/adapter';
@@ -82,6 +83,7 @@ async function main(): Promise<void> {
             finest: finestOf(location.search), tier: tierOf(location.search), readDepth: true, ...names.controls,
             signal: abort.signal, onCompile: cover.compiling,
         });
+        engine.motion = motionOf(location.search);
         connect(engine, panel, names);
         if (!await viewSettled(engine, abort.signal)) throw new Error('TrailView could not load this place. Reload the page to try again.');
         await cover.swing(engine.view.heading);

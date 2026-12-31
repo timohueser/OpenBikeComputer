@@ -29,6 +29,7 @@ the palette of the `world` region.
 | `still-view.ts` | The view of a cover from the route and the terrain tiles (`coverView()`, `chooseView()`): a low view for local routes, a wider overview for long trips |
 | `budget.ts` | The tiers and the budget of each: the pools, the loads in flight, the frame rate, the byte caps of the caches, the plan workers and the stamp workers |
 | `pacer.ts` | The display frames that draw at a rate. Headless Chromium runs at 60 Hz, so flights and shots draw each display frame |
+| `motion.ts` | What a view draws while it moves (`moving`, `rate` and `shows` in the address). The rest of the engine sees a scene from a pose ahead of the view: only `render()` knows the pose that the canvas shows |
 | `frame/` | The local metric frame, the walk and fly camera, the input |
 | `gpu/` | The device, its pools and shared layouts, the GPU time per pass, the WGSL `// #include`; `canRenderStills()` (`adapter.ts`): false with no GPU or a software renderer |
 | `stream/` | The stored terrain and its decode worker, the feature codec, the ground layers and the worker that builds their pages |
@@ -44,7 +45,7 @@ the palette of the `world` region.
 | `dressing/` | The herds of the packs on the materials that they graze, rocks on rough and rocky ground, and loose stones near the eye on ground with a stones share, placed each frame (`dressing.wgsl`); the `showroom` address option, which stands a row of animals or tree tiers before the eye for the model review; the rocks' density and placement, which the ground also paints past their instances (`rocks.wgsl`) |
 | `rock/` | The rock's habits (`habits.ts`) and the rock picture, which the device makes once (`picture.ts`, `picture-make.wgsl`): the look of bare and steep ground reads a layer per habit (`picture.wgsl`) |
 | `light/` | The light keys and weather presets, the look at the eye, `shade.wgsl` (toon bands, haze, `finish()`), the sky with the moon, the stars and the Milky Way, and a solar eclipse where the moon covers the sun (`celestial.ts`, `eclipse.ts`, `night.ts`; `tools/trailview/sky.py` makes `milkyway.webp`, `stars.bin` and `moon.webp`), the object shadow maps near and far from the eye (`shadow.ts`) |
-| `resolve/` | The render targets, the jitter, TAA and `finish()` |
+| `resolve/` | The render targets, the jitter, TAA and `finish()`; the pass that shows the last picture from a moved camera (`show.wgsl`) |
 | `plan/` | The ground plan ([guide](../../../../../docs/content/software/trailview-roads.md)): the cells' inputs (`inputs.ts`), the build in the bridge of [`builder/ground-plan-wasm`](../../../../ground-plan-wasm/README.md), one copy per page (`bridge.ts`, `plan-worker.ts`, `pkg/`); the meshes near the eye, their corners and the cells that they own (`pieces.ts`, `mesh.ts`, `piece.wgsl`, `corners.wgsl`, `cells.wgsl`), the details of tracks and steps (`details.ts`, `details.wgsl`); the debug draw over the canvas (`plan.ts`, `debug.ts`, `draw.ts`, `debug.wgsl`) |
 | `rules/` | The regions of `rules.json`, resolved |
 | `view.ts` | The view in the address |
@@ -62,6 +63,8 @@ the palette of the `world` region.
 | `weather` | `sunny`, `cloudy` or `rainy` |
 | `debug` | `normals`, `lod`, `cracks` (red clear colour), `surface` (red where drawnHeight leaves the mesh by 5 cm), the ground codes `material`, `lithology`, `region`, `snow` (white where snow lies on the date), `albedo` (the ground colour without light), `mask` (the features of the mask, flat, as `mask_view` in `terrain.wgsl` colours them), or `owned` (the meshes green, the terrain red, blue where a mesh owns the point) |
 | `scale` | The render scale per axis, 0.25 to 0.75 (default 0.7); debug views draw at 1, with the nodes of the scale |
+| `moving`, `rate` | The render scale and the frames a second of a view that moves; a view at rest draws as without them |
+| `shows` | The frames that show each drawn picture while the view moves, each from its own camera (default 1). A change that does not come from the camera shows with the next drawn picture |
 | `tier` | `phone` uses smaller pools and caches, fewer loads in flight, one plan worker, one stamp worker and 30 fps (`budget.ts`). Otherwise `desktop`. The planner chooses `phone` for a coarse primary pointer or at most 4 GiB of reported RAM when opening the view. |
 | `plan` | `faces` draws the plan over the view in the debug tool's colours (default `off`) |
 | `names` | Standalone peaks and passes. `point` (default) names one on hover or tap. `rest` also labels prominent peaks and passes when the camera stops. `off` hides them. |

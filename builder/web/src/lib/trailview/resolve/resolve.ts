@@ -3,6 +3,7 @@ import { CURVATURE } from '../frame/frame';
 import type { Gpu } from '../gpu/device';
 import { layouts } from '../gpu/layouts';
 import { wgsl } from '../gpu/wgsl';
+import { Show } from './show';
 import { HISTORY, HISTORY_DEPTH, type Targets } from './targets';
 
 /** `Resolve` in resolve.wgsl. */
@@ -28,6 +29,8 @@ export interface Blend {
 interface Resources {
     gpu: Gpu;
     pipeline: GPURenderPipeline;
+    /** The pass without the canvas, once `show` asked for it. */
+    unseen?: GPURenderPipeline;
     layout: GPUBindGroupLayout;
     uniform: GPUBuffer;
     sampler: GPUSampler;
@@ -42,6 +45,7 @@ export class Resolve {
     private groups: GPUBindGroup[] = [];
     private version = -1;
     private last?: Frame;
+    readonly again = new Show();
 
     async attach(gpu: Gpu): Promise<void> {
         const { device } = gpu, pipeline = await gpu.once(resolvePipeline), layout = pipeline.getBindGroupLayout(0);
@@ -55,8 +59,8 @@ export class Resolve {
         this.version = -1;
     }
 
-    /** Encodes the resolve of this frame into the canvas and the history of the targets' parity. */
-    encode(encoder: GPUCommandEncoder, targets: Targets, canvas: GPUTextureView, look: GPUBindGroup, frame: Frame, blend: Blend, timestampWrites?: GPURenderPassTimestampWrites): void {
+    /** Encodes the resolve of this frame into the history of the targets' parity and into the canvas, if there is one. */
+    encode(encoder: GPUCommandEncoder, targets: Targets, canvas: GPUTextureView | undefined, look: GPUBindGroup, frame: Frame, blend: Blend, timestampWrites?: GPURenderPassTimestampWrites): void {
         const r = this.resources;
         if (!r || !targets.scene || !targets.depth) return;
         if (this.version !== targets.version) {
@@ -75,10 +79,10 @@ export class Resolve {
         data.set([this.last ? blend.weight : 1, blend.clip ? 1 : 0, blend.copy ? 1 : 0, 0], 28);
         r.gpu.device.queue.writeBuffer(r.uniform, 0, data);
         const pass = encoder.beginRenderPass({
-            colorAttachments: [canvas, targets.history[targets.parity].createView(), targets.historyDepth[targets.parity].createView()].map(view => ({ view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] })),
+            colorAttachments: [canvas, targets.history[targets.parity].createView(), targets.historyDepth[targets.parity].createView()].map(view => view ? { view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] } : null),
             timestampWrites,
         });
-        pass.setPipeline(r.pipeline);
+        pass.setPipeline(canvas ? r.pipeline : r.unseen!);
         pass.setBindGroup(0, this.groups[targets.parity]);
         pass.setBindGroup(1, r.empty);
         pass.setBindGroup(2, look);
@@ -86,10 +90,24 @@ export class Resolve {
         pass.end();
         this.last = frame;
     }
+
+    /**
+     * Encodes the last frame's picture as the camera of `frame` sees it, into the canvas; false while it cannot. After
+     * that, `encode` can do without a canvas.
+     */
+    show(encoder: GPUCommandEncoder, targets: Targets, canvas: () => GPUTextureView, look: GPUBindGroup, frame: Pick<Frame, 'viewProj' | 'eye'>, timestampWrites?: GPURenderPassTimestampWrites): boolean {
+        const r = this.resources;
+        if (!r || !this.last || this.version !== targets.version) return false;
+        if (!r.unseen) void r.gpu.once(unseenPipeline).then(pipeline => { r.unseen = pipeline; });
+        return !!r.unseen && this.again.encode(r.gpu, encoder, targets, canvas, look, this.last, frame, timestampWrites);
+    }
 }
 
 /** The pass, with the look of shade.wgsl in group 2. */
-export function resolvePipeline(gpu: Gpu): Promise<GPURenderPipeline> {
+export const resolvePipeline = (gpu: Gpu) => passPipeline(gpu, { format: gpu.format });
+const unseenPipeline = (gpu: Gpu) => passPipeline(gpu, null);
+
+function passPipeline(gpu: Gpu, canvas: GPUColorTargetState | null): Promise<GPURenderPipeline> {
     const { device } = gpu, F = GPUShaderStage.FRAGMENT;
     const layout = device.createBindGroupLayout({ entries: [
         { binding: 0, visibility: F, buffer: { type: 'uniform' } },
@@ -105,6 +123,6 @@ export function resolvePipeline(gpu: Gpu): Promise<GPURenderPipeline> {
     return device.createRenderPipelineAsync({
         label: 'resolve', layout: device.createPipelineLayout({ bindGroupLayouts: [layout, empty, gpu.once(layouts).ground] }),
         vertex: { module, entryPoint: 'resolve_vertex' },
-        fragment: { module, entryPoint: 'resolve_fragment', targets: [{ format: gpu.format }, { format: HISTORY }, { format: HISTORY_DEPTH }] },
+        fragment: { module, entryPoint: 'resolve_fragment', targets: [canvas, { format: HISTORY }, { format: HISTORY_DEPTH }] },
     });
 }

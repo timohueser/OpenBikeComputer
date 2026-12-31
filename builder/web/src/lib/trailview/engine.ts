@@ -44,12 +44,13 @@ import { Route, type RouteLine, type RoutePin } from './route/route';
 import type { PlanStats } from './plan/plan';
 import { landmarkView } from './landmark-view';
 import { sampleDistances, terrainHides } from './sight';
+import { onward, REST_MS, type Ahead, type Motion } from './motion';
 import { Pacer } from './pacer';
 import { BUDGETS, canvasSize, type Budget, type Tier } from './budget';
 import type { StillPoints } from './still';
 import { DEBUG_VIEWS, TIME_ZONE, type View } from './view';
 
-const PASSES = ['terrain', 'ground', 'strokes', 'stamp', 'houses', 'vegetation', 'casters', 'shadow', 'far-casters', 'far-shadow', 'mips', 'resolve', 'pieces', 'under', 'seen', 'mark', 'once'];
+const PASSES = ['terrain', 'ground', 'strokes', 'stamp', 'houses', 'vegetation', 'casters', 'shadow', 'far-casters', 'far-shadow', 'mips', 'resolve', 'pieces', 'under', 'seen', 'mark', 'once', 'show'];
 /** Metres to a view that is at another place. */
 const NEW_PLACE = 1000;
 /** A step of the footing this small no longer moves the view about the eye: `eyeReady` counts it as settled. */
@@ -135,6 +136,8 @@ export class TrailView {
     recoveries = 0;
     /** Picks the display frames that draw: `pacer.rate` is the frame rate. */
     readonly pacer: Pacer;
+    /** What the view draws while it moves. */
+    motion: Motion = { scale: Infinity, rate: Infinity, shows: 1 };
     private readonly context: GPUCanvasContext;
     private readonly frame: Frame;
     private readonly terrain: Terrain;
@@ -186,6 +189,10 @@ export class TrailView {
     private drawing = false;
     /** What the last frame drew: the camera and the extras, to tell a move and a change. */
     private camera: number[] = [];
+    /** When the view last moved, the pose that the last frame showed, and the frames that showed the last picture. */
+    private movedAt = -Infinity;
+    private shownPose?: Pose;
+    private shows = 0;
     /** The camera of the last frame that could draw, without its jitter: `routeAt` projects with it. */
     private sight?: Pick<Grabbed, 'viewProj' | 'eye'>;
     /** The pick points on the screen, as `routeAt` last projected them, and what it projected them from. */
@@ -751,17 +758,69 @@ export class TrailView {
         this.feet = this.stand();
         const settled = this.settled();
         this.last = steer || !settled ? now : 0;
-        const eye = this.eye(), place = this.place();
-        const { gpu, uniform, times, targets } = this.gpuState;
         const resized = this.fit();
         if (resized) {
             this.temporal.reset();
             this.lastFrame = undefined;
         }
-        const debug = this.extras.debug !== 'off', scale = this.scaleNow, [width, height] = targets.viewport(scale), aspect = targets.width / targets.height;
+        const pose = this.pose, moving = this.moves(now), next = moving ? this.show(start) : undefined;
+        if (next) this.pose = next.pose;
+        if (!next || this.shows === 1) this.scene(now, start, moving, resized, next);
+        this.pose = pose;
+        this.shownPose = pose;
+        // Frames go on while the eye moves or settles on the ground, while the terrain or the ground has
+        // work that no load waits for, and until a still view has all its jittered frames, which a held frame's change restarts.
+        if (steer || !settled || this.terrain.working || this.groundLook.working || this.houses.working || this.shadow.pending || this.converging) this.request();
+        if (steer || this.moved) this.onView?.(this.view);
+        this.moved = false;
+    }
+
+    /** The camera of the view, to tell a move: the view projection and the eye. */
+    private cameraNow(): number[] | undefined {
+        const eye = this.eye(), { width, height } = this.gpuState.targets;
+        return eye && [...viewProjection(this.pose.heading, this.pose.pitch, width / height), eye.east, eye.north, eye.z, eye.above];
+    }
+
+    /** Whether the view draws as a moving one, and at which rate from now on. */
+    private moves(now: number): boolean {
+        const { scale, rate, shows } = this.motion, frameRate = this.budget.frameRate, less = scale < this.scale || rate < frameRate || shows > 1;
+        const camera = this.cameraNow(), moved = !camera || camera.some((value, i) => value !== this.camera[i]);
+        if (moved) this.movedAt = now;
+        const moving = moved || less && now - this.movedAt < REST_MS;
+        if (rate < frameRate) this.pacer.rate = moving ? rate : frameRate;
+        if (!moving) this.shows = 0;
+        return moving;
+    }
+
+    /**
+     * Shows the last picture as the view sees it now, where the `motion` draws less than a picture for each frame, and
+     * answers from where the scene draws the next one.
+     */
+    private show(start: number): Ahead | undefined {
+        const { gpu, times, targets } = this.gpuState, eye = this.eye(), group = this.groundLook.group, camera = this.cameraNow();
+        if (this.motion.shows <= 1 || this.extras.debug !== 'off' || this.output || this.grab || !eye || !camera || !group || !this.shownPose || this.lastFrame?.version !== targets.version) return undefined;
+        const aspect = targets.width / targets.height, next = onward(this.shownPose, this.pose, eye.above, aspect, this.motion.shows);
+        if (!next) return undefined;
+        const encoder = gpu.device.createCommandEncoder(), viewProj = viewProjection(this.pose.heading, this.pose.pitch, aspect);
+        const frame = { viewProj, eye: [eye.east, eye.north, eye.z] as [number, number, number] };
+        if (!this.resolve.show(encoder, targets, () => this.context.getCurrentTexture().createView(), group, frame, times.writes('show'))) return undefined;
+        // On its own, ahead of the scene's work: the canvas is done before the display asks for it.
+        gpu.device.queue.submit([encoder.finish()]);
+        this.camera = camera;
+        this.sight = { viewProj, eye: frame.eye };
+        this.shows = this.shows % this.motion.shows + 1;
+        this.cpu = performance.now() - start;
+        return next;
+    }
+
+    /** Draws the scene from the pose, into the canvas or, for the frames that `next` is for, only into the history. */
+    private scene(now: number, start: number, moving: boolean, resized: boolean, next?: Ahead): void {
+        const eye = this.eye(), place = this.place(), shown = !next, wide = next?.wide ?? 1;
+        const { gpu, uniform, times, targets } = this.gpuState;
+        const debug = this.extras.debug !== 'off', scale = moving ? Math.min(this.scaleNow, debug ? 1 : this.motion.scale) : this.scaleNow, [width, height] = targets.viewport(scale), aspect = targets.width / targets.height;
         // Metres per output pixel at 1 m from the eye.
         const pixel = 2 * Math.tan(VFOV * RAD / 2) / targets.height;
-        const viewProj = viewProjection(this.pose.heading, this.pose.pitch, aspect);
+        const viewProj = viewProjection(this.pose.heading, this.pose.pitch, aspect, wide);
         const lonLat = this.frame.lonLat(place.east, place.north);
         // The shipping render scale selects the nodes, also for a debug view: it shows the LOD that ships.
         this.terrain.plan.debug = this.extras.plan === 'faces';
@@ -785,11 +844,11 @@ export class TrailView {
             this.grab.reject(new Error(eye ? 'The still draws nothing: the ground layers are not ready.' : 'The still draws nothing: no terrain is known under the eye.'));
             this.grab = undefined;
         }
-        let step: Step | undefined, offset: [number, number] = [0, 0], ndc: [number, number] = [0, 0], moved = true, changed = false, cascade = -1, hold = false;
+        let step: Step | undefined, offset: [number, number] = [0, 0], ndc: [number, number] = [0, 0], changed = false, cascade = -1, hold = false;
+        const moved = moving || !eye || !group;
         let lights: Lights | undefined, grabbed: Grabbed | undefined;
         if (eye && group) {
-            const camera = [...viewProj, eye.east, eye.north, eye.z, eye.above, scale], extras = JSON.stringify([this.extras, DARK_SKY]);
-            moved = camera.some((value, i) => value !== this.camera[i]);
+            const extras = JSON.stringify([this.extras, DARK_SKY]);
             const newExtras = extras !== this.drawnExtras;
             changed = this.completed || this.terrain.newContent || this.groundLook.newContent || this.houses.newContent || this.trees.newContent || this.forest.newContent || this.models.newContent || this.instances.newContent || this.sky.newContent || this.lightPools.newContent || this.route.newContent || newExtras;
             // While a view at rest loads, its frames run the updates and the compute but draw LOAD_RATE frames a second. Input and a resize draw
@@ -797,8 +856,8 @@ export class TrailView {
             hold = !this.output && !this.grab && (changed || this.temporal.converging) && this.pacer.holds(now, !moved && !newExtras && !resized, this.loading || this.terrain.meshesLoading);
             // The frame that draws after held ones takes in their change: the restart, and the instances placed twice.
             if (!hold) changed ||= this.temporal.held;
-            this.camera = camera;
-            if (moved) this.sight = { viewProj, eye: [eye.east, eye.north, eye.z] };
+            if (shown) this.camera = [...viewProj, eye.east, eye.north, eye.z, eye.above];
+            if (shown && moved) this.sight = { viewProj, eye: [eye.east, eye.north, eye.z] };
             this.drawnExtras = extras;
             this.completed = false;
             lights = this.lights();
@@ -816,7 +875,7 @@ export class TrailView {
             ndc = [2 * offset[0] / width, -2 * offset[1] / height];
             gpu.device.queue.writeBuffer(uniform, 0, this.uniforms(eye, jittered(viewProj, ndc), pixel, light));
             const near = this.regionLook(eye);
-            gpu.device.queue.writeBuffer(this.gpuState.look, 0, this.look(eye, near, lights, aspect, ndc, scale, step?.sample ?? 0));
+            gpu.device.queue.writeBuffer(this.gpuState.look, 0, this.look(eye, near, lights, aspect, wide, ndc, scale, step?.sample ?? 0));
             // The last picture shows this view from where the eye was, however fast it flies, unless the targets are new; a view at a new place forgets it.
             const was = this.lastFrame?.version === targets.version ? this.lastFrame : undefined;
             this.terrain.mirror(targets, was && { viewProj: was.plain, moved: [eye.east - was.eye[0], eye.north - was.eye[1], eye.z - was.eye[2]] });
@@ -883,10 +942,10 @@ export class TrailView {
             if (!owned && this.terrain.surface && this.terrain.features) this.route.draw(pass, this.terrain.surface, this.terrain.features);
             pass.end();
             if (this.terrain.surface && this.terrain.features) this.lightPools.encode(encoder, targets.scene!, targets.depth!, [width, height], this.terrain.surface, group, this.terrain.features);
-            const canvas = this.context.getCurrentTexture().createView();
+            const canvas = shown ? this.context.getCurrentTexture().createView() : undefined;
             this.resolve.encode(encoder, targets, canvas, group,
                 { viewProj, eye: [eye.east, eye.north, eye.z], render: [width, height], jitter: offset }, { weight: step.weight, clip: step.clip, copy: debug }, times.writes('resolve'));
-            if (this.extras.plan === 'faces' && this.terrain.surface && this.terrain.features) {
+            if (canvas && this.extras.plan === 'faces' && this.terrain.surface && this.terrain.features) {
                 this.terrain.plan.draw.encode(encoder, canvas, targets.depth!, [width / targets.width, height / targets.height], this.terrain.surface, this.terrain.features);
             }
             targets.swap();
@@ -909,11 +968,6 @@ export class TrailView {
         this.drawn = eye ? this.terrain.drawn : 0;
         // The model files from the network go to the device cache once the view is idle, so a load never waits for the writes.
         if (this.models.unsaved && this.idle()) this.models.save();
-        // Frames go on while the eye moves or settles on the ground, while the terrain or the ground has
-        // work that no load waits for, and until a still view has all its jittered frames, which a held frame's change restarts.
-        if (steer || !settled || this.terrain.working || this.groundLook.working || this.houses.working || this.shadow.pending || this.converging) this.request();
-        if (steer || this.moved) this.onView?.(this.view);
-        this.moved = false;
         // The waits are for a frame that draws: a held frame shows none of what it took in.
         if (!hold) for (const resolve of this.rendered.splice(0)) resolve();
     }
@@ -1013,9 +1067,9 @@ export class TrailView {
      * The look of shade.wgsl: the light keys at the sun's altitude under the weather, with the moon's
      * light at night, and the haze, light and grade of the regions about the eye.
      */
-    private look(eye: Eye, near: EyeLook, lights: Lights, aspect: number, jitter: [number, number], scale: number, sample: number): ArrayBuffer {
+    private look(eye: Eye, near: EyeLook, lights: Lights, aspect: number, wide: number, jitter: [number, number], scale: number, sample: number): ArrayBuffer {
         const [x, y, z, , bearing] = lights.key, light = lightAt(lights.sunAltitude);
-        const h = this.pose.heading * RAD, p = this.pose.pitch * RAD, ty = Math.tan(VFOV * RAD / 2), tx = ty * aspect;
+        const h = this.pose.heading * RAD, p = this.pose.pitch * RAD, ty = wide * Math.tan(VFOV * RAD / 2), tx = ty * aspect;
         const forward = [Math.sin(h) * Math.cos(p), Math.cos(h) * Math.cos(p), Math.sin(p)], right = [Math.cos(h), -Math.sin(h), 0];
         const up = [right[1] * forward[2] - right[2] * forward[1], right[2] * forward[0] - right[0] * forward[2], right[0] * forward[1] - right[1] * forward[0]];
         return lookUniform({
