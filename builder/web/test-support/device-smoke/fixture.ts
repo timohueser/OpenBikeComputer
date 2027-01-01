@@ -6,7 +6,7 @@
  * terrain digest are pinned in `fixtures/sources/ride-assistant/grimsel-demo-v21.json`. Nothing is
  * assembled here and no byte is appended.
  *
- * Its length is exactly 19,715 whole card blocks. The flat store lays an object out over 512-byte
+ * Its length is exactly 19,728 whole card blocks. The flat store lays an object out over 512-byte
  * blocks inside its extents, so a payload that is not a multiple of 512 ends inside a block and the
  * device's last write carries a partial tail; this one ends on a block boundary and it does not.
  * That is the case the fixture is here for. The producer pads the authored style tail so the complete

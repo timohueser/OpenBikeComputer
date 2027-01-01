@@ -2,16 +2,14 @@
   "schema": 3,
   "package": "sim-monaco",
   "archive": {
-    "bytes": 456475,
-    "sha256": "ff9acd66adcf25a22f66f322d62558ecfa47bca2e0524677225655c1f3660256"
+    "bytes": 489042,
+    "sha256": "145a6f43a3d94b0d25c909163cb5ca4f2f16e17b17c0d4290606eca3231fa93d"
   },
-  "base_artifact_producer": {
-    "source_commit": "3d835f672",
+  "producer": {
+    "source_commit": "577fa44ac",
     "executables_sha256": {
-      "obc-pack": "94593bc035466f33eff445914bced6d87acf658c0b58262dac01add7dd5dc01d",
-      "obc-bake": "d54eaf480cfb47b95818891cda3fb770f863f68b58cb6ce00c94c5728ce570bf",
-      "obc-dem": "2f69a941c0de98529e12f31bc28e0f1cd9fc5ac87618593d07b54d31fe3f91dc",
-      "obcm-assemble": "7cdd8f52acce5d99ed3c20599a78a464bf1c7cd51618bc9194ffd83a4aadd222"
+      "obc-pack": "2d77f140decce61e7a856ac2289f11475d847babea392612349c17b0617ccad9",
+      "obcm-assemble": "72b12c922dd35d02d62c6da14e8fcd07bae7913a95976ade4354ccadf81f8399"
     }
   },
   "bounds_lon_lat": [
@@ -29,15 +27,10 @@
     "sha256": "5522a7e2ac8084d935302d78e2ec9bbec8ec5eba8740ea29050e1e02bcdaa9c6"
   },
   "map": {
-    "bytes": 743001,
-    "sha256": "80c0b9dac42ddfc69b46339719b42f5d5536e07706356656f823437c670e406f",
-    "obcm_version": 20,
-    "format_upgrade": {
-      "input_sha256": "bd7839adfc6d3aca8de4c3bb8c557676a129ccb181b5a4d6c6b2cab0deaeca11",
-      "input_obcm_version": 19,
-      "policy": "Only the header version byte changes. A v19 navigation section reads as v20 with every direction rideable, so the map carries no one-way rules or bike-blocking barriers until it is next packed from source."
-    },
-    "settlement_records": 1,
+    "bytes": 821337,
+    "sha256": "59838be3b1c1dd295fc741aaed6874277002278bf65253d5c22f191a5147a5bb",
+    "obcm_version": 21,
+    "settlement_records": 2,
     "landmark_records": 0,
     "landmark_article_variants": 0,
     "landmark_photos": 0,

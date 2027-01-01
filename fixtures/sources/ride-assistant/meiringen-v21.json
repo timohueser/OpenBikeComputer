@@ -2,15 +2,15 @@
   "schema": 3,
   "package": "sim-assistant-meiringen",
   "archive": {
-    "bytes": 34579974,
-    "sha256": "e5d14c8438170aeb06e67e02a1a3dd8e9a6261cbe5800aa2430561ccb8663736"
+    "bytes": 36738120,
+    "sha256": "b4f41ab6706d3dede165945856d3778381625ac4973ae2efc6531ed776eb0cb0"
   },
   "producer": {
-    "source_commit": "e0a047c6c",
+    "source_commit": "577fa44ac",
     "executables_sha256": {
-      "obc-bake": "8a0432cd30a86388bccf99afea28e53eacd34f851aa947735e6b59fe4b86618f",
-      "obc-dem": "ee482ccc01ca46f2a494d1031764b4785d1c0d1dabeea3f9e5cbbddda5da2c6f",
-      "obcm-assemble": "9b40f409db738018228bab6c1ce6b37139aecace78422dfa01f3951bce62e9a6"
+      "obc-bake": "95fcc7ca4a50b92d768537a3da0d55788f6d13858d33ab5d6592e2e1f40e3980",
+      "obc-dem": "411f086ffb613802fa6a08b1e196a32a07a22052344a5f50d68703abb17276b5",
+      "obcm-assemble": "72b12c922dd35d02d62c6da14e8fcd07bae7913a95976ade4354ccadf81f8399"
     }
   },
   "bounds_lon_lat": [
@@ -32,14 +32,9 @@
     "sha256": "e6ae53a3cfeb8fbefbab291073e61f0906b03576e773b7403ab9b6d6232a8e88"
   },
   "map": {
-    "bytes": 49726505,
-    "sha256": "b92de510a704835a9ae353d646a78a67d92dd453da6483331f49bd6c69ae062d",
-    "obcm_version": 20,
-    "format_upgrade": {
-      "input_sha256": "fcc1a55e7c62d1116b57be26a7d919f13e835d5e2a2de94ceabe8d94ee3cc529",
-      "input_obcm_version": 19,
-      "policy": "Only the header version byte changes. A v19 navigation section reads as v20 with every direction rideable, so the map carries no one-way rules or bike-blocking barriers until it is next packed from source."
-    }
+    "bytes": 54249561,
+    "sha256": "78ae77d3de45f9bfd340479c2f062e9edb55e7ab18b3a8ab246fe73c8c362449",
+    "obcm_version": 21
   },
   "land_source": {
     "source": "https://osmdata.openstreetmap.de/download/land-polygons-split-3857.zip",
@@ -78,15 +73,16 @@
     ]
   },
   "network": "No download during production: the pinned source packages, the Geofabrik extract and the land polygons were all read from the local caches.",
-  "recipe": "python3 fixtures/build-assistant-package.py meiringen",
+  "recipe": "python3 fixtures/build-assistant-package.py meiringen --landmarks CONTENT",
   "packaged_build": {
-    "bytes": 3599,
-    "sha256": "8fc0200c7db38e1a0bf2cc908b7fe8f36dec42cb4f3493a9f6f2ea64c9050f24",
+    "bytes": 12992,
+    "sha256": "aeae019f767f982a5a35a0285ae0aa6871b7506a0364fcad6a07cae5840cdd72",
     "note": "The packaged build.json holds the bake commands, executable digests and content counts."
   },
   "terrain": {
     "bytes": 8388704,
     "sha256": "91bc764ce3bd7ad774e1c0bb899c9f32245247d5e248332546e1230af811fa49",
     "policy": "Byte-identical embedded terrain to the prior registered map."
-  }
+  },
+  "landmark_content": "CONTENT is switzerland/content.json of assistant-wiki without the photo of Q757067 (Müstair, outside this map), whose credit the landmark compiler refuses."
 }
