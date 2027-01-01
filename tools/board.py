@@ -95,7 +95,7 @@ def usb_devices(tree):
     """Reduce macOS's USB inventory to the two board connections."""
     if isinstance(tree, dict):
         vendor, product = tree.get("idVendor"), tree.get("idProduct")
-        if vendor == 0x1366 or (vendor, product) == (0x1209, 0x0001):
+        if vendor == 0x1366 or (vendor, product) == (0x1209, 0xB1CE):
             yield {
                 "connection": "J4 probe" if vendor == 0x1366 else "J3 device",
                 "name": tree.get("USB Product Name", tree.get("IORegistryEntryName")),
@@ -124,7 +124,7 @@ def doctor():
             print("Harness lock: free")
     except RuntimeError as error:
         print(error)
-    print("USB inventory (J3 is 1209:0001; enumeration is not a protocol health check):")
+    print("USB inventory (J3 is 1209:b1ce; enumeration is not a protocol health check):")
     if sys.platform == "darwin":
         output = inspect(["ioreg", "-a", "-p", "IOUSB", "-l", "-w", "0"])
         try:
@@ -135,7 +135,7 @@ def doctor():
         except (plistlib.InvalidFileException, ValueError):
             print("USB inventory unavailable")
     elif shutil.which("lsusb"):
-        print(inspect(["lsusb", "-d", "1209:0001"]).strip() or "No native device listed")
+        print(inspect(["lsusb", "-d", "1209:b1ce"]).strip() or "No native device listed")
     else:
         print("USB inventory unavailable: install usbutils for lsusb")
     print("Recovery: close the owning host first. For J3, reconnect J3 and open a fresh session.")
