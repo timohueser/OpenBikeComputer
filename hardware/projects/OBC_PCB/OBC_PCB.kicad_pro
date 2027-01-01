@@ -694,6 +694,10 @@
       },
       {
         "netclass": "Power_Input",
+        "pattern": "/Power Management/USB_FLEX_VBUS"
+      },
+      {
+        "netclass": "Power_Input",
         "pattern": "Net-(U6A-VBUS)"
       },
       {
@@ -715,6 +719,10 @@
       {
         "netclass": "Power",
         "pattern": "GND"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "/Power Management/USB_FLEX_GND"
       },
       {
         "netclass": "Power",
@@ -767,6 +775,14 @@
       {
         "netclass": "USB_90R_TBD",
         "pattern": "/USB_D-"
+      },
+      {
+        "netclass": "USB_90R_TBD",
+        "pattern": "/Power Management/USB_FLEX_D+"
+      },
+      {
+        "netclass": "USB_90R_TBD",
+        "pattern": "/Power Management/USB_FLEX_D-"
       },
       {
         "netclass": "RF_50R_TBD",
