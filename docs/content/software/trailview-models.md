@@ -101,6 +101,20 @@ stems and soft cushions.
 
 ![TrailView plants in a row in summer: a grass tuft, a fern, bilberry, alpine flowers, heather, a foxglove, alpenrose and a lupine](../../assets/trailview-models/plants.jpg)
 
+## Cars and the rider ahead
+
+On a trainer, a rider looks at the cars and at the rider ahead from a few metres for many minutes.
+At that distance facets look rough, so these models have smooth light as the trees do. They have a kit of
+their own ([`skin.ts`](src:builder/web/src/lib/trailview/models/skin.ts)): rings that share their
+corners, with a clear edge where the colour changes.
+
+- **Friendly cars.** Round corners, low windows, a light roof, large wheels with light caps and
+  round lamps. All of them take their paint from one warm palette.
+- **One load tells a story.** A bike on the roof, or boxes on a rack. A second load would be noise.
+- **A rider in plain training kit.** The body is one mesh of stiff pieces that bend at the joints,
+  so it costs one draw call. Posture and the rear light say what the rider does.
+- **Far cars are simple.** The far stage keeps the outline and the colours, without fittings.
+
 ## Objects
 
 Benches, lamps, masts and the other built objects are not round: a plank is a box and a pole is a
