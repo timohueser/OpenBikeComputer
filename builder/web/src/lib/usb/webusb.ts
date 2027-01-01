@@ -19,7 +19,6 @@
  * The USB-binding major is settled by matching, before a record moves: the vendor interface reports
  * `bInterfaceProtocol = 5` and the device descriptor's `bcdDevice` carries the same major in its
  * high byte. {@link checkUsbBindingMajor} reads both and refuses a device that says anything else.
- * The VID/PID is still provisional on purpose — see {@link OBC_USB_FILTERS}.
  */
 
 import { initCore } from "../core/bridge";
@@ -113,14 +112,11 @@ export interface UsbLike {
 }
 
 /**
- * The device filter.
- *
- * `1209:0001` is pid.codes' prototype/testing pair, chosen deliberately: it is the id that says
- * "not allocated yet". The firmware declares the same pair, and the real allocation is an owner
- * action, not a code change.
+ * The device filter: the product's USB id from pid.codes. The firmware descriptors declare the same
+ * pair.
  */
 export const OBC_USB_FILTERS: ReadonlyArray<{ vendorId: number; productId?: number }> = [
-    { vendorId: 0x1209, productId: 0x0001 },
+    { vendorId: 0x1209, productId: 0xb1ce },
 ];
 
 /** USB vendor-specific interface class — the class a WebUSB-reachable interface must use. */

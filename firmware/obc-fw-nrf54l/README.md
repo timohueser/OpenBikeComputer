@@ -173,7 +173,7 @@ J3 is the SoC USB connector; J4 is the debugger and VCOM. Use both cables.
 USBHS needs AHB ≥ 30 MHz; this board uses 128 MHz. VBUS gates core access; VREGUSB interrupts
 wake the task when J3 is empty. `BULK_OUT_BURST_PACKETS` in `src/usb/mod.rs` sets the bulk OUT
 burst and so the RAM use.
-Prototype VID/PID is `1209:0001`. MS OS 2.0 descriptors bind WinUSB on Windows.
+The VID/PID is `1209:B1CE`, allocated by pid.codes. MS OS 2.0 descriptors bind WinUSB on Windows.
 BLE and USB run at once: the link engine serves both, and a second transfer on either link gets
 `busy`.
 
@@ -182,7 +182,7 @@ BLE and USB run at once: the link engine serves both, and a second transfer on e
 1. With J3 empty, flash over J4. RTT must report `usb: no VBUS on J3 …` and
    reach the ride loop without `DAP FAULT` or repeated resets.
 2. Connect J3. RTT must promptly report VBUS and `usb: device plane up …`.
-   Check `system_profiler SPUSBDataType` or `lsusb -v -d 1209:0001` for
+   Check `system_profiler SPUSBDataType` or `lsusb -v -d 1209:b1ce` for
    OpenBikeComputer, the FICR serial, 480 Mb/s and four bulk endpoints.
 3. Connect in Chromium's web builder and confirm `LIST` works.
 4. Disconnect and reconnect J3 during a ride. Recording and transfers must continue.
