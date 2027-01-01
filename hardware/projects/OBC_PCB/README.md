@@ -105,6 +105,10 @@ overrides. A bulk footprint refresh can discard these changes.
   logic and GNSS startup on BUCK2. Check effective capacitance with DC bias,
   tolerance and temperature on both bucks and U7. Establish the low-battery
   shutdown threshold under load before the display or SD supply falls out of range.
+- Nordic's [maximum](https://docs.nordicsemi.com/r/bundle/nwp_050/page/wp/nwp_050/buck_output_capacitor.html)
+  on a buck output is 20 µF effective, and all parts on +3V2 together come close to it.
+  That is why C51 is 1 µF, although ST advises 10 µF at U4. Add no bulk capacitor to +3V2,
+  and check its start-up and the dip on VSYS on the first board.
 - [MAX-F11N](https://content.u-blox.com/sites/default/files/documents/MAX-F11-M11-series_DataSheet_UBXDOC-304424225-21561.pdf)
   VCC alone can draw 100 mA at startup. [U11](https://www.ti.com/lit/ds/symlink/tps22919.pdf)
   switches VCC and V_IO together. Put C20 at IN and join QOD to OUT at U11.
