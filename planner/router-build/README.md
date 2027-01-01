@@ -149,8 +149,8 @@ unknown.
 | One-way | Binds riding only; `oneway:bicycle=no` or a contraflow lane opens it; roundabouts imply it; circular junctions need an explicit tag; `alternating` is two-way; `reversible` keeps both directions and the route reports a possible closure; the device map shares these rules (`obc_places::routing::access`) |
 | Access and direction | Separate cycling, walking and pushing; pushing follows foot access unless `bicycle:pushing` restricts it |
 | Node identity | Shared OSM node IDs create junctions; geometry crossings do not |
-| Via-node turn restrictions | Mode-specific forbidden transitions |
-| Any other turn restriction: via ways, several `from` or `to` ways, a missing member, an unknown value | Ignored: it forbids one turn, and closing its roads would cost far more routes than it saves; the warnings count each reason, once for each restricted mode |
+| Via-node turn restrictions | Mode-specific forbidden transitions, for each pair of a `from` and a `to` way |
+| Any other turn restriction: via ways, several `to` ways of an `only_` value, a missing member, an unknown value | Ignored: it forbids one turn, and closing its roads would cost far more routes than it saves; the warnings count each reason, once for each restricted mode |
 | `yes`, `designated`, `official`, `permissive`, `mtb`, `optional_sidepath` | Keep the mode |
 | `no`; `dismount` for riding | Exclude the mode |
 | Any other access value, on a way or a node | Keep the mode; the route reports a possible closure (`planner_router_build::source::classify`). `use_sidepath` and `discouraged` cost three times the road, and the others the chance that the way is shut (`src/risk.rs`). `agricultural` and `forestry` cost nothing: the owner decided that farm and forest roads are open |

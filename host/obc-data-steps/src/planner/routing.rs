@@ -21,7 +21,7 @@ use crate::{functions, python};
 /// or the terrain the roads, of the cost code the costs. `Risk::of` gives the source the risks of
 /// its ways and the roads those of their junctions, so a change of it raises both; a change of
 /// `cost::doubts` raises the source.
-pub static PLANNER_ROUTING_SOURCE: Layer = Layer { revision: 3, ..work(step::SOURCE) };
+pub static PLANNER_ROUTING_SOURCE: Layer = Layer { revision: 4, ..work(step::SOURCE) };
 pub static PLANNER_ROUTING_ROADS: Layer = Layer { revision: 4, ..work(step::ROADS) };
 pub static PLANNER_ROUTING_COSTS: Layer = Layer { revision: 5, ..work(step::COSTS) };
 /// `ways.sqlite` holds no router types: its format is its `user_version`.
