@@ -269,13 +269,13 @@ fn fixture(cfg: &Config) -> (Ingested, Vec<RoutableWay>) {
         // Two POIs in different cells sharing one schedule, plus a third with its own: the rebuilt
         // pool must hold exactly two blobs and remap three `HoursRef`s across a seam, which a
         // single-cell fixture cannot produce.
-        poi_with_hours(5, LAT + 5_000, SEAM + 15_000, "East camp", "Mo-Fr 08:00-18:00"),
-        poi_with_hours(5, LAT + 5_000, SEAM - 15_000, "West camp", "Mo-Fr 08:00-18:00"),
-        poi_with_hours(13, LAT + 25_000, SEAM_E + 10_000, "Far shop", "Mo-Sa 09:00-12:00,14:00-19:00"),
+        poi_with_hours(21, LAT + 5_000, SEAM + 15_000, "East camp", "Mo-Fr 08:00-18:00"),
+        poi_with_hours(21, LAT + 5_000, SEAM - 15_000, "West camp", "Mo-Fr 08:00-18:00"),
+        poi_with_hours(6, LAT + 25_000, SEAM_E + 10_000, "Far shop", "Mo-Sa 09:00-12:00,14:00-19:00"),
         poi(1, SEAM_N + 10_000, SEAM + 100_000, "North water"),
-        Poi { elevation_m: Some(4107), ..poi(19, LAT + 12_345, SEAM - 23_456, "Mönch") },
-        Poi { elevation_m: Some(-25), ..poi(19, LAT + 22_345, SEAM + 23_456, "Below sea level") },
-        poi(19, LAT + 23_456, SEAM_E + 12_345, "Unknown summit"),
+        Poi { elevation_m: Some(4107), ..poi(32, LAT + 12_345, SEAM - 23_456, "Mönch") },
+        Poi { elevation_m: Some(-25), ..poi(32, LAT + 22_345, SEAM + 23_456, "Below sea level") },
+        poi(32, LAT + 23_456, SEAM_E + 12_345, "Unknown summit"),
     ];
     (Ingested { landmark_links: Vec::new(), features, coastlines: Vec::new(), pois }, ways)
 }
@@ -297,7 +297,7 @@ fn uncut_fixture(cfg: &Config) -> (Ingested, Vec<RoutableWay>) {
         line(residential, 1, &[(LAT - 30_000, SEAM + 70_000), (LAT + 30_000, SEAM + 130_000)]),
     ];
     let ways = vec![way(7, &[(1, (LAT, SEAM + 70_000)), (2, (LAT + 20_000, SEAM + 120_000))])];
-    let pois = vec![poi(1, LAT, SEAM - 160_000, "West water"), poi(5, LAT, SEAM + 100_000, "East camp")];
+    let pois = vec![poi(1, LAT, SEAM - 160_000, "West water"), poi(21, LAT, SEAM + 100_000, "East camp")];
     (Ingested { landmark_links: Vec::new(), features, coastlines: Vec::new(), pois }, ways)
 }
 
@@ -1817,8 +1817,8 @@ fn settlements_survive_assembly_with_their_payload() {
     let (mut ing, ways) = fixture(&cfg);
     // One settlement each side of the seam, plus a third that repeats the west identity in the
     // east cell — the case a single-cell fixture cannot produce.
-    let west = Poi { population: Some(250_000), ..poi(21, LAT + 40_000, SEAM - 40_000, "Weststadt") };
-    let east = Poi { population: None, ..poi(23, LAT + 40_000, SEAM + 40_000, "Grüßau") };
+    let west = Poi { population: Some(250_000), ..poi(40, LAT + 40_000, SEAM - 40_000, "Weststadt") };
+    let east = Poi { population: None, ..poi(42, LAT + 40_000, SEAM + 40_000, "Grüßau") };
     let twin = Poi { lon_udeg: (SEAM + 60_000) as i32, ..west.clone() };
     ing.pois.extend([west, east, twin]);
 

@@ -246,7 +246,7 @@ pub fn poi_directory(chunk_size: u16, cats: &[PoiCat], hours_pool_offset: usize,
     d
 }
 
-/// The full POI-directory length in bytes: count + chunk_size + six entries + the two pool fields.
+/// The full POI-directory length in bytes: count + chunk_size + the place categories + the two pool fields.
 pub const fn poi_dir_len() -> usize {
     3 + POI_CATEGORY_COUNT as usize * POI_CAT_ENTRY_LEN + POI_DIR_POOL_FIELDS_LEN
 }
@@ -263,13 +263,13 @@ pub fn hours_pool(blobs: &[[u8; POI_HOURS_BLOB_LEN]]) -> Vec<u8> {
     out
 }
 
-/// An empty POI section: the directory's six categories all carry `node_count 0` and
+/// An empty POI section: the directory's place categories all carry `node_count 0` and
 /// `chunk_count 0`, and the hours pool is a bare `count 0`. `section_off` is the directory's
 /// absolute byte offset, which must itself be a unit boundary. This is what a map with no POIs
 /// carries.
 ///
 /// A zero-length region still has to be nameable, so every one of those offsets points at the first
-/// unit boundary past the 87-byte directory rather than at the byte behind it, with that gap
+/// unit boundary past the directory rather than at the byte behind it, with that gap
 /// written as filler. The returned section ends on a unit boundary too.
 pub fn empty_poi_directory(section_off: usize) -> Vec<u8> {
     let dir_gap = filler_len(section_off + poi_dir_len());

@@ -40,11 +40,24 @@ fn device_and_search_keep_the_same_shared_places_and_search_metadata() {
         let actual: BTreeMap<_, _> = records
             .iter()
             .filter_map(|p| {
-                let kind = obc_places::classify([(p["osm_key"].as_str()?, p["osm_value"].as_str()?)])?;
+                let (key, value) = (p["osm_key"].as_str()?, p["osm_value"].as_str()?);
+                let settlement = |tag: &str| {
+                    if tag == key {
+                        value
+                    } else if tag == "name" {
+                        "named"
+                    } else {
+                        ""
+                    }
+                };
+                let subtype = match p["kind"].as_str() {
+                    Some(kind) => obc_formats::obcm::poi_subtype_id(kind)?,
+                    None => obc_places::subtype(settlement, false)?,
+                };
                 Some((
                     format!("{}{}", p["object_type"].as_str()?.to_lowercase(), p["object_id"]),
                     (
-                        kind.subtype,
+                        subtype,
                         obc_places::to_udeg(p["centroid"][0].as_f64()?),
                         obc_places::to_udeg(p["centroid"][1].as_f64()?),
                     ),
@@ -64,8 +77,13 @@ fn device_and_search_keep_the_same_shared_places_and_search_metadata() {
         if n == 1 {
             assert_eq!(report["incomplete_geometries"], 1);
             assert!(actual.contains_key("w13"));
+            for (station, on_a_rider_lift) in [("n200", true), ("w221", true), ("n206", false), ("w223", false)] {
+                assert_eq!(actual.contains_key(station), on_a_rider_lift, "{station}");
+            }
             assert!(actual.contains_key("r20"));
             assert!(!actual.contains_key("r21"));
+            let kinds: std::collections::BTreeSet<_> = actual.values().map(|place| place.0).collect();
+            assert_eq!(kinds.len(), obc_formats::obcm::POI_SUBTYPES.len() + 1, "every kind and a village");
             let bakery = records.iter().find(|p| p["object_id"] == 2).unwrap();
             assert_eq!(bakery["name"]["name:en"], "Bakery");
             assert_eq!(bakery["extra"]["contact:website"], "https://bakery.example");
@@ -73,7 +91,7 @@ fn device_and_search_keep_the_same_shared_places_and_search_metadata() {
             assert!(records.iter().any(|p| p["osm_value"] == "cafe"));
             assert!(records.iter().any(|p| p["osm_value"] == "bus_stop"));
             let camp = records.iter().find(|p| p["object_type"] == "R" && p["object_id"] == 20).unwrap();
-            assert_eq!(camp["extra"]["tents"], "no");
+            assert_eq!(camp["extra"]["tents"], "yes");
             let shelter = records.iter().find(|p| p["object_id"] == 31).unwrap();
             assert_eq!(shelter["extra"]["shelter_type"], "picnic_shelter");
             let village = records.iter().find(|p| p["object_type"] == "N" && p["object_id"] == 7).unwrap();

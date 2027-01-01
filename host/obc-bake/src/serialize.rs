@@ -1,13 +1,14 @@
 //! Full-map composition over independently encoded drawing and network sections.
 use obc_draw::serialize::{serialize_tree, LodLayer, Region};
 use obc_elevation::ElevationSource;
+use obc_formats::obcm::poi_has_hours;
 use obc_formats::obcm::{LOD_ENTRY_LEN, POI_HOURS_REF_NONE};
 use obc_map_core::serialize::{
     align_up, check_scale_covers, header_bytes, lay_out, pack_style_dict, prefix_offsets, push_lod_entry, scaled,
     LodBytes, MapWriter, NavProfile, Style, STYLE_OFFSET,
 };
 use obc_network::nav::NavGraph;
-use obc_network::serialize::{has_hours, serialize_nav_section, serialize_poi_pool, serialize_poi_section};
+use obc_network::serialize::{serialize_nav_section, serialize_poi_pool, serialize_poi_section};
 use obc_places::metadata::Poi;
 use std::io::{self, Seek, Write};
 
@@ -141,7 +142,7 @@ where
     let mut dropped = 0usize;
     let schedules: Vec<_> = pois
         .iter()
-        .map(|p| has_hours(p.subtype).then_some(p.hours.as_ref()).flatten())
+        .map(|p| poi_has_hours(p.subtype).then_some(p.hours.as_ref()).flatten())
         .chain(landmarks.iter().map(|p| p.hours.as_ref()))
         .collect();
     let (pool, refs) = obc_places::hours::build_hours_pool(&schedules, |schedule| *schedule);
@@ -242,9 +243,9 @@ mod tests {
         };
         let pois = vec![
             poi(1, 100_000, 100_000, Some("Brunnen"), None),
-            poi(5, 200_000, 200_000, None, Some("Mo-Fr 08:00-18:00")),
-            poi(17, 300_000, 300_000, Some("Apotheke"), Some("Mo-Fr 08:00-18:00")),
-            poi(18, 400_000, 400_000, Some("Velowerkstatt"), Some("24/7")),
+            poi(21, 200_000, 200_000, None, Some("Mo-Fr 08:00-18:00")),
+            poi(37, 300_000, 300_000, Some("Apotheke"), Some("Mo-Fr 08:00-18:00")),
+            poi(27, 400_000, 400_000, Some("Velowerkstatt"), Some("24/7")),
         ];
         let nav = NavGraph {
             nodes: vec![NavNode { id: 0, coord: (100_000, 100_000) }, NavNode { id: 1, coord: (200_000, 200_000) }],

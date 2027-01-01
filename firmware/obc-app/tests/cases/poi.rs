@@ -31,7 +31,7 @@ fn fixture() -> Vec<u8> {
         PoiSpec { lat: 43_490_000, lon: 7_500_000, subtype: 1, name: "Well South".into(), payload: 0xFFFF }, // due south, farther
     ];
     // Unnamed campsite (subtype 5 → "Campsite" fallback label).
-    let campsite = vec![PoiSpec { lat: 43_501_000, lon: 7_500_000, subtype: 5, name: String::new(), payload: 0xFFFF }];
+    let campsite = vec![PoiSpec { lat: 43_501_000, lon: 7_500_000, subtype: 21, name: String::new(), payload: 0xFFFF }];
     build_poi_map(BBOX, 512, &[(1, water), (2, campsite)])
 }
 
@@ -123,7 +123,7 @@ fn reentering_requeries() {
     let _ = render(&mut app, &bytes);
     assert_eq!(app.poi_snapshot_len(), 3);
 
-    open_poi_list(&mut app, 1); // Campsite takes a new snapshot.
+    open_poi_list(&mut app, 3); // Campsites takes a new snapshot.
     assert!(app.base_needs_reader(), "re-entering a category needs the Reader again (scratch invalidated)");
     let _ = render(&mut app, &bytes);
     assert_eq!(app.poi_snapshot_len(), 1, "Campsite has one POI — the fresh snapshot replaced Water's");

@@ -1,7 +1,7 @@
 //! Read one or more `.osm.pbf` files into styled features: lines, closed-way polygons, and
 //! multipolygon or `boundary` relation areas.
 //!
-//! Pass 1 builds the `node_id -> coord` store, matches tagged nodes against the POI table, and
+//! Pass 1 builds the `node_id -> coord` store, classifies tagged nodes as places, and
 //! collects qualifying area relations — relations sit last in a sorted PBF, so one read sees them
 //! after the nodes. Pass 2 resolves ways into features and coastlines and captures the geometry of
 //! any way a relation needs; [`assemble_multipolygon`] then builds the relation areas. Assembly is
@@ -39,7 +39,7 @@ use obc_pbf::bbox::Bbox;
 use obc_pbf::scan::{par_sources, scan_blobs, Keyed, Scan};
 use obc_pbf::selection::{Crop, IdSet};
 use obc_places::metadata::{self as poi, Poi};
-use obc_places::osm::{push_node_poi, push_routable_way, resolve_coords, NodeCoords};
+use obc_places::osm::{lift_way, push_node_poi, push_routable_way, resolve_coords, LiftWay, Lifts, NodeCoords};
 use obc_places::routing::RoutableWay;
 
 pub struct IngestFeature {
@@ -270,6 +270,7 @@ struct WayScan {
     coastlines: Keyed<Vec<(f64, f64)>>,
     pois: Keyed<Poi>,
     routable: Keyed<RoutableWay>,
+    lifts: Keyed<LiftWay>,
     member_geom: HashMap<i64, Vec<(f64, f64)>>,
     /// Every way id this source processed, including the ones that produced nothing at all.
     /// Ownership is decided on the id alone, so an untagged or unresolvable copy here still has to
@@ -324,7 +325,9 @@ pub fn ingest_osm_ways(
     let scans = par_sources(paths, |i, path| {
         read_ways(path, ways_at[i], config, crop.as_ref(), &nodes, &needed_ways, merging, progress)
     })?;
-    let WayScan { features, coastlines, pois: way_pois, routable, member_geom, .. } = fold_way_scans(scans, merging);
+    let WayScan { features, coastlines, pois: way_pois, routable, lifts, member_geom, .. } =
+        fold_way_scans(scans, merging);
+    let mut lifts = Lifts::new(lifts.into_items());
     let mut features = features.into_items();
     let coastlines = coastlines.into_items();
     let routable_ways = routable.into_items();
@@ -360,6 +363,11 @@ pub fn ingest_osm_ways(
             })) {
                 poi.lon_udeg = obc_places::to_udeg(x);
                 poi.lat_udeg = obc_places::to_udeg(y);
+                let rings = polygons.iter().filter_map(|p| match p {
+                    Geom::Polygon { exterior, interiors } => Some(std::iter::once(exterior).chain(interiors)),
+                    _ => None,
+                });
+                lifts.add_area(&poi, rings.flatten().map(Vec::as_slice));
                 poi_cands.push(poi);
             }
         }
@@ -376,7 +384,7 @@ pub fn ingest_osm_ways(
     let mut landmark_links: Vec<_> =
         pois.iter().filter(|p| p.wikidata.is_some() || p.wikipedia.is_some()).map(poi::LandmarkLink::from).collect();
     landmark_links.extend(links.into_items());
-    pois.retain(|p| p.subtype != 0);
+    pois.retain(|p| p.subtype != 0 && !lifts.misses(p));
     progress.log(poi::format_counts(&pois, poi_dropped));
 
     progress.log(format!("routable ways: {} (graphs are built separately)", routable_ways.len()));
@@ -481,6 +489,7 @@ fn read_ways(
     // Routable-way topology for the nav graph. The OSM node ids are kept here (the render path
     // drops them) so shared nodes can be recovered as junctions after the pass.
     let mut routable = Keyed::new(tagged);
+    let mut lifts = Keyed::new(tagged);
     let mut member_geom: HashMap<i64, Vec<(f64, f64)>> = HashMap::new();
     let mut claimed: Vec<i64> = Vec::new();
     let keeps_way = |id: i64| crop.is_none_or(|c| c.keeps_way(id));
@@ -497,6 +506,9 @@ fn read_ways(
                 if let Some(coords) = resolve_coords(&refs, nodes) {
                     push_routable_way(w.id(), &w, &refs, &coords, nodes, &mut routable);
                     process_way(&w, &refs, &coords, config, &mut features, &mut coastlines, &mut pois);
+                    if let Some(lift) = lift_way(&w, &refs, &coords) {
+                        lifts.push(w.id(), lift);
+                    }
                     if needed_ways.contains(&w.id()) {
                         member_geom.insert(w.id(), coords);
                     }
@@ -506,7 +518,7 @@ fn read_ways(
         Scan::Continue
     })
     .map_err(|e| format!("pass 2: {e}"))?;
-    Ok(WayScan { features, coastlines, pois, routable, member_geom, claimed })
+    Ok(WayScan { features, coastlines, pois, routable, lifts, member_geom, claimed })
 }
 
 /// Combine the sources' pass-2 harvests, in command-line order: a later source contributes only the
@@ -523,10 +535,12 @@ fn fold_way_scans(scans: Vec<WayScan>, merging: bool) -> WayScan {
         next.coastlines.retain_keys(owned);
         next.pois.retain_keys(owned);
         next.routable.retain_keys(owned);
+        next.lifts.retain_keys(owned);
         acc.features.append(next.features);
         acc.coastlines.append(next.coastlines);
         acc.pois.append(next.pois);
         acc.routable.append(next.routable);
+        acc.lifts.append(next.lifts);
         for (id, geom) in next.member_geom {
             if owned(id) {
                 acc.member_geom.insert(id, geom);

@@ -22,7 +22,7 @@ const POI: (i32, i32) = (7_500_000, 43_500_500);
 /// "Campsite" fallback label), for the name-fallback path.
 fn fixture() -> Vec<u8> {
     let water = vec![PoiSpec { lat: POI.1, lon: POI.0, subtype: 1, name: "Fountain North".into(), payload: 0xFFFF }];
-    let campsite = vec![PoiSpec { lat: 43_501_000, lon: 7_500_000, subtype: 5, name: String::new(), payload: 0xFFFF }];
+    let campsite = vec![PoiSpec { lat: 43_501_000, lon: 7_500_000, subtype: 21, name: String::new(), payload: 0xFFFF }];
     build_poi_map(BBOX, 512, &[(1, water), (2, campsite)])
 }
 

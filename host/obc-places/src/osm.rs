@@ -5,6 +5,7 @@ use crate::hours;
 use crate::metadata::{self as poi, Poi};
 use crate::routing::access::{self, Barrier};
 use crate::routing::{RoutableWay, NO_RIDE_BACKWARD, NO_RIDE_FORWARD};
+use obc_formats::obcm::{subtype_of_kind, SourceId};
 use obc_pbf::bbox::to_deg;
 use obc_pbf::scan::Keyed;
 use std::collections::HashMap;
@@ -59,12 +60,15 @@ fn routable_runs<'a>(
     runs
 }
 
-/// Classify one node's tags against the POI table; push a candidate on match.
+/// Classify one node's tags; push a candidate on match.
 pub fn push_node_poi<'a, I>(id: i64, tags: I, decimicro_lon: i32, decimicro_lat: i32, out: &mut Keyed<Poi>)
 where
     I: IntoIterator<Item = (&'a str, &'a str)>,
 {
     let tags: Vec<_> = tags.into_iter().collect();
+    if tags.is_empty() {
+        return;
+    }
     if let Some(poi::Classification { subtype, name, raw_hours, elevation_m, population }) =
         poi::classify_linked(tags.iter().copied())
     {
@@ -237,6 +241,88 @@ pub fn relation_poi(id: i64, tags: &HashMap<&str, &str>) -> Option<Poi> {
     )
 }
 
+/// The lift lines that riders take and the outlines of the aerialway station areas: what it takes to
+/// tell a cable car station from a station of a drag lift or a goods lift.
+#[derive(Default)]
+pub struct Lifts {
+    /// The points of the rider lifts, sorted.
+    points: Vec<(i32, i32)>,
+    stations: HashMap<SourceId, Vec<Vec<(i32, i32)>>>,
+}
+
+/// A way that [`Lifts`] needs: a rider lift, or the ring of a station area.
+pub struct LiftWay {
+    station: Option<SourceId>,
+    points: Vec<(i32, i32)>,
+}
+
+const CABLE_CAR_STATION: u8 = subtype_of_kind("cable_car_station");
+
+fn on_grid(coords: &[(f64, f64)]) -> Vec<(i32, i32)> {
+    coords.iter().map(|&(x, y)| (crate::to_udeg(x), crate::to_udeg(y))).collect()
+}
+
+/// The part of a way in [`Lifts`], if it has one.
+pub fn lift_way(w: &osmpbf::Way, refs: &[i64], coords: &[(f64, f64)]) -> Option<LiftWay> {
+    let tag = |key: &str| w.tags().find(|&(k, _)| k == key).map_or("", |(_, v)| v);
+    let station = tag("aerialway") == "station" && refs.first() == refs.last();
+    (station || crate::kind::rider_lift(tag))
+        .then(|| LiftWay { station: station.then(|| SourceId::osm(2, w.id() as u64)), points: on_grid(coords) })
+}
+
+impl Lifts {
+    pub fn new(ways: Vec<LiftWay>) -> Self {
+        let mut lifts = Lifts::default();
+        for way in ways {
+            match way.station {
+                Some(source) => lifts.stations.entry(source).or_default().push(way.points),
+                None => lifts.points.extend(way.points),
+            }
+        }
+        lifts.points.sort_unstable();
+        lifts
+    }
+
+    /// Add the rings, outer and inner, of an area relation.
+    pub fn add_area<'a>(&mut self, poi: &Poi, rings: impl Iterator<Item = &'a [(f64, f64)]>) {
+        if poi.subtype == CABLE_CAR_STATION {
+            self.stations.insert(poi.metadata.source, rings.map(on_grid).collect());
+        }
+    }
+
+    /// Whether `poi` is an aerialway station that no rider lift reaches: no point of a lift is the
+    /// station node, or lies in or on the station area.
+    pub fn misses(&self, poi: &Poi) -> bool {
+        if poi.subtype != CABLE_CAR_STATION {
+            return false;
+        }
+        let Some(rings) = self.stations.get(&poi.metadata.source) else {
+            return self.points.binary_search(&(poi.lon_udeg, poi.lat_udeg)).is_err();
+        };
+        let west = rings.iter().flatten().map(|p| p.0).min();
+        let east = rings.iter().flatten().map(|p| p.0).max();
+        let (Some(west), Some(east)) = (west, east) else { return true };
+        let from = self.points.partition_point(|p| p.0 < west);
+        !self.points[from..].iter().take_while(|p| p.0 <= east).any(|&p| covers(rings, p))
+    }
+}
+
+/// Whether `p` lies inside the even-odd area of closed rings, or on one of them.
+fn covers(rings: &[Vec<(i32, i32)>], p: (i32, i32)) -> bool {
+    let mut inside = false;
+    for edge in rings.iter().flat_map(|ring| ring.windows(2)) {
+        let [(ax, ay), (bx, by)] = [edge[0], edge[1]].map(|(x, y)| (i64::from(x - p.0), i64::from(y - p.1)));
+        let cross = ax * by - bx * ay;
+        if cross == 0 && ax * bx <= 0 && ay * by <= 0 {
+            return true;
+        }
+        if (ay > 0) != (by > 0) && (cross > 0) == (by > ay) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
 /// An explicit relation link remains usable even when its place type has no table row.
 pub fn relation_link(id: i64, tags: &HashMap<&str, &str>) -> poi::LandmarkLink {
     poi::LandmarkLink {
@@ -253,6 +339,18 @@ pub fn relation_link(id: i64, tags: &HashMap<&str, &str>) -> poi::LandmarkLink {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ring_covers_its_inside_and_its_edge_and_not_its_hole() {
+        let square = |a: i32, b: i32| vec![(a, a), (b, a), (b, b), (a, b), (a, a)];
+        let rings = [square(0, 10), square(4, 6)];
+        for p in [(2, 2), (0, 0), (10, 5), (5, 0), (4, 5), (7, 9)] {
+            assert!(covers(&rings, p), "{p:?}");
+        }
+        for p in [(5, 5), (-1, 5), (11, 10), (5, 11), (-3, 0), (12, 0)] {
+            assert!(!covers(&rings, p), "{p:?}");
+        }
+    }
 
     const STILE: [(&str, &str); 1] = [("barrier", "stile")];
 

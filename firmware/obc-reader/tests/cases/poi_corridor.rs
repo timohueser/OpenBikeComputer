@@ -273,8 +273,8 @@ fn later_closer_encounter_preserves_the_earlier_encounter() {
 fn the_category_filter_scopes_the_result() {
     let water_pois = vec![water("W1", 7_110_000, LAT + 500), water("W2", 7_170_000, LAT + 500)];
     let shops = vec![
-        PoiSpec { lat: LAT - 500, lon: 7_140_000, subtype: 18, name: "S1".into(), payload: 0xFFFF },
-        PoiSpec { lat: LAT - 500, lon: 7_190_000, subtype: 18, name: "S2".into(), payload: 0xFFFF },
+        PoiSpec { lat: LAT - 500, lon: 7_140_000, subtype: 27, name: "S1".into(), payload: 0xFFFF },
+        PoiSpec { lat: LAT - 500, lon: 7_190_000, subtype: 27, name: "S2".into(), payload: 0xFFFF },
     ];
     let bytes = build_poi_map(BBOX, CS, &[(1, water_pois), (6, shops)]);
     let path = FixturePath::straight(7_100_000, 10_000, 10, 4);

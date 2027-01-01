@@ -12,7 +12,7 @@ use obc_formats::obcm::{
 use obc_map_scene::{cos_lat, ground_dist_m_cl, BBox};
 
 /// Bound the ten service categories, summit landmarks and settlements.
-pub const POI_MAX_CATEGORIES: usize = 12;
+pub const POI_MAX_CATEGORIES: usize = 16;
 
 /// Upper bound on the POI `chunk_size` the reader accepts. The packer writes 512-byte chunks, so
 /// this caps the on-wire `u16` well below the geometry [`super::MAX_CHUNK_BYTES`] and a corrupt

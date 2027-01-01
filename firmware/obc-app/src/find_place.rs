@@ -1087,7 +1087,7 @@ mod tests {
         app.apply_gesture(Gesture::Back);
         app.apply_gesture(Gesture::Step(1));
         app.apply_gesture(Gesture::Press);
-        assert_eq!(app.ui.find.category, PoiCategory::Campsite);
+        assert_eq!(app.ui.find.category, PoiCategory::ALL[1]);
         let saved = crate::settings::decode(&crate::settings::encode(app.settings())).unwrap();
         let mut rebooted = crate::App::new_idle(crate::AppState::new(0, 0, 1.0));
         rebooted.set_settings(saved);

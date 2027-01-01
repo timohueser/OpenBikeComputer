@@ -282,9 +282,9 @@ fn extract(cfg: &Config) -> (Ingested, Vec<RoutableWay>) {
         poi(1, LAT, SEAM - 20_000, "West water"),
         // Two POIs in different cells sharing one schedule, plus a third with its own: the rebuilt
         // hours pool must hold two blobs and remap three `HoursRef`s across a seam.
-        poi_with_hours(5, LAT + 5_000, SEAM + 15_000, "East camp", "Mo-Fr 08:00-18:00"),
-        poi_with_hours(5, LAT + 5_000, SEAM - 15_000, "West camp", "Mo-Fr 08:00-18:00"),
-        poi_with_hours(13, LAT + 25_000, SEAM + 60_000, "Shop", "Mo-Sa 09:00-12:00,14:00-19:00"),
+        poi_with_hours(21, LAT + 5_000, SEAM + 15_000, "East camp", "Mo-Fr 08:00-18:00"),
+        poi_with_hours(21, LAT + 5_000, SEAM - 15_000, "West camp", "Mo-Fr 08:00-18:00"),
+        poi_with_hours(6, LAT + 25_000, SEAM + 60_000, "Shop", "Mo-Sa 09:00-12:00,14:00-19:00"),
     ];
     for (id, lon) in [(101, SEAM - 20_000), (102, SEAM + 20_000)] {
         let mut summit = poi(obc_formats::obcm::SUMMIT_SUBTYPE_ID, LAT + 15_000, lon, "Shared massif");

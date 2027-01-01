@@ -4,7 +4,7 @@ A map (OpenStreetMap Binary Chunked Map): light and dark style tables, geometry 
 detail, POIs, a routable navigation graph, optional landmark and peak content, and an optional
 embedded terrain region.
 
-- Version: 20 (`0x14`). A reader MUST check `Version` before it reads any later field and MUST
+- Version: 21 (`0x15`). A reader MUST check `Version` before it reads any later field and MUST
   refuse every other value. The header version applies to the whole file. Repack older maps.
   Style flag bits get new meanings without a version change (§2).
 - Writers: `host/obc-bake` (`serialize.rs`, `serialize_lods`) composes a complete map from the
@@ -479,20 +479,19 @@ geometry on top; schemas with a different lowest style remain valid.
 ## 7. POI Section
 
 Point-of-interest features the packer classifies from OSM nodes and closed-way centroids
-(§7.4). The service categories are indexed for a nearest-N query and are not rendered on the
-map. The optional settlement category 9 is walked by viewport and drawn on the map. Each
-category gets its own quadtree over 64-byte point records.
+(§7.4). The fifteen place categories are indexed for a nearest-N query, and the map draws the ones
+that the rider switches on. The optional settlement category 9 is walked by viewport and drawn on
+the map. Each category gets its own quadtree over 64-byte point records.
 
 The section is reached from `POI Section Offset` (header offset 32) and is
-**always present**: a map with no POIs writes a directory of ten empty service
-categories, never a zero offset. Service POI records reference the **hours-pool section**
-(§7.5).
+**always present**: a map with no POIs writes a directory of fifteen empty place
+categories, never a zero offset. Place records other than summits reference the **hours-pool
+section** (§7.5).
 
 ### 7.1 POI Directory
 
 ```
-uint8   Category Count            (7 to 12: seven base services plus optional
-                                  landmarks, settlements and additional services)
+uint8   Category Count            (15 place categories, plus the settlements when present)
 uint16  Chunk Size                (POI chunk capacity in bytes — the packer writes 512)
 per category (Category Count entries, 13 bytes each):
   uint8   Category ID
@@ -535,8 +534,8 @@ in a chunk; trailing bytes of a partial final chunk are `0xFF`-padded.
 | 4 | Lon | 4 | `int32` | Longitude, **absolute** microdegrees |
 | 8 | Subtype | 1 | `uint8` | Canonical subtype id (§7.4); `0xFF` = end-of-chunk sentinel |
 | 9 | Name Len | 1 | `uint8` | Length of the stored name in bytes (`0` = unnamed) |
-| 10 | Name | 24 | `char[24]` | Printable ASCII for services; UTF-8 for summits and settlements; unused tail bytes are `0xFF` |
-| 34 | Payload | 2 | `uint16` or `int16` | Services: `HoursRef`, a 0-based pool index (`0xFFFF` = none). Summits: signed elevation in metres (`-32768` = unknown). Settlements: population in hundreds of people, saturated at `0xFFFE`; `0xFFFF` = unknown. |
+| 10 | Name | 24 | `char[24]` | Printable ASCII for places; UTF-8 for summits and settlements; unused tail bytes are `0xFF` |
+| 34 | Payload | 2 | `uint16` or `int16` | Places: `HoursRef`, a 0-based pool index (`0xFFFF` = none). Summits: signed elevation in metres (`-32768` = unknown). Settlements: population in hundreds of people, saturated at `0xFFFE`; `0xFFFF` = unknown. |
 | 36 | Source | 8 | `uint64` | OSM source identity: upper two bits node=1, way=2, relation=3; lower 62 bits positive OSM ID |
 | 44 | Approach Source | 8 | `uint64` | Explicit mapped access-node identity, or zero when unavailable |
 | 52 | Approach Lat | 4 | `int32` | Access coordinate latitude in microdegrees |
@@ -549,16 +548,17 @@ The metadata tail is shared with landmark source records. An unavailable approac
 an explicit source-way member on routable topology. Proximity is not an association. The
 source key, approach and profile bits belong to the installed map revision. A runtime planner
 must check the current profile and actual graph connectivity before it accepts a visit.
-Assemblers preserve the metadata tail and deduplicate service records by source identity,
+Assemblers preserve the metadata tail and deduplicate place records by source identity,
 not coordinate or subtype. Only the hours-pool reference is remapped.
 
 Coordinates are **absolute**, not anchor-relative as in geometry §5. The **category** is not stored
 per record: each subtype maps to exactly one category (§7.4), and the quadtree the record came from
 also gives it.
 
-Service names are ASCII-folded at pack time to printable ASCII (`0x20..=0x7E`) and capped at
+Place names are ASCII-folded at pack time to printable ASCII (`0x20..=0x7E`) and capped at
 **24 bytes**; the packer transliterates umlauts and accents (`ä → ae`). An unnamed POI
-(`Name Len == 0`) shows its subtype's fallback label on the device.
+(`Name Len == 0`) shows its subtype's label on the device. Summits and settlements have rules of
+their own below.
 
 Every stored name, whatever the subtype, is inside the glyph repertoire of the device font: ASCII,
 Latin-1 Supplement and Latin Extended-A. The producer spells any other character in Latin or takes
@@ -568,14 +568,14 @@ another name tag.
 (parseable) hours. Identical weekly schedules collapse to one pooled blob, so many POIs can share
 one `HoursRef`.
 
-Summits (subtype 19) retain their UTF-8 name, case and diacritics. Names must be nonempty,
+Summits (subtype 32) retain their UTF-8 name, case and diacritics. Names must be nonempty,
 contain no control characters, and end on a complete character within the 24-byte field.
 Their trailer is a signed little-endian elevation in metres, not a pool reference.
 The producer uses the OSM `ele` tag and fills missing elevations from the map DEM when available.
 `-32768` means unknown; all other `int16` values are valid, including negative heights.
 Assemblers preserve this trailer and do not include summits in the hours pool.
 
-Settlements (subtypes 21 to 24) keep their UTF-8 name, case and diacritics, under the same name
+Settlements (subtypes 40 to 43) keep their UTF-8 name, case and diacritics, under the same name
 rules as summits. The trailer is the population in hundreds of people, as an unsigned
 little-endian value. `0xFFFF` means unknown. The producer saturates a larger population at
 `0xFFFE`. A settlement has no routable approach, so the producer writes all 20 approach and
@@ -583,56 +583,85 @@ reserved bytes as zero. Assemblers keep this trailer and do not put settlements 
 
 ### 7.4 Canonical category / subtype table (normative)
 
-This is the **normative home** of the id table; `obc-formats/src/obcm/poi.rs` is its code authority for
-subtype ids, categories and fallback labels. `obc-places`' `metadata.rs` adds only the OSM
-`key=value` classification that produces each subtype; the device reads the shared table directly.
-**Ids are append-only**: an existing row's category or subtype id must never be renumbered.
-Subtype `0` is reserved; `0xFF` is the end-of-chunk sentinel and can never be a subtype id.
+This is the **normative home** of the id table; `obc-formats/src/obcm/poi.rs` is its code authority.
+The fifteen place categories, their names, their order and their kinds are those of
+`planner/search/place-kinds.json`, which the web planner and its search read: each subtype is one
+kind of that file, in its order. A host test in `obc-places` compares the two.
+`obc_places::kind::kind` is the one rule from OSM tags to a kind, for the map and for the search.
 
-Water requires `drinking_water=yes` unless the object is an `amenity=drinking_water` with
-no `drinking_water` tag. A `drinking_water:legal=no` tag excludes either case.
+**Category ids are append-only**, because a stored route names them ([OBCR §4](obcr-route.md)). They
+do not give the order: a device lists the categories in the order of this table. A subtype id is
+private to the map, so a new `Version` may number the subtypes again. Subtype `0` is reserved;
+`0xFF` is the end-of-chunk sentinel and can never be a subtype id.
 
-| Category ID | Category | Subtype ID | OSM tag (`key=value`) | Fallback label |
-| :-- | :-- | :-- | :-- | :-- |
-| 1 | Water | 1 | `amenity=drinking_water` | Drinking water |
-| 1 | Water | 2 | `natural=spring` | Spring |
-| 1 | Water | 3 | `man_made=water_tap` | Water tap |
-| 1 | Water | 4 | `amenity=water_point` | Water point |
-| 2 | Campsite | 5 | `tourism=camp_site` | Campsite |
-| 2 | Campsite | 6 | `tourism=caravan_site` | Caravan site |
-| 3 | Accommodation | 7 | `tourism=hotel` | Hotel |
-| 3 | Accommodation | 8 | `tourism=hostel` | Hostel |
-| 3 | Accommodation | 9 | `tourism=guest_house` | Guest house |
-| 3 | Accommodation | 10 | `tourism=motel` | Motel |
-| 3 | Accommodation | 11 | `tourism=wilderness_hut` | Wilderness hut |
-| 3 | Accommodation | 12 | `tourism=alpine_hut` | Alpine hut |
-| 4 | Resupply | 13 | `shop=supermarket` | Supermarket |
-| 4 | Resupply | 14 | `shop=convenience` | Convenience |
-| 4 | Resupply | 15 | `shop=bakery` | Bakery |
-| 4 | Resupply | 16 | `amenity=marketplace` | Marketplace |
-| 5 | Pharmacy | 17 | `amenity=pharmacy` | Pharmacy |
-| 6 | Bike shop | 18 | `shop=bicycle` | Bike shop |
-| 7 | Summit landmark | 19 | Named `natural=peak` node | Summit |
-| 8 | Train station | 20 | `railway=station` | Train station |
-| 9 | Settlement | 21 | `place=city` | City |
-| 9 | Settlement | 22 | `place=town` | Town |
-| 9 | Settlement | 23 | `place=village` | Village |
-| 9 | Settlement | 24 | `place=hamlet` | Hamlet |
-| 10 | Restaurant | 25 | `amenity=restaurant` | Restaurant |
-| 11 | Cafe | 26 | `amenity=cafe` | Cafe |
-| 12 | Fuel station | 27 | `amenity=fuel` | Fuel station |
+| Category ID | Category | Subtype ID | Kind | OSM source | Label |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| 1 | Water | 1 | `drinking_water` | `amenity=drinking_water` | Drinking water |
+| 1 | Water | 2 | `water_tap` | `man_made=water_tap` | Water tap |
+| 1 | Water | 3 | `water_point` | `amenity=water_point` | Water point |
+| 1 | Water | 4 | `spring` | `natural=spring` | Spring |
+| 1 | Water | 5 | `fountain` | `amenity=fountain` | Fountain |
+| 4 | Groceries | 6 | `supermarket` | `shop=supermarket` | Supermarket |
+| 4 | Groceries | 7 | `convenience` | `shop=convenience` | Convenience shop |
+| 4 | Groceries | 8 | `greengrocer` | `shop=greengrocer` | Greengrocer |
+| 4 | Groceries | 9 | `butcher` | `shop=butcher` | Butcher |
+| 4 | Groceries | 10 | `deli` | `shop=deli` | Deli |
+| 4 | Groceries | 11 | `marketplace` | `amenity=marketplace` | Market |
+| 4 | Groceries | 12 | `fuel` | `amenity=fuel` | Petrol station |
+| 10 | Cafés & restaurants | 13 | `restaurant` | `amenity=restaurant` | Restaurant |
+| 10 | Cafés & restaurants | 14 | `cafe` | `amenity=cafe` | Café |
+| 10 | Cafés & restaurants | 15 | `fast_food` | `amenity=fast_food` | Fast food |
+| 10 | Cafés & restaurants | 16 | `pub` | `amenity=pub` | Pub |
+| 10 | Cafés & restaurants | 17 | `biergarten` | `amenity=biergarten` | Beer garden |
+| 10 | Cafés & restaurants | 18 | `ice_cream` | `amenity=ice_cream`, `shop=ice_cream` | Ice cream |
+| 10 | Cafés & restaurants | 19 | `bakery` | `shop=bakery` | Bakery |
+| 10 | Cafés & restaurants | 20 | `pastry` | `shop=pastry` | Pastry shop |
+| 2 | Campsites | 21 | `campsite` | `tourism=camp_site` | Campsite |
+| 3 | Hotels & huts | 22 | `hotel` | `tourism=hotel` | Hotel |
+| 3 | Hotels & huts | 23 | `hostel` | `tourism=hostel` | Hostel |
+| 3 | Hotels & huts | 24 | `guest_house` | `tourism=guest_house` | Guest house |
+| 3 | Hotels & huts | 25 | `motel` | `tourism=motel` | Motel |
+| 3 | Hotels & huts | 26 | `hut` | `tourism=alpine_hut`, `tourism=wilderness_hut`, `amenity=shelter` with `shelter_type=basic_hut` | Hut |
+| 6 | Bike repair | 27 | `bike_shop` | `shop=bicycle` | Bike shop |
+| 6 | Bike repair | 28 | `repair_station` | `amenity=bicycle_repair_station` | Repair station |
+| 8 | Trains & ferries | 29 | `train_station` | `railway=station`, `railway=halt` | Station |
+| 8 | Trains & ferries | 30 | `ferry` | `amenity=ferry_terminal` | Ferry |
+| 11 | Cable cars | 31 | `cable_car_station` | `aerialway=station` on a lift line | Cable car station |
+| 7 | Peaks | 32 | `summit` | Named `natural=peak` node | Peak |
+| 12 | Passes | 33 | `pass` | `mountain_pass=yes`, named `natural=saddle` | Pass |
+| 13 | Shelters | 34 | `shelter` | `amenity=shelter` | Shelter |
+| 14 | Toilets & showers | 35 | `toilets` | `amenity=toilets` | Toilets |
+| 14 | Toilets & showers | 36 | `shower` | `amenity=shower`, `amenity=public_bath` | Shower |
+| 5 | Pharmacies | 37 | `pharmacy` | `amenity=pharmacy` | Pharmacy |
+| 15 | Rest stops | 38 | `picnic_site` | `tourism=picnic_site`, `amenity=shelter` with a roof over a table | Picnic site |
+| 16 | Viewpoints | 39 | `viewpoint` | `tourism=viewpoint` | Viewpoint |
+| 9 | Settlement | 40 | | `place=city` | City |
+| 9 | Settlement | 41 | | `place=town` | Town |
+| 9 | Settlement | 42 | | `place=village` | Village |
+| 9 | Settlement | 43 | | `place=hamlet` | Hamlet |
 
-The packer and assembler include service categories 10–12 even when empty. Fuel stations are distinct from shops.
+An object with several of these tags has the kind of the first match in the classification rule, so
+a hut with a restaurant is a hut. These objects are no place, and the producer leaves them out:
 
-The seven base service categories (IDs 1–6 and 8) are always present in the directory. Category 7
-is an optional landmark index for Peak View and is not part of the service POI browser. The
-producer emits it only when named summit nodes exist. Closed-way centroids and unnamed peaks are
-excluded. Each subtype belongs to exactly one category; its record must be stored in that category.
-Summit coordinates are the original node coordinates rounded to microdegrees. Distinct summits
-less than 50 metres apart remain separate; only repeated source identities collapse.
+- Water without `drinking_water=yes`, except `amenity=drinking_water` with no `drinking_water` tag.
+  A `drinking_water:legal=no` tag excludes water in every case.
+- `tourism=caravan_site`, and a camp site with `tents=no`.
+- `amenity=fuel` with `shop=no` or `automated=yes`.
+- A shelter that gives a rider no shelter, such as a bus shelter.
+- `aerialway=station` that no rider lift reaches. A rider lift is a cable car, gondola, mixed lift or
+  chairlift that is not `access=private` or `access=no`. It reaches the station when a point of its
+  line is the station node, or lies in or on the station area.
+- A `natural=peak` or `natural=saddle` without a name. A saddle with `mountain_pass=yes` needs none.
 
-Category 9 is an optional settlement-name index for the map overlay. It is not part of the
-service POI browser. The producer writes it only when named settlement nodes or areas exist.
+The fifteen place categories are always present in the directory, also when empty. Each subtype
+belongs to exactly one category; its record must be stored in that category.
+
+Category 7 is also the landmark index of Peak View. Its records are nodes only: closed-way centroids
+are excluded. Summit coordinates are the original node coordinates rounded to microdegrees. Distinct
+summits less than 50 metres apart remain separate; only repeated source identities collapse.
+
+Category 9 is an optional settlement-name index for the map overlay. It is not a place category, and
+no list of places shows it. The producer writes it only when named settlement nodes or areas exist.
 Unnamed settlements are excluded. A settlement area contributes its ring centroid.
 
 ### 7.5 Hours-pool section

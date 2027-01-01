@@ -28,7 +28,7 @@ pub const CORRIDOR_HALF_WIDTH_M: u16 = 300;
 /// not a dataset.
 pub const MAX_CORRIDOR_RESULTS: usize = 16;
 
-/// A bitset over the service categories, the corridor query's filter. Bit `i-1` carries category
+/// A bitset over the place categories, the corridor query's filter. Bit `i-1` carries category
 /// id `i`, so the set is two bytes and cheap to key a frozen snapshot on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PoiCategorySet(u16);
@@ -83,7 +83,7 @@ impl PoiCategorySet {
         self.0
     }
 
-    /// The selected categories in canonical id order.
+    /// The selected categories in the order of [`PoiCategory::ALL`].
     #[inline]
     pub fn iter(self) -> impl Iterator<Item = PoiCategory> {
         PoiCategory::ALL.into_iter().filter(move |c| self.contains(*c))
@@ -226,7 +226,7 @@ mod tests {
     /// The category set round-trips its members and "Everything" holds every category.
     #[test]
     fn category_set_membership() {
-        assert_eq!(PoiCategorySet::ALL.len(), 10);
+        assert_eq!(PoiCategorySet::ALL.len(), PoiCategory::ALL.len());
         assert!(PoiCategory::ALL.iter().all(|c| PoiCategorySet::ALL.contains(*c)));
         assert!(PoiCategorySet::EMPTY.is_empty());
         let only = PoiCategorySet::only(PoiCategory::Water);

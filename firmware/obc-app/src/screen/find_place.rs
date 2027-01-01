@@ -99,8 +99,7 @@ impl FindPlaceScreen {
                 let x = area.top_left.x + 36;
                 // The label ends clear of the chevron, 18 px in from the row's right edge.
                 let room = area.top_left.x + area.size.width as i32 - 18 - 6 - x;
-                let font = rows::label_font(label, room);
-                cv.text_vcentered(label, x, (area.top_left.y, rows::ROW_ONE), font, TextAlign::Left, ink);
+                rows::row_label(cv, label, x, (area.top_left.y, rows::ROW_ONE), room, ink);
                 rows::chevron(cv, area, ink);
             }
             return;

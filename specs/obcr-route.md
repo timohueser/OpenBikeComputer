@@ -200,7 +200,7 @@ The writer inserts intermediate points when the magnitude of Δlon or Δlat exce
 | 4 | Lon | 4 | `int32` | The waypoint's own coordinate, microdegrees (may sit off the polyline) |
 | 8 | Lat | 4 | `int32` | |
 | 12 | Elevation | 2 | `int16` | Meters; `INT16_MIN` (−32768) = unknown |
-| 14 | Category | 1 | `uint8` | `0` = generic, `1..=6` = the OBCM §7.4 category ids; render any other value as generic |
+| 14 | Category | 1 | `uint8` | `0` = generic, otherwise an OBCM §7.4 place category id; render any other value as generic |
 | 15 | Name Len | 1 | `uint8` | Used bytes of Name (≤ 24) |
 | 16 | Lateral Offset | 2 | `int16` | Meters off the route line, **positive = right** of the direction of travel; `0` = on-route. Saturating |
 | 18 | Reserved | 2 | — | `0` |
@@ -215,9 +215,11 @@ Absent provenance requires all 36 bytes at offsets 44..80 to be zero. Present pr
 requires nonzero object and revision. A transform preserves existing provenance. The first
 accepted-visit producer supplies it when it has the original route's exact source identity.
 
-**Category** reuses the map's browsable POI categories —
-`1` water · `2` campsite · `3` accommodation · `4` resupply · `5` pharmacy ·
-`6` bike shop ([`obcm-map.md`](obcm-map.md) §7.4) — and `0` (generic) is first-class.
+**Category** reuses the map's place categories ([`obcm-map.md`](obcm-map.md) §7.4):
+`1` water · `2` campsites · `3` hotels and huts · `4` groceries · `5` pharmacies ·
+`6` bike repair · `7` peaks · `8` trains and ferries · `10` cafés and restaurants ·
+`11` cable cars · `12` passes · `13` shelters · `14` toilets and showers · `15` rest stops ·
+`16` viewpoints. `0` (generic) is first-class. `9` is the map's settlements, which no waypoint has.
 Producers map their source symbols onto these ids; §4.1 is the canonical table for GPX.
 
 For a GPX waypoint, **`Distance Along`** is the distance on the stored line at the nearest
@@ -240,15 +242,23 @@ waypoint is **never dropped** for its symbol.
 | Category | Symbols |
 | :-- | :-- |
 | `1` water | water · drinking water · water source · water point · potable water · fountain · drinking fountain · spring · water tap · tap · well |
-| `2` campsite | campground · camping · campsite · camp site · camp · tent · caravan site · rv park |
-| `3` accommodation | lodging · hotel · hostel · motel · inn · guest house · guesthouse · bed and breakfast · b&b · accommodation · cabin · hut · alpine hut · wilderness hut · refuge |
-| `4` resupply | resupply · convenience store · convenience · grocery · grocery store · supermarket · shopping center · shopping · store · market · marketplace · bakery · food · restaurant · fast food · pizza · diner · cafe · coffee · bar · pub · gas station · fuel |
-| `5` pharmacy | pharmacy · chemist · drugstore · apothecary |
-| `6` bike shop | bike shop · bicycle shop · bike store · cycle shop · cyclery · bike repair · bicycle repair · bike service |
+| `2` campsites | campground · camping · campsite · camp site · camp · tent · caravan site · rv park |
+| `3` hotels and huts | lodging · hotel · hostel · motel · inn · guest house · guesthouse · bed and breakfast · b&b · accommodation · cabin · hut · alpine hut · wilderness hut · refuge |
+| `4` groceries | resupply · convenience store · convenience · grocery · grocery store · groceries · supermarket · shopping center · shopping · store · market · marketplace · gas station · petrol station · fuel |
+| `5` pharmacies | pharmacy · chemist · drugstore · apothecary |
+| `6` bike repair | bike shop · bicycle shop · bike store · cycle shop · cyclery · bike repair · bicycle repair · bike service |
+| `7` peaks | summit · peak |
+| `8` trains and ferries | train station · railway station · train · ferry · ferry terminal |
+| `10` cafés and restaurants | food · restaurant · fast food · pizza · diner · cafe · coffee · bar · pub · bakery · ice cream |
+| `11` cable cars | cable car · cable car station · gondola |
+| `12` passes | pass · mountain pass |
+| `13` shelters | shelter |
+| `14` toilets and showers | restroom · toilet · toilets · shower · showers |
+| `15` rest stops | picnic area · picnic site · rest area · rest stop |
+| `16` viewpoints | viewpoint · scenic area · scenic viewpoint · overlook |
 
-Symbols with no home among the six stay generic: "Restroom", "Parking", "Ferry",
-"Hospital", "First Aid", "Viewpoint" and "Summit" are deliberately absent. Eating and
-shopping share **resupply**; there is no separate food category.
+Symbols with no home among the categories stay generic: "Parking", "Hospital", "First Aid" and
+"Bus Station" are deliberately absent.
 
 `firmware/obc-route/src/symbol.rs` is the code mirror of this table, row for row.
 

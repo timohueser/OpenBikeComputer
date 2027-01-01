@@ -71,7 +71,7 @@ const EDITOR_ROWS_TOP: i32 = 51;
 /// sheet rather than becoming a page.
 const MAX_SHEET_H: i32 = 244;
 
-const MAX_ROWS: usize = 8;
+const MAX_ROWS: usize = 14;
 
 /// Above this many choices the track shows only its ends: a notch per choice would be a comb.
 const DENSE_ABOVE: u8 = 12;
@@ -138,7 +138,7 @@ impl ContextValue {
     /// How many choices this binding offers.
     pub(crate) fn count(self) -> u8 {
         match self {
-            // "Everything" plus the six categories.
+            // "Everything" plus the services.
             ContextValue::UpAheadFilter => 1 + crate::whats_next::SERVICES.len() as u8,
             ContextValue::FindResults => crate::settings::FindResults::COUNT as u8,
 
@@ -367,7 +367,7 @@ impl ContextToggle {
             ContextToggle::MapPeaks => f.settings.map_peaks,
             ContextToggle::MapLandmarks => f.settings.map_landmarks,
             ContextToggle::MapPois => f.settings.map_pois,
-            ContextToggle::MapPoiCategory(cat) => f.settings.map_poi_categories & category_bit(cat) != 0,
+            ContextToggle::MapPoiCategory(cat) => f.settings.map_categories().contains(cat),
             ContextToggle::MapClock => f.settings.map_clock,
             ContextToggle::MapScaleBar => f.settings.map_scale_bar,
             ContextToggle::MapContours => f.settings.map_contours,
@@ -387,7 +387,7 @@ impl ContextToggle {
             ContextToggle::MapPeaks => s.map_peaks = !s.map_peaks,
             ContextToggle::MapLandmarks => s.map_landmarks = !s.map_landmarks,
             ContextToggle::MapPois => s.map_pois = !s.map_pois,
-            ContextToggle::MapPoiCategory(cat) => s.map_poi_categories ^= category_bit(cat),
+            ContextToggle::MapPoiCategory(cat) => s.toggle_map_category(cat),
             ContextToggle::MapClock => s.map_clock = !s.map_clock,
             ContextToggle::MapScaleBar => s.map_scale_bar = !s.map_scale_bar,
             ContextToggle::MapContours => s.map_contours = !s.map_contours,
@@ -397,10 +397,6 @@ impl ContextToggle {
             ContextToggle::KeyTones => s.key_tones = !s.key_tones,
         }
     }
-}
-
-fn category_bit(cat: PoiCategory) -> u8 {
-    1 << PoiCategory::ALL.iter().position(|item| *item == cat).expect("service category")
 }
 
 /// The category a filter ordinal names, or `None` for ordinal 0 ("Everything").
@@ -552,6 +548,10 @@ impl ContextMenu {
     }
 }
 
+const fn category_switch(label: Msg, category: PoiCategory) -> ContextRow {
+    ContextRow { label, action: ContextAction::Toggle(ContextToggle::MapPoiCategory(category)) }
+}
+
 macro_rules! row_tables {
     ($table:ty; $($(#[$attr:meta])* $vis:vis static $name:ident = $value:expr;)+) => {
         $($(#[$attr])* $vis static $name: $table = $value;)+
@@ -611,36 +611,23 @@ pub static MAP_ICONS = ContextMenu {
     ],
 };
 
+/// Every category in the order of [`PoiCategory::ALL`], except the peaks, which have their own switch.
 pub static MAP_POI_CATEGORIES = ContextMenu {
     rows: &[
-        ContextRow {
-            label: Msg::PoiCatWater,
-            action: ContextAction::Toggle(ContextToggle::MapPoiCategory(PoiCategory::Water)),
-        },
-        ContextRow {
-            label: Msg::MapContextCampsites,
-            action: ContextAction::Toggle(ContextToggle::MapPoiCategory(PoiCategory::Campsite)),
-        },
-        ContextRow {
-            label: Msg::PoiCatAccommodation,
-            action: ContextAction::Toggle(ContextToggle::MapPoiCategory(PoiCategory::Accommodation)),
-        },
-        ContextRow {
-            label: Msg::PoiCatResupply,
-            action: ContextAction::Toggle(ContextToggle::MapPoiCategory(PoiCategory::Resupply)),
-        },
-        ContextRow {
-            label: Msg::PoiCatPharmacy,
-            action: ContextAction::Toggle(ContextToggle::MapPoiCategory(PoiCategory::Pharmacy)),
-        },
-        ContextRow {
-            label: Msg::MapContextBikeShops,
-            action: ContextAction::Toggle(ContextToggle::MapPoiCategory(PoiCategory::BikeShop)),
-        },
-        ContextRow {
-            label: Msg::MapContextTrains,
-            action: ContextAction::Toggle(ContextToggle::MapPoiCategory(PoiCategory::Train)),
-        },
+        category_switch(Msg::PoiCatWater, PoiCategory::Water),
+        category_switch(Msg::PoiCatResupply, PoiCategory::Resupply),
+        category_switch(Msg::PoiCatFood, PoiCategory::Food),
+        category_switch(Msg::PoiCatCampsite, PoiCategory::Campsite),
+        category_switch(Msg::PoiCatAccommodation, PoiCategory::Accommodation),
+        category_switch(Msg::PoiCatBikeShop, PoiCategory::BikeShop),
+        category_switch(Msg::PoiCatTrain, PoiCategory::Train),
+        category_switch(Msg::PoiCatCableCar, PoiCategory::CableCar),
+        category_switch(Msg::PoiCatPass, PoiCategory::Pass),
+        category_switch(Msg::PoiCatShelter, PoiCategory::Shelter),
+        category_switch(Msg::PoiCatToilets, PoiCategory::Toilets),
+        category_switch(Msg::PoiCatPharmacy, PoiCategory::Pharmacy),
+        category_switch(Msg::PoiCatRest, PoiCategory::Rest),
+        category_switch(Msg::PoiCatViewpoint, PoiCategory::Viewpoint),
     ],
 };
 
@@ -771,8 +758,8 @@ impl ContextDrawerScreen {
     /// Availability and the committed value are derived from the base, so they are the only things
     /// under an open sheet that may still move a pixel. They are the cue, not the values behind
     /// them, so a rider drifting off route re-draws the sheet once and a moving map costs nothing.
-    pub(crate) fn key(&self, f: &ContextFacts) -> (u8, u8, u8, u8, u8) {
-        let mut live = 0u8;
+    pub(crate) fn key(&self, f: &ContextFacts) -> (u8, u8, u8, u8, u16) {
+        let mut live = 0u16;
         for (i, row) in self.rows().iter().enumerate().take(MAX_ROWS) {
             if row.action.available(f) {
                 live |= 1 << i;
@@ -995,12 +982,7 @@ impl ContextDrawerScreen {
                     rows::nav_row(cv, area, label, Some(Line2 { icon, text: value }), selected, live, true);
                 }
                 ContextAction::MapPoiCategories => {
-                    let _ = write!(
-                        buf,
-                        "{} / {}",
-                        rx.settings.map_poi_categories.count_ones(),
-                        MAP_POI_CATEGORIES.rows.len()
-                    );
+                    let _ = write!(buf, "{} / {}", rx.settings.map_categories().len(), MAP_POI_CATEGORIES.rows.len());
                     rows::nav_row(cv, area, label, Some(Line2::text(&buf)), selected, live, true);
                 }
                 _ => rows::nav_row(cv, area, label, None, selected, live, true),
@@ -1057,7 +1039,8 @@ impl ContextDrawerScreen {
             }
             None => x + 20,
         };
-        cv.text(choice, Point::new(name_x, top + 64), Font::Body, TextAlign::Left, palette::INK);
+        let row = (top + 64 + cap_mid - rows::ROW_ONE / 2, rows::ROW_ONE);
+        rows::row_label(cv, choice, name_x, row, x + rx.w - 12 - name_x, palette::INK);
 
         let (x0, x1, y) = (x + 24, x + rx.w - 24, top + 112);
         let count = value.count();
@@ -1283,11 +1266,12 @@ mod tests {
             let rows_end = EDITOR_ROWS_TOP + v.count() as i32 * (rows::ROW_ONE + ROW_GAP) - ROW_GAP;
             assert!((rows_end + SHEET_PAD..=MAX_SHEET_H).contains(&v.editor_height()), "{v:?}");
         }
-        // The seven category switches scroll five at a time, and a uniform table keeps one height
+        // The category switches scroll five at a time, and a uniform table keeps one height
         // wherever the cursor is, so the sheet does not breathe while the rider scrolls.
-        let heights: heapless::Vec<i32, 8> = (0..7).map(|i| MAP_POI_CATEGORIES.root_height(i, Language::En)).collect();
+        let heights: heapless::Vec<i32, MAX_ROWS> =
+            (0..14).map(|i| MAP_POI_CATEGORIES.root_height(i, Language::En)).collect();
         assert!(heights.iter().all(|h| *h == heights[0]), "{heights:?}");
-        assert_eq!(MAP_POI_CATEGORIES.window(6, Language::En), (2, 7));
+        assert_eq!(MAP_POI_CATEGORIES.window(13, Language::En), (9, 14));
     }
 
     /// The whole editor contract in one pass: a value row slides to its editor on the committed
@@ -1355,13 +1339,13 @@ mod tests {
     fn the_editor_wraps_over_exactly_the_declared_choices() {
         let mut w = World::riding();
         let mut d = up_ahead_drawer();
-        w.press(&mut d, Gesture::Press); // the Filter editor: Everything + six categories
+        w.press(&mut d, Gesture::Press); // the Filter editor: Everything + the services
         w.press(&mut d, Gesture::Step(-1));
-        assert_eq!(d.staged, 7, "stepping back off Everything wraps to the last category");
+        assert_eq!(d.staged, 5, "stepping back off Everything wraps to the last category");
         w.press(&mut d, Gesture::Step(1));
         assert_eq!(d.staged, 0, "…and forward off the last wraps home");
 
-        assert_eq!(ContextValue::UpAheadFilter.count(), 8);
+        assert_eq!(ContextValue::UpAheadFilter.count(), 6);
         for ordinal in 0..ContextValue::UpAheadFilter.count() {
             assert_eq!(filter_choice(choice_filter(ordinal)), ordinal, "ordinal {ordinal} round-trips");
         }
@@ -1429,9 +1413,8 @@ mod tests {
     }
 
     /// The sheet is all copy, so this is its overflow check: every row label clears its own
-    /// right-hand control on a 240 px panel in every language — in Body, or in the Label cut the
-    /// row falls back to — every value stated under a label fits the same column, and every editor
-    /// choice fits the editor line.
+    /// right-hand control on a 240 px panel in every language, and every editor choice fits the
+    /// editor. A long value under a label is cut.
     #[test]
     fn every_label_and_choice_fits_the_sheet_in_every_language() {
         use crate::screen::settings::page::{Item, TABLES as SETTINGS_TABLES};
@@ -1445,6 +1428,10 @@ mod tests {
         // `draw_editor` starts the choice at x + 48 with a category icon in the gutter, and the
         // sheet's own right inset is 12.
         let choice_room = W - 48 - 12;
+        let fits = |text: &str, room: i32| {
+            let (font, first, second) = rows::label_lines(text, room);
+            text_width(first, font).max(text_width(second.unwrap_or(""), font)) as i32 <= room
+        };
         let mut buf = heapless::String::<24>::new();
         for lang in [Language::En, Language::De, Language::Fr, Language::Es] {
             for menu in TABLES {
@@ -1454,16 +1441,14 @@ mod tests {
                         ContextAction::Toggle(_) => switch_room,
                         _ => door_room,
                     };
-                    let lw = label.lines().map(|line| text_width(line, Font::Label) as i32).max().unwrap_or(0);
-                    assert!(lw <= room, "{lang:?}: row label {label:?} ({lw} px) overruns {room} px even in Label");
+                    for line in label.lines() {
+                        assert!(fits(line, room), "{lang:?}: row label {label:?} overruns {room} px");
+                    }
                     let ContextAction::Edit(v) = row.action else { continue };
                     for ordinal in 0..v.count() {
                         buf.clear();
                         let choice = choice_text(v, ordinal, lang, &mut buf);
-                        let cw = text_width(choice, Font::Body) as i32;
-                        assert!(cw <= choice_room, "{lang:?}: choice {choice:?} ({cw} px) overruns {choice_room} px");
-                        let vw = text_width(choice, Font::Label) as i32 + 28;
-                        assert!(vw <= door_room, "{lang:?}: value {choice:?} with its icon gutter overruns the row");
+                        assert!(fits(choice, choice_room), "{lang:?}: choice {choice:?} overruns {choice_room} px");
                     }
                 }
             }
@@ -1474,8 +1459,7 @@ mod tests {
                 for ordinal in 0..v.count() {
                     buf.clear();
                     let choice = choice_text(v, ordinal, lang, &mut buf);
-                    let cw = text_width(choice, Font::Body) as i32;
-                    assert!(cw <= choice_room, "{lang:?}: choice {choice:?} ({cw} px) overruns {choice_room} px");
+                    assert!(fits(choice, choice_room), "{lang:?}: choice {choice:?} overruns {choice_room} px");
                 }
             }
         }
@@ -1693,13 +1677,22 @@ mod tests {
     fn map_categories_scroll_and_survive_master_switch_and_restart() {
         let mut world = World::riding();
         let mut categories = ContextDrawerScreen::opening(&MAP_POI_CATEGORIES, Language::En);
-        assert!(MAP_POI_CATEGORIES.root_height(0, Language::En) <= MAX_SHEET_H, "seven switches scroll inside a sheet");
+        assert!(MAP_POI_CATEGORIES.root_height(0, Language::En) <= MAX_SHEET_H, "the switches scroll inside a sheet");
+        let listed: std::vec::Vec<_> = MAP_POI_CATEGORIES.rows.iter().map(|row| row.label as u16).collect();
+        let places = PoiCategory::ALL.into_iter().filter(|&c| c != PoiCategory::Peak);
+        assert!(
+            places.map(|c| super::super::poi_menu::category_msg(c) as u16).eq(listed),
+            "the order of the categories"
+        );
+        let kept = PoiCategorySet::only(PoiCategory::Water).with(PoiCategory::Resupply);
+        world.settings.map_poi_categories = 0x7f;
+        world.settings.map_poi_categories_more = 0x7f;
         world.press(&mut categories, Gesture::Step(2));
         for _ in 2..MAP_POI_CATEGORIES.rows.len() {
             world.press(&mut categories, Gesture::Press);
             world.press(&mut categories, Gesture::Step(1));
         }
-        assert_eq!(world.settings.map_poi_categories, 3);
+        assert_eq!(world.settings.map_categories(), kept);
         let Transition::Replace(Screen::ContextDrawer(mut icons)) = world.press(&mut categories, Gesture::Back) else {
             panic!("back returns to icon controls")
         };
@@ -1708,12 +1701,12 @@ mod tests {
         assert!(!world.settings.map_pois);
         assert!(world.settings.map_peaks && world.settings.map_landmarks);
         let restored = crate::settings::decode(&crate::settings::encode(&world.settings)).unwrap();
-        assert_eq!(restored.map_poi_categories, 3);
+        assert_eq!(restored.map_categories(), kept);
         assert!(!restored.map_pois);
         world.settings = restored;
         world.press(&mut icons, Gesture::Press);
         assert!(world.settings.map_pois);
-        assert_eq!(world.settings.map_poi_categories, 3);
+        assert_eq!(world.settings.map_categories(), kept);
         world.press(&mut icons, Gesture::Step(-2));
         world.press(&mut icons, Gesture::Press);
         assert!(!world.settings.map_peaks && world.settings.map_landmarks && world.settings.map_pois);

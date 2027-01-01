@@ -26,7 +26,7 @@ fn monaco_water_query_smoke() {
         assert!(p.distance_m >= prev, "ascending distances");
         prev = p.distance_m;
         assert!(p.distance_m < 5_000, "a nearest-16 water POI in Monaco is within a few km");
-        assert!(matches!(p.subtype, 1..=4), "Water subtypes are 1..=4");
+        assert!(matches!(p.subtype, 1..=5), "Water subtypes are 1..=5");
     }
     // Sanity: the closest is well under the initial ring, so the query resolved in the first pass.
     assert!(out[0].distance_m < 1_000, "the nearest water POI is close");

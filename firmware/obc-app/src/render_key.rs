@@ -168,7 +168,7 @@ pub(crate) struct DrawerKey {
     /// `committed`. It is the cue, not the values behind it, so a rider drifting off the route
     /// redraws the sheet once and a moving map under it still costs nothing. For the quick drawer
     /// this byte records whether Bluetooth is enabled.
-    enabled: u8,
+    enabled: u16,
 }
 
 /// One pass's answer: the visible stack's shape, plus the exact facts each declared kind names.
@@ -298,7 +298,7 @@ impl App {
                     selected,
                     staged,
                     committed: self.settings().brightness,
-                    enabled: u8::from(self.settings().ble_enabled),
+                    enabled: u16::from(self.settings().ble_enabled),
                 })
             }
             Screen::ContextDrawer(d) => {
@@ -544,7 +544,7 @@ mod tests {
         assert_ne!(staged, opened, "the staged choice is what the editor draws");
 
         let with_staged = app.render_key();
-        app.state.up_ahead_filter = obc_reader::PoiCategorySet::only(obc_reader::PoiCategory::Restaurant);
+        app.state.up_ahead_filter = obc_reader::PoiCategorySet::only(obc_reader::PoiCategory::Food);
         assert_ne!(app.render_key(), with_staged, "the committed mark is a pixel the sheet draws");
 
         let quiet = app.render_key();

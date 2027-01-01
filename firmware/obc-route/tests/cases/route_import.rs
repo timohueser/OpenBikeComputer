@@ -41,7 +41,7 @@ fn the_komoot_export_stores_every_waypoint_with_its_own_category() {
             ("Freudenstädter Wasserfo", None),
             ("Feuerstelle Schmidsberge", None), // <sym>Fishing Hot Spot Facility</sym>
             ("Blick auf die Landschaft", None),
-            ("Fuxxbau", Some(PoiCategory::Resupply)), // <sym>Restaurant</sym>
+            ("Fuxxbau", Some(PoiCategory::Food)), // <sym>Restaurant</sym>
         ]
     );
 }

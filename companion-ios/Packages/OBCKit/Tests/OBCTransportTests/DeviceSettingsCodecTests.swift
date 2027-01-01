@@ -14,7 +14,7 @@ struct DeviceSettingsCodecTests {
         settings.fields = [.waypoints, .heartGraph, .energy]; settings.flip = 12
         settings.climbPanel = .manual; settings.idle = .never; settings.bikeType = .touring; settings.waypoints = .always; settings.language = .german
         settings.layers = []; settings.brightness = 2; settings.hidesClosed = false; settings.results = 6
-        settings.showsPlaces = false; settings.kinds = [.water, .trains]
+        settings.showsPlaces = false; settings.kinds = [.water, .trains, .cableCars, .viewpoints]
         settings.theme = .dark; settings.maxHeartRate = 185; settings.ftp = 250; settings.sound = .quiet; settings.keyTones = true
         return settings
     }()
@@ -34,6 +34,13 @@ struct DeviceSettingsCodecTests {
         for layer in DeviceSettings.MapLayer.allCases {
             var settings = Self.settings
             settings.layers = [layer]
+            #expect(try DeviceSettingsCodec.decode(DeviceSettingsCodec.encode(settings)) == settings)
+        }
+    }
+    @Test func eachPlaceKindHasItsOwnBit() throws {
+        for kind in DeviceSettings.PlaceKind.allCases {
+            var settings = Self.settings
+            settings.kinds = [kind]
             #expect(try DeviceSettingsCodec.decode(DeviceSettingsCodec.encode(settings)) == settings)
         }
     }

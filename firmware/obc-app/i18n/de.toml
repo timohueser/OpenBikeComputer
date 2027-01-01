@@ -258,9 +258,6 @@ key_tones = "Tastentöne"
 # --- The map sheet's row labels — the only home these three switches have ---
 [map_context]
 landmarks = "Landmarken"
-campsites = "Camping"
-bike_shops = "Radladen"
-trains = "Bahnhöfe"
 icons = "Symbole"
 pois = "POIs"
 categories = "Kategorien"
@@ -353,19 +350,25 @@ incomplete = "Löschen unvollständig"
 check_card = "Speicherkarte prüfen."
 phone = "Telefonkopplung"
 
-# --- The six POI categories (obcm §7.4): the browser's rows, the POI list's title, and the
-# "Up ahead" category picker all draw these ---
+# --- The place categories (obcm §7.4): the browser's rows, the POI list's title, the map icon
+# switches, and the "Up ahead" category picker all draw these. The English names are the plural
+# names of planner/search/place-kinds.json ---
 [poi_cat]
-restaurant = "Restaurant"
-cafe = "Café"
-fuel = "Tankstelle"
 water = "Wasser"
-campsite = "Campingplatz"
-accommodation = "Unterkunft"
-resupply = "Einkauf"
-pharmacy = "Apotheke"
-bike_shop = "Fahrradladen"
-train = "Bahnhof"
+resupply = "Lebensmittel"
+food = "Cafés & Restaurants"
+campsite = "Campingplätze"
+accommodation = "Hotels & Hütten"
+bike_shop = "Radreparatur"
+train = "Bahn & Fähre"
+cable_car = "Seilbahnen"
+peak = "Gipfel"
+pass = "Pässe"
+shelter = "Unterstände"
+toilets = "WC & Duschen"
+pharmacy = "Apotheken"
+rest = "Rastplätze"
+viewpoint = "Ausblicke"
 
 # --- POI list screen ---
 [poi_list]

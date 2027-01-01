@@ -5,8 +5,8 @@ use heapless::Vec;
 use obc_formats::{
     io::{rd_i32, rd_u16},
     obcm::{
-        poi_directory_category_of, PoiMetadata, BRANCH_BIT, EMPTY_LEAF, POI_RECORD_LEN, SUMMIT_CATEGORY_ID,
-        SUMMIT_ELEVATION_UNKNOWN, SUMMIT_SUBTYPE_ID,
+        poi_directory_category_of, PoiMetadata, BRANCH_BIT, EMPTY_LEAF, POI_RECORD_LEN, SUMMIT_ELEVATION_UNKNOWN,
+        SUMMIT_SUBTYPE_ID,
     },
 };
 use obc_map_scene::BBox;
@@ -15,7 +15,6 @@ pub struct MapPointQuery {
     generation: u32,
     bounds: BBox,
     categories: PoiCategorySet,
-    summits: bool,
     category: usize,
     stack: Vec<(u32, u8), 33>,
     /// Node reads left in the category's walk, as in [`super::spend_node`].
@@ -24,18 +23,8 @@ pub struct MapPointQuery {
     leaf: Option<(u32, usize)>,
 }
 impl MapPointQuery {
-    pub fn new(generation: u32, bounds: BBox, categories: PoiCategorySet, summits: bool) -> Self {
-        Self {
-            generation,
-            bounds,
-            categories,
-            summits,
-            category: 0,
-            stack: Vec::new(),
-            budget: 0,
-            started: false,
-            leaf: None,
-        }
+    pub fn new(generation: u32, bounds: BBox, categories: PoiCategorySet) -> Self {
+        Self { generation, bounds, categories, category: 0, stack: Vec::new(), budget: 0, started: false, leaf: None }
     }
     /// Returns true when complete. A failed query must be discarded by its owner.
     pub fn step(&mut self, reader: &Reader, mut visit: impl FnMut(MapPoint)) -> Result<bool, Error> {
@@ -45,11 +34,7 @@ impl MapPointQuery {
         let Some(entry) = reader.tables.pois.entries.get(self.category) else {
             return Ok(true);
         };
-        let selected = if entry.category_id == SUMMIT_CATEGORY_ID {
-            self.summits
-        } else {
-            PoiCategory::from_id(entry.category_id).is_some_and(|cat| self.categories.contains(cat))
-        };
+        let selected = PoiCategory::from_id(entry.category_id).is_some_and(|cat| self.categories.contains(cat));
         if !selected || entry.is_empty() {
             self.category += 1;
             return Ok(false);

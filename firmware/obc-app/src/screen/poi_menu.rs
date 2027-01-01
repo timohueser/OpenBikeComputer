@@ -15,9 +15,14 @@ pub(crate) fn category_msg(cat: PoiCategory) -> Msg {
         PoiCategory::Pharmacy => Msg::PoiCatPharmacy,
         PoiCategory::BikeShop => Msg::PoiCatBikeShop,
         PoiCategory::Train => Msg::PoiCatTrain,
-        PoiCategory::Restaurant => Msg::PoiCatRestaurant,
-        PoiCategory::Cafe => Msg::PoiCatCafe,
-        PoiCategory::Fuel => Msg::PoiCatFuel,
+        PoiCategory::Food => Msg::PoiCatFood,
+        PoiCategory::CableCar => Msg::PoiCatCableCar,
+        PoiCategory::Peak => Msg::PoiCatPeak,
+        PoiCategory::Pass => Msg::PoiCatPass,
+        PoiCategory::Shelter => Msg::PoiCatShelter,
+        PoiCategory::Toilets => Msg::PoiCatToilets,
+        PoiCategory::Rest => Msg::PoiCatRest,
+        PoiCategory::Viewpoint => Msg::PoiCatViewpoint,
     }
 }
 
@@ -33,9 +38,14 @@ pub(super) fn draw_category_icon(cv: &mut impl Surface, cat: PoiCategory, c: Poi
         PoiCategory::Pharmacy => icon_pharmacy(cv, c, color, bg),
         PoiCategory::BikeShop => icon_bike(cv, c, color, bg),
         PoiCategory::Train => icon_train(cv, c, color, bg),
-        PoiCategory::Restaurant => icon_restaurant(cv, c, color),
-        PoiCategory::Cafe => icon_cafe(cv, c, color, bg),
-        PoiCategory::Fuel => icon_fuel(cv, c, color, bg),
+        PoiCategory::Food => icon_food(cv, c, color),
+        PoiCategory::CableCar => icon_cable_car(cv, c, color, bg),
+        PoiCategory::Peak => icon_peak(cv, c, color, bg),
+        PoiCategory::Pass => icon_pass(cv, c, color),
+        PoiCategory::Shelter => icon_shelter(cv, c, color),
+        PoiCategory::Toilets => icon_toilets(cv, c, color),
+        PoiCategory::Rest => icon_rest(cv, c, color),
+        PoiCategory::Viewpoint => icon_viewpoint(cv, c, color, bg),
     }
 }
 
@@ -118,7 +128,7 @@ fn icon_train(cv: &mut impl Surface, c: Point, color: u16, bg: u16) {
     cv.line(Point::new(c.x + 4, c.y + 8), Point::new(c.x + 7, c.y + 11), color);
 }
 
-fn icon_restaurant(cv: &mut impl Surface, c: Point, ink: u16) {
+fn icon_food(cv: &mut impl Surface, c: Point, ink: u16) {
     for x in [-8, -5, -2] {
         cv.vline(c.x + x, c.y - 9, 8, 1, ink);
     }
@@ -127,17 +137,83 @@ fn icon_restaurant(cv: &mut impl Surface, c: Point, ink: u16) {
     cv.fill(rect(c.x + 4, c.y - 9, 4, 11), ink);
     cv.vline(c.x + 6, c.y + 2, 9, 2, ink);
 }
-fn icon_cafe(cv: &mut impl Surface, c: Point, ink: u16, bg: u16) {
-    cv.disc(Point::new(c.x + 7, c.y), 5, ink);
-    cv.disc(Point::new(c.x + 7, c.y), 3, bg);
-    cv.round(rect(c.x - 9, c.y - 6, 15, 14), 3, ink);
-    cv.fill(rect(c.x - 11, c.y + 9, 23, 2), ink);
+
+/// A cabin with two windows, under a sloping rope.
+fn icon_cable_car(cv: &mut impl Surface, c: Point, color: u16, bg: u16) {
+    for dy in [0, 1] {
+        cv.line(Point::new(c.x - 11, c.y - 10 + dy), Point::new(c.x + 11, c.y - 7 + dy), color);
+    }
+    cv.vline(c.x - 1, c.y - 8, 5, 2, color);
+    cv.round(rect(c.x - 9, c.y - 4, 18, 14), 3, color);
+    cv.fill(rect(c.x - 6, c.y - 1, 5, 5), bg);
+    cv.fill(rect(c.x + 1, c.y - 1, 5, 5), bg);
 }
-fn icon_fuel(cv: &mut impl Surface, c: Point, ink: u16, bg: u16) {
-    cv.round(rect(c.x - 9, c.y - 10, 13, 20), 2, ink);
-    cv.fill(rect(c.x - 7, c.y - 7, 9, 6), bg);
-    cv.fill(rect(c.x - 11, c.y + 9, 17, 2), ink);
-    cv.line(Point::new(c.x + 3, c.y), Point::new(c.x + 8, c.y + 5), ink);
-    cv.vline(c.x + 8, c.y - 4, 10, 2, ink);
-    cv.line(Point::new(c.x + 5, c.y - 8), Point::new(c.x + 9, c.y - 4), ink);
+
+/// One mountain with its snow line.
+fn icon_peak(cv: &mut impl Surface, c: Point, color: u16, bg: u16) {
+    cv.triangle(Point::new(c.x, c.y - 9), Point::new(c.x - 11, c.y + 8), Point::new(c.x + 11, c.y + 8), color);
+    for dy in [0, 1] {
+        cv.line(Point::new(c.x - 6, c.y + dy), Point::new(c.x, c.y - 3 + dy), bg);
+        cv.line(Point::new(c.x, c.y - 3 + dy), Point::new(c.x + 6, c.y + dy), bg);
+    }
+}
+
+/// The saddle between two summits.
+fn icon_pass(cv: &mut impl Surface, c: Point, color: u16) {
+    for x in [c.x - 6, c.x + 6] {
+        cv.triangle(Point::new(x, c.y - 8), Point::new(x - 6, c.y + 8), Point::new(x + 6, c.y + 8), color);
+    }
+    cv.fill(rect(c.x - 4, c.y + 2, 9, 7), color);
+}
+
+/// A roof on two posts.
+fn icon_shelter(cv: &mut impl Surface, c: Point, color: u16) {
+    cv.triangle(Point::new(c.x, c.y - 9), Point::new(c.x - 12, c.y), Point::new(c.x + 12, c.y), color);
+    cv.vline(c.x - 8, c.y, 10, 2, color);
+    cv.vline(c.x + 7, c.y, 10, 2, color);
+}
+
+/// Two people with a wall between them.
+fn icon_toilets(cv: &mut impl Surface, c: Point, color: u16) {
+    cv.vline(c.x, c.y - 10, 20, 1, color);
+    for x in [c.x - 6, c.x + 6] {
+        cv.disc(Point::new(x, c.y - 8), 2, color);
+        cv.vline(x - 2, c.y + 3, 7, 2, color);
+        cv.vline(x + 1, c.y + 3, 7, 2, color);
+    }
+    cv.fill(rect(c.x - 9, c.y - 4, 7, 8), color);
+    cv.triangle(Point::new(c.x + 6, c.y - 6), Point::new(c.x + 2, c.y + 4), Point::new(c.x + 10, c.y + 4), color);
+}
+
+/// A picnic table from its end: the top, the bench and the splayed legs.
+fn icon_rest(cv: &mut impl Surface, c: Point, color: u16) {
+    cv.fill(rect(c.x - 8, c.y - 7, 17, 3), color);
+    cv.fill(rect(c.x - 11, c.y, 23, 3), color);
+    for dx in [0, 1] {
+        cv.line(Point::new(c.x - 4 + dx, c.y - 5), Point::new(c.x - 8 + dx, c.y + 9), color);
+        cv.line(Point::new(c.x + 3 + dx, c.y - 5), Point::new(c.x + 7 + dx, c.y + 9), color);
+    }
+}
+
+/// An eye.
+fn icon_viewpoint(cv: &mut impl Surface, c: Point, color: u16, bg: u16) {
+    cv.fill(rect(c.x - 5, c.y - 6, 11, 13), color);
+    for side in [-1, 1] {
+        let x = c.x + 5 * side;
+        cv.triangle(Point::new(c.x + 12 * side, c.y), Point::new(x, c.y - 6), Point::new(x, c.y + 6), color);
+    }
+    cv.disc(c, 4, bg);
+    cv.disc(c, 2, color);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_english_names_are_the_names_of_the_format() {
+        for category in PoiCategory::ALL {
+            assert_eq!(crate::i18n::t(category_msg(category), crate::settings::Language::En), category.name());
+        }
+    }
 }

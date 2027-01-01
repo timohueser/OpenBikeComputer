@@ -286,43 +286,40 @@ fn record_widths_pin_spec_arithmetic() {
 }
 
 #[test]
-fn poi_id_tables_pin_the_append_only_contract() {
-    assert_eq!(POI_SUBTYPES.len(), 18);
-    assert_eq!(PoiCategory::ALL.map(PoiCategory::id), [1, 2, 3, 4, 5, 6, 8, 10, 11, 12]);
+fn category_ids_are_stable_and_every_subtype_has_a_row() {
+    assert_eq!(PoiCategory::ALL.map(PoiCategory::id), [1, 4, 10, 2, 3, 6, 8, 11, 7, 12, 13, 14, 5, 15, 16]);
     for (index, row) in POI_SUBTYPES.iter().enumerate() {
         let subtype_id = (index + 1) as u8;
-        assert_eq!(poi_subtype_row(subtype_id).map(|value| value.label), Some(row.label));
+        assert_eq!(poi_subtype_id(row.kind), Some(subtype_id));
+        assert_eq!(poi_label_of(subtype_id), Some(row.label));
+        assert_eq!(poi_directory_category_of(subtype_id), Some(row.category.id()));
         assert_eq!(PoiCategory::from_id(row.category.id()), Some(row.category));
-        assert!(row.label.len() <= 14);
-        assert!(row.label.is_ascii() && row.label.bytes().all(|byte| (0x20..=0x7E).contains(&byte)));
+        assert_eq!(poi_has_hours(subtype_id), row.kind != "summit");
     }
     assert!(poi_subtype_row(0).is_none());
     assert!(poi_subtype_row(CHUNK_END).is_none());
-    assert!(poi_subtype_row(19).is_none());
+    assert_eq!(poi_subtype_id("caravan_site"), None);
     assert_eq!(PoiCategory::from_id(0), None);
-    assert_eq!(PoiCategory::from_id(7), None);
-    assert_eq!(poi_directory_category_of(SUMMIT_SUBTYPE_ID), Some(SUMMIT_CATEGORY_ID));
-    assert_eq!(poi_category_of(SUMMIT_SUBTYPE_ID), None);
-    assert_eq!(poi_label_of(SUMMIT_SUBTYPE_ID), Some("Summit"));
-    assert_eq!(poi_directory_category_of(20), Some(TRAIN_CATEGORY_ID));
-    assert_eq!(poi_label_of(20), Some("Train station"));
+    assert_eq!(PoiCategory::from_id(SETTLEMENT_CATEGORY_ID), None);
+    assert_eq!(poi_category_of(SUMMIT_SUBTYPE_ID), Some(PoiCategory::Peak));
 }
 
 #[test]
-fn settlement_subtypes_21_to_24_map_to_their_class_category_and_label() {
+fn settlement_subtypes_follow_the_places_and_map_to_their_class_category_and_label() {
     for (subtype_id, class, label) in [
-        (21, SettlementClass::City, "City"),
-        (22, SettlementClass::Town, "Town"),
-        (23, SettlementClass::Village, "Village"),
-        (24, SettlementClass::Hamlet, "Hamlet"),
+        (40, SettlementClass::City, "City"),
+        (41, SettlementClass::Town, "Town"),
+        (42, SettlementClass::Village, "Village"),
+        (43, SettlementClass::Hamlet, "Hamlet"),
     ] {
         assert_eq!(class.subtype_id(), subtype_id);
         assert_eq!(settlement_class_of(subtype_id), Some(class));
         assert_eq!(poi_directory_category_of(subtype_id), Some(SETTLEMENT_CATEGORY_ID));
         assert_eq!(poi_category_of(subtype_id), None);
         assert_eq!(poi_label_of(subtype_id), Some(label));
+        assert!(!poi_has_hours(subtype_id));
     }
-    for subtype_id in [0, 1, 19, 20, 25, CHUNK_END] {
+    for subtype_id in [0, 1, 39, 44, CHUNK_END] {
         assert_eq!(settlement_class_of(subtype_id), None, "subtype {subtype_id}");
     }
 }

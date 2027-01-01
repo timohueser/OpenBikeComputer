@@ -20,7 +20,7 @@ const PARCHMENT: u16 = obc_app::screen::palette::PARCHMENT;
 fn map_with(settlements: &[(i32, i32, &str)]) -> Vec<u8> {
     let specs = settlements
         .iter()
-        .map(|&(lat, lon, name)| PoiSpec { lat, lon, subtype: 23, name: name.into(), payload: 13 })
+        .map(|&(lat, lon, name)| PoiSpec { lat, lon, subtype: 42, name: name.into(), payload: 13 })
         .collect();
     build_poi_map(BBOX, 512, &[(9, specs)])
 }

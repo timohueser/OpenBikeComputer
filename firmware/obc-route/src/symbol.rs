@@ -4,8 +4,8 @@
 //! so this table is a curation read off real exports, not a standard.
 //!
 //! Two rules keep it safe. An unmapped symbol yields `None`, which is Generic, so no waypoint is
-//! ever dropped. And a symbol with no honest home among the six categories stays Generic instead
-//! of being forced into the nearest one, so "Restroom", "Hospital" and "Summit" are all absent.
+//! ever dropped. And a symbol with no honest home among the categories stays Generic instead of
+//! being forced into the nearest one, so "Parking", "Hospital" and "Bus Station" are all absent.
 //!
 //! Matching ignores case and separators, because the same class arrives as `Drinking Water`,
 //! `drinking_water` or `drinking-water` depending on the exporter.
@@ -26,7 +26,7 @@ struct SymbolRow {
 
 /// The canonical table. Source letters: G = Garmin BaseCamp, R = RideWithGPS, K = Komoot,
 /// O = OSM-derived tags.
-const SYMBOLS: [SymbolRow; 6] = [
+const SYMBOLS: [SymbolRow; 15] = [
     SymbolRow {
         category: PoiCategory::Water,
         symbols: &[
@@ -77,8 +77,6 @@ const SYMBOLS: [SymbolRow; 6] = [
         ],
     },
     SymbolRow {
-        // The six have no separate food class, and a rider filtering for supplies wants the
-        // bakery and the cafe in one list, so eating and shopping share Resupply.
         category: PoiCategory::Resupply,
         symbols: &[
             "resupply",
@@ -86,24 +84,16 @@ const SYMBOLS: [SymbolRow; 6] = [
             "convenience",       // O
             "grocery",           // R
             "grocery store",     // R
-            "supermarket",       // O
-            "shopping center",   // G
-            "shopping",          // R
-            "store",             // K
-            "market",            // K
-            "marketplace",       // O
-            "bakery",            // O
-            "food",              // R, K
-            "restaurant",        // G, O
-            "fast food",         // G, O
-            "pizza",             // G
-            "diner",             // G
-            "cafe",              // R, O
-            "coffee",            // R
-            "bar",               // G, R
-            "pub",               // O
-            "gas station",       // R — a filling station is a resupply stop on a long day
-            "fuel",              // O
+            "groceries",
+            "supermarket",     // O
+            "shopping center", // G
+            "shopping",        // R
+            "store",           // K
+            "market",          // K
+            "marketplace",     // O
+            "gas station",     // R — a filling station is a resupply stop on a long day
+            "petrol station",
+            "fuel", // O
         ],
     },
     SymbolRow {
@@ -129,6 +119,36 @@ const SYMBOLS: [SymbolRow; 6] = [
             "bicycle repair", // O
             "bike service",   // K
         ],
+    },
+    SymbolRow { category: PoiCategory::Peak, symbols: &["summit", "peak"] },
+    SymbolRow {
+        category: PoiCategory::Train,
+        symbols: &["train station", "railway station", "train", "ferry", "ferry terminal"],
+    },
+    SymbolRow {
+        category: PoiCategory::Food,
+        symbols: &[
+            "food",       // R, K
+            "restaurant", // G, O
+            "fast food",  // G, O
+            "pizza",      // G
+            "diner",      // G
+            "cafe",       // R, O
+            "coffee",     // R
+            "bar",        // G, R
+            "pub",        // O
+            "bakery",     // O
+            "ice cream",
+        ],
+    },
+    SymbolRow { category: PoiCategory::CableCar, symbols: &["cable car", "cable car station", "gondola"] },
+    SymbolRow { category: PoiCategory::Pass, symbols: &["pass", "mountain pass"] },
+    SymbolRow { category: PoiCategory::Shelter, symbols: &["shelter"] },
+    SymbolRow { category: PoiCategory::Toilets, symbols: &["restroom", "toilet", "toilets", "shower", "showers"] },
+    SymbolRow { category: PoiCategory::Rest, symbols: &["picnic area", "picnic site", "rest area", "rest stop"] },
+    SymbolRow {
+        category: PoiCategory::Viewpoint,
+        symbols: &["viewpoint", "scenic area", "scenic viewpoint", "overlook"],
     },
 ];
 
@@ -183,7 +203,7 @@ mod tests {
 
     #[test]
     fn unmapped_empty_and_overlong_symbols_are_generic() {
-        for symbol in ["", "   ", "Turn left here", "Geocache", "Restroom", "Hospital", "Viewpoint", "Summit"] {
+        for symbol in ["", "   ", "Turn left here", "Geocache", "Parking", "Hospital", "Bus Station"] {
             assert_eq!(category_for_symbol(symbol), None, "{symbol}");
         }
         // Past NORM_CAP: no key is that long, so it can only be Generic.

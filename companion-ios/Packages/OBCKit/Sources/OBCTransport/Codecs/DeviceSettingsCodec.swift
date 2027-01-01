@@ -3,7 +3,12 @@ import OBCDomain
 
 /// The Config object of the device (`specs/ble-interface.md` §7.3).
 enum DeviceSettingsCodec {
-    static let length = 89
+    static let length = 90
+    /// The kind of each bit of `place_kinds`, then of `place_kinds_more`.
+    private static let placeBits: [[DeviceSettings.PlaceKind]] = [
+        [.water, .campsites, .lodging, .groceries, .pharmacies, .bikeRepair, .trains],
+        [.food, .cableCars, .passes, .shelters, .toilets, .restStops, .viewpoints],
+    ]
 
     static func encode(_ settings: DeviceSettings) -> Data {
         var data = Data()
@@ -12,6 +17,8 @@ enum DeviceSettingsCodec {
         func put16(_ value: Int) { let value = UInt16(clamping: value); put(Int(value & 0xFF)); put(Int(value >> 8)) }
         func put<Choice: CaseIterable & Equatable>(_ choice: Choice) { put(Array(Choice.allCases).firstIndex(of: choice)!) }
         func put(_ bytes: [UInt8], in length: Int) { put(bytes.count); data.append(contentsOf: bytes + Array(repeating: 0, count: length - bytes.count)) }
+
+        func putKinds(_ part: Int) { put(placeBits[part].enumerated().reduce(0) { $0 | (settings.kinds.contains($1.element) ? 1 << $1.offset : 0) }) }
 
         put(settings.isImperial)
         put16(settings.interval); put(settings.savesPower)
@@ -23,10 +30,11 @@ enum DeviceSettingsCodec {
         put(settings.layers.contains(.contours)); put(settings.brightness)
         put(settings.hidesClosed); put(settings.results / 2 - 1)
         put(settings.layers.contains(.peaks)); put(settings.layers.contains(.landmarks)); put(settings.showsPlaces)
-        put(DeviceSettings.PlaceKind.allCases.enumerated().reduce(0) { $0 | (settings.kinds.contains($1.element) ? 1 << $1.offset : 0) })
+        putKinds(0)
         put(settings.theme)
         put(settings.maxHeartRate ?? 0); put16(settings.ftp ?? 0)
         put(settings.sound); put(settings.keyTones)
+        putKinds(1)
         return data
     }
 
@@ -42,6 +50,7 @@ enum DeviceSettingsCodec {
 
         var settings = DeviceSettings(), layers = Set<DeviceSettings.MapLayer>()
         func layer(_ layer: DeviceSettings.MapLayer) { if isOn() { layers.insert(layer) } }
+        func kinds(_ part: Int) { let bits = byte(); settings.kinds.formUnion(placeBits[part].enumerated().filter { bits & 1 << $0.offset != 0 }.map(\.element)) }
         settings.isImperial = isOn()
         settings.interval = byte16(); settings.savesPower = isOn()
         settings.fields = bytes(in: StatPages.most).compactMap(StatField.init(id:)); settings.flip = byte16()
@@ -53,10 +62,11 @@ enum DeviceSettingsCodec {
         settings.hidesClosed = isOn(); settings.results = 2 + 2 * byte()
         layer(.peaks); layer(.landmarks); settings.layers = layers
         settings.showsPlaces = isOn()
-        let kinds = byte(); settings.kinds = Set(DeviceSettings.PlaceKind.allCases.enumerated().filter { kinds & 1 << $0.offset != 0 }.map(\.element))
+        settings.kinds = []; kinds(0)
         settings.theme = choice(.light)
         let heart = byte(), ftp = byte16(); settings.maxHeartRate = heart == 0 ? nil : heart; settings.ftp = ftp == 0 ? nil : ftp
         settings.sound = choice(.loud); settings.keyTones = isOn()
+        kinds(1)
         return settings
     }
 }

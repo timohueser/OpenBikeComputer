@@ -3,17 +3,18 @@ use crate::nav::{polyline_len_m, NavGraph, MAX_ENDPOINT_DELTA_UDEG};
 use obc_elevation::ElevationSource;
 use obc_formats::geo::ground_dist_m;
 use obc_formats::obcm::{
-    nav_edge_id, settlement_class_of, BRANCH_BIT, CHUNK_END, EMPTY_LEAF, FILLER, NAV_CHUNK_SIZE, NAV_EDGE_FIXED_LEN,
-    NAV_EDGE_MAX_CHUNKS, NAV_EDGE_MAX_RECORDS_PER_CHUNK, NAV_MAX_DEGREE, NAV_MAX_PROFILES, NAV_NEIGHBOR_ASCENT_MASK,
-    NAV_NEIGHBOR_LEN, NAV_NEIGHBOR_NO_RIDE, NAV_NODE_FIXED_LEN, NAV_SNAP_ANCHOR_GAP_M, NAV_SNAP_EDGE_MIN_M,
-    NAV_SNAP_RECORD_LEN, POI_CHUNK_SIZE, POI_HOURS_BLOB_LEN, POI_HOURS_REF_NONE, POI_NAME_LEN, POI_RECORD_LEN,
-    SETTLEMENT_CATEGORY_ID, SUMMIT_CATEGORY_ID, SUMMIT_ELEVATION_UNKNOWN, SUMMIT_SUBTYPE_ID,
+    nav_edge_id, poi_directory_category_of, poi_has_hours, settlement_class_of, BRANCH_BIT, CHUNK_END, EMPTY_LEAF,
+    FILLER, NAV_CHUNK_SIZE, NAV_EDGE_FIXED_LEN, NAV_EDGE_MAX_CHUNKS, NAV_EDGE_MAX_RECORDS_PER_CHUNK, NAV_MAX_DEGREE,
+    NAV_MAX_PROFILES, NAV_NEIGHBOR_ASCENT_MASK, NAV_NEIGHBOR_LEN, NAV_NEIGHBOR_NO_RIDE, NAV_NODE_FIXED_LEN,
+    NAV_SNAP_ANCHOR_GAP_M, NAV_SNAP_EDGE_MIN_M, NAV_SNAP_RECORD_LEN, POI_CHUNK_SIZE, POI_HOURS_BLOB_LEN,
+    POI_HOURS_REF_NONE, POI_NAME_LEN, POI_RECORD_LEN, SETTLEMENT_CATEGORY_ID, SUMMIT_ELEVATION_UNKNOWN,
+    SUMMIT_SUBTYPE_ID,
 };
 use obc_map_core::serialize::{
     densify, emit_nav_section, emit_poi_section, pack_profile_table, NavBody, NavProfile, PoiBytes,
 };
 use obc_map_core::tree::{flatten_tree, FlattenTree, TreeWalk};
-use obc_places::metadata::{table_row, Poi};
+use obc_places::metadata::Poi;
 use obc_places::routing::{NO_RIDE_BACKWARD, NO_RIDE_FORWARD};
 use std::io;
 
@@ -145,8 +146,8 @@ fn pack_poi_chunk(points: &[PoiPoint], chunk_size: usize) -> (Vec<u8>, usize) {
 
 /// Serialize the full POI section: the directory, then each category's quadtree index and data
 /// chunks, then the shared hours-pool section at the tail. `pois` is the deduped classified list,
-/// bucketed by its subtype's category. Every category gets a directory entry, empty or not; summits
-/// and settlements add theirs only when the map holds one. `section_offset` is the section's
+/// bucketed by its subtype's category. Every category gets a directory entry, empty or not; the
+/// settlements add theirs only when the map holds one. `section_offset` is the section's
 /// absolute byte offset, because the directory's offsets are file-absolute.
 ///
 /// The hours pool is built once over the whole list: identical weekly-schedule blobs collapse to
@@ -159,14 +160,8 @@ pub fn serialize_poi_section(
 ) -> io::Result<Vec<u8>> {
     // `refs[k]` is POI k's 0-based pool index (or `None` for no hours), aligned to `pois`.
     let (pool, refs) =
-        obc_places::hours::build_hours_pool(pois, |p| has_hours(p.subtype).then_some(p.hours.as_ref()).flatten());
+        obc_places::hours::build_hours_pool(pois, |p| poi_has_hours(p.subtype).then_some(p.hours.as_ref()).flatten());
     serialize_poi_pool(pois, global_bbox, section_offset, &pool, &refs)
-}
-
-/// Only a service place carries an hours reference in its payload. A summit holds an elevation there
-/// and a settlement a population, so neither joins the pool.
-pub fn has_hours(subtype: u8) -> bool {
-    subtype != SUMMIT_SUBTYPE_ID && settlement_class_of(subtype).is_none()
 }
 
 pub fn serialize_poi_pool(
@@ -180,9 +175,6 @@ pub fn serialize_poi_pool(
         return Err(io::Error::new(io::ErrorKind::InvalidData, "hours pool exceeds its record limit"));
     }
     let mut category_ids: Vec<_> = obc_formats::obcm::PoiCategory::ALL.iter().map(|c| c.id()).collect();
-    if pois.iter().any(|p| p.subtype == SUMMIT_SUBTYPE_ID) {
-        category_ids.push(SUMMIT_CATEGORY_ID);
-    }
     if pois.iter().any(|p| settlement_class_of(p.subtype).is_some()) {
         category_ids.push(SETTLEMENT_CATEGORY_ID);
     }
@@ -190,7 +182,7 @@ pub fn serialize_poi_pool(
     let category_count = category_ids.len();
     let mut by_cat: Vec<Vec<PoiPoint>> = (0..=category_ids.last().copied().unwrap_or(0)).map(|_| Vec::new()).collect();
     for (p, hours_ref) in pois.iter().zip(refs.iter()) {
-        let cat = table_row(p.subtype).category() as usize;
+        let cat = poi_directory_category_of(p.subtype).expect("a classified subtype") as usize;
         by_cat[cat].push(PoiPoint {
             metadata: p.metadata,
             lon_udeg: p.lon_udeg,

@@ -756,8 +756,8 @@ fn populated_poi_category_round_trips_with_record_layout() {
     // Two accommodation records, one with a full 24-byte name and one unnamed, referencing pool
     // blob 0 and blob 1.
     const NAME_A: &str = "Grandhotel du Lac Leman"; // exactly 23 bytes; < 24-byte field
-    let rec_a = pack_poi_record(48_000_000, 7_800_000, 7, NAME_A, 0);
-    let rec_b = pack_poi_record(48_010_000, 7_810_000, 11, "", 1);
+    let rec_a = pack_poi_record(48_000_000, 7_800_000, 22, NAME_A, 0);
+    let rec_b = pack_poi_record(48_010_000, 7_810_000, 26, "", 1);
     let chunk = pack_poi_chunk(&[rec_a, rec_b], 512);
 
     // Two distinct 29-byte hours blobs, byte-distinct so the pool ordering is pinned.
@@ -831,7 +831,7 @@ fn populated_poi_category_round_trips_with_record_layout() {
     assert_eq!(POI_RECORD_LEN, 64);
     assert_eq!(i32::from_le_bytes(rec[0..4].try_into().unwrap()), 48_000_000, "lat");
     assert_eq!(i32::from_le_bytes(rec[4..8].try_into().unwrap()), 7_800_000, "lon");
-    assert_eq!(rec[8], 7, "subtype (hotel)");
+    assert_eq!(rec[8], 22, "subtype (hotel)");
     assert_eq!(rec[9], NAME_A.len() as u8, "name_len");
     assert_eq!(&rec[10..10 + NAME_A.len()], NAME_A.as_bytes(), "stored ASCII name");
     assert!(rec[10 + NAME_A.len()..34].iter().all(|&b| b == 0xFF), "unused name tail is 0xFF");
@@ -839,7 +839,7 @@ fn populated_poi_category_round_trips_with_record_layout() {
 
     // The unnamed second record: name_len 0 and an all-0xFF name field.
     let rec2 = &bytes[cat3_chunk_off + POI_RECORD_LEN..cat3_chunk_off + 2 * POI_RECORD_LEN];
-    assert_eq!(rec2[8], 11, "subtype (wilderness hut)");
+    assert_eq!(rec2[8], 26, "subtype (hut)");
     assert_eq!(rec2[9], 0, "unnamed ⇒ name_len 0");
     assert!(rec2[10..34].iter().all(|&b| b == 0xFF), "unnamed record's 24-byte name field is all 0xFF");
     assert_eq!(u16::from_le_bytes(rec2[34..36].try_into().unwrap()), 1, "hours_ref → blob 1");
@@ -950,10 +950,10 @@ fn poi_directory_rejects_out_of_bound_count_and_chunk_size() {
     let bytes = two_lod_file();
     let poi_off = resolve_offset(&bytes, 32);
 
-    // category_count past POI_MAX_CATEGORIES (8).
+    // category_count past POI_MAX_CATEGORIES.
     let mut forged = bytes.clone();
-    forged[poi_off] = 9;
-    assert!(matches!(MapTables::parse(&SliceSource(&forged)), Err(Error::BadOffset)), "count 9 > cap");
+    forged[poi_off] = obc_reader::POI_MAX_CATEGORIES as u8 + 1;
+    assert!(matches!(MapTables::parse(&SliceSource(&forged)), Err(Error::BadOffset)), "count > cap");
 
     // chunk_size past POI_MAX_CHUNK_BYTES (4096).
     let mut forged = bytes.clone();

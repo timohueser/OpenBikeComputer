@@ -98,7 +98,7 @@ fn corridor_route(points: usize, step_udeg: i32) -> Vec<u8> {
 /// exercised, not optimised away).
 fn corridor_map(per_cat: usize, span_udeg: i32) -> Vec<u8> {
     // One representative subtype per category id 1..=6 (§7.4).
-    const SUBTYPE: [u8; 6] = [1, 5, 7, 13, 17, 18];
+    const SUBTYPE: [u8; 6] = [1, 21, 22, 6, 37, 27];
     let mut cats: Vec<(u8, Vec<obcm_testkit::PoiSpec>)> = Vec::new();
     for (i, &subtype) in SUBTYPE.iter().enumerate() {
         let mut specs = Vec::with_capacity(per_cat * 2);

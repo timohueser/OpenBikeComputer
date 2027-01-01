@@ -147,7 +147,7 @@ fn fixture(cfg: &Config) -> (Ingested, Vec<RoutableWay>) {
     let pois = vec![
         poi(1, LAT + 1_000, SEAM - 1_000, "West"),
         poi(1, LAT + 1_000, SEAM + 1_000, "East"),
-        poi(5, LAT + 2_000, SEAM_E + 1_000, "Far East"),
+        poi(21, LAT + 2_000, SEAM_E + 1_000, "Far East"),
     ];
     (Ingested { landmark_links: Vec::new(), features, coastlines: Vec::new(), pois }, ways)
 }

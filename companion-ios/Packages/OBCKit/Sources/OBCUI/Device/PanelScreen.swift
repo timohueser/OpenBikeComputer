@@ -28,7 +28,7 @@ struct PanelScreen: View {
                 PanelPicture("map", settings)
                 piece("mi-scale", settings.isImperial && settings.layers.contains(.scale))
                 ForEach(DeviceSettings.MapLayer.allCases, id: \.self) { layer in piece("no-\(layer)", !settings.layers.contains(layer)) }
-                ForEach(DeviceSettings.PlaceKind.allCases, id: \.self) { kind in piece("no-\(kind.rawValue)", !settings.shows(kind)) }
+                ForEach(DeviceSettings.PlaceKind.allCases, id: \.self) { kind in piece("no-\(kind)", !settings.shows(kind)) }
             case .climb: PanelPicture("climb", settings)
             case .clock:
                 PanelPicture("home", settings)
