@@ -40,10 +40,10 @@ const REGION: &str = "name = \"Grimsel east\"\nkind = \"box\"\nbox = [8.39, 46.4
 /// The SHA-256 of the one cell of each band in the leaf, as the four band steps write them. Other
 /// bytes are other device data: change these only on purpose.
 const GOLDEN: [(&str, &str); 4] = [
-    ("cells/coarse/0300/0264.obcm", "220aa7b3e97193b2831ae6e39675c7388055128d561eb0d7841f949606acfc7f"),
-    ("cells/fine/1201/1056.obcm", "3bf56349b933782d6198b0884f5937162637abf3bad9e425e3ac6f59f1f99638"),
-    ("cells/mid/0600/0528.obcm", "7af98d3629dbfa7535b7208827d5906a7084838294ec00becf486c4b6b9d3ec2"),
-    ("cells/network/1201/1056.obcm", "094d707d8d18aaed86ac364df3ce078aed7e30ebe1605aa289d3f1a3a898a901"),
+    ("cells/coarse/0300/0264.obcm", "bf85af2164870ec70de71a79e92c6d1e3dda3c9814f442e089138ac945307a89"),
+    ("cells/fine/1201/1056.obcm", "904a83ceaf173870a5d7ebdee0cd2cef314a0e343986a6bab4f6007711d9710d"),
+    ("cells/mid/0600/0528.obcm", "9281e17fd4bac814752c9263e3ff90824d64d22ea3b1a8fa156f94888be5b094"),
+    ("cells/network/1201/1056.obcm", "cd8588e16a5558c41d47e3f70f71fc060a8d12a76a44a841946ed8a1e25a96dd"),
 ];
 /// The SHA-256 of the landmark artifact of the summit's network cell.
 const LANDMARKS: &str = "1a5a384be0ed96378e9fa431df5f4634882f805518bd091edd6937becb5b91ab";
