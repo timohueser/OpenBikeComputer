@@ -15,6 +15,19 @@ use crate::calib;
 /// The red used for inline error / warning labels across the panel.
 const ERROR_RED: egui::Color32 = egui::Color32::from_rgb(220, 80, 80);
 
+/// Tighter and squarer than egui's own style, so the Controls window shows the render stats without
+/// a scroll.
+pub(super) fn compact(style: &mut egui::Style) {
+    style.spacing.item_spacing.y = 3.0;
+    style.spacing.button_padding = egui::vec2(4.0, 1.0);
+    style.spacing.interact_size.y = 18.0;
+    style.visuals.handle_shape = egui::style::HandleShape::Circle;
+    let widgets = &mut style.visuals.widgets;
+    for widget in [&mut widgets.inactive, &mut widgets.hovered, &mut widgets.active, &mut widgets.open] {
+        widget.corner_radius = 2.into();
+    }
+}
+
 /// A gap then a separator: the divider above most control-panel sections.
 fn separator_above(ui: &mut egui::Ui) {
     ui.add_space(6.0);
@@ -64,8 +77,8 @@ impl SimGui {
         ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of("controls"),
             egui::ViewportBuilder::default().with_title("Controls").with_inner_size([360.0, 770.0]),
-            |ctx, _class| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            |ui, _class| {
+                egui::CentralPanel::default().show(ui, |ui| {
                     egui::ScrollArea::vertical().show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.label("Device color");
@@ -249,7 +262,7 @@ impl SimGui {
                             .show(ui, |ui| self.show_altimeter(ui));
                     });
 
-                    if ctx.input(|i| i.viewport().close_requested()) {
+                    if ui.input(|i| i.viewport().close_requested()) {
                         self.quit = true;
                     }
                 });

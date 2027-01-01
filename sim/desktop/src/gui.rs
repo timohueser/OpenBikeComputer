@@ -145,7 +145,8 @@ pub fn run(
     eframe::run_native(
         "OBC Simulator",
         options,
-        Box::new(move |_cc| {
+        Box::new(move |cc| {
+            cc.egui_ctx.all_styles_mut(panel::compact);
             Ok(Box::new(SimGui::new(map, store, trip_store, ride_store, tracks, args)) as Box<dyn eframe::App>)
         }),
     )
@@ -717,12 +718,12 @@ impl SimGui {
     /// centred, at the integer fit scale or the panel's true physical size when 1:1 is on and
     /// calibrated. It reports this frame's [`DeviceHit`] and has no input side effects.
     #[must_use]
-    fn show_device_image(&mut self, ctx: &egui::Context) -> DeviceHit {
+    fn show_device_image(&mut self, ui: &mut egui::Ui) -> DeviceHit {
         // Frame the device in a charcoal backdrop.
-        let frame = egui::Frame::none().fill(housing::background());
+        let frame = egui::Frame::new().fill(housing::background());
         egui::CentralPanel::default()
             .frame(frame)
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 let tex = self.texture.clone().expect("texture uploaded this frame");
                 let style = housing::HousingStyle::default();
                 let screen = egui::vec2(self.dev_w as f32, self.dev_h as f32);
@@ -746,7 +747,7 @@ impl SimGui {
                 // and BACK on the right. Their rects are hit-tested here; the keyboard fold-in and
                 // the shared recognizer run in `apply_device_input`.
                 let pad = |ui: &mut egui::Ui, rect, id| {
-                    ui.interact(rect, egui::Id::new(id), egui::Sense::click())
+                    ui.interact(rect, egui::Id::unique(id), egui::Sense::click())
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                 };
                 let up = pad(ui, lo.up, "dev_up");
@@ -784,7 +785,7 @@ impl SimGui {
                     egui::Image::new(egui::load::SizedTexture::from_handle(&tex))
                         .fit_to_exact_size(lo.screen.size())
                         .texture_options(egui::TextureOptions::NEAREST)
-                        .rounding(egui::Rounding::same(style.screen_radius_pts(disp_scale)))
+                        .corner_radius(style.screen_radius_pts(disp_scale))
                         .sense(egui::Sense::click_and_drag()),
                 );
                 // Mouse drag pans and scroll zooms over the screen.
@@ -817,11 +818,11 @@ impl SimGui {
     /// The 1:1 calibration screen: it draws a reference bar of a known point width, and the user
     /// measures it and types the length, which gives points per millimetre. `calib` is taken out of
     /// `self` so the egui closure borrows only locals.
-    fn show_calibration(&mut self, ctx: &egui::Context) {
+    fn show_calibration(&mut self, ui: &mut egui::Ui) {
         let Some(mut calib) = self.calib.take() else { return };
         let mut save_ppm: Option<f32> = None;
         let mut cancel = false;
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             ui.add_space(24.0);
             ui.vertical_centered(|ui| {
                 ui.heading("Actual-size calibration");
@@ -910,7 +911,8 @@ impl SimGui {
 }
 
 impl eframe::App for SimGui {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &ui.ctx().clone();
         // Read the device-control keyboard shortcuts first, before a widget can take focus and
         // swallow the keys. All four keys carry live held state into the same edge recognizer the
         // firmware feeds, so a held key auto-repeats at the device's cadence and not the OS key
@@ -946,7 +948,7 @@ impl eframe::App for SimGui {
 
         // Drag and drop a `.gpx` onto the window to import it, as the device's USB drop does.
         let dropped: Vec<std::path::PathBuf> =
-            ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+            ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         for path in dropped {
             let is_gpx = path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("gpx"));
             if is_gpx {
@@ -977,9 +979,9 @@ impl eframe::App for SimGui {
         // device only reports its hit-test; folding that into the input recognizer and saving
         // settings happens right after, out of the draw.
         if self.calib.is_some() {
-            self.show_calibration(ctx);
+            self.show_calibration(ui);
         } else {
-            let hit = self.show_device_image(ctx);
+            let hit = self.show_device_image(ui);
             self.apply_device_input(hit);
         }
         self.apply_physical_resize(ctx);
@@ -1004,7 +1006,9 @@ impl eframe::App for SimGui {
             self.powering_off_at = None;
         }
 
-        // Repaint continuously, so control-panel and GPX changes show with no mouse event.
+        // Repaint continuously, so control-panel and GPX changes show with no mouse event, and a
+        // replay runs on while other windows cover this one.
         ctx.request_repaint();
+        ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaintWhileHidden);
     }
 }

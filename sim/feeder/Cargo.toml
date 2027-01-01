@@ -22,6 +22,7 @@ obc-replay = { workspace = true }
 obc-data = { workspace = true }
 # GUI: the same egui/eframe stack the simulator's control panel uses.
 eframe = { workspace = true }
+winit = { workspace = true }
 # Cross-platform serial port access for the USB-CDC link.
 serialport = "4"
 # Native "open file" dialog for picking a .gpx (same crate the sim uses).

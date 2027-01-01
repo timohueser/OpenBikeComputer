@@ -8,7 +8,7 @@
 //! display scale) and the colours ([`Colorway`] and [`HousingPalette`]). The drawing code derives
 //! everything from them, so a reskin only touches those.
 
-use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Rounding, Stroke, Vec2};
+use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Stroke, StrokeKind, Vec2};
 
 /// Charcoal behind the device, matching the reference render's backdrop.
 pub fn background() -> Color32 {
@@ -271,12 +271,17 @@ pub fn draw(
     let scale = lo.scale;
 
     // The lighter base shell first: the upper body covers all but its lip.
-    painter.rect_filled(lo.base, Rounding::same((style.body_radius + style.accent_lip) * scale), palette.accent);
+    painter.rect_filled(lo.base, CornerRadius::from((style.body_radius + style.accent_lip) * scale), palette.accent);
 
     // The body: a coloured rounded slab with a darker rim against the backdrop.
-    let body_round = Rounding::same(style.body_radius * scale);
+    let body_round = CornerRadius::from(style.body_radius * scale);
     painter.rect_filled(lo.body, body_round, palette.body);
-    painter.rect_stroke(lo.body, body_round, Stroke::new((1.5 * scale).max(1.0), palette.body_edge));
+    painter.rect_stroke(
+        lo.body,
+        body_round,
+        Stroke::new((1.5 * scale).max(1.0), palette.body_edge),
+        StrokeKind::Middle,
+    );
 
     // The four buttons, drawn before the bezel because they do not overlap it: UP and DOWN on the
     // left flank, SELECT and BACK on the right.
@@ -290,7 +295,7 @@ pub fn draw(
     }
 
     // The bezel: the dark frame the corner-rounded screen texture is blitted over.
-    painter.rect_filled(lo.bezel, Rounding::same(style.bezel_radius * scale), palette.bezel);
+    painter.rect_filled(lo.bezel, CornerRadius::from(style.bezel_radius * scale), palette.bezel);
 
     painter.text(
         lo.wordmark_center,
@@ -320,7 +325,7 @@ fn draw_pad(
     };
     let r = rect.translate(Vec2::new(dx, 0.0));
     let fill = if pressed { palette.button_pressed } else { palette.button };
-    painter.rect_filled(r, Rounding::same(style.btn_radius * scale), fill);
+    painter.rect_filled(r, CornerRadius::from(style.btn_radius * scale), fill);
 
     // A fine cross-hatch inset from the rounded corners, like textured rubber.
     let spacing = style.btn_grid * scale;
