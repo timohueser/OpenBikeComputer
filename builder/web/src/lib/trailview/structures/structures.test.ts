@@ -1,12 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { decodeFeatures } from '../stream/features';
 import { metresPerUnit, worldPoint } from '../terrain/bins';
 import { OWNER, size, type Node } from '../terrain/lod';
 import type { Stamps } from '../terrain/stamps';
 import { FLOOR, floorsOf, type NodeMeshes } from './node';
+import { initSync } from './pkg/obc_trailview_parts_bridge';
 import { Structures } from './structures';
+
+beforeAll(() => initSync({ module: readFileSync(new URL('./pkg/obc_trailview_parts_bridge_bg.wasm', import.meta.url)) }));
 
 describe('the structures', () => {
     it('starts on the highest span directly at the point and follows either level in motion', () => {

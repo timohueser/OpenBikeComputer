@@ -12,8 +12,6 @@ import { pack } from './line';
 import type { MapPictureMaker } from './map-picture';
 
 export const WIDTH = 1920, HEIGHT = 1280;
-/** A changed route waits this long after its last change, so several saves in a row give one cover. */
-const SETTLE_MS = 30_000;
 /** A tab that finds the lock of another tab tries again after this. */
 const RETRY_MS = 10_000;
 const MAX_TRIES = 3;
@@ -66,9 +64,9 @@ export function wantCover(id: string, place: Place, home?: Library): void {
 }
 
 /**
- * Starts the cover job of the page. It renders the covers that `wantCover` asks for, and the cover of the planner's
- * route SETTLE_MS after its last change. For a card whose record gets no cover, it then makes the map picture of the
- * theme. It works only while the page is visible and online. A cover also waits while the planner shows TrailView; a
+ * Starts the cover job of the page. It renders the covers that `wantCover` asks for, so a route that no row, card or
+ * page shows costs no render. For a card whose record gets no cover, it then makes the map picture of the theme. It
+ * works only while the page is visible and online. A cover also waits while the planner shows TrailView; a
  * picture does not. Covers are off with no WebGPU or a coarse pointer and, once the job learns it, with a software renderer or after a still
  * that reached its time limit. Returns the function that stops the job.
  */
@@ -79,10 +77,10 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
         return () => {};
     }
     // The records of two libraries can have one id, so a key names a record here and `records` has what it stands for.
-    // `asks` holds the keys that a card, a page or the job asked for, until their work ends, and whether a card asked.
+    // `asks` holds the keys that a card or a page asked for, until their work ends, and whether a card asked.
     // `rows` holds the waiting keys that only rows asked for, the oldest first. Only such a key leaves the queue unasked.
     const queue: string[] = [], asks = new Map<string, boolean>(), rows = new Set<string>();
-    const records = new Map<string, { home: Library; id: string }>(), parked = new Set<string>(), settling = new Map<string, ReturnType<typeof setTimeout>>(), stops: (() => void)[] = [];
+    const records = new Map<string, { home: Library; id: string }>(), parked = new Set<string>(), stops: (() => void)[] = [];
     // A phone gets no covers, as a browser with no WebGPU: its cards show the map picture.
     let engine: Promise<Renderer | undefined> | undefined, off = !('gpu' in navigator) || matchMedia('(pointer: coarse)').matches, busy = false, stopped = false;
     let rendering: AbortController | undefined, drawing: AbortController | undefined, retry: ReturnType<typeof setTimeout> | undefined;
@@ -92,7 +90,6 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
         rendering?.abort();
         drawing?.abort();
         clearTimeout(retry);
-        for (const timer of settling.values()) clearTimeout(timer);
         for (const end of stops) end();
         if (asked === want) asked = undefined;
     };
@@ -239,17 +236,6 @@ export function startCoverJob(library: Library, renderer: () => Promise<Renderer
         }
     }
 
-    stops.push(library.onChange((store, id) => {
-        if (store !== 'routes') return;
-        clearTimeout(settling.get(id));
-        settling.set(id, setTimeout(async () => {
-            settling.delete(id);
-            // Only the planner's route: a restored backup changes many routes.
-            if (await library.state('active') !== id) return;
-            const [item, cover] = await Promise.all([library.coverItem(id), library.cover(id)]);
-            if (item?.summary && !settled(item, cover)) want(id, 'page');
-        }, SETTLE_MS));
-    }));
     for (const [target, event] of [[document, 'visibilitychange'], [window, 'online']] as const) {
         const listener = () => void pump();
         target.addEventListener(event, listener);

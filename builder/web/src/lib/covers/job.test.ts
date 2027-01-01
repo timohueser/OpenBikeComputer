@@ -236,44 +236,18 @@ describe('the cover job', () => {
         expect(stills).toHaveLength(1);
     });
 
-    it('renders the planner route 30 s after its line changes, and not after a new name', async () => {
-        const { renderer, stills } = fake();
-        await start(renderer);
-        await library.saveRoute(route('a'));
-        await library.setState('active', 'a');
-        await settle();
-        await vi.advanceTimersByTimeAsync(29_000);
-        await settle();
-        expect(stills).toHaveLength(0);
-        await vi.advanceTimersByTimeAsync(1_000);
-        await settle();
-        expect(stills).toHaveLength(1);
-        stills[0].resolve(result);
-        await settle();
-        await library.saveRoute(route('a', 'New name'));
-        await settle();
-        await vi.advanceTimersByTimeAsync(30_000);
-        await settle();
-        expect(stills).toHaveLength(1);
-        await library.saveRoute(route('a', 'New name', [8.38, 46.82, 8.45, 46.8]));
-        await settle();
-        await vi.advanceTimersByTimeAsync(30_000);
-        await settle();
-        expect(stills).toHaveLength(2);
-    });
-
-    it('renders no cover for a saved route that is not the open plan, such as an imported one', async () => {
+    it('renders no cover for a saved route that nothing shows, the open plan included', async () => {
         const { renderer, stills } = fake();
         await start(renderer);
         await library.setState('active', 'a');
         await saved('a', 'b');
         await settle();
-        await vi.advanceTimersByTimeAsync(30_000);
+        await vi.advanceTimersByTimeAsync(60_000);
         await settle();
-        expect(stills.map(still => still.job.line)).toHaveLength(1);
-        stills[0].resolve(result);
+        expect(stills).toHaveLength(0);
+        wantCover('b', 'card');
         await settle();
-        expect(await library.cover('b')).toBeUndefined();
+        expect(stills).toHaveLength(1);
     });
 
     it('renders a record again when it is asked for during its render, for the new line', async () => {
@@ -337,18 +311,14 @@ describe('the cover job', () => {
         expect(stills).toHaveLength(12);
     });
 
-    it('keeps the ask of a card and of the planner route after 13 later asks of rows', async () => {
+    it('keeps the ask of a card and of a page after 13 later asks of rows', async () => {
         const rows = Array.from({ length: 13 }, (_, i) => `r${i}`);
-        await saved('busy', 'card', 'plan', ...rows);
+        await saved('busy', 'card', 'page', ...rows);
         const { renderer, stills } = fake();
         await start(renderer);
         wantCover('busy', 'row');
         wantCover('card', 'card');
-        await library.setState('active', 'plan');
-        await library.saveRoute(route('plan'));
-        await settle();
-        await vi.advanceTimersByTimeAsync(30_000);
-        await settle();
+        wantCover('page', 'page');
         for (const id of rows) wantCover(id, 'row');
         await settle();
         for (let i = 0; i < stills.length; i++) {
@@ -356,7 +326,7 @@ describe('the cover job', () => {
             await settle();
         }
         expect(stills).toHaveLength(15);
-        for (const id of ['card', 'plan']) expect(await library.cover(id)).toMatchObject({ state: 'done' });
+        for (const id of ['card', 'page']) expect(await library.cover(id)).toMatchObject({ state: 'done' });
         expect(await library.cover('r0')).toBeUndefined();
     });
 

@@ -12,9 +12,9 @@ use nusb::transfer::{Buffer, Bulk, Completion, In, Out, TransferError};
 use nusb::{Device, DeviceInfo, Endpoint, Interface};
 use tokio::sync::{watch, Mutex};
 
-/// pid.codes' prototype/testing pair, shared with the board descriptors and WebUSB filter.
+/// The product's USB id from pid.codes, shared with the board descriptors and WebUSB filter.
 pub const VENDOR_ID: u16 = 0x1209;
-pub const PRODUCT_ID: u16 = 0x0001;
+pub const PRODUCT_ID: u16 = 0xB1CE;
 
 /// USB vendor-specific interface class — the class the device's one interface declares
 /// (`firmware/obc-fw-nrf54l/src/usb/mod.rs`), and the class a WebUSB-reachable interface must use.

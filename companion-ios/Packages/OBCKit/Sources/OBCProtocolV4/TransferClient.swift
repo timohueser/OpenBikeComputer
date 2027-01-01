@@ -160,8 +160,7 @@ public actor TransferClient {
         catch is TransferLinkLost {
             try Task.checkCancellation()
             try await link.restore()
-            try client().event(10, offset: UInt64(Int(UInt16.max) + FlatStoreV4.controlHeaderLength),
-                               length: link.maximumStreamPayload + FlatStoreV4.streamHeaderLength, now: now)
+            try reportRestored(to: client())
             return try await execute(input, query: true).store
         }
     }
@@ -187,6 +186,10 @@ public actor TransferClient {
         core = value
         return value
     }
+    private func reportRestored(to core: RustStoreClient) throws {
+        try core.event(10, offset: UInt64(Int(UInt16.max) + FlatStoreV4.controlHeaderLength),
+                       length: link.maximumStreamPayload + FlatStoreV4.streamHeaderLength, now: now)
+    }
     private var now: UInt64 { DispatchTime.now().uptimeNanoseconds / 1_000_000 }
 
     private func execute(_ input: ObcClientRequest, name: String = "", query: Bool = false,
@@ -200,7 +203,15 @@ public actor TransferClient {
         self.source = source
         sink.removeAll(keepingCapacity: true)
         self.progress = progress
-        let id = try core.start(input, name: name, query: query, timeout: timeout, now: now)
+        let id: UInt64
+        do { id = try core.start(input, name: name, query: query, timeout: timeout, now: now) }
+        catch is TransferLinkLost {
+            // An earlier request ended before its link was back, so the core still refuses work.
+            // The link may have a fresh channel by now, which `restore()` would close: the first
+            // send finds out.
+            try reportRestored(to: core)
+            id = try core.start(input, name: name, query: query, timeout: timeout, now: now)
+        }
         queryID = query ? id : nil
         let result = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -267,8 +278,7 @@ public actor TransferClient {
             case .restore:
                 do {
                     try await link.restore()
-                    try core.event(10, offset: UInt64(Int(UInt16.max) + FlatStoreV4.controlHeaderLength),
-                                   length: link.maximumStreamPayload + FlatStoreV4.streamHeaderLength, now: now)
+                    try reportRestored(to: core)
                 } catch { receiveFailure = error }
             case .complete(let result):
                 await finish(result)

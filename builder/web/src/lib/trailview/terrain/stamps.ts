@@ -121,7 +121,7 @@ export class Stamps implements StampSource {
             return undefined;
         });
         for (let k = 0; k < budget.stampWorkers; k++) {
-            const worker = new Worker(new URL('./stamp-worker.ts', import.meta.url), { type: 'module' });
+            const worker = new Worker(new URL('./stamp-worker-page.ts', import.meta.url), { type: 'module' });
             stop.addEventListener('abort', () => worker.terminate());
             worker.onmessage = ({ data }) => {
                 const wait = this.waiting.get(data.id);

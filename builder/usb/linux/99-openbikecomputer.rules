@@ -25,7 +25,6 @@
 #     sudo udevadm control --reload-rules && sudo udevadm trigger
 # then unplug and re-plug the device. Existing nodes keep their old permissions.
 #
-# The ids are pid.codes' prototype/testing pair, matching the firmware's
-# VENDOR_ID / PRODUCT_ID. When a real product id is allocated this file moves
-# with firmware/obc-fw-nrf54l/src/usb/mod.rs and the host's OBC_USB_FILTERS.
-SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="0001", TAG+="uaccess"
+# The ids are the firmware's VENDOR_ID / PRODUCT_ID (firmware/obc-fw-nrf54l/src/usb/mod.rs).
+# They stay in lower case: udev compares them as text with what sysfs prints.
+SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="b1ce", TAG+="uaccess"

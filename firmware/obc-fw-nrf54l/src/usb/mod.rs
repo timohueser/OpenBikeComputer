@@ -43,11 +43,11 @@ use obc_link::flat::USB_BINDING_MAJOR;
 
 use device_info::{DeviceInfoHandler, MAX_DEVICE_INFO};
 
-/// Development USB vendor / product id: `0x1209` is [pid.codes](https://pid.codes) and `0x0001` is
-/// its documented prototype pair. A real id moves two constants: [`PRODUCT_ID`] here, and
-/// `OBC_USB_FILTERS` in `builder/web/src/lib/usb/webusb.ts`.
+/// The product's USB vendor / product id, allocated by [pid.codes](https://pid.codes). The hosts
+/// match the same pair: `OBC_USB_FILTERS` in `builder/web/src/lib/usb/webusb.ts`,
+/// `builder/usb/src/lib.rs`, the udev rule in `builder/usb/linux/` and `tools/board.py`.
 const VENDOR_ID: u16 = 0x1209;
-const PRODUCT_ID: u16 = 0x0001;
+const PRODUCT_ID: u16 = 0xB1CE;
 
 /// The `iManufacturer` / `iProduct` strings. `iSerialNumber` is the FICR device id, which is what
 /// makes two boards distinguishable in the browser's device chooser.

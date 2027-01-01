@@ -18,6 +18,9 @@
         load: () => Promise<{ default: Component<PageProps> }>;
     }
 
+    /** A page that needs the core as it shows. Both load side by side, so no module of the page may call the core as it loads. */
+    const withCore = async <T,>(page: Promise<T>): Promise<T> => (await Promise.all([page, initCore()]))[0];
+
     /** A route with no line shows `START`. */
     const START: Route = 'home';
     const PAGES: Partial<Record<Route, Page>> = {
@@ -32,14 +35,14 @@
         // The page loads the core only for an export.
         signed: { section: 'explore', load: () => import('./pages/Signed.svelte') },
         trail: { section: 'explore', load: () => import('./pages/Trail.svelte') },
-        // The page writes GPX and FIT.
-        route: { section: 'routes', load: () => initCore().then(() => import('./pages/Route.svelte')) },
-        // The page reads and writes GPX and FIT.
-        ride: { section: 'routes', load: () => initCore().then(() => import('./pages/Ride.svelte')) },
-        indoor: { section: 'routes', load: () => initCore().then(() => import('./pages/Indoor.svelte')) },
+        // The page loads the core only for an export.
+        route: { section: 'routes', load: () => import('./pages/Route.svelte') },
+        // The page reads the file of the ride with the core.
+        ride: { section: 'routes', load: () => withCore(import('./pages/Ride.svelte')) },
+        indoor: { section: 'routes', load: () => withCore(import('./pages/Indoor.svelte')) },
         trainer: { bare: true, load: () => import('./pages/Trainer.svelte') },
         device: { label: 'Device', load: () => import('./pages/Device.svelte') },
-        // The page reads the grid of the map cells.
+        // The page reads the grid of the map cells from the core as its modules load.
         area: { load: () => initCore().then(() => import('./pages/Area.svelte')) },
         ...import.meta.env.DEV && { arena: { load: () => import('./pages/Arena.svelte') } },
     };
