@@ -1,6 +1,7 @@
 <script lang="ts">
     import { untrack } from 'svelte';
     import { appearance } from '../../lib/theme.svelte';
+    import { COUNT_S } from '../../lib/trailview/ride/leader';
     import type { RideSession, Training } from '../../lib/trailview/ride/session.svelte';
     import { clockText, moment, onZone, spanText, zoneColour, type Moment } from './workout';
 
@@ -42,15 +43,19 @@
         session.onFrame = draw;
         return () => session.onFrame = undefined;
     });
-    // A part that the rider skips while standing, with no frame to show it.
-    $effect(() => draw(training, untrack(() => session.now.watts)));
+    // A part that the rider skips while standing, with no frame to show it. Only a new `training` may draw here: it is older
+    // than what the frames have drawn since.
+    $effect(() => {
+        const next = training;
+        untrack(() => draw(next, session.now.watts));
+    });
 
     const works = $derived(now?.kind === 'work'), locks = $derived(works && now!.on && !now!.limit);
     const digits = $derived([...String(now?.watts ?? 0).padStart(3)]);
     const off = $derived(works && now!.watts ? session.now.watts / now!.watts - 1 : 0);
-    const next = $derived(plan.parts.slice(training.part + (works ? 1 : 0)).find(part => part.effort !== 'rest'));
-    const skips = $derived(works && now?.round ? 'End this round' : training.part ? 'Skip this part' : 'Skip the warm-up');
-    const said = $derived(!now ? '' : now.kind !== 'work' ? now.kind === 'rest' ? 'Roll easy' : `${now.label}${now.watts ? ` ${now.watts} watts` : ''}` : `${now.watts} watts. ${now.on ? 'On target' : off < 0 ? 'Under the target' : 'Over the target'}`);
+    const next = $derived(plan.parts.slice(training.part + 1).find(part => part.effort !== 'rest'));
+    const skips = $derived(plan.parts[training.part]?.round ? 'End this round' : training.part ? 'Skip this part' : 'Skip the warm-up');
+    const said = $derived(!now ? '' : now.kind !== 'work' ? now.kind === 'rest' ? 'Roll easy' : `${now.label}${now.watts ? ` ${now.watts} watts` : ''}${now.kind === 'ready' ? ` in ${COUNT_S} seconds` : ''}` : `${now.watts} watts. ${now.on ? 'On target' : off < 0 ? 'Under the target' : 'Over the target'}`);
 </script>
 
 <div class="task obc-float" role="group" aria-label="The workout" style:--zone={zoneColour(now?.effort ?? 'rest')} style:color={works ? onZone(now!.effort, appearance.dark) : undefined}>
@@ -70,6 +75,8 @@
                 {:else}<strong>{clockText(Math.ceil(now.left))}</strong>{/if}
             </div>
         </div>
+        <!-- No status: a screen reader would say each second. -->
+        <span class="visually-hidden">{now.kind === 'ready' ? 'Starts in' : 'Time left'} {clockText(Math.ceil(now.left))}</span>
         <div class="middle" aria-hidden="true">
             <div class="track" class:away={!works}>
                 <i class="slot" style:left={`${now.limit ? 0 : 50 - SLOT / 2}%`} style:right={`${50 - SLOT / 2}%`}></i>

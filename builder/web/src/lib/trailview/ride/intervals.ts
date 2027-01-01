@@ -1,6 +1,6 @@
 /** The rider on the way through the parts of a workout, and where on the road the hard ones lie. */
 import { steadySpeed, type RideLine } from './ride';
-import { isLimit, isSprint, thresholdOf, type Effort, type Part, type Plan } from './workouts';
+import { isLimit, isSprint, isTest, thresholdOf, type Effort, type Part, type Plan } from './workouts';
 
 /** A part of a workout on the road that is no rest, in metres from the start of the route. */
 export interface Stretch { part: number; round: number; effort: Effort; from: number; to: number }
@@ -90,10 +90,16 @@ export class Intervals {
         while (this.trail.length <= this.seconds) this.trail.push(this.joules);
     }
 
-    /** Ends the ramp: the rider has given all. Another workout waits for its rider. */
+    /** Ends the ramp: the rider has given all. The twenty minutes of a test begin again: two halves with a rest between them
+     * show more than the rider can hold. Another workout waits for its rider. */
     stop(place: number): void {
         const { parts, id } = this.plan;
-        if (id !== 'ramp' || !parts[this.part]?.round) return;
+        if (!isTest(id) || !parts[this.part]?.round) return;
+        if (id === 'twenty') {
+            this.rounds.length = this.done = 0;
+            this.began = place;
+            return;
+        }
         this.weak = 0;
         this.part = parts.length - 2;
         this.next(place);

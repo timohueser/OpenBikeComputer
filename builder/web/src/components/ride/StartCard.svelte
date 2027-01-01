@@ -9,7 +9,7 @@
     import RouteStart from './RouteStart.svelte';
     import Stepper from './Stepper.svelte';
     import WorkoutMenu from './WorkoutMenu.svelte';
-    import { downhill, roundsText, wholeText } from './workout';
+    import { downhill, overrun, roundsText, wholeText } from './workout';
 
     /** The route, from where and how to ride it, and the rider. The ride has no start key: it starts when the rider pedals. */
     let { session, onConnect }: { session: RideSession; onConnect: () => void } = $props();
@@ -33,6 +33,7 @@
         return next && (() => session.train({ minutes: next }));
     };
     const whole = $derived(plan.parts.reduce((sum, part) => sum + part.seconds, 0));
+    const longer = $derived(overrun(plan, session.choice.minutes));
     const warning = $derived.by(() => {
         if (!trains || asks || !session.whole) return undefined;
         // The easy end of a workout may be missing, and the steps of the ramp that hardly anybody holds.
@@ -59,7 +60,7 @@
     <RouteStart {session}>
         {#if trains}
             {#if plan.test}<span class="soft">It takes {plan.id === 'ramp' ? 'about 25\u00a0min' : wholeText(whole)}</span>
-            {:else}<span class="soft">I have</span><Stepper label="Time" text={`${session.choice.minutes}\u00a0min`} width="74px" less={time(-1)} more={time(1)} />{/if}
+            {:else}<span class="soft">{longer ? `It takes ${wholeText(longer)}. ` : ''}I have</span><Stepper label="Time" text={`${session.choice.minutes}\u00a0min`} width="74px" less={time(-1)} more={time(1)} />{/if}
         {/if}
     </RouteStart>
     {#if trains}<WorkoutMenu {session} {adjusting} onThreshold={rider('ftp')} />{:else}<p>{text}</p>{/if}

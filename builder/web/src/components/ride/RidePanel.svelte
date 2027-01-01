@@ -4,7 +4,7 @@
     import { drop } from '../../lib/ui/motion';
     import { surfaceBarColors } from '../../lib/planner/surface-data';
     import { formatCount, formatDistance, formatHeight, formatPercent, formatSpeed, unitApart } from '../../lib/settings/format';
-    import { settings, updateSettings } from '../../lib/settings/settings.svelte';
+    import { RANGES, settings, updateSettings } from '../../lib/settings/settings.svelte';
     import { heartRateZones, powerZones, zoneOf, type Zone } from '../../lib/settings/zones';
     import { GEARS } from '../../lib/trailview/ride/ride';
     import { hasBluetooth, type Link } from '../../lib/trailview/ride/sensors';
@@ -27,15 +27,22 @@
     const training = $derived(session.mode === 'workout' ? session.training : undefined), part = $derived(training?.plan.parts[training.part]);
     /** The gauge of the power marks the zone of a hard part. */
     const aim = $derived(power && part && part.effort !== 'rest' ? zoneOf(power, part.watts) : undefined);
-    const told = $derived(training && result(training, settings.ftp?.value));
-    let settled = $state(false);
+    /** The rider has answered the offer of a threshold power. `was` is the one before the answer, which the words go on to tell. */
+    let settled = $state.raw<{ was?: number }>();
+    const told = $derived(training && result(training, settled ? settled.was : settings.ftp?.value));
+    /** The settings would change a power outside their range. */
+    const offer = $derived(told?.used && told.used >= RANGES.ftp.min && told.used <= RANGES.ftp.max ? told.used : undefined);
     const shifts = $derived(!!session.trainer?.controls);
     let failure = $state('');
 
     /** The workout that has just been ridden keeps the threshold power that it was made with. */
     function take(watts: number) {
+        settle();
         updateSettings({ ftp: { value: watts, at: Math.floor(Date.now() / 1000), device: false } });
-        settled = true;
+    }
+
+    function settle() {
+        settled = { was: settings.ftp?.value };
     }
 
     async function connect(sensor: 'trainer' | 'heart') {
@@ -96,11 +103,11 @@
                 <h2>{told.title}</h2>
                 <Rounds rounds={training.rounds} plan={training.plan} />
                 <p class="told">{told.text}</p>
-                {#if told.used}<div class="keys">
-                    {#if settled}<span>{settings.ftp?.value === told.used ? `Your threshold is ${told.used}\u00a0W now.` : 'Your threshold stays.'}</span>
+                {#if offer}<div class="keys">
+                    {#if settled}<span>{settings.ftp?.value === offer ? `Your threshold is ${offer}\u00a0W now.` : 'Your threshold stays.'}</span>
                     {:else}
-                        <button type="button" class="obc-key" onclick={() => settled = true}>{settings.ftp ? `Keep ${settings.ftp.value}\u00a0W` : 'Not now'}</button>
-                        <button type="button" class="obc-key obc-amber" onclick={() => take(told.used!)}>Use {told.used}&nbsp;W</button>
+                        <button type="button" class="obc-key" onclick={settle}>{settings.ftp ? `Keep ${settings.ftp.value}\u00a0W` : 'Not now'}</button>
+                        <button type="button" class="obc-key obc-amber" onclick={() => take(offer)}>Use {offer}&nbsp;W</button>
                     {/if}
                 </div>{/if}
             {/if}
@@ -110,7 +117,7 @@
                 { label: 'Power', text: `${Math.round(now.mean.watts)}\u00a0W` }, { label: 'Energy', text: `${formatCount(Math.round(now.mean.watts * now.seconds / 1000))}\u00a0kJ` }, ...now.mean.bpm ? [{ label: 'Heart rate', text: `${Math.round(now.mean.bpm)}\u00a0bpm` }] : [],
             ]} />
             <div class="keys">
-                {#if now.metres < session.route.length - 1}<button type="button" class="obc-key" disabled={session.kept === undefined} onclick={() => { settled = false; session.goOn(); }}>Ride on</button>{/if}
+                {#if now.metres < session.route.length - 1}<button type="button" class="obc-key" disabled={session.kept === undefined} onclick={() => { settled = undefined; session.goOn(); }}>Ride on</button>{/if}
                 {#if session.kept === undefined || typeof session.kept === 'object'}<button type="button" class="obc-key" disabled={!session.kept} onclick={() => onLeave(true)}>See the ride</button>{/if}
                 <button type="button" class="obc-key obc-amber" disabled={session.kept === undefined} onclick={() => onLeave()}>Done</button>
             </div>

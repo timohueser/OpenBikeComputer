@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Training } from '../../lib/trailview/ride/session.svelte';
 import { IDS, planOf, type Plan, type WorkoutId } from '../../lib/trailview/ride/workouts';
-import { against, bars, clockText, downhill, isCut, moment, result, ROWS, roundsText, spanText, wholeText, WORDS } from './workout';
+import { against, bars, clockText, downhill, isCut, moment, overrun, result, ROWS, roundsText, spanText, wholeText, WORDS } from './workout';
 
 const plan = (id: WorkoutId, minutes: 30 | 45 | 60 = 45) => planOf({ id, minutes, own: {} }, 250);
 /** A rider who is `done` seconds in a part. */
@@ -23,6 +23,11 @@ describe('the words of a workout', () => {
         expect(says('spark', { rounds: 1 })).toBe('Ride at 175 W. Sprint for 30 s, once.');
         expect(says('thirty', { rounds: 1 })).toBe('30 s at 295 W, 15 s easy, 13 times. Once.');
         expect(says('waves')).toBe('3 × 9 min: 2 min at 230 W, 1 min at 270 W, and again.');
+    });
+
+    it('tells how long a workout takes that the rider made longer than the time', () => {
+        for (const id of IDS.filter(id => !plan(id).test)) for (const minutes of [30, 45, 60] as const) expect(overrun(plan(id, minutes), minutes)).toBeUndefined();
+        expect(overrun(planOf({ id: 'eights', minutes: 30, own: { eights: { rounds: 3, seconds: 600 } } }, 250), 30)).toBe(2640);
     });
 
     it('draws the parts as bars that fill their box', () => {
@@ -54,6 +59,8 @@ describe('moment', () => {
         expect(show(1, 1)).toMatchObject({ kind: 'work', label: 'Go', effort: 'hard' });
         expect(show(1, 240)).toMatchObject({ kind: 'work', label: 'Hold it', share: 0.5 });
         expect(show(2, 2, 200, { rounds: [round(1, 262)] })).toMatchObject({ kind: 'done', label: 'Round 1 done. You held', watts: 262, round: 1, share: 1 });
+        // Round 2 was skipped before it began: the watts of round 1 are not its own.
+        expect(show(4, 2, 200, { rounds: [round(1, 262)] })).toMatchObject({ kind: 'rest', watts: undefined });
         expect(show(2, 10, 120)).toMatchObject({ kind: 'rest', round: 1, share: 1 });
         expect(show(4, 237)).toMatchObject({ kind: 'ready', label: 'Last one. Get ready', round: 3 });
     });

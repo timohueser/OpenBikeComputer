@@ -178,7 +178,8 @@ fn boxed(stand: Stand, k: u32, corner: u32, size: vec4f) -> ShadowOut {
     let height = standing(stand, s);
     var out: ShadowOut;
     out.middle = render_at(s, height.x);
-    out.sun = select(sun_at(s), 0.0, height.y > 0.5);
+    // As in `solid`: under 0 in a tunnel.
+    out.sun = select(sun_at(s), -1.0, height.y > 0.5);
     out.k = k;
     let reach = RIM_M + select(0.0, min(SHADOW_M, size.w * length(look.sun.xy) / max(look.sun.z, 0.05)), out.sun > 0.0);
     let low = vec3f(-size.x - reach, -size.z - reach, -1.2);
@@ -212,7 +213,7 @@ fn point_at(clip: vec4f) -> vec3f {
 // stands over the road takes none of it.
 fn lost_share(in: ShadowOut, relative: vec3f, above: f32, under: f32, veil: f32) -> f32 {
     let sky_light = luma(look.ambient.rgb);
-    let sun_light = luma(look.sun_colour.rgb) * max(look.sun.z, 0.0) * sun_share(in.sun, relative, vec3f(0.0, 0.0, 1.0), LIFT_SOLID);
+    let sun_light = luma(look.sun_colour.rgb) * max(look.sun.z, 0.0) * sun_share(max(in.sun, 0.0), relative, vec3f(0.0, 0.0, 1.0), LIFT_SOLID);
     return (sky_light * under + sun_light * veil) / max(sky_light + sun_light, 1e-6) * (1.0 - smoothstep(0.1, 0.42, above)) * (1.0 - smoothstep(0.7 * FADED_M, FADED_M, length(in.middle)));
 }
 

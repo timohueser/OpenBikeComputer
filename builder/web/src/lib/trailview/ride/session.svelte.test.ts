@@ -225,6 +225,18 @@ describe('a ride on the trainer', () => {
         updateSettings({ ftp: null });
     });
 
+    it('paints a workout in its own colour where another one had the same parts', () => {
+        // So few watts that the first round begins on the short road.
+        updateSettings({ ftp: { value: 50, at: 1, device: false } });
+        const { engine, session } = start('Colour'), colours = () => (engine.showRoutes.mock.lastCall![0] as { colours: string[] }[]).map(({ colours }) => colours[0]);
+        session.train({ id: 'eights', minutes: 45, own: { blocks: { seconds: 480, share: 1.05 } } });
+        const [hard] = colours();
+        session.train({ id: 'blocks' });
+        expect(colours()[0]).not.toBe(hard);
+        session.destroy();
+        updateSettings({ ftp: null });
+    });
+
     it('needs a threshold power for a workout, but not for a test, and gives each drawn frame to the display', async () => {
         const { engine, session } = start('Test'), frames = vi.fn();
         session.onFrame = frames;

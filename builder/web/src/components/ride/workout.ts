@@ -9,6 +9,8 @@ import { EFFORTS, isLimit, isSprint, type Effort, type Part, type Plan, type Wor
 const DOWN_GRADE = -3, DOWN_SHARE = 0.3, DOWN_STEP_M = 25;
 /** The display shows a round that is done for this long, and the word at the start of a hard part for this long, in seconds. A shorter rest shows no round. */
 const DONE_S = 3.6, FRESH_S = 1.6, TINY_S = 20;
+/** A workout fits the time of the rider to this, in seconds. */
+const OVER_S = 120;
 
 /** The workouts of the menu in rows, from the lightest. `bars` are the effort and the height of each bar of the row's sign. */
 export const ROWS: { name: string; good: string; ids: [WorkoutId, WorkoutId]; bars: [Effort, number][] }[] = [
@@ -53,6 +55,12 @@ export function spanText(seconds: number): string {
 
 /** "35 min", "1h 5m". */
 export const wholeText = (seconds: number): string => (minutes => minutes < 60 ? `${minutes}\u00a0min` : formatMinutes(minutes))(Math.round(seconds / 60));
+
+/** How long a workout takes that the rider's own numbers made longer than the time for it, in seconds. */
+export function overrun({ parts }: Plan, minutes: number): number | undefined {
+    const whole = parts.reduce((sum, part) => sum + part.seconds, 0);
+    return whole > minutes * 60 + OVER_S ? whole : undefined;
+}
 
 /** "3:05", "1:02:40". */
 export function clockText(seconds: number): string {
@@ -115,8 +123,10 @@ export interface Moment {
 
 export function moment({ plan, part, done, left, on, rounds, gap }: Training, watts: number): Moment {
     const { parts } = plan, now = parts[part], next = parts[part + 1], before = parts[part - 1], works = now.effort !== 'rest', limit = isLimit(plan, now);
-    const kind = left <= COUNT_S && next && next.effort !== 'rest' && (!works || limit && next.effort === 'out') ? 'ready' : works ? 'work' : !plan.test && before?.round && before.round !== now.round && done < DONE_S && now.seconds >= TINY_S ? 'done' : 'rest';
-    const shown = kind === 'ready' ? next : kind === 'done' ? before : now, held = rounds.at(-1), off = Math.round(watts - now.watts), much = Math.max(5, Math.round(Math.abs(off) / 5) * 5);
+    // A round that the rider skipped without a turn of the pedals has no watts to show.
+    const held = before?.round ? rounds.find(({ number }) => number === before.round) : undefined;
+    const kind = left <= COUNT_S && next && next.effort !== 'rest' && (!works || limit && next.effort === 'out') ? 'ready' : works ? 'work' : !plan.test && held && before.round !== now.round && done < DONE_S && now.seconds >= TINY_S ? 'done' : 'rest';
+    const shown = kind === 'ready' ? next : kind === 'done' ? before : now, off = Math.round(watts - now.watts), much = Math.max(5, Math.round(Math.abs(off) / 5) * 5);
     const last = Math.max(0, ...parts.slice(0, part + 1).map(({ round }) => round)), round = shown.round || last;
     const length = (of: readonly Part[]) => of.reduce((sum, one) => sum + (one.round === now.round ? one.seconds : 0), 0);
     const share = kind === 'ready' && shown.round !== now.round ? 0 : now.round ? (length(parts.slice(0, part)) + done) / length(parts) : 1;

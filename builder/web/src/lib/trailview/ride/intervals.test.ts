@@ -100,6 +100,17 @@ describe('Intervals', () => {
         }
     });
 
+    it('begins the twenty minutes of a test again when the rider stands in them', () => {
+        const plan = made('twenty'), test = new Intervals(plan, 0);
+        while (test.now!.round !== 1) test.next(0);
+        test.step(600, 250, 3000);
+        test.stop(3000);
+        expect([test.now!.round, test.left]).toEqual([1, 1200]);
+        test.step(600, 250, 6000);
+        test.skip(6000);
+        expect(test.threshold).toBeUndefined();
+    });
+
     it('measures nothing in a twenty-minute test that the rider left', () => {
         const plan = made('twenty'), all = rideIt(flat, plan).intervals, left = new Intervals(plan, 0);
         expect(all.threshold).toBe(Math.round(0.95 * plan.parts[3].watts));

@@ -300,7 +300,7 @@ export class RideSession {
     /** The parts are painted on the rider's side of the road. An easy ride has nothing to paint. `again`: the road moved. */
     private paint(again = false): void {
         const { engine, route, metres, painted, intervals } = this, next = this.stretches.filter(({ effort }) => !intervals || !isLimit(intervals.plan, { effort })).slice(0, PAINTED);
-        const key = next.map(({ part }) => part).join(), ends = next.flatMap(({ from, to }) => [Math.max(from, metres), to]);
+        const key = next.map(({ part, effort }) => `${part} ${effort}`).join(), ends = next.flatMap(({ from, to }) => [Math.max(from, metres), to]);
         const off = ends.some((at, i) => at > metres && Math.abs(at - painted.ends[i]) > Math.max(OFF_M, OFF * (at - metres)));
         if (!again && key === painted.key && !off && !(next.length && metres - painted.from > TRAIL_M)) return;
         const from = metres - BACK_M, lines = next.map(stretch => ({ line: route.slice(Math.min(Math.max(stretch.from, from), stretch.to), stretch.to), colour: PAINT[stretch.effort] }));

@@ -56,6 +56,9 @@ describe('the rider ahead', () => {
                 expect(apart(placed(pedal, [0, 0, 0.01]), placed(shoe, [0, -0.041, 0.118]))).toBeLessThan(0.012);
                 expect(apart(placed(shank, [0, 0, 0.41]), placed(shoe, [0, 0.045, 0]))).toBeLessThan(0.002);
                 expect(apart(placed(upper, [0, 0, 0.29]), fore[3])).toBeLessThan(0.002);
+                // The wrist is 2 cm before the place of the hand on the leaning bike: the arm is long enough for it.
+                const [across, along, over] = pose.hand, hand = placed(frames[PIECES.indexOf('bike')], [side * across, along - 0.02, over + 0.018]);
+                expect(apart(placed(fore, [0, 0, 0.26]), hand)).toBeCloseTo(0.02, 3);
             }
         }
     });
