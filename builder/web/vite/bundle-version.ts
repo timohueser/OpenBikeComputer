@@ -21,7 +21,7 @@ async function bundle(entries: string[]): Promise<{ version: string; modules: st
     for (const entry of entries) {
         const out = await build({
             configFile: false, root: ROOT, logLevel: "silent", ssr: { noExternal: true },
-            build: { ssr: entry, write: false, minify: false, rolldownOptions: { output: { codeSplitting: false } } },
+            build: { ssr: entry, write: false, minify: false, rolldownOptions: { cwd: ROOT, output: { codeSplitting: false } } },
         });
         const [chunk] = (Array.isArray(out) ? out[0] : out as { output: { code: string; moduleIds: string[] }[] }).output;
         hash.update(chunk.code);

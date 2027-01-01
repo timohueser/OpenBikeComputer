@@ -46,11 +46,12 @@ export function versionOf(code: string, recorded: string | undefined, sources: s
 /**
  * The module of the bake with every import inlined, its version (`versionOf`: of the stamp code, the tables that it
  * reads and the sources of the WASM that it inlines) and the files of the modules in it.
+ * The bundler names each module in a comment relative to `cwd`, so a fixed one keeps the version the same everywhere.
  */
 export async function stampBundle(): Promise<{ code: string; version: string; modules: string[] }> {
     const out = await build({
         configFile: false, root: ROOT, logLevel: "silent", ssr: { noExternal: true },
-        build: { ssr: ENTRY, write: false, minify: false, rolldownOptions: { output: { codeSplitting: false } } },
+        build: { ssr: ENTRY, write: false, minify: false, rolldownOptions: { cwd: ROOT, output: { codeSplitting: false } } },
     });
     const [chunk] = (Array.isArray(out) ? out[0] : out as { output: { code: string; moduleIds: string[] }[] }).output;
     const built = path.join(ROOT, PARTS_BUILT), inlines = chunk.code.search(WASM) >= 0;
