@@ -11,27 +11,33 @@ pub enum Protection {
     Track,
 }
 
+/// A main road with a tagged limit up to this is slow.
+pub const SLOW_KMH: f64 = 50.0;
+
+/// Whether a facility with one of `values` runs in the travel direction.
+fn runs(tags: &Tags, values: &[&str], reversed: bool, country: Country) -> bool {
+    // `source::cycleway` sees only these values. It does not know `separate`, which lies on a side
+    // of the road as a track does.
+    source::cycleway(
+        |key| {
+            let value = tags.get(key);
+            match key {
+                "cycleway" | "cycleway:left" | "cycleway:right" | "cycleway:both" => value
+                    .filter(|value| values.contains(value))
+                    .map(|value| if value == "separate" { "track" } else { value }),
+                _ => value,
+            }
+        },
+        reversed,
+        country.left_hand(),
+    )
+}
+
 /// The best cycle facility in the travel direction.
 pub fn protection(tags: &Tags, reversed: bool, country: Country) -> Protection {
-    // `source::cycleway` sees only the facility values of one protection level.
-    let runs = |values: &[&str]| {
-        source::cycleway(
-            |key| {
-                let value = tags.get(key);
-                match key {
-                    "cycleway" | "cycleway:left" | "cycleway:right" | "cycleway:both" => {
-                        value.filter(|value| values.contains(value))
-                    }
-                    _ => value,
-                }
-            },
-            reversed,
-            country.left_hand(),
-        )
-    };
-    if runs(&["track", "opposite_track"]) {
+    if runs(tags, &["track", "opposite_track"], reversed, country) {
         Protection::Track
-    } else if runs(&["lane", "opposite_lane"]) {
+    } else if runs(tags, &["lane", "opposite_lane"], reversed, country) {
         Protection::Lane
     } else {
         Protection::None
@@ -106,6 +112,22 @@ pub fn exposure(tags: &Tags, reversed: bool, country: Country) -> f64 {
     volume * ((limit(tags, reversed).unwrap_or(default) - 50.0) / 20.0).clamp(0.0, 1.0)
 }
 
+/// The tagged limit, above `SLOW_KMH`, of a main road with no mapped place for a rider in the
+/// travel direction: no cycle lane or track, no shoulder or bus lane to ride on, and no path beside
+/// it. A road without a tagged limit gives `None`, because nothing says that it is fast.
+pub fn exposed(tags: &Tags, reversed: bool, country: Country) -> Option<f64> {
+    let highway = tags.get("highway")?;
+    if !matches!(highway.strip_suffix("_link").unwrap_or(highway), "trunk" | "primary" | "secondary") {
+        return None;
+    }
+    let limit = limit(tags, reversed).filter(|&limit| limit > SLOW_KMH)?;
+    let direction = if reversed { "bicycle:backward" } else { "bicycle:forward" };
+    let place = protection(tags, reversed, country) != Protection::None
+        || runs(tags, &["separate", "shoulder", "share_busway"], reversed, country)
+        || ["bicycle", direction].iter().any(|key| tags.contains(key, "use_sidepath"));
+    (!place).then_some(limit)
+}
+
 /// A numeric limit in km/h or mph; a zone code such as `DE:urban` is unknown.
 pub(crate) fn speed(value: &str) -> Option<f64> {
     let value = value.trim();
@@ -142,6 +164,26 @@ mod tests {
         assert_eq!(exposure(&at("primary", "50"), false, world), 0.0);
         let lane = tags(&[("highway", "primary"), ("maxspeed", "100"), ("cycleway", "lane")]);
         assert_eq!(exposure(&lane, false, world), 0.0);
+    }
+
+    #[test]
+    fn a_fast_main_road_is_exposed_where_nothing_mapped_gives_the_rider_a_place() {
+        let world = Country::default();
+        let road = |highway, limit, more: &[(&str, &str)]| {
+            tags(&[&[("highway", highway), ("maxspeed", limit)], more].concat())
+        };
+        let both = |tags: &Tags| [false, true].map(|reversed| exposed(tags, reversed, world));
+        assert_eq!(both(&road("primary_link", "80", &[])), [Some(80.0); 2]);
+        assert_eq!(both(&road("trunk", "100", &[("maxspeed:backward", "50")])), [Some(100.0), None]);
+        // 30 mph is a limit in a town, and an unknown limit says nothing.
+        for (highway, limit) in [("secondary", "30 mph"), ("secondary", "DE:rural"), ("tertiary", "100")] {
+            assert_eq!(both(&road(highway, limit, &[])), [None; 2], "{highway} {limit}");
+        }
+        for facility in ["lane", "track", "separate", "shoulder", "share_busway"] {
+            assert_eq!(both(&road("primary", "80", &[("cycleway:right", facility)])), [None, Some(80.0)], "{facility}");
+        }
+        assert_eq!(both(&road("primary", "80", &[("cycleway", "shared_lane")])), [Some(80.0); 2]);
+        assert_eq!(both(&road("primary", "80", &[("bicycle:backward", "use_sidepath")])), [Some(80.0), None]);
     }
 
     #[test]

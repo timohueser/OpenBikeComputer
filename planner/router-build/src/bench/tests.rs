@@ -127,6 +127,51 @@ fn a_route_through_a_group_of_two_signal_nodes_enters_one_signalled_junction() {
     assert_eq!(measure(&region.net(), &region.roads(&[0, 1, 2, 3])).signalled, 1);
 }
 
+/// The measures of a ride east along the nodes of `ways`, each with its east ends in metres and
+/// whether it is a main road with a limit of 80 km/h.
+fn ride(ways: &[(&[i32], bool)]) -> super::measures::Measures {
+    const MAIN: &[(&str, &str)] = &[("highway", "primary"), ("maxspeed", "80")];
+    const STREET: &[(&str, &str)] = &[("highway", "residential")];
+    let (mut points, mut pieces) = (vec![[0, 0]], Vec::new());
+    for &(ends, main) in ways {
+        let nodes: Vec<u32> = (points.len() as u32 - 1..).take(ends.len() + 1).collect();
+        // A metre on the equator is 9 microdegrees.
+        points.extend(ends.iter().map(|metres| [0, metres * 9]));
+        pieces.push((nodes, if main { MAIN } else { STREET }));
+    }
+    let pieces: Vec<_> = (1..).zip(&pieces).map(|(id, (nodes, tags))| (id, &nodes[..], *tags)).collect();
+    let region = Region::new(crate::junction::tests::graph(&points, &pieces));
+    let nodes: Vec<u32> =
+        pieces.iter().flat_map(|(_, nodes, _)| &nodes[..1]).copied().chain([points.len() as u32 - 1]).collect();
+    measure(&region.net(), &region.roads(&nodes))
+}
+
+#[test]
+fn the_longest_exposed_stretch_follows_a_main_road_and_does_not_depend_on_how_osm_splits_it() {
+    let near = |measured: f64, metres: f64| assert!((measured - metres).abs() < 10.0, "{measured} against {metres}");
+    let whole = ride(&[(&[500], false), (&[3_500], true), (&[4_000], false)]);
+    near(whole.longest_exposed_m, 3_000.0);
+    // The same road as many short ways, each shorter than a crossing.
+    let parts: Vec<[i32; 1]> = (1..=50).map(|i| [500 + 60 * i]).collect();
+    let parts = parts.iter().map(|end| (&end[..], true));
+    let split =
+        ride(&[(&[500][..], false)].into_iter().chain(parts).chain([(&[4_000][..], false)]).collect::<Vec<_>>());
+    near(split.longest_exposed_m, 3_000.0);
+    near(split.exposed_m, whole.exposed_m);
+}
+
+#[test]
+fn a_crossing_is_no_exposed_stretch_and_a_short_break_does_not_end_one() {
+    let near = |measured: f64, metres: f64| assert!((measured - metres).abs() < 10.0, "{measured} against {metres}");
+    // The route crosses a main road three times.
+    let crossings =
+        ride(&[(&[500], false), (&[520], true), (&[600], false), (&[690], true), (&[700], false), (&[780], true)]);
+    assert_eq!(crossings.longest_exposed_m, 0.0);
+    near(crossings.exposed_m, 190.0);
+    near(ride(&[(&[1_000], true), (&[1_450], false), (&[2_450], true)]).longest_exposed_m, 2_000.0);
+    near(ride(&[(&[1_000], true), (&[1_550], false), (&[2_950], true)]).longest_exposed_m, 1_400.0);
+}
+
 #[test]
 fn the_signed_share_tells_a_route_that_the_router_follows_from_one_that_it_leaves() {
     let signed = signed_share(&region().net(), 10_000.0).unwrap();
