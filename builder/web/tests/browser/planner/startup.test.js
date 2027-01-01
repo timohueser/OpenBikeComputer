@@ -1,8 +1,9 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { CORS_PREFLIGHT, drawn, respond } from './stubs.js';
 
 // The planner starts with neither the builder core nor TrailView. The core loads at a GPX import, and the renderer at
-// the binoculars or at a cover that a hardware adapter can render.
+// the binoculars or at a cover that a hardware adapter can render. The page of a route loads the core at an export.
 
 /** The kinds of code that the page fetches, by their content and not their hashed names: `wasm` for a WebAssembly
  * module, `wgsl` for a script with shaders. `settled` waits for the answers to the requests made so far, and fails
@@ -92,6 +93,32 @@ test('a drawn route opens, changes and saves with no core or shaders, and a GPX 
   await code.settled();
   expect(code.kinds).toEqual(['wasm']);
   expect(errors).toEqual([]);
+});
+
+test('the page of a route loads the core at its first export, and again after a failed load', async ({ page }) => {
+  await seed(page, twoDays);
+  const code = fetchedCode(page);
+  await page.goto('/planner.html#/route/two');
+  const item = name => page.locator('menu').getByRole('button', { name, exact: true });
+  const open = page.getByRole('button', { name: 'Share or export' });
+  await open.click();
+  await expect(item('Export GPX track')).toBeEnabled();
+  await code.settled();
+  expect(code.kinds).toEqual([]);
+
+  await page.route('**/*.wasm', route => route.abort('internetdisconnected'));
+  await item('Export GPX track').click();
+  await expect(page.getByText('The export did not load. Check the connection, then export again.')).toBeVisible();
+  await page.unroute('**/*.wasm');
+  for (const [name, file, start] of [['Export GPX track', 'Two days.gpx', '<?xml'], ['Export FIT course', 'Two days.fit', '.FIT']]) {
+    await open.click();
+    const [saved] = await Promise.all([page.waitForEvent('download'), item(name).click()]);
+    expect(saved.suggestedFilename()).toBe(file);
+    expect((await readFile(await saved.path())).toString('latin1')).toContain(start);
+  }
+  await expect(page.getByText('The export did not load.')).toHaveCount(0);
+  await code.settled();
+  expect(code.kinds).toEqual(['wasm']);
 });
 
 test('a library of routes with a software adapter loads no renderer and asks for no device', async ({ page }) => {

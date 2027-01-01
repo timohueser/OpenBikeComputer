@@ -102,8 +102,8 @@ own traps ([planner tests](web/tests/browser/planner/README.md)).
 - `wasm-pack` downloads `wasm-opt` from GitHub, which fails behind an agent proxy. Put
   binaryen `version_117` on `PATH`, or build with `--no-opt` for a local run. Debian's `wasm-opt`
   108 builds a core bridge whose first load fails with `WebAssembly.Table.grow()`.
-- The planner starts without the builder core and without TrailView's engine. Planner code that calls
-  `core()` awaits `initCore()` first, as the GPX import does, and a static import of a module that
+- The planner and the page of a route start without the builder core and without TrailView's engine. Code there
+  that calls `core()` awaits `initCore()` first, as the GPX import and the exports do, and a static import of a module that
   reaches `trailview/gpu/wgsl.ts` puts every shader in its start. `web/src/lib/platform/bundle.test.ts`
   and `web/tests/browser/planner/startup.test.js` hold this.
 - The simulated device (`web/test-support/flat-device/`, `lib/usb/flat-device.ts`,

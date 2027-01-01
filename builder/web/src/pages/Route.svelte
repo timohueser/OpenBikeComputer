@@ -11,8 +11,9 @@
     import Rows from '../components/route/Rows.svelte';
     import Share from '../components/route/Share.svelte';
     import { download, routeCourse } from '../components/route/download';
+    import { initCore } from '../lib/core/bridge';
     import { writeFitCourse } from '../lib/core/fit';
-    import { writeGpx } from '../lib/core/gpx';
+    import { writeGpx, type GpxImport } from '../lib/core/gpx';
     import type { RouteRecord, SentRoute } from '../lib/library/records';
     import type { Library } from '../lib/library/store';
     import { lineCoordinates } from '../lib/library/summary';
@@ -139,12 +140,23 @@
     }
 
     const course = () => routeCourse(name, line!, facts!.stops);
+    /** Saves a file that the core writes from the route as it is at the click. The core loads at the first export. */
+    function save(type: string, extension: string, write: (route: GpxImport, seconds: number) => BlobPart) {
+        const route = course(), seconds = summary?.seconds ?? 0;
+        return act(async () => {
+            await initCore().catch((cause: unknown) => {
+                console.info('Builder core:', cause);
+                throw new Error('The export did not load. Check the connection, then export again.', { cause });
+            });
+            download(write(route, seconds), type, route.name, extension);
+        });
+    }
 
     const shareOrExport = $derived([
         { label: 'Share', disabled: !summary, run: () => { sharing = true; } },
-        { label: 'Export GPX track', rule: true, disabled: !facts, run: () => download(writeGpx(course()), 'application/gpx+xml', name, 'gpx') },
+        { label: 'Export GPX track', rule: true, disabled: !facts, run: () => void save('application/gpx+xml', 'gpx', writeGpx) },
         // The stored time is at the pace of the route.
-        { label: 'Export FIT course', disabled: !facts, run: () => download(writeFitCourse({ ...course(), elapsedS: summary?.seconds ?? 0 }) as Uint8Array<ArrayBuffer>, 'application/vnd.ant.fit', name, 'fit') },
+        { label: 'Export FIT course', disabled: !facts, run: () => void save('application/vnd.ant.fit', 'fit', (route, elapsedS) => writeFitCourse({ ...route, elapsedS }) as Uint8Array<ArrayBuffer>) },
         { label: 'Download editable plan', run: () => downloadPlan(plan!) },
     ]);
     const more = $derived(plan ? [
