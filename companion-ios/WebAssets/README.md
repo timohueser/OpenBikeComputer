@@ -1,6 +1,6 @@
 # Web assets
 
-Requires Node.js 22 or later. From the repository root:
+Requires Node.js 24 or later. From the repository root:
 
 ```sh
 npm ci --prefix companion-ios/WebAssets

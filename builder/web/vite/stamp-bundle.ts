@@ -50,7 +50,7 @@ export function versionOf(code: string, recorded: string | undefined, sources: s
 export async function stampBundle(): Promise<{ code: string; version: string; modules: string[] }> {
     const out = await build({
         configFile: false, root: ROOT, logLevel: "silent", ssr: { noExternal: true },
-        build: { ssr: ENTRY, write: false, minify: false, rollupOptions: { output: { inlineDynamicImports: true } } },
+        build: { ssr: ENTRY, write: false, minify: false, rolldownOptions: { output: { codeSplitting: false } } },
     });
     const [chunk] = (Array.isArray(out) ? out[0] : out as { output: { code: string; moduleIds: string[] }[] }).output;
     const built = path.join(ROOT, PARTS_BUILT), inlines = chunk.code.search(WASM) >= 0;

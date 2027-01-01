@@ -10,10 +10,14 @@
         // use a Node builtin, and a review that spots one should say so.
         // "@webgpu/types" types the WebGPU calls of the TrailView engine.
         "types": ["vite/client", "node", "@webgpu/types"],
+        // vite.config.ts names its imports with their extension, as Node itself needs it.
+        "allowImportingTsExtensions": true,
+        "noEmit": true,
         "strict": true,
         "noUnusedLocals": true,
         "noUnusedParameters": true
     },
+    "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
     // `test-support/` holds what the suites need and the app must not have: the loader for the wasm
     // test device, and the device smoke's phases. It is checked to the same bar; its generated
     // `pkg/` is not ours to check. `tests/` is out: each directory there is its own npm package with
