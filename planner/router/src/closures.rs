@@ -1,5 +1,5 @@
-//! Possible closures: why a rider may have no access to a road that the router keeps open. The last
-//! kind is no closure: it names an open road that a rider may want to avoid.
+//! Possible closures: why a rider may have no access to a road that the router keeps open. `MainRoad`
+//! is no closure: it names an open road that a rider may want to avoid.
 use serde::{Deserialize, Serialize};
 
 /// What a route reports about a road that the router keeps open.

@@ -2,6 +2,7 @@
 use super::net::Net;
 use crate::junction;
 use crate::traffic::{self, Protection};
+use planner_router::model::BIKE;
 
 const TURN_DEGREES: f64 = 45.0;
 /// A route that is on the same name, ref or route relation again within this length left it and
@@ -27,7 +28,7 @@ pub struct Measures {
     pub fast_main_m: f64,
     /// On a main road with a tagged limit up to `traffic::SLOW_KMH`.
     pub slow_main_m: f64,
-    /// On an exposed main road (`traffic::exposed`).
+    /// Riding on an exposed main road (`traffic::exposed`).
     pub exposed_m: f64,
     /// The exposed metres of the longest stretch of one route.
     pub longest_exposed_m: f64,
@@ -138,7 +139,8 @@ pub fn measure(net: &Net, roads: &[u32]) -> Measures {
                 _ => {}
             }
         }
-        exposed.push((length, traffic::exposed(&way.tags, reversed, way.facts.country()).is_some()));
+        let rides = !net.profile.walking && all.access.values()[id] & BIKE != 0;
+        exposed.push((length, rides && traffic::exposed(&way.tags, reversed, way.facts.country()).is_some()));
         let text = |key: &str| way.tags.get(key).filter(|value| !value.is_empty());
         let routes = net.routes.get(&row(i)).map_or(&[][..], Vec::as_slice);
         if !routes.is_empty() {

@@ -95,7 +95,7 @@ cars use the road:
 | `unclear` | An access value or a barrier that the router does not know, a reversible one-way, a cycleway that nothing opens to walkers, or `access=no` with a `foot` tag that opens the way | The value, `barrier=VALUE`, `oneway=reversible`, `cycleway` or `access=no` |
 | `locked` | A gate with `locked=yes` that has no open tag for the mode | `locked=yes` |
 | `reported` | A mapper wrote in a note that the way is shut | The note |
-| `mainroad` | A trunk, primary or secondary road with a tagged limit over 50 km/h and, in the direction of travel, no mapped cycle lane, cycle track, shoulder, bus lane for cyclists or path beside the road. A road without a tagged limit has no entry | The limit in whole km/h, such as `80` |
+| `mainroad` | A trunk, primary or secondary road with a tagged limit over 50 km/h and, in the direction of travel, no mapped cycle lane, cycle track, shoulder for cyclists (`cycleway=shoulder`) or bus lane for cyclists, and no mapped path beside the road. A road without a tagged limit has no entry | The limit in whole km/h, such as `80` |
 
 ### Legs and totals
 

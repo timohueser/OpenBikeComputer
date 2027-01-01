@@ -16,15 +16,14 @@ pub const SLOW_KMH: f64 = 50.0;
 
 /// Whether a facility with one of `values` runs in the travel direction.
 fn runs(tags: &Tags, values: &[&str], reversed: bool, country: Country) -> bool {
-    // `source::cycleway` sees only these values. It does not know `separate`, which lies on a side
-    // of the road as a track does.
+    // `source::cycleway` sees only these values.
     source::cycleway(
         |key| {
             let value = tags.get(key);
             match key {
-                "cycleway" | "cycleway:left" | "cycleway:right" | "cycleway:both" => value
-                    .filter(|value| values.contains(value))
-                    .map(|value| if value == "separate" { "track" } else { value }),
+                "cycleway" | "cycleway:left" | "cycleway:right" | "cycleway:both" => {
+                    value.filter(|value| values.contains(value))
+                }
                 _ => value,
             }
         },
@@ -109,12 +108,13 @@ pub fn exposure(tags: &Tags, reversed: bool, country: Country) -> f64 {
     if protection(tags, reversed, country) != Protection::None {
         return 0.0;
     }
-    volume * ((limit(tags, reversed).unwrap_or(default) - 50.0) / 20.0).clamp(0.0, 1.0)
+    volume * ((limit(tags, reversed).unwrap_or(default) - SLOW_KMH) / 20.0).clamp(0.0, 1.0)
 }
 
-/// The tagged limit, above `SLOW_KMH`, of a main road with no mapped place for a rider in the
-/// travel direction: no cycle lane or track, no shoulder or bus lane to ride on, and no path beside
-/// it. A road without a tagged limit gives `None`, because nothing says that it is fast.
+/// The tagged limit, above `SLOW_KMH`, of a main road with no mapped place for a rider: in the
+/// travel direction no cycle lane or track, no `cycleway=shoulder` and no bus lane for cyclists,
+/// and no path beside the road. A road without a tagged limit gives `None`, because nothing says
+/// that it is fast.
 pub fn exposed(tags: &Tags, reversed: bool, country: Country) -> Option<f64> {
     let highway = tags.get("highway")?;
     if !matches!(highway.strip_suffix("_link").unwrap_or(highway), "trunk" | "primary" | "secondary") {
@@ -123,8 +123,12 @@ pub fn exposed(tags: &Tags, reversed: bool, country: Country) -> Option<f64> {
     let limit = limit(tags, reversed).filter(|&limit| limit > SLOW_KMH)?;
     let direction = if reversed { "bicycle:backward" } else { "bicycle:forward" };
     let place = protection(tags, reversed, country) != Protection::None
-        || runs(tags, &["separate", "shoulder", "share_busway"], reversed, country)
-        || ["bicycle", direction].iter().any(|key| tags.contains(key, "use_sidepath"));
+        || runs(tags, &["shoulder", "share_busway"], reversed, country)
+        // A path of its own way may have two directions, so its side does not matter.
+        || ["cycleway", "cycleway:left", "cycleway:right", "cycleway:both"].iter().any(|key| tags.contains(key, "separate"))
+        || ["bicycle", direction].iter().any(|key| {
+            matches!(tags.get(key), Some("use_sidepath" | "optional_sidepath"))
+        });
     (!place).then_some(limit)
 }
 
@@ -179,9 +183,11 @@ mod tests {
         for (highway, limit) in [("secondary", "30 mph"), ("secondary", "DE:rural"), ("tertiary", "100")] {
             assert_eq!(both(&road(highway, limit, &[])), [None; 2], "{highway} {limit}");
         }
-        for facility in ["lane", "track", "separate", "shoulder", "share_busway"] {
+        for facility in ["lane", "track", "shoulder", "share_busway"] {
             assert_eq!(both(&road("primary", "80", &[("cycleway:right", facility)])), [None, Some(80.0)], "{facility}");
         }
+        assert_eq!(both(&road("primary", "80", &[("cycleway:left", "separate")])), [None; 2]);
+        assert_eq!(both(&road("primary", "80", &[("bicycle", "optional_sidepath")])), [None; 2]);
         assert_eq!(both(&road("primary", "80", &[("cycleway", "shared_lane")])), [Some(80.0); 2]);
         assert_eq!(both(&road("primary", "80", &[("bicycle:backward", "use_sidepath")])), [Some(80.0), None]);
     }
