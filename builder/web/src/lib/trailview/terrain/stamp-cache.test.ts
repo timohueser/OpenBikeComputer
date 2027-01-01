@@ -1,13 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeCaches } from '../../../../test-support/fake-caches';
 import { decodeFeatures } from '../stream/features';
 import { floorsOf, portalBoxes, structureMeshes } from '../structures/node';
+import { initSync } from '../structures/pkg/obc_trailview_parts_bridge';
 import { nodeStamps } from './bins';
 import { EMPTY_MESHES } from './node-bytes';
 import { Stamps } from './stamps';
 import { waterMesh } from './water-mesh';
+
+beforeAll(() => initSync({ module: readFileSync(new URL('../structures/pkg/obc_trailview_parts_bridge_bg.wasm', import.meta.url)) }));
 
 const TILE = { level: 13, x: 4286, y: 2888 };
 const features = decodeFeatures(new Uint8Array(gunzipSync(readFileSync(new URL(`../../../../tests/browser/trailview/fixture/features/13/${TILE.x}/${TILE.y}.bin`, import.meta.url)))));

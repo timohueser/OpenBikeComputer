@@ -256,3 +256,26 @@ describe("the planner's start", () => {
         expect(start.filter((id) => RENDERER.some((renderer) => renderer.test(id)))).toEqual([]);
     }, 180_000);
 });
+
+// Base64 makes a WebAssembly module a third larger, and each worker that inlines one decodes it again.
+describe("the WebAssembly modules", () => {
+    it("are files of their own", async () => {
+        const files = textFiles(await web());
+        expect([...files.keys()].some((name) => name.includes("stamp-worker"))).toBe(true);
+        expect(offenders(files, "data:application/wasm")).toEqual([]);
+    }, 180_000);
+});
+
+// The shell loads these pages beside the core and not after it. A module that calls `core()` as it loads, as the
+// constants of `core/grid.ts` do, then fails when the page wins the race.
+describe("the pages of a ride", () => {
+    it("hold no module that calls the core as it loads", async () => {
+        const built = await web(), grid = /\/src\/lib\/core\/grid\.ts$/;
+        expect(startOf(built, /\/src\/pages\/Area\.svelte$/).some((id) => grid.test(id))).toBe(true);
+        for (const page of ["Ride", "Indoor"]) {
+            const start = startOf(built, new RegExp(`/src/pages/${page}\\.svelte$`));
+            expect(start.some((id) => id.endsWith("/src/lib/core/fit.ts")), page).toBe(true);
+            expect(start.filter((id) => grid.test(id)), page).toEqual([]);
+        }
+    }, 180_000);
+});

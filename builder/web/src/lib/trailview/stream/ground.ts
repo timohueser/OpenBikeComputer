@@ -183,8 +183,11 @@ export class GroundSource {
             optional(this.snowBody(open(SNOW), z, x, y)),
         ]);
         const job: GroundJob = { z, x, y, ground, quarters: coloured ? [a, b] : undefined, snow, date, world, regionCount: this.rules.regions.length };
+        // Each worker decodes for itself. The colour tile picks the worker, so the tiles that read one colour image share its decode,
+        // and a tile that comes back goes to the worker that decoded it. Neighbours alternate, which shares a view out evenly.
+        const up = coloured ? z - zc : 0;
         const bodies = [ground, a, b, snow].flatMap(body => (body ? [body.body] : []));
-        const built = await this.post(this.workers[this.next % WORKERS], job, bodies);
+        const built = await this.post(this.workers[((x >> up) + (y >> up)) % WORKERS], job, bodies);
         return { pages: built.pages, complete: complete && built.complete };
     }
 

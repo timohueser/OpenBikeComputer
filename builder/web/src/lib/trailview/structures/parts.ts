@@ -1,26 +1,15 @@
 // Bridge construction and the tunnel parts of a node, from the part records of its feature tile (`tunnel-end`, `tunnel-tube`): their meshes,
 // the boxes in which the ground does not draw, the floor segments and the rings that the parts take from the ground.
-// host/obc-trailview-parts builds them, as WASM that this module inlines as a data: URL, so it loads the same way in a
-// stamp worker and in the Node bake.
-import wasm from './pkg/obc_trailview_parts_bridge_bg.wasm?url&inline';
-import { built, deck, footprints as footprintsOf, initSync, meshes, near_volumes as nearVolumes, volumes } from './pkg/obc_trailview_parts_bridge';
+// host/obc-trailview-parts builds them, as WASM. Whoever imports this module calls `initSync` of the package before the
+// first call here: stamp-worker-page.ts with the fetched file, stamp-bake.ts with its inlined copy.
+import { built, deck, footprints as footprintsOf, meshes, near_volumes as nearVolumes, volumes } from './pkg/obc_trailview_parts_bridge';
 import { TileMap, type Feature } from '../stream/features';
 import { classPaint, headWays, isPath, metresPerUnit, RAIL_CODE, surfaceName, TUNNEL, worldPoint, type Line, type PartStamps } from '../terrain/bins';
 import type { Node } from '../terrain/lod';
 import type { StructureMesh } from './mesh';
 
-let ready = false;
-
-/** Starts the bridge on the first call. */
-function bridge(): void {
-    if (ready) return;
-    initSync({ module: Uint8Array.from(atob(wasm.slice(wasm.indexOf(',') + 1)), c => c.charCodeAt(0)) });
-    ready = true;
-}
-
 /** The storey line's build and planks from the same tags, before its cell exists. */
 export function deckMaterial(line: Line) {
-    bridge();
     const tags = line.bridge!, covered = tags.bridge === 'covered', path = isPath(line), rail = line.code >= RAIL_CODE;
     const sidewalk = tags.footway === 'sidewalk' && tags.material !== 'wood' && tags['bridge:material'] !== 'wood';
     const bits = deck(tags['bridge:structure'] ?? '', covered, path, rail, surfaceName(line), sidewalk);
@@ -70,7 +59,6 @@ export function partInput(list: Feature[], tile: Node, node: Node): string | nul
 
 /** The meshes of the parts that the input's square draws; null with none. */
 export function partMeshes(input: string): StructureMesh | null {
-    bridge();
     const out = meshes(input), n = out[0];
     return out.length > 1 ? { vertices: out.slice(1, 1 + n).buffer, indices: out.slice(1 + n) } : null;
 }
@@ -83,7 +71,6 @@ const tileVolumes = new TileMap<Feature[], Float64Array | null>();
  * of `node`, from the volumes of its feature tile; null for a tile without part records.
  */
 export function partVolumes(list: Feature[], tile: Node, node: Node): { boxes: Float64Array<ArrayBuffer>; floors: Float64Array<ArrayBuffer> } | null {
-    bridge();
     let all = tileVolumes.get(list);
     if (all === undefined) {
         const input = partInput(list, tile, tile);
@@ -96,7 +83,6 @@ export function partVolumes(list: Feature[], tile: Node, node: Node): { boxes: F
 
 /** The ring that each built part of the input takes from the ground, its points x, y in world units. */
 export function footprints(input: string): number[][] {
-    bridge();
     const out = footprintsOf(input), rings: number[][] = [];
     for (let at = 1; rings.length < out[0]; at += 1 + 2 * out[at]) rings.push(Array.from(out.subarray(at + 1, at + 1 + 2 * out[at])));
     return rings;

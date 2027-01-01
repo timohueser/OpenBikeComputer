@@ -347,12 +347,12 @@ packs](planner-offline.md#grid-publication-and-selection):
 
 A viewer reads the nodes only when `stamp_version` is the version of its own stamp code.
 
-The stamp code inlines the parts bridge (`builder/trailview-parts-wasm`). Its sources are the files that git tracks
-in `host/obc-trailview-parts` and `builder/trailview-parts-wasm` but the Markdown, and `data/trailview/parts.json`;
-their hash is the SHA-256 of the lines `<SHA-256 of the file>  <path from the repository>`, one per file, sorted by
-path. The build of
-the bridge writes that hash next to the package (`sources.sha256`), and the bundle refuses a package whose hash is
-not that of the checkout's sources.
+The bake module inlines the parts bridge (`builder/trailview-parts-wasm`); the page's stamp worker fetches the same
+package as a file. The sources of the bridge are the files that git tracks in `host/obc-trailview-parts` and
+`builder/trailview-parts-wasm` but the Markdown, and `data/trailview/parts.json`; their hash is the SHA-256 of the
+lines `<SHA-256 of the file>  <path from the repository>`, one per file, sorted by path. The build of the bridge writes
+that hash next to the package (`sources.sha256`), and the bundle refuses a package whose hash is not that of the
+checkout's sources.
 
 The bytes of a node (`builder/web/src/lib/trailview/terrain/node-bytes.ts`) are, in this order:
 

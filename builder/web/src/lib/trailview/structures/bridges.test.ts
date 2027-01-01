@@ -1,8 +1,12 @@
-import { expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { beforeAll, expect, it } from 'vitest';
 import { BRIDGE, features, metresPerUnit, ROAD, type Line } from '../terrain/bins';
 import type { Feature } from '../stream/features';
 import { bridges } from './bridges';
 import { MeshBuilder, PAINT, rgb, STRUCTURE_VERTEX } from './mesh';
+import { initSync } from './pkg/obc_trailview_parts_bridge';
+
+beforeAll(() => initSync({ module: readFileSync(new URL('./pkg/obc_trailview_parts_bridge_bg.wasm', import.meta.url)) }));
 
 it('keeps the deck top, slab and roof independent before a storey mesh exists', () => {
     const tile = { level: 13, x: 4287, y: 2887 };
