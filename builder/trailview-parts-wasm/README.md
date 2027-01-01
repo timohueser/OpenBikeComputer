@@ -2,8 +2,8 @@
 
 `obc-trailview-parts-bridge`: bridge construction and tunnel parts from
 [`obc-trailview-parts`](../../host/obc-trailview-parts/src/lib.rs), behind `wasm-bindgen`. The viewer's stamp code
-(`builder/web/src/lib/trailview/structures/parts.ts`) inlines it as a `data:` URL, in the stamp worker and in the
-bake of the stamp layer.
+(`builder/web/src/lib/trailview/structures/parts.ts`) calls it. The stamp worker of the page fetches it
+(`terrain/stamp-worker-page.ts`), and the bake of the stamp layer inlines it as a `data:` URL (`terrain/stamp-bake.ts`).
 
 ## Build and test
 

@@ -2,6 +2,8 @@
 // node bytes. It runs in Node, where `self` is the global object that receives the worker's `onmessage`.
 import { MeshoptEncoder } from 'meshoptimizer/encoder';
 import './stamp-worker';
+import parts from '../structures/pkg/obc_trailview_parts_bridge_bg.wasm?url&inline';
+import { initSync } from '../structures/pkg/obc_trailview_parts_bridge';
 import { BAKED, EMPTY_MESHES, encodeNode, type PackedMesh } from './node-bytes';
 import { OWNER, size, type Node } from './lod';
 import { WATER_VERTEX } from './water-mesh';
@@ -11,6 +13,9 @@ import { ANCHORED_VERTEX } from '../structures/anchored';
 import type { NodeMeshes } from '../structures/node';
 import type { NodeFeatures } from './stamps';
 import type { Request } from './stamp-worker';
+
+// A data: URL, so that the bake is one module and its version takes the sources of the bridge (vite/stamp-bundle.ts).
+initSync({ module: Uint8Array.from(atob(parts.slice(parts.indexOf(',') + 1)), c => c.charCodeAt(0)) });
 
 const worker = self as unknown as { onmessage: (event: { data: unknown }) => void; postMessage: (message: { result?: unknown; error?: string }) => void };
 

@@ -257,6 +257,15 @@ describe("the planner's start", () => {
     }, 180_000);
 });
 
+// Base64 makes a WebAssembly module a third larger, and each worker that inlines one decodes it again.
+describe("the WebAssembly modules", () => {
+    it("are files of their own", async () => {
+        const files = textFiles(await web());
+        expect([...files.keys()].some((name) => name.includes("stamp-worker"))).toBe(true);
+        expect(offenders(files, "data:application/wasm")).toEqual([]);
+    }, 180_000);
+});
+
 // The shell loads these pages beside the core and not after it. A module that calls `core()` as it loads, as the
 // constants of `core/grid.ts` do, then fails when the page wins the race.
 describe("the pages of a ride", () => {

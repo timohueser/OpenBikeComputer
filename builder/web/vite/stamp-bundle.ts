@@ -15,7 +15,7 @@ const REPO = path.join(ROOT, "../..");
 /** The bake entry: the stamp worker, the node bytes and the baked nodes of a feature tile. */
 const ENTRY = "src/lib/trailview/terrain/stamp-bake.ts";
 /**
- * The parts bridge, which the stamp code inlines: the hash of the sources that built its package, and those sources,
+ * The parts bridge, which the bake entry inlines: the hash of the sources that built its package, and those sources,
  * the tracked files but their Markdown. builder/build-wasm-bridges.sh writes the hash when it builds the package.
  */
 const PARTS_BUILT = "src/lib/trailview/structures/pkg/sources.sha256";

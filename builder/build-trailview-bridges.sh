@@ -10,7 +10,7 @@ CARGO_PROFILE_RELEASE_OPT_LEVEL=2 wasm-pack build builder/ground-plan-wasm --rel
   --out-dir ../web/src/lib/trailview/plan/pkg \
   --out-name obc_ground_plan_bridge
 
-# The TrailView tunnel parts: the stamp code inlines it, and its stamp version takes the hash of the tracked sources
+# The TrailView tunnel parts: the stamp bake inlines it, and the stamp version takes the hash of the tracked sources
 # that built it but their Markdown (`partsSources` of builder/web/vite/stamp-bundle.ts), which sources.sha256 records.
 parts_pkg=builder/web/src/lib/trailview/structures/pkg
 wasm-pack build builder/trailview-parts-wasm --release --target web \
