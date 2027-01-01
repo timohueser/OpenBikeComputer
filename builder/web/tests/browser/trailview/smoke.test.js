@@ -38,6 +38,32 @@ test('the page draws the fixture with no WebGPU error, and the probe gives the h
     expect(errors).toEqual([]);
 });
 
+test('a shader that compiles long after the terrain leaves the ground whole', { tag: '@gpu' }, async ({ page }) => {
+    const errors = errorsOf(page);
+    // A visitor after a deploy has every tile and all shaders but a changed one: the tiles come while that one compiles.
+    await page.addInitScript(() => {
+        const asked = [], device = GPUDevice.prototype;
+        for (const name of ['createComputePipelineAsync', 'createRenderPipelineAsync']) {
+            const create = device[name];
+            device[name] = function (descriptor) {
+                const made = create.call(this, descriptor);
+                if (descriptor.label !== 'resolve') {
+                    asked.push(made);
+                    return made;
+                }
+                return Promise.allSettled([...asked, made]).then(() => new Promise(resolve => setTimeout(resolve, 3000))).then(() => made);
+            };
+        }
+    });
+    await routeFixture(page);
+    await page.goto(`/trailview.html${DOWN}`);
+    await page.waitForFunction(() => window.trailView?.stats().drawn, null, { timeout: 150_000 });
+    const { probe } = await page.evaluate(() => window.trailView.check([[8.415, 46.7975], [8.413, 46.7975], [8.417, 46.7975]]));
+    // Ground that the GPU never got lies near sea level.
+    for (const height of probe) expect(height).toBeGreaterThan(1000);
+    expect(errors).toEqual([]);
+});
+
 test('a late bridge floor lifts a new walking view but leaves a walker underneath', { tag: '@gpu' }, async ({ page }) => {
     const errors = errorsOf(page);
     await open(page, '?lat=46.80757957&lon=8.43470419&alt=1065&pitch=-6&heading=0&tier=phone&date=2026-08-15&time=10:30&weather=sunny');
