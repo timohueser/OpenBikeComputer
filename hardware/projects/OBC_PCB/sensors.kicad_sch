@@ -4173,7 +4173,7 @@
 				(justify left)
 			)
 		)
-		(property "Value" "10u"
+		(property "Value" "1u"
 			(at 266.16 67.31 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -4196,7 +4196,7 @@
 				(justify left)
 			)
 		)
-		(property "Datasheet" "https://product.tdk.com/en/search/capacitor/ceramic/mlcc/info?part_no=C1608X5R1A106K080AC"
+		(property "Datasheet" "https://www.yageogroup.com/component-documentation/download/specsheet/CC0603KRX7R8BB105"
 			(at 0 0 0)
 			(hide yes)
 			(show_name no)
@@ -4208,7 +4208,7 @@
 				(justify left)
 			)
 		)
-		(property "Description" "Ceramic MLCC, 10uF, 10V, X5R, 10%, 0603"
+		(property "Description" "Ceramic MLCC, 1uF, 25V, X7R, 10%, 0603"
 			(at 0 0 0)
 			(hide yes)
 			(show_name no)
@@ -4232,7 +4232,7 @@
 				(justify left)
 			)
 		)
-		(property "Voltage" "10V"
+		(property "Voltage" "25V"
 			(at 0 0 0)
 			(hide yes)
 			(show_name no)
@@ -4244,7 +4244,7 @@
 				(justify left)
 			)
 		)
-		(property "Dielectric" "X5R"
+		(property "Dielectric" "X7R"
 			(at 0 0 0)
 			(hide yes)
 			(show_name no)
@@ -4282,17 +4282,17 @@
 				)
 			)
 		)
-		(property "Manufacturer" "TDK"
+		(property "Manufacturer" "YAGEO"
 			(at 264.16 66.04 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "MPN" "C1608X5R1A106K080AC"
+		(property "MPN" "CC0603KRX7R8BB105"
 			(at 264.16 66.04 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Mouser" "https://eu.mouser.com/en/ProductDetail/TDK/C1608X5R1A106K080AC?qs=NRhsANhppD%252B2Bx3rv7OLbA%3D%3D"
+		(property "Mouser" "https://www.mouser.de/de/ProductDetail/YAGEO/CC0603KRX7R8BB105?qs=57cj7OiSijm1JqG%252BGXtOuQ%3D%3D"
 			(at 264.16 66.04 0)
 			(hide yes)
 			(effects (font (size 1 1)))
@@ -4302,17 +4302,22 @@
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price source" "https://eu.mouser.com/en/ProductDetail/TDK/C1608X5R1A106K080AC?qs=NRhsANhppD%252B2Bx3rv7OLbA%3D%3D"
+		(property "Price source" "https://www.mouser.de/de/ProductDetail/YAGEO/CC0603KRX7R8BB105?qs=57cj7OiSijm1JqG%252BGXtOuQ%3D%3D"
 			(at 264.16 66.04 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
-		(property "Price breaks EUR" "1:0.215;10:0.095;100:0.084;500:0.065;1000:0.058"
+		(property "Price breaks EUR" "1:0.215;10:0.108;100:0.08;500:0.065;1000:0.054"
 			(at 264.16 66.04 0)
 			(hide yes)
 			(effects (font (size 1 1)))
 		)
 		(property "Price checked" "2026-10-02"
+			(at 264.16 66.04 0)
+			(hide yes)
+			(effects (font (size 1 1)))
+		)
+		(property "DigiKey" "https://www.digikey.jp/ja/products/detail/yageo/CC0603KRX7R8BB105/5195210"
 			(at 264.16 66.04 0)
 			(hide yes)
 			(effects (font (size 1 1)))
