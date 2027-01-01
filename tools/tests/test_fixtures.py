@@ -251,7 +251,7 @@ class AssistantPackageTests(unittest.TestCase):
             selected = tree / "regions/sample/cells.json"
             selected.parent.mkdir(parents=True)
             selected.write_text(json.dumps({"cells": {"fine": ["18/0001/0002"]}}))
-            (tree / "catalog.json").write_text(json.dumps({"schema": {"id": "authored"}, "regions": [{"id": "sample", "cells_sha256": sha256_file(selected)}], "cell_index": [{"band": "fine", "sha256": sha256_file(index)}], "skins": [{"id": "default"}]}))
+            (tree / "catalog.json").write_text(json.dumps({"schema": {"id": "authored"}, "regions": [{"id": "sample", "cells_sha256": sha256_file(selected)}], "cell_index": [{"band": "fine", "sha256": sha256_file(index)}], "skins": [{"id": "default"}, {"id": "dusk"}]}))
             native.mkdir()
             (native / "19_0001_0002.obcd").write_bytes(b"authored terrain")
             recipe.assembly_inputs(tree, "sample", native, out)
