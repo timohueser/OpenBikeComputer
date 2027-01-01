@@ -50949,6 +50949,30 @@
 		)
 	)
 	(gr_text "+"
+		(at 106.65 118.7 0)
+		(layer "B.SilkS")
+		(uuid "8ecb59d2-02fc-4a5a-9d47-bf099bc426f1")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+			(justify mirror)
+		)
+	)
+	(gr_text "-"
+		(at 107.85 118.7 0)
+		(layer "B.SilkS")
+		(uuid "d58934fe-ed0d-4205-8906-6c5f02fadff9")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+			(justify mirror)
+		)
+	)
+	(gr_text "+"
 		(at 105.35 117.35 0)
 		(layer "F.SilkS")
 		(uuid "a9869883-50ce-4ee7-80e5-751040b674b0")
@@ -51116,7 +51140,7 @@
 			)
 		)
 	)
-	(gr_text "LOCAL MASK: U6/U5/U7/J3 expansion 0.045 mm.\nJ2 pads 9/S2/S5 expansion 0.080 mm; retain the other J2 pad openings.\nGANGED MASK: U4/U5 only. Paste apertures remain separate.\nRetain 0.102 mm minimum mask web and 0.09 mm mask-to-neighboring-copper clearance."
+	(gr_text "LOCAL MASK: U5/U7 expansion 0.045 mm, J3 0.040 mm, U6 0.020 mm.\nJ2 pads 9/S2/S5 expansion 0.080 mm; retain the other J2 pad openings.\nGANGED MASK: U4/U5 only. Paste apertures remain separate.\nRetain 0.102 mm minimum mask web and 0.09 mm mask-to-neighboring-copper clearance."
 		(at 137 132 0)
 		(layer "Dwgs.User")
 		(uuid "78cfe4c9-3881-4fe9-be92-d5c1fbced6ef")
@@ -51172,7 +51196,7 @@
 			)
 		)
 	)
-	(gr_text "Prototype: verify LM20 QFN RF reference, impedance, antenna tuning and mechanical fit.\nJLCPCB file audit must accept U6 0.20 mm lands at 0.40 mm pitch before fabrication."
+	(gr_text "Prototype: verify LM20 QFN RF reference, impedance, antenna tuning and mechanical fit.\nJLCPCB file audit must accept U6 0.25 mm lands at 0.40 mm pitch before fabrication."
 		(at 100 142 0)
 		(layer "Cmts.User")
 		(uuid "1ae472e1-d5bb-428e-bd9e-5cbadd581c65")
@@ -53243,7 +53267,7 @@
 	(segment
 		(start 85.44 122.39)
 		(end 85.94 122.39)
-		(width 0.2)
+		(width 0.3)
 		(layer "B.Cu")
 		(net "/Power Management/USB_FLEX_VBUS")
 		(uuid "28572c76-d907-45b2-897c-f040b17e52f5")
