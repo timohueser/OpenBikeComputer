@@ -1066,7 +1066,7 @@ export class TrailView {
      */
     private ask(): void {
         const place = this.place(), [width, height] = this.size();
-        this.terrain.update({ lonLat: this.frame.lonLat(place.east, place.north), above: place.above, viewProj: viewProjection(this.pose.heading, this.pose.pitch, width / height), pixels: Math.max(1, Math.round(height * this.scale)), ahead: ahead(this.pose) });
+        this.terrain.update({ lonLat: this.frame.lonLat(place.east, place.north), above: place.above, viewProj: viewProjection(this.pose.heading, this.pose.pitch, width / height), pixels: Math.max(1, Math.round(height * this.scale)), ahead: ahead(this.pose) }, [], false);
     }
 
     /** The canvas's size in pixels: the size of `start`, or the element's size on the screen. */

@@ -516,10 +516,11 @@ export class Terrain {
      * Selects the nodes for a view and takes the pages that they want, and the pages of `reads`, which
      * the ground's relief reads. A page that finds no room in its pool is left out, the finest and
      * farthest first (Pages.fit), and the coarser page draws in its place; the quality goes down only
-     * as `stepQuality` has it. Before `attach` it only asks for the records and the stamps of the meshes,
-     * so that their workers start before the device draws.
+     * as `stepQuality` has it. Before `attach`, and in a frame that does not encode (`encodes`), it only asks for the
+     * records and the stamps of the meshes, so that their workers start before the device draws: a page counts as on the
+     * GPU once it is taken, so the work of a frame without `encode` would be lost for good.
      */
-    update(view: View, reads: Node[] = []): void {
+    update(view: View, reads: Node[] = [], encodes = true): void {
         const r = this.resources;
         const anchor = anchorAt(...view.lonLat), eye = { anchor, above: view.above };
         const quality = this.quality, rule = this.rule(eye, view.pixels, quality);
@@ -535,7 +536,7 @@ export class Terrain {
         const restamped = this.stamps.takeRestamped();
         for (const node of restamped) this.pages.unstampNode(node);
         this.pieces.restamp(restamped);
-        if (!r) return this.sendStamps(resting ? [] : meshes, eye, visible);
+        if (!r || !encodes) return this.sendStamps(resting ? [] : meshes, eye, visible);
         this.frameNumber++;
         const far = (node: Node) => Math.hypot((node.x + 0.5) * size(node.level) - ex, (node.y + 0.5) * size(node.level) - ey) / size(node.level);
         const ordered = (list: Node[]) => list.map(node => ({ node, far: far(node) })).sort((a, b) => a.node.level - b.node.level || a.far - b.far).map(({ node }) => node);
