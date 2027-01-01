@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { CARS } from './cars';
 import { cross, sub } from './flat';
-import { riderSkin } from './rider';
-import { dot, VERTEX_BYTES, type Skin } from './skin';
+import { POSES } from '../ride/leader';
+import { figure, PIECES, riderSkin } from './rider';
+import { dot, placed, VERTEX_BYTES, type Skin } from './skin';
 
 const corners = (skin: Skin) => Array.from({ length: skin.triangles }, (_, t) => skin.triangle(t)).flat();
 const box = (skin: Skin) => [0, 1, 2].map(k => corners(skin).reduce(([low, high], p) => [Math.min(low, p[k]), Math.max(high, p[k])], [Infinity, -Infinity]));
@@ -42,6 +43,21 @@ describe('the rider ahead', () => {
         expect(skin.vertices).toBeLessThanOrEqual(3000);
         expect(outward(skin)).toBe(1);
         expect(shortest(skin)).toBeCloseTo(1, 6);
+    });
+
+    it.each(Object.entries(POSES))('keeps the feet on the pedals and the hands on the bar: %s', (_, pose) => {
+        for (let turn = 0; turn < 2 * Math.PI; turn += 0.1) {
+            const { frames } = figure(pose, turn, 0, 0, 0), crank = frames[PIECES.indexOf('crank')];
+            const apart = (a: number[], b: number[]) => Math.hypot(...a.map((v, k) => v - b[k]));
+            for (const [k, side] of [-1, 1].entries()) {
+                const [pedal, shoe, shank, fore, upper] = (['pedal', 'shoe', 'shank', 'fore', 'upper'] as const).map(piece => frames[PIECES.indexOf(piece) + k]);
+                // The pedal turns at the end of its crank, its top is under the ball of the foot, and the leg reaches the shoe.
+                expect(apart(pedal[3], placed(crank, [side * 0.125, 0, -side * 0.17]))).toBeLessThan(1e-6);
+                expect(apart(placed(pedal, [0, 0, 0.01]), placed(shoe, [0, -0.041, 0.118]))).toBeLessThan(0.012);
+                expect(apart(placed(shank, [0, 0, 0.41]), placed(shoe, [0, 0.045, 0]))).toBeLessThan(0.002);
+                expect(apart(placed(upper, [0, 0, 0.29]), fore[3])).toBeLessThan(0.002);
+            }
+        }
     });
 
     it('takes, with all the cars, less than 400 KiB of the graphics memory', () => {

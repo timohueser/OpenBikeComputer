@@ -14,16 +14,18 @@ const RETURN = 0.25, FASTEST = 3, SETTLE_S = 0.6;
 const JUMP_M = 11, JUMP = 0.22, CATCH = 0.6;
 /** Below this speed in m/s they put a foot down, and at the second one they stand. */
 const SLOW = 1.8, STAND = 0.35;
+/** Turns of the crank a minute. A trained rider keeps the legs quick at low watts too, and takes an easier gear. */
+export const CADENCE = { easy: 88, work: 92, sprint: 116 };
 /** The seconds of the count before a hard part. */
 export const COUNT_S = 5;
 
 /** How a rider holds themselves: the hip in metres, the slope of the back in degrees, the right hand, how much the bike rocks, the chin and the elbows. */
 export interface Pose { hip: readonly number[]; hand: readonly number[]; back: number; rock: number; chin: number; out: number }
 export const POSES = {
-    sit: { hip: [0, -0.175, 1], back: 55, hand: [0.1, 0.385, 1], rock: 0.1, chin: 0.07, out: 0.5 },
-    seat: { hip: [0, -0.17, 1], back: 43, hand: [0.208, 0.475, 1], rock: 0.35, chin: 0.05, out: 0.55 },
-    low: { hip: [0, -0.15, 1], back: 33, hand: [0.222, 0.47, 0.875], rock: 0.6, chin: 0.03, out: 0.75 },
-    stand: { hip: [0, 0.03, 1.035], back: 43, hand: [0.208, 0.49, 1.01], rock: 2.4, chin: 0.04, out: 0.95 },
+    sit: { hip: [0, -0.19, 1], back: 49, hand: [0.12, 0.475, 0.958], rock: 0.1, chin: 0.07, out: 0.35 },
+    seat: { hip: [0, -0.185, 1], back: 40, hand: [0.208, 0.565, 0.97], rock: 0.35, chin: 0.05, out: 0.4 },
+    low: { hip: [0, -0.165, 1], back: 29, hand: [0.222, 0.555, 0.85], rock: 0.6, chin: 0.03, out: 0.55 },
+    stand: { hip: [0, 0.03, 1.05], back: 49, hand: [0.208, 0.57, 0.98], rock: 2.4, chin: 0.04, out: 0.7 },
 } satisfies Record<string, Pose>;
 
 export class Leader {
@@ -43,7 +45,7 @@ export class Leader {
     speed = 0;
     /** Seconds of work, and those of them on the wheel; the sprints, and those that the rider got back from. */
     readonly tally = { work: 0, kept: 0, sprints: 0, back: 0 };
-    private rpm = 72;
+    private rpm = CADENCE.easy;
     private time = 0;
     private part = -1;
     private sprinting = false;
@@ -73,7 +75,7 @@ export class Leader {
         const kick = works && now.effort === 'hard' && done < 4 && left > 10 && !plan.test;
         const pose = counts ? left < 1.3 ? 'stand' : 'low' : !works ? 'sit' : sprint || kick ? 'stand' : now.effort === 'hard' || now.effort === 'out' ? 'low' : 'seat';
         const glance = this.gap > 11 && !sprint ? this.time % 4.5 < 1.3 : !works && done > 0.8 && done < 2.3 && intervals.part > 0;
-        this.hold(dt, speed < STAND ? 0 : this.speed, pose, { rpm: sprint ? 112 : works ? 90 : 72, look: glance ? -1.05 : 0, light: counts ? left % 1 > 0.55 ? 1 : 0.04 : 0.3 });
+        this.hold(dt, speed < STAND ? 0 : this.speed, pose, { rpm: sprint ? CADENCE.sprint : works ? CADENCE.work : CADENCE.easy, look: glance ? -1.05 : 0, light: counts ? left % 1 > 0.55 ? 1 : 0.04 : 0.3 });
     }
 
     private turnTo({ part }: Intervals, sprint: boolean): void {
@@ -93,7 +95,9 @@ export class Leader {
         this.foot = slow * slow * (3 - 2 * slow);
         this.weave = (0.05 * Math.sin(this.time * 0.7) + 0.03 * Math.sin(this.time * 1.9)) * (1 - this.foot);
         this.rpm = to(this.rpm, aim.rpm, 2);
-        this.crank = (this.crank + this.rpm / 60 * 2 * Math.PI * dt * (1 - this.foot)) % (2 * Math.PI);
+        // Nobody turns the legs like a clock.
+        const turns = this.rpm * (1 + 0.025 * Math.sin(this.time * 0.55) + 0.015 * Math.sin(this.time * 1.7));
+        this.crank = (this.crank + turns / 60 * 2 * Math.PI * dt * (1 - this.foot)) % (2 * Math.PI);
         this.wheels = (this.wheels + Math.max(0, speed) / 0.34 * dt) % (2 * Math.PI);
     }
 }

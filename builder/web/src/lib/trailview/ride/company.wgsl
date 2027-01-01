@@ -41,7 +41,7 @@ struct Leader {
     // xyz: the rear light.
     lamp: vec4f,
     // The rows of each piece's frame.
-    pieces: array<mat3x4f, 18>,
+    pieces: array<mat3x4f, 20>,
     rods: array<Rod, 12>,
 }
 
