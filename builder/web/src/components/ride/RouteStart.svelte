@@ -1,9 +1,11 @@
 <script lang="ts">
+    import type { Snippet } from 'svelte';
     import { formatAlong } from '../../lib/settings/format';
     import type { RideSession } from '../../lib/trailview/ride/session.svelte';
+    import { zoneColour } from './workout';
 
-    /** The heights of the whole route, and the place on it where the ride begins, which the rider moves. */
-    let { session }: { session: RideSession } = $props();
+    /** The heights of the whole route with the parts of the workout on it, and the place where the ride begins, which the rider moves. `children` stand at the end of its line. */
+    let { session, children }: { session: RideSession; children?: Snippet } = $props();
 
     /** The heights of the plot, and its lowest height in metres, so that a flat road looks flat. */
     const POINTS = 240, FLAT_M = 60;
@@ -23,6 +25,13 @@
         return (height: number) => 90 - (height - low) / (high - low) * 80;
     });
     const line = $derived(heights.map((height, i) => `${i} ${scale(height).toFixed(1)}`).join('L'));
+    /** The ground under a part of the workout. While the rider moves the start, its parts are not known. */
+    const ground = (from: number, to: number) => {
+        const x = (at: number) => at / route.length * POINTS, a = x(from), b = Math.max(x(to), a + 0.6), y = (at: number) => scale(route.shownHeight(at / POINTS * route.length)).toFixed(1);
+        const between = heights.flatMap((height, i) => i > a && i < b ? [`${i} ${scale(height).toFixed(1)}`] : []);
+        return `M${a.toFixed(2)} 100L${[`${a.toFixed(2)} ${y(a)}`, ...between, `${b.toFixed(2)} ${y(b)}`].join('L')}V100Z`;
+    };
+    const parts = $derived(moved === undefined ? session.stretches.map(({ part, effort, from, to }) => ({ part, effort, path: ground(from, to) })) : []);
     const near = (a: number, b: number) => Math.abs(a - b) < SAME_M;
     const places = $derived([{ label: 'the start', at: 0 }, ...left === undefined ? [] : [{ label: `where you stopped, ${formatAlong(left)}`, at: left }]]);
     const here = $derived(places.find(({ at }) => near(at, from))?.label ?? formatAlong(from));
@@ -37,6 +46,7 @@
         <svg viewBox={`0 0 ${POINTS} 100`} preserveAspectRatio="none" aria-hidden="true">
             <path class="ground" d={`M0 100L${line}L${POINTS} 100Z`} />
             <path class="ahead" style:clip-path={`inset(0 0 0 ${share}%)`} d={`M0 100L${line}L${POINTS} 100Z`} />
+            {#each parts as { part, effort, path } (part)}<path d={path} fill={zoneColour(effort)} />{/each}
             <path class="line" d={`M${line}`} />
         </svg>
         <i style:left={`${share}%`} style:top={`${scale(route.shownHeight(from))}%`}></i>
@@ -47,6 +57,7 @@
     <p>
         <span>From {here}</span>
         {#each places.filter(({ at }) => !near(at, from)) as { label, at } (label)}<button type="button" class="obc-key obc-small obc-quiet" onclick={() => go(at)}>From {label}</button>{/each}
+        {@render children?.()}
     </p>
 </div>
 
@@ -144,7 +155,7 @@
         margin: 0;
         font-size: 15px;
     }
-    span {
+    p > span:first-child {
         margin-right: auto;
     }
 </style>

@@ -8,8 +8,8 @@ import { STREET_M, type Street } from './roads';
 
 /** What the traffic takes of a car's model, in metres: `axle` is the way from its middle to each axle. `share`: how often it comes. */
 export interface Kind { length: number; width: number; axle: number; share: number }
-/** The rider: a place in world units, metres a second, and the directions that they ride and look in, as east and north. */
-export interface Rider { x: number; y: number; speed: number; way: [number, number]; view: [number, number] }
+/** The rider: a place in world units, metres a second, the metres to the front of a rider ahead of them, and the directions that they ride and look in, as east and north. */
+export interface Rider { x: number; y: number; speed: number; front?: number; way: [number, number]; view: [number, number] }
 
 export interface Car {
     readonly street: Street;
@@ -150,20 +150,21 @@ export class Traffic {
         let aim = half / 2, want = valueAt(street.limit, car.at) * car.pace, least = 0;
         if (at) {
             const [dx, dy] = direction(street.xy, Math.min(street.z.length - 1, Math.max(0, Math.round(at.at / STREET_M)))), same = dx * rider.way[0] - dy * rider.way[1] > 0.3;
-            const gap = at.at - car.at - length / 2 - RIDER_LONG_M, past = car.at - at.at > length / 2 + RIDER_LONG_M + 3, side = hand * at.side, ahead = Math.min(...[0, 20, 40].map(m => valueAt(street.limit, at.at + m))) * car.pace;
+            // The cars pass two riders as one.
+            const front = rider.front ?? 0, gap = at.at - car.at - length / 2 - RIDER_LONG_M, past = car.at - at.at > length / 2 + RIDER_LONG_M + front + 3, side = hand * at.side, ahead = Math.min(...[0, 20, 40].map(m => valueAt(street.limit, at.at + m))) * car.pace;
             car.met ||= at.at < car.at;
             if (past) car.passing = false;
             else if (same) {
-                car.passing ||= gap < Math.max(10, OVER_S * (want - rider.speed)) && ahead > rider.speed + FASTER && this.free(car, gap + length + 15, Math.max(FASTER, ahead - rider.speed), ahead);
+                car.passing ||= gap < Math.max(10, OVER_S * (want - rider.speed)) && ahead > rider.speed + FASTER && this.free(car, gap + front + length + 15, Math.max(FASTER, ahead - rider.speed), ahead);
                 if (car.passing) {
                     aim = Math.max(width / 2 + 0.15 - half, Math.min(aim, side - RIDER_HALF_M - PASS_M - width / 2));
                     least = rider.speed + FASTER;
                 }
                 // Behind the rider until it has moved over.
                 if (gap > -length && place + width / 2 > side - RIDER_HALF_M - 0.6) blocks.push([gap - WAIT_M, rider.speed]);
-            } else if (gap > 0 && Math.abs(side - place) < width / 2 + RIDER_HALF_M + 0.3) blocks.push([gap - WAIT_M, 0]);
+            } else if (gap > 0 && Math.abs(side - place) < width / 2 + RIDER_HALF_M + 0.3) blocks.push([gap - front - WAIT_M, 0]);
             // Ahead of the rider, on the rider's way.
-            if (same && past) least = 1.15 * rider.speed + 1;
+            if (same && (past || gap < -length && !car.passing)) least = 1.15 * rider.speed + 1;
         }
         for (const other of this.cars) {
             if (other === car) continue;

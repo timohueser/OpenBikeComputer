@@ -4,7 +4,7 @@
     import { drop } from '../../lib/ui/motion';
     import { surfaceBarColors } from '../../lib/planner/surface-data';
     import { formatCount, formatDistance, formatHeight, formatPercent, formatSpeed, unitApart } from '../../lib/settings/format';
-    import { settings } from '../../lib/settings/settings.svelte';
+    import { settings, updateSettings } from '../../lib/settings/settings.svelte';
     import { heartRateZones, powerZones, zoneOf, type Zone } from '../../lib/settings/zones';
     import { GEARS } from '../../lib/trailview/ride/ride';
     import { hasBluetooth, type Link } from '../../lib/trailview/ride/sensors';
@@ -14,7 +14,7 @@
     import Rounds from './Rounds.svelte';
     import StartCard from './StartCard.svelte';
     import TaskPlate from './TaskPlate.svelte';
-    import { clockText as time } from './workout';
+    import { clockText as time, result } from './workout';
 
     /** The ride over the view: what the ride asks on a plate at the top, and the figures and the road ahead at the bottom,
      * large enough to read from the saddle. The view between them stays free. */
@@ -24,9 +24,19 @@
     const now = $derived(session.now), ahead = $derived(session.ahead);
     const power = $derived(settings.ftp ? powerZones(settings.ftp.value) : undefined);
     const heart = $derived(settings.maxHr ? heartRateZones(settings.maxHr.value) : undefined);
-    const training = $derived(session.mode === 'intervals' ? session.training : undefined), hard = $derived(!!training?.hard);
+    const training = $derived(session.mode === 'workout' ? session.training : undefined), part = $derived(training?.plan.parts[training.part]);
+    /** The gauge of the power marks the zone of a hard part. */
+    const aim = $derived(power && part && part.effort !== 'rest' ? zoneOf(power, part.watts) : undefined);
+    const told = $derived(training && result(training, settings.ftp?.value));
+    let settled = $state(false);
     const shifts = $derived(!!session.trainer?.controls);
     let failure = $state('');
+
+    /** The workout that has just been ridden keeps the threshold power that it was made with. */
+    function take(watts: number) {
+        updateSettings({ ftp: { value: watts, at: Math.floor(Date.now() / 1000), device: false } });
+        settled = true;
+    }
 
     async function connect(sensor: 'trainer' | 'heart') {
         failure = '';
@@ -57,7 +67,7 @@
 <!-- The digits have a box as wide as the most that the figure takes, and the unit stands at its end: nothing moves when a digit comes. -->
 {#snippet figure(value: string | number | undefined, unit: string, digits = 3)}<span class="value" class:off={value === undefined}><span style:min-width={`${digits}ch`}>{value ?? '–'}</span><small>{unit}</small></span>{/snippet}
 
-{#snippet part(text: string)}{@const [value, unit] = unitApart(text)}<b>{value}<small>{unit}</small></b>{/snippet}
+{#snippet amount(text: string)}{@const [value, unit] = unitApart(text)}<b>{value}<small>{unit}</small></b>{/snippet}
 
 {#snippet sensor(which: 'trainer' | 'heart', label: string, unit: string, value: number | undefined, mean: number | undefined, link: Link | undefined, zones: Zone[] | undefined, aim?: number)}
     <div class="cell">
@@ -82,14 +92,25 @@
         <div in:drop><StartCard {session} onConnect={() => connect('trainer')} /></div>
     {:else if session.state === 'ended'}
         <section class="end obc-float" aria-label="The ride" in:drop>
-            <h2>{session.kept === undefined ? 'Storing your ride…' : session.kept === 'short' ? 'Too short to keep' : session.kept === 'failed' ? 'This ride could not be stored' : 'Your ride is stored'}</h2>
-            {#if training?.rounds.length && session.target}<Rounds rounds={training.rounds} workout={session.workout} target={session.target} zone={session.zone} />{/if}
+            {#if training?.rounds.length && told}
+                <h2>{told.title}</h2>
+                <Rounds rounds={training.rounds} plan={training.plan} />
+                <p class="told">{told.text}</p>
+                {#if told.used}<div class="keys">
+                    {#if settled}<span>{settings.ftp?.value === told.used ? `Your threshold is ${told.used}\u00a0W now.` : 'Your threshold stays.'}</span>
+                    {:else}
+                        <button type="button" class="obc-key" onclick={() => settled = true}>{settings.ftp ? `Keep ${settings.ftp.value}\u00a0W` : 'Not now'}</button>
+                        <button type="button" class="obc-key obc-amber" onclick={() => take(told.used!)}>Use {told.used}&nbsp;W</button>
+                    {/if}
+                </div>{/if}
+            {/if}
+            <svelte:element this={training?.rounds.length ? 'p' : 'h2'} class="stored">{session.kept === undefined ? 'Storing your ride…' : session.kept === 'short' ? 'Too short to keep' : session.kept === 'failed' ? 'This ride could not be stored' : 'Your ride is stored'}</svelte:element>
             <Figures figures={[
                 { label: 'Distance', text: formatDistance(now.distance) }, { label: 'Time', text: time(now.seconds) }, { label: 'Climb', text: formatHeight(now.climbed), climb: true },
                 { label: 'Power', text: `${Math.round(now.mean.watts)}\u00a0W` }, { label: 'Energy', text: `${formatCount(Math.round(now.mean.watts * now.seconds / 1000))}\u00a0kJ` }, ...now.mean.bpm ? [{ label: 'Heart rate', text: `${Math.round(now.mean.bpm)}\u00a0bpm` }] : [],
             ]} />
             <div class="keys">
-                {#if now.metres < session.route.length - 1}<button type="button" class="obc-key" disabled={session.kept === undefined} onclick={() => session.goOn()}>Ride on</button>{/if}
+                {#if now.metres < session.route.length - 1}<button type="button" class="obc-key" disabled={session.kept === undefined} onclick={() => { settled = false; session.goOn(); }}>Ride on</button>{/if}
                 {#if session.kept === undefined || typeof session.kept === 'object'}<button type="button" class="obc-key" disabled={!session.kept} onclick={() => onLeave(true)}>See the ride</button>{/if}
                 <button type="button" class="obc-key obc-amber" disabled={session.kept === undefined} onclick={() => onLeave()}>Done</button>
             </div>
@@ -106,7 +127,7 @@
 {#if failure}<p class="failure obc-line obc-warn" role="alert"><Icon name="warning" /><span>{failure}</span><button type="button" onclick={() => failure = ''}>Close</button></p>{/if}
 
 <section class="cockpit obc-float" aria-label="Figures of the ride">
-    {@render sensor('trainer', session.pretend === null ? 'Power' : 'Pretend power', 'W', now.watts, now.mean.watts, session.trainerLink, power, hard ? session.zone : undefined)}
+    {@render sensor('trainer', session.pretend === null ? 'Power' : 'Pretend power', 'W', now.watts, now.mean.watts, session.trainerLink, power, aim)}
     {@render sensor('heart', 'Heart rate', 'bpm', now.bpm, now.mean.bpm, session.heartLink, heart)}
     <div class="cell">
         <span class="name">Cadence</span>
@@ -129,10 +150,10 @@
         <span class="foot">{#if now.seconds > 1}avg {unitApart(formatSpeed(now.distance / now.seconds))[0]}{/if}</span>
     </div>
     <div class="cell way">
-        <p><strong>{@render part(formatPercent(now.grade, 1))}</strong>
-            <span class="next">{ahead.kind === 'top' ? 'Top in' : ahead.kind === 'climb' ? 'Climb in' : 'End in'} {@render part(formatDistance(ahead.metres))}{#if ahead.up >= 1}, {@render part(formatHeight(ahead.up))} up{/if}</span></p>
-        <RoadAhead route={session.route} metres={now.metres} stretches={session.stretches} zone={session.zone} />
-        <p class="total">{@render part(formatDistance(now.distance))}<b>{time(now.seconds)}</b><span>{@render part(formatHeight(now.climbed))} up</span>
+        <p><strong>{@render amount(formatPercent(now.grade, 1))}</strong>
+            <span class="next">{ahead.kind === 'top' ? 'Top in' : ahead.kind === 'climb' ? 'Climb in' : 'End in'} {@render amount(formatDistance(ahead.metres))}{#if ahead.up >= 1}, {@render amount(formatHeight(ahead.up))} up{/if}</span></p>
+        <RoadAhead route={session.route} metres={now.metres} stretches={session.stretches} />
+        <p class="total">{@render amount(formatDistance(now.distance))}<b>{time(now.seconds)}</b><span>{@render amount(formatHeight(now.climbed))} up</span>
             {#if now.surface !== 'Unknown'}<span class="next"><i class="swatch" style:background={surfaceBarColors[now.surface]}></i>{now.surface}</span>{/if}</p>
     </div>
 </section>
@@ -146,8 +167,6 @@
         left: 50%;
         max-width: calc(100% - 24px);
         transform: translateX(-50%);
-        /* The card before the ride, the plate on the way and the card after it have one width. */
-        --ride-plate: 580px;
     }
     /* Where the plate of the ride would lie on the keys of the corners, it stands under them. */
     @media (max-width: 1000px) {
@@ -172,7 +191,7 @@
     }
     .end {
         box-sizing: border-box;
-        width: var(--ride-plate);
+        width: 600px;
         max-width: 100%;
         display: flex;
         flex-direction: column;
@@ -195,8 +214,20 @@
         margin: 0;
         font: 700 19px/1.3 var(--sans);
     }
+    p.told, p.stored {
+        color: var(--ink);
+        font-size: 16px;
+        line-height: 1.4;
+        white-space: normal;
+    }
+    p.stored {
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+        color: var(--ink-soft);
+    }
     .keys {
         display: flex;
+        align-items: center;
         justify-content: flex-end;
         gap: 8px;
     }

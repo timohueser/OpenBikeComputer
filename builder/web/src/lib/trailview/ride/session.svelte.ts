@@ -9,32 +9,33 @@ import { worldPixel } from '../../planner/layers/mercator';
 import type { Surface } from '../../planner/routing';
 import { climbs } from '../../planner/search/segments';
 import { settings } from '../../settings/settings.svelte';
-import { powerZones, zoneOf } from '../../settings/zones';
 import type { TrailView } from '../engine';
 import { WALK_EYE } from '../frame/camera';
 import { UNITS } from '../frame/space';
 import type { View } from '../view';
 import { CARS } from '../models/cars';
-import { Cars } from './cars';
+import { Company } from './company';
 import { Ghost } from './ghost';
 import { indoor, keepPicture, routeKey, stopped } from './indoor';
-import { Intervals, LIMITS, WORKOUTS, type Round, type Span, type Stretch, type Workout } from './intervals';
+import { Intervals, type Round, type Stretch } from './intervals';
+import { Leader } from './leader';
 import type { RidePlan } from './plan';
 import { EVEN_GEAR, gearedGrade, ride, RideLine, shiftGear, type Road } from './ride';
 import { drivesLeft, RoadsAhead } from './roads-ahead';
 import { HeartRate, Trainer, type Link } from './sensors';
 import { Traffic, type Rider } from './traffic';
+import { isLimit, planOf, readChoice, type Choice, type Effort, type Plan } from './workouts';
 
-/** What the ride asks of the rider: nothing, the hard stretches of a workout, or to keep up with the last ride here. */
-export type Mode = 'free' | 'intervals' | 'again';
+/** What the ride asks of the rider: nothing, a workout, or to keep up with the last ride here. */
+export type Mode = 'free' | 'workout' | 'again';
 /** The figures of the panel. `metres` is the place on the route, `lead` how far the last ride is ahead. */
 export interface Now {
     watts: number; cadence?: number; bpm?: number; speed: number; grade: number; surface: Surface;
     metres: number; seconds: number; distance: number; climbed: number; lead?: number;
     mean: { watts: number; cadence?: number; bpm?: number };
 }
-/** Where the rider is in the workout: in the hard stretch `number`, or in the easy part before it; what is left of the part; and what each hard stretch was. */
-export interface Training { hard: boolean; over: boolean; number: number; left: Span; rounds: readonly Round[] }
+/** Where the rider is in the workout, in seconds of the part `part`; what each round was; how the rider kept to the one ahead; and what a test measured. */
+export interface Training { plan: Plan; part: number; done: number; left: number; over: boolean; on: boolean; rounds: readonly Round[]; gap?: number; tally?: Readonly<Leader['tally']>; threshold?: number }
 /** What comes next on the road: the top of the climb that the rider is on, the next climb, or the end of the route. */
 export interface Ahead { kind: 'top' | 'climb' | 'end'; metres: number; up: number }
 
@@ -56,27 +57,24 @@ const PICTURE_MS = 3000;
 const SHORTEST_S = 20;
 /** The automatic gears keep the cadence between these, and shift when it is outside for SHIFT_S. */
 const SLOW_RPM = 72, FAST_RPM = 96, SHIFT_S = 2;
+/** The length of a rider with the bike, from the rear wheel. */
+const LEADER_M = 1.8;
 /** A place farther away than this loads a new view, in metres. */
 const FAR_M = 150;
 /**
  * A ride draws for an hour or more, often on a battery, and the rider sits far from the screen: half the frames of the
  * planner's view and fewer pixels are enough. A computer that misses the share MISSED of the frames twice in a row takes
- * the next size.
+ * the next size, and after the last one fewer frames. A display at 50 Hz draws 25 a second and misses none.
  */
-const RATE = 30, SIZES = [2.3e6, 1.5e6, 1e6], MISSED = 0.15, WATCH_MS = 4000;
-/** The ring of the last ride on the road, and a hard stretch by its power zone: `--zone-1` to `--zone-5` of tokens.css, in the light of the day. */
-const GHOST = '#ffffff', PAINT = ['#b8b5a6', '#6790b4', '#6a9c62', '#bd8b0e', '#bf4a34'];
-/** On the way, the hard stretches of this many metres ahead are laid out, and the first two of them are painted, from a little behind the rider. */
-const LAID_M = 4000, PAINTED = 2, BACK_M = 20;
+const RATE = 30, SIZES = [2.3e6, 1.5e6, 1e6, 0.7e6], LAST_RATE = 20, MISSED = 0.2, WATCH_MS = 4000;
+/** The ring of the last ride on the road, and a part of a workout by its effort: `--zone-1` to `--zone-5` of tokens.css, in the light of the day. */
+const GHOST = '#ffffff', PAINT: Record<Effort, string> = { rest: '#b8b5a6', easy: '#6790b4', steady: '#6a9c62', hard: '#bd8b0e', out: '#bf4a34' };
+/** On the way, the parts of this many metres ahead are laid out every LAY_MS, and the first two of them are painted, from a little behind the rider. */
+const LAID_M = 4000, LAY_MS = 2000, PAINTED = 2, BACK_M = 20;
+/** The paint is made again when an end is off by this many metres, or by this share of the way to it, and when it reaches so far back. */
+const OFF_M = 4, OFF = 0.08, TRAIL_M = 120;
 
-/** The workout of the last ride. */
-function lastWorkout(): Workout {
-    try {
-        const kept = JSON.parse(localStorage.getItem(WORKOUT) ?? '') as Workout, span = ({ in: unit, much }: Span) => (unit === 's' || unit === 'm') && much >= 0 && much <= LIMITS[unit][1];
-        if (span(kept.warm) && span(kept.hard) && kept.hard.much > 0 && span(kept.rest) && kept.rounds >= 1 && kept.rounds <= LIMITS.rounds[1] && kept.share >= LIMITS.share[0] && kept.share <= LIMITS.share[1]) return kept;
-    } catch { /* None yet, or one of another version. */ }
-    return WORKOUTS[0];
-}
+const FIRST: Choice = { id: 'eights', minutes: 45, leader: true, own: {} };
 
 const turn = (to: number, from: number) => ((to - from + 540) % 360 + 360) % 360 - 180;
 /** The time of the frame, which is even where the time of the call is not. */
@@ -90,8 +88,8 @@ export class RideSession {
     /** The gears shift by themselves. */
     auto = $state(false);
     mode = $state<Mode>('free');
-    workout = $state.raw(lastWorkout());
-    /** The hard stretches on the road: before the ride all of them, then the next ones. `whole` is where and when the workout ends, as it looks before the ride. */
+    choice = $state.raw(readChoice(localStorage.getItem(WORKOUT)) ?? FIRST);
+    /** The parts of the workout on the road that are no rest: before the ride all of them, then the next ones. `whole` is where and when the workout ends, as it looks before the ride. */
     stretches = $state.raw<Stretch[]>([]);
     whole = $state.raw<{ end: number; seconds: number }>();
     training = $state.raw<Training>();
@@ -112,13 +110,15 @@ export class RideSession {
     private readonly key: string;
     private readonly roads?: RoadsAhead;
     private readonly traffic?: Traffic;
-    private readonly cars = new Cars();
+    private readonly company = new Company();
     private readonly climbs: { from: number; to: number }[];
     private readonly before: { rate: number; pixels: number; onView?: (view: View) => void };
     private metres = 0;
     private speed = 0;
     private ghost?: Ghost;
     private intervals?: Intervals;
+    private leader?: Leader;
+    private painted: { key: string; from: number; ends: readonly number[] } = { key: '', from: 0, ends: [] };
     private samples: FitSample[] = [];
     private seconds = 0;
     private climbed = 0;
@@ -137,6 +137,7 @@ export class RideSession {
     private held = false;
     private stepped = 0;
     private shownAt = -Infinity;
+    private laidAt = -Infinity;
     private keptAt = performance.now();
     private heading = 0;
     private pitch = 0;
@@ -147,6 +148,9 @@ export class RideSession {
     private lock?: WakeLockSentinel;
     /** A ride that has ended can go on; one that is destroyed takes nothing that comes late. */
     private destroyed = false;
+
+    /** Runs with each frame of the ride, for what has to move with the picture: `watts` are the shown ones. */
+    onFrame?: (training: Training, watts: number) => void;
 
     /** `onFar` runs when the rider goes to a place that has to load first. */
     constructor(private readonly engine: TrailView, readonly plan: RidePlan, private readonly onFar: () => void) {
@@ -165,15 +169,16 @@ export class RideSession {
         engine.waterClock = 1;
         if (engine.features) {
             this.traffic = new Traffic(CARS, drivesLeft(plan.line[0]));
-            engine.setGuest(this.cars);
+            engine.setGuest(this.company);
             this.roads = new RoadsAhead(engine.features, this.route, streets => {
                 this.traffic?.onStreets(streets, this.rider());
-                this.paint();
+                this.paint(true);
                 if (this.running) return;
                 this.drive(0);
                 this.turnEye(clock(), 0);
             });
         }
+        engine.showPins([...plan.pins ?? []]);
         this.place(this.left ?? 0);
         this.wakeScreen();
         document.addEventListener('visibilitychange', this.wakeScreen);
@@ -199,14 +204,14 @@ export class RideSession {
         return this.plan.earlier.find(({ indoor }) => indoor!.from <= this.from + 1 && indoor!.to > this.from + FAR_M);
     }
 
-    /** The watts of a hard stretch, once the threshold power is known. */
-    get target(): number | undefined {
-        return settings.ftp ? Math.round(this.workout.share / 100 * settings.ftp.value) : undefined;
+    /** A rider can ride ahead: the engine knows the road. */
+    get leads(): boolean {
+        return !!this.traffic;
     }
 
-    /** The power zone of a hard stretch, from 0. */
-    get zone(): number {
-        return settings.ftp ? zoneOf(powerZones(settings.ftp.value), this.target!) : 3;
+    /** The workout that the rider has chosen, or is on. */
+    get workout(): Plan {
+        return this.training?.plan ?? planOf(this.choice, settings.ftp?.value);
     }
 
     get ahead(): Ahead {
@@ -239,9 +244,12 @@ export class RideSession {
         // Against a ride that did not come by here, the rider begins where that ride began.
         if (mode === 'again' && !this.rival && this.last) return this.place(this.last.indoor!.from);
         const { engine, rival } = this;
-        this.intervals = mode === 'intervals' && settings.ftp ? new Intervals(this.workout, this.from) : undefined;
+        const plan = mode === 'workout' ? planOf(this.choice, settings.ftp?.value) : undefined;
+        this.intervals = plan && (settings.ftp || plan.test) ? new Intervals(plan, this.from) : undefined;
+        this.leader = this.traffic && this.intervals && this.choice.leader ? new Leader() : undefined;
         this.lay();
         this.paint();
+        this.drive(0);
         engine.showMarker(null);
         this.ghost = undefined;
         if (mode === 'again' && rival) void Ghost.of(rival).then(ghost => {
@@ -251,41 +259,53 @@ export class RideSession {
         });
     }
 
-    /** Before the ride, takes another workout. */
-    train(workout: Workout): void {
-        this.workout = workout;
-        localStorage.setItem(WORKOUT, JSON.stringify(workout));
-        this.choose('intervals');
+    /** Before the ride, takes another workout, or changes this one. */
+    train(change: Partial<Choice>): void {
+        this.choice = { ...this.choice, ...change };
+        localStorage.setItem(WORKOUT, JSON.stringify(this.choice));
+        this.choose('workout');
     }
 
-    /** Ends the part of the workout that the rider is in. */
+    /** Ends the round or the easy part that the rider is in. */
     skip(): void {
-        this.intervals?.next(this.metres);
+        this.intervals?.skip(this.metres);
         this.guide();
     }
 
-    /** Finds where the hard stretches lie on the road for a rider who goes on from here. */
-    private lay(): void {
-        const { intervals, route, metres, speed, mass, state } = this, ftp = settings.ftp?.value;
-        if (!intervals || !ftp) return void ([this.stretches, this.training, this.whole] = [[], undefined, undefined]);
-        const { stretches, end, seconds } = intervals.ahead(route, metres, speed, ftp, mass, state === 'ready' ? Infinity : LAID_M);
-        this.stretches = stretches;
-        if (state === 'ready') this.whole = { end, seconds };
-        this.training = { hard: intervals.hard, over: intervals.over, number: intervals.number, left: intervals.left, rounds: [...intervals.rounds] };
+    private trained(): Training | undefined {
+        const { intervals, leader } = this;
+        if (!intervals) return undefined;
+        const { plan, part, done, left, over, on, rounds } = intervals;
+        return { plan, part, done, left, over, on, rounds, gap: leader?.gap, tally: leader?.tally };
     }
 
-    /** Lays out the next hard stretches again as the ride goes on. */
+    /** Finds where the parts of the workout lie on the road for a rider who goes on from here. */
+    private lay(): void {
+        const { intervals, route, metres, speed, mass, state } = this;
+        this.training = this.trained();
+        if (!intervals) return void ([this.stretches, this.whole] = [[], undefined]);
+        const { stretches, end, seconds } = intervals.ahead(route, metres, speed, mass, state === 'ready' ? Infinity : LAID_M);
+        this.stretches = stretches;
+        if (state === 'ready') this.whole = { end, seconds };
+    }
+
+    /** Lays out the next parts again as the ride goes on. */
     private guide(): void {
         if (!this.intervals || !this.on) return;
+        this.laidAt = clock();
         this.lay();
         this.paint();
     }
 
-    /** The hard stretches are painted on the rider's side of the road. */
-    private paint(): void {
-        const { engine, plan, route, metres, stretches, zone } = this, painted = stretches.slice(0, PAINTED).map(({ from, to }) => route.slice(Math.min(Math.max(from, metres - BACK_M), to), to));
-        engine.showRoutes(painted.map(line => ({ line, colours: line.slice(1).map(() => PAINT[zone]) })));
-        engine.showPins([...plan.pins ?? []]);
+    /** The parts are painted on the rider's side of the road. An easy ride has nothing to paint. `again`: the road moved. */
+    private paint(again = false): void {
+        const { engine, route, metres, painted, intervals } = this, next = this.stretches.filter(({ effort }) => !intervals || !isLimit(intervals.plan, { effort })).slice(0, PAINTED);
+        const key = next.map(({ part }) => part).join(), ends = next.flatMap(({ from, to }) => [Math.max(from, metres), to]);
+        const off = ends.some((at, i) => at > metres && Math.abs(at - painted.ends[i]) > Math.max(OFF_M, OFF * (at - metres)));
+        if (!again && key === painted.key && !off && !(next.length && metres - painted.from > TRAIL_M)) return;
+        const from = metres - BACK_M, lines = next.map(stretch => ({ line: route.slice(Math.min(Math.max(stretch.from, from), stretch.to), stretch.to), colour: PAINT[stretch.effort] }));
+        this.painted = { key, from, ends };
+        engine.showRoutes(lines.map(({ line, colour }) => ({ line, colours: line.slice(1).map(() => colour) })));
     }
 
     weigh(mass: number): void {
@@ -361,6 +381,7 @@ export class RideSession {
         this.speed = this.watts = 0;
         this.trainer?.setGrade(0, true);
         this.lay();
+        if (this.training) this.training = { ...this.training, threshold: this.intervals?.threshold };
         this.show();
         const kept = await this.keep().catch((error: unknown) => {
             console.error('Ride:', error);
@@ -428,16 +449,17 @@ export class RideSession {
 
     private rider(): Rider {
         const { engine, metres, route, speed } = this, [x, y] = worldPixel(route.lane(metres), UNITS), way = (degrees: number): [number, number] => [Math.sin(degrees * Math.PI / 180), Math.cos(degrees * Math.PI / 180)];
-        return { x, y, speed, way: way(route.heading(metres)), view: way(engine.view.heading) };
+        return { x, y, speed, front: this.leader && this.leader.gap + LEADER_M, way: way(route.heading(metres)), view: way(engine.view.heading) };
     }
 
-    /** Moves the cars on by `dt` seconds. */
+    /** Moves the cars and the rider ahead on by `dt` seconds. */
     private drive(dt: number): void {
-        const { cars, traffic } = this;
+        const { company, intervals, leader, metres, route, speed, mass, traffic, watts } = this;
         if (!traffic) return;
         const rider = this.rider();
         if (dt) traffic.step(dt, rider);
-        cars.place(traffic.cars, rider.x, rider.y);
+        if (dt && leader && intervals) leader.step(dt, intervals, { speed, watts, road: this.road(), mass, limit: route.limit(metres) || 1 });
+        company.place(traffic.cars, rider.x, rider.y, leader, route, metres);
     }
 
     private push(): void {
@@ -467,11 +489,15 @@ export class RideSession {
             this.seconds += dt;
             if (height !== undefined && after !== undefined) this.climbed += Math.max(0, after - height);
             sums.joules += watts * dt;
-            this.intervals?.step(dt, this.speed * dt, watts, this.metres);
+            this.intervals?.step(dt, watts, this.metres);
+            this.intervals?.judge(this.watts);
             if (cadence) [sums.turns, sums.turned] = [sums.turns + cadence * dt, sums.turned + dt];
             if (beat) [sums.beats, sums.beaten] = [sums.beats + beat * dt, sums.beaten + dt];
             this.record(watts, cadence);
-        } else if (this.state === 'riding') this.state = 'standing';
+        } else if (this.state === 'riding') {
+            this.state = 'standing';
+            this.intervals?.stop(this.metres);
+        }
         if (this.auto && cadence) this.balance(cadence, dt);
         this.engine.waterClock += dt;
         this.drive(dt);
@@ -479,8 +505,10 @@ export class RideSession {
         this.count(now);
         if (now - this.shownAt >= SHOW_MS) {
             this.show();
-            this.guide();
+            this.training = this.trained();
         }
+        if (now - this.laidAt >= LAY_MS) this.guide();
+        if (this.onFrame && this.intervals) this.onFrame(this.trained()!, this.watts);
         if (now - this.keptAt > KEEP_MS && this.samples.length) {
             this.keptAt = now;
             this.keep().catch(() => {});
@@ -547,8 +575,9 @@ export class RideSession {
         watch.frames++;
         if (now - watch.since < WATCH_MS) return;
         const rate = watch.frames / (now - watch.since) * 1000, slow = !document.hidden && rate > 3 && rate < engine.pacer.rate * (1 - MISSED);
-        const smaller = slow && watch.slow && watch.size + 1 < SIZES.length;
+        const again = slow && watch.slow, smaller = again && watch.size + 1 < SIZES.length;
         this.watch = { frames: 0, since: now, size: watch.size + (smaller ? 1 : 0), slow: slow && !smaller };
+        if (again && !smaller) engine.pacer.rate = Math.min(engine.pacer.rate, LAST_RATE);
         if (smaller) engine.outputPixels = Math.min(engine.outputPixels, SIZES[this.watch.size]);
     }
 
