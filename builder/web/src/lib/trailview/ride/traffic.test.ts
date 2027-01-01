@@ -48,6 +48,20 @@ describe('Traffic', () => {
         expect(car.speed).toBeCloseTo(60 / 3.6, 0);
     });
 
+    it('passes a rider and the one ahead of them in one go', () => {
+        const traffic = alone([carOn(street(1), 1850, 60 / 3.6)]), [car] = traffic.cars, FRONT = 8;
+        let beside = 0;
+        for (let t = 0, metres = 0; t < 40; t += 1 / 30) {
+            const rider = { ...riderAt(metres += 6 / 30, 6), front: FRONT }, { ahead, left } = from(rider, car);
+            traffic.step(1 / 30, rider);
+            if (ahead < -3 || ahead > FRONT + 3) continue;
+            beside++;
+            expect(left - 0.9 - 0.4).toBeGreaterThan(1.3);
+        }
+        expect(beside).toBeGreaterThan(15);
+        expect(car.aside).toBeCloseTo(3.25 / 2, 1);
+    });
+
     it('waits behind the rider while a car comes toward it', () => {
         const east = carOn(street(1), 1900, 60 / 3.6), traffic = alone([east, carOn(street(-1), 1800, 60 / 3.6), carOn(street(-1), 1650, 60 / 3.6)]), others = traffic.cars.slice(1);
         let waited = false, nearest = Infinity;

@@ -142,7 +142,7 @@ describe('a ride on the trainer', () => {
         engine.draw(5, 1000 / 20);
         engine.draw(5);
         expect(engine.outputPixels).toBe(2.3e6);
-        engine.draw(9, 1000 / 20);
+        engine.draw(13, 1000 / 20);
         expect(engine.outputPixels).toBe(1.5e6);
         session.destroy();
     });
@@ -185,36 +185,92 @@ describe('a ride on the trainer', () => {
         session.destroy();
     });
 
-    it('trains by the clock: the paint ends where the rider is when the time is up, and each hard stretch has its watts', async () => {
+    it('trains by the clock: the paint ends where the rider is when the time is up, and each round has its watts', async () => {
         updateSettings({ ftp: { value: 200, at: 1, device: false } });
-        const { engine, session } = start('Train'), painted = () => engine.showRoutes.mock.lastCall![0] as { line: Coordinate[] }[];
-        session.train({ warm: { in: 's', much: 30 }, rounds: 2, hard: { in: 's', much: 60 }, share: 110, rest: { in: 's', much: 20 } });
-        expect([session.target, session.zone, session.stretches.length, painted().length]).toEqual([220, 4, 2, 2]);
-        expect(session.whole!.seconds).toBeCloseTo(170, 0);
-        session.pretendWatts(120);
-        engine.draw(29);
-        expect(session.training).toMatchObject({ hard: false, number: 1 });
+        const { engine, session } = start('Train'), painted = () => engine.showRoutes.mock.lastCall![0] as { line: Coordinate[]; colours: string[] }[];
+        session.train({ id: 'short', minutes: 30, own: { short: { rounds: 2, seconds: 60, rest: 30, share: 1.1 } } });
         session.pretendWatts(220);
+        engine.draw(1);
+        session.skip();
+        expect(session.stretches.map(({ round, effort }) => [round, effort])).toEqual([[1, 'out'], [2, 'out']]);
         engine.draw(58);
-        expect(session.training).toMatchObject({ hard: true, number: 1 });
+        expect([session.training!.part, session.training!.rounds[0].target, session.training!.on]).toEqual([1, 220, true]);
         const end = painted()[0].line.at(-1)!, { left } = session.training!;
-        expect(left.much).toBeLessThan(5);
-        expect((end[1] - engine.view.lat) * 111_195).toBeCloseTo(session.now.speed * left.much, -1);
+        expect(left).toBeLessThan(5);
+        expect((end[1] - engine.view.lat) * 111_195).toBeCloseTo(session.now.speed * left, -1);
         engine.draw(6);
-        expect(session.training).toMatchObject({ hard: false, number: 2 });
+        expect(session.training!.part).toBe(2);
         const [{ joules, seconds }] = session.training!.rounds;
         expect(joules / seconds).toBeGreaterThan(210);
         session.skip();
-        expect(session.training).toMatchObject({ hard: true, number: 2 });
+        expect([session.training!.part, painted().length]).toEqual([3, 1]);
         await session.end();
         expect(session.training!.rounds).toHaveLength(1);
+        updateSettings({ ftp: null });
+    });
+
+    it('paints the road again only when the parts on it have moved, and nothing for an easy ride', () => {
+        updateSettings({ ftp: { value: 200, at: 1, device: false } });
+        const { engine, session } = start('Paint');
+        session.train({ id: 'eights', minutes: 30, own: {} });
+        session.skip();
+        session.pretendWatts(210);
+        engine.draw(20);
+        const { length } = engine.showRoutes.mock.calls;
+        engine.draw(20);
+        expect(engine.showRoutes.mock.calls.length - length).toBeLessThan(6);
+        session.train({ id: 'light' });
+        expect(engine.showRoutes.mock.lastCall![0]).toEqual([]);
+        session.destroy();
+        updateSettings({ ftp: null });
+    });
+
+    it('paints a workout in its own colour where another one had the same parts', () => {
+        // So few watts that the first round begins on the short road.
+        updateSettings({ ftp: { value: 50, at: 1, device: false } });
+        const { engine, session } = start('Colour'), colours = () => (engine.showRoutes.mock.lastCall![0] as { colours: string[] }[]).map(({ colours }) => colours[0]);
+        session.train({ id: 'eights', minutes: 45, own: { blocks: { seconds: 480, share: 1.05 } } });
+        const [hard] = colours();
+        session.train({ id: 'blocks' });
+        expect(colours()[0]).not.toBe(hard);
+        session.destroy();
+        updateSettings({ ftp: null });
+    });
+
+    it('needs a threshold power for a workout, but not for a test, and gives each drawn frame to the display', async () => {
+        const { engine, session } = start('Test'), frames = vi.fn();
+        session.onFrame = frames;
+        session.train({ id: 'eights' });
+        expect([session.training, session.whole]).toEqual([undefined, undefined]);
+        session.train({ id: 'ramp' });
+        expect(session.training!.plan.test).toBe(true);
+        session.pretendWatts(150);
+        expect(frames).toHaveBeenCalledTimes(engine.draw(2));
+        // A rider who stands has ended the ramp.
+        session.skip();
+        engine.draw(40);
+        session.pretendWatts(0);
+        engine.draw(200);
+        expect([session.state, session.training!.part]).toEqual(['standing', session.training!.plan.parts.length - 1]);
+        session.destroy();
+    });
+
+    it('has a rider ahead only where the engine knows the road, and only when the rider wants one', () => {
+        updateSettings({ ftp: { value: 200, at: 1, device: false } });
+        const lone = start('Alone'), { session } = start('Led', () => {});
+        for (const one of [lone.session, session]) one.train({ id: 'eights', leader: true });
+        expect([lone.session.leads, lone.session.training!.gap, session.leads]).toEqual([false, undefined, true]);
+        expect(session.training!.gap).toBeCloseTo(3.6);
+        session.train({ leader: false });
+        expect(session.training!.gap).toBeUndefined();
+        [lone.session, session].forEach(one => one.destroy());
         updateSettings({ ftp: null });
     });
 
     it('shows the heart of a rider who stands in a workout, and paints nothing for it', async () => {
         updateSettings({ ftp: { value: 200, at: 1, device: false } });
         const { engine, session } = start('Heart'), sensor = vi.spyOn(HeartRate, 'connect').mockResolvedValue(undefined);
-        session.choose('intervals');
+        session.choose('workout');
         session.pretendWatts(150);
         engine.draw(20);
         session.pretendWatts(0);
@@ -224,7 +280,7 @@ describe('a ride on the trainer', () => {
         sensor.mock.lastCall![0](123);
         expect([session.state, session.now.bpm, engine.showRoutes.mock.calls.length]).toEqual(['standing', 123, paints]);
         session.skip();
-        expect([session.training!.hard, engine.showRoutes.mock.calls.length]).toEqual([true, paints + 1]);
+        expect([session.training!.part, engine.showRoutes.mock.calls.length]).toEqual([1, paints + 1]);
         session.destroy();
         updateSettings({ ftp: null });
     });

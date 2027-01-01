@@ -1,219 +1,137 @@
-// The cars of a road, in the soft low-poly style: one shell lofted through stations from the nose to the tail, with
-// the glass, the lights and the bumpers as faces of the shell, and wheels as parts in its arches. Tier 1 keeps the
-// stations that carry the outline and leaves out the arches, the pillars and the fittings.
-import { rgb } from '../structures/mesh';
-import { cross, sub, type Vec } from './flat';
-import type { Sculpt } from './sculpt';
+// The cars of a road: four friendly ones with round corners, low windows, a light roof and large wheels, in one warm
+// palette. Tier 1 keeps the outline and the colours and leaves out the fittings.
+import { PAINT, Skin, type Axes } from './skin';
+import type { Vec } from './flat';
 
 /** x to the right, y forward, z up, in metres; the origin lies on the ground in the middle between the axles. */
 export interface Car {
     name: string;
-    /** Metres. `axle`: from the origin to each axle. */
-    length: number; width: number; height: number; axle: number;
-    /** The paints of the body as sRGB hex numbers (0xRRGGBB), each about as often. */
-    paints: number[];
+    /** Metres. `axle`: from the origin to each axle. `cab`: the front edge of the roof. */
+    length: number; width: number; height: number; axle: number; cab: number;
+    /** The paints of the body, each about as often. */
+    paints: string[];
     /** How often it comes in the traffic, against the others. */
     share: number;
-    build(s: Sculpt, paint: number): void;
+    build(tier: number): Skin;
 }
 
-const GLASS = rgb('#28323b'), TRIM = rgb('#3d4145'), TYRE = rgb('#232527'), RIM = rgb('#b3b7bb'), UNDER = rgb('#1b1d1f');
-const HEAD = rgb('#fff4d6'), TAIL = rgb('#c22a20'), PLATE = rgb('#efebdd'), STRIPE = rgb('#5d7487');
-const WHITE = 0xf1f1ec, SILVER = 0xb4b9be, GREY = 0x4b5056, BLACK = 0x222426, BLUE = 0x27426c, RED = 0x8c302b, CREAM = 0xebe2cb;
+const COLOURS = { cream: '#ece2c6', mustard: '#d9a53b', brick: '#b5533c', sage: '#8ba283', blue: '#6c93a8', teal: '#2f6468', rose: '#cf8f7d', ink: '#34404a' };
+const DARK = '#2d3133', GLASS = '#3d5058', CHROME = '#c9c6ba', TYRE = '#2b2b2a', CREAM = COLOURS.cream, SILL = 0.24;
 
-interface Spec extends Omit<Car, 'build'> {
-    /** The radius of a wheel. */
-    wheel: number;
-    /** How far each point of the profile lies inside the half-width, and how much more for each metre above the belt. */
-    insets: number[];
-    lean: number;
-    /**
-     * The stations from the nose to the tail: [y, half-width, the height of each point of the profile from the sill up].
-     * Point 1 is the widest and point 2 the belt; the last is the edge of the flat top.
-     */
-    rows: number[][];
-    /** The colours of the band behind each station but the last, a letter for each face from the sill up, the last the top. */
-    bands: string[];
-    /** The strips of the nose and the tail from the sill up: the letter of their ends and of their middle, which reaches `split` to each side. */
-    nose: string[];
-    tail: string[];
-    split: number;
-    /** The middles of the pillars between the side windows. */
+interface Spec {
+    name: string; paints: (keyof typeof COLOURS)[]; share: number;
+    /** The half-width, the back and the front, the top of the doors, the roof, and how far the roof comes down over the glass. */
+    w: number; back: number; front: number; belt: number; top: number; lid: number;
+    /** The back and the front of the glass at its foot and at the roof. */
+    glass: [number, number]; roof: [number, number];
+    axle: number; wheel: number; round: number;
+    /** How far the bonnet and the boot fall. */
+    drop: number; tail: number;
     pillars: number[];
-    /** A mirror: its y and its size. */
-    mirror: Vec;
-    fittings?(s: Sculpt): void;
+    own?: boolean; box?: boolean; band?: boolean; bike?: boolean; load?: boolean;
 }
-
-type Face = [Vec[], number];
-
-/** A convex face that turns away from `inside` and keeps its first corner, from which it fans. */
-function outward(corners: Vec[], inside: Vec): Vec[] {
-    const n = cross(sub(corners[1], corners[0]), sub(corners[2], corners[0]));
-    const out = corners.reduce((sum, p) => sum + n[0] * (p[0] - inside[0]) + n[1] * (p[1] - inside[1]) + n[2] * (p[2] - inside[2]), 0);
-    return out < 0 ? [corners[0], ...corners.slice(1).reverse()] : corners;
-}
-
-function build(car: Spec, s: Sculpt, paint: number): void {
-    const m = s.model, n = car.insets.length, half = car.width / 2 - 0.01, r = car.wheel, tyre = 0.62 * r, arch = 2 * r + 0.04, wide = r + 0.06, flat = 0.6 * r;
-    const colours: Record<string, number> = { b: rgb('#' + paint.toString(16).padStart(6, '0')), g: GLASS, d: TRIM, h: HEAD, r: TAIL, s: STRIPE };
-    // The lights go last: `glowing` lights every triangle from its first on.
-    const lit: Face[] = [];
-    const face = (corners: Vec[], letter: string, inside: Vec) => {
-        const turned = outward(corners, inside);
-        if (letter === 'h' || letter === 'r') lit.push([turned, colours[letter]]);
-        else m.poly(turned, colours[letter] ?? UNDER);
-    };
-
-    /** The row at y between two stations, and the band it lies in. */
-    const at = (y: number): [number[], number] => {
-        const i = Math.max(0, car.rows.findIndex(row => row[0] <= y) - 1), a = car.rows[i], b = car.rows[i + 1], t = (a[0] - y) / (a[0] - b[0]);
-        return [a.map((v, k) => v + (b[k] - v) * t), i];
-    };
-    // [row, band, whether a pillar starts here]
-    const stations: [number[], number, boolean][] = car.rows.map((row, i) => [row, i, false]);
-    s.fine(() => {
-        for (const axle of [car.axle, -car.axle]) for (const d of [wide, flat, -flat, -wide]) stations.push([...at(axle + d), false]);
-        for (const y of car.pillars) stations.push([...at(y + 0.045), true], [...at(y - 0.045), false]);
-        stations.sort((a, b) => b[0][0] - a[0][0]);
-        // The sill of every station over a wheel follows the arch, and the widest point stays above it as the arch's lip.
-        for (const station of stations) {
-            const [y, w, sill, lip, ...rest] = station[0], d = Math.abs(Math.abs(y) - car.axle);
-            if (d < wide - 1e-9) station[0] = [y, w, Math.max(sill, d > flat ? sill + ((arch - sill) * (wide - d)) / (wide - flat) : arch), Math.max(lip, Math.min(arch, sill + ((arch - sill) * (wide - d)) / (wide - flat)) + 0.05), ...rest];
-        }
-    });
-
-    /** The profile of a row, up the right side and down the left. */
-    const ring = ([y, w, ...z]: number[]): Vec[] => {
-        const side = z.map((h, k): Vec => [w - car.insets[k] - car.lean * Math.max(0, h - z[2]), y, h]);
-        return [...side, ...side.map(([x, , h]): Vec => [-x, y, h]).reverse()];
-    };
-    const rings = stations.map(([row]) => ring(row)), last = rings.length - 1;
-    const middle = (...of: Vec[][]): Vec => {
-        const all = of.flat();
-        return [0, all.reduce((sum, p) => sum + p[1], 0) / all.length, all.reduce((sum, p) => sum + p[2], 0) / all.length];
-    };
-    for (let i = 0; i < last; i++) {
-        const a = rings[i], b = rings[i + 1], inside = middle(a, b), [, band, pillar] = stations[i];
-        for (let k = 0; k < 2 * n - 1; k++) {
-            const part = Math.min(k, 2 * n - 2 - k), letter = car.bands[band][part];
-            face([a[k], a[k + 1], b[k + 1], b[k]], pillar && part < n - 1 && letter === 'g' ? 'b' : letter, inside);
-        }
-        // Nobody sees under a far car.
-        s.fine(() => face([a[2 * n - 1], a[0], b[0], b[2 * n - 1]], 'u', inside));
-    }
-
-    /**
-     * An end of the shell in strips. A strip whose ends differ from its middle is three faces; a strip beside one takes
-     * the cuts as corners, so no edge of a face ends in the middle of another.
-     */
-    const cap = (end: Vec[], strips: string[], inside: Vec) => {
-        const cut = (k: number, x: number): Vec => [x, end[k][1], end[k][2]], c = car.split;
-        const split = (k: number) => !!strips[k] && strips[k][0] !== strips[k][1];
-        strips.forEach(([ends, mid], k) => {
-            const a = end[k], b = end[k + 1], a2 = end[2 * n - 1 - k], b2 = end[2 * n - 2 - k], below = split(k - 1), above = split(k + 1);
-            if (split(k) || (below && above)) {
-                face([a, b, cut(k + 1, c), cut(k, c)], ends, inside);
-                face([cut(k, c), cut(k + 1, c), cut(k + 1, -c), cut(k, -c)], mid, inside);
-                face([cut(k, -c), cut(k + 1, -c), b2, a2], ends, inside);
-            } else if (above) face([a, b, cut(k + 1, c), cut(k + 1, -c), b2, a2], mid, inside);
-            else if (below) face([b, b2, a2, cut(k, -c), cut(k, c), a], mid, inside);
-            else face([a, b, b2, a2], mid, inside);
-        });
-    };
-    cap(rings[0], car.nose, middle(rings[1]));
-    cap(rings[last], car.tail, middle(rings[last - 1]));
-
-    for (const y of [car.axle, -car.axle]) for (const side of [-1, 1]) {
-        // A wheel stands on a flat of its tyre. A far wheel lies on the shell, which has no arch, and shows the faces below the sill only.
-        const sides = s.tier ? 6 : 10, reach = s.tier ? 1.05 * r : r / Math.cos(Math.PI / sides), z = reach * Math.cos(Math.PI / sides);
-        const outer = s.tier ? half + 0.012 : half - 0.05;
-        const disc = (x: number, radius: number, of = sides) => Array.from({ length: of }, (_, k): Vec => {
-            const t = (2 * Math.PI * (k + 0.5)) / of - Math.PI / 2;
-            return [side * x, y + radius * Math.cos(t), z + radius * Math.sin(t)];
-        });
-        const drum = (x0: number, x1: number, radius: number, colour: number, of = sides, faces = Array.from({ length: of }, (_, k) => k)) => {
-            const a = disc(x0, radius, of), b = disc(x1, radius, of), inside: Vec = [side * (x0 + x1) / 2, y, z];
-            for (const k of faces) m.poly(outward([a[k], a[(k + 1) % of], b[(k + 1) % of], b[k]], inside), colour);
-            m.poly(outward(b, inside), colour);
-            if (!s.tier) m.poly(outward(a, inside), colour);
-        };
-        drum(outer - tyre, outer, reach, TYRE, sides, s.tier ? [4, 5, 0] : undefined);
-        s.fine(() => {
-            drum(outer - 0.02, outer + 0.014, 0.6 * r, RIM, 8);
-            // The dark of the arch behind the wheel: without it the ground shows through the gap about the tyre.
-            const x = side * (outer - tyre - 0.03), low = (d: number) => at(y + d)[0][2];
-            m.poly(outward([[x, y + wide, low(wide)], [x, y + flat, arch], [x, y - flat, arch], [x, y - wide, low(-wide)]], [0, y, r]), UNDER);
-        });
-    }
-
-    s.fine(() => {
-        // A blank plate on each bumper, and the mirrors on the doors.
-        for (const row of [car.rows[0], car.rows[car.rows.length - 1]]) s.box([0, row[0], (row[2] + row[3]) / 2], [0.5, 0.06, 0.11], PLATE);
-        const [y, deep, high] = car.mirror, belt = at(y)[0][4];
-        for (const side of [-1, 1]) s.box([side * (half - 0.045), y, belt + high / 2 + 0.02], [0.14, deep, high], TRIM);
-        car.fittings?.(s);
-    });
-
-    const first = m.triangles;
-    for (const [corners, colour] of lit) m.poly(corners, colour);
-    m.glowing(first);
-}
-
-const CAR = { insets: [0.04, 0, 0.02, 0.07, 0.2], lean: 0.22, nose: ['dd', 'hb', 'bb', 'bb'], tail: ['dd', 'rb', 'bb', 'bb'] };
-const VAN = { insets: [0.04, 0, 0.01, 0.05, 0.11, 0.24], lean: 0.05, nose: ['dd', 'hd', 'bb', 'bb', 'bb'] };
-
 const SPECS: Spec[] = [
-    {
-        ...CAR, name: 'Hatchback', share: 5, length: 4, width: 1.75, height: 1.5, axle: 1.275, wheel: 0.31, split: 0.45,
-        paints: [WHITE, SILVER, GREY, BLACK, BLUE, RED],
-        rows: [
-            [2, 0.76, 0.32, 0.54, 0.76, 0.8, 0.82], [1.84, 0.855, 0.22, 0.56, 0.82, 0.87, 0.89], [0.95, 0.865, 0.2, 0.62, 0.97, 1.02, 1.04],
-            [0.3, 0.865, 0.2, 0.63, 0.98, 1.38, 1.47], [-0.55, 0.865, 0.2, 0.63, 0.99, 1.41, 1.5], [-1.2, 0.865, 0.2, 0.63, 1, 1.39, 1.48],
-            [-1.6, 0.86, 0.2, 0.63, 1, 1.35, 1.44], [-1.92, 0.84, 0.24, 0.62, 1, 1.04, 1.06], [-2, 0.77, 0.34, 0.6, 0.94, 0.97, 0.98],
-        ],
-        bands: ['dhbbb', 'bbbbb', 'bbgbg', 'bbgbb', 'bbgbb', 'bbbbb', 'bbbbg', 'drbbb'],
-        pillars: [-0.45], mirror: [0.6, 0.07, 0.12],
-    },
-    {
-        ...CAR, name: 'Estate car', share: 4, length: 4.7, width: 1.85, height: 1.48, axle: 1.4, wheel: 0.33, split: 0.5,
-        paints: [SILVER, GREY, BLACK, WHITE, BLUE, RED],
-        rows: [
-            [2.35, 0.8, 0.3, 0.52, 0.72, 0.76, 0.78], [2.17, 0.905, 0.21, 0.55, 0.78, 0.83, 0.85], [1.08, 0.915, 0.19, 0.61, 0.93, 0.98, 1],
-            [0.35, 0.915, 0.19, 0.62, 0.95, 1.35, 1.44], [-0.6, 0.915, 0.19, 0.62, 0.96, 1.37, 1.46], [-1.7, 0.91, 0.19, 0.62, 0.97, 1.36, 1.45],
-            [-2.02, 0.9, 0.2, 0.62, 0.97, 1.33, 1.42], [-2.28, 0.87, 0.24, 0.6, 0.97, 1.01, 1.03], [-2.35, 0.8, 0.34, 0.58, 0.9, 0.93, 0.94],
-        ],
-        bands: ['dhbbb', 'bbbbb', 'bbgbg', 'bbgbb', 'bbgbb', 'bbbbb', 'bbbbg', 'drbbb'],
-        pillars: [-0.3, -1.1], mirror: [0.68, 0.07, 0.12],
-        // The roof rails.
-        fittings: s => [-0.56, 0.56].forEach(x => s.box([x, -0.75, 1.465], [0.05, 2.1, 0.05], TRIM)),
-    },
-    {
-        ...VAN, name: 'Delivery van', share: 2, length: 5.9, width: 2, height: 2.5, axle: 1.9, wheel: 0.35, split: 0.6,
-        paints: [WHITE, WHITE, WHITE, SILVER, GREY],
-        rows: [
-            [2.85, 0.86, 0.36, 0.62, 0.95, 0.97, 1, 1.02], [2.68, 0.97, 0.26, 0.64, 1.02, 1.05, 1.08, 1.1], [2.2, 0.99, 0.24, 0.68, 1.22, 1.25, 1.28, 1.3],
-            [1.6, 0.99, 0.24, 0.7, 1.25, 1.88, 1.96, 2], [1.15, 0.99, 0.24, 0.7, 1.25, 1.95, 2.36, 2.46], [0.75, 0.99, 0.24, 0.7, 1.25, 1.95, 2.4, 2.5],
-            [-2.95, 0.98, 0.24, 0.7, 1.25, 1.95, 2.38, 2.48], [-3.05, 0.93, 0.36, 0.66, 1.25, 1.95, 2.34, 2.42],
-        ],
-        bands: ['dhbbbb', 'bbbbbb', 'bbgbbg', 'bbgbbb', 'bbgbbb', 'bbbbbb', 'drbbbb'],
-        tail: ['dd', 'rb', 'bb', 'bb', 'bb'],
-        pillars: [], mirror: [1.75, 0.08, 0.24],
-    },
-    {
-        ...VAN, name: 'Camper van', share: 1.5, length: 6, width: 2.1, height: 2.8, axle: 1.8, wheel: 0.35, split: 0.7,
-        paints: [WHITE, CREAM],
-        rows: [
-            [2.75, 0.87, 0.36, 0.74, 0.95, 0.97, 1, 1.02], [2.58, 0.98, 0.26, 0.8, 1.02, 1.05, 1.08, 1.1], [2.1, 1, 0.24, 0.98, 1.22, 1.25, 1.28, 1.3],
-            [1.5, 1, 0.24, 1.05, 1.25, 1.88, 1.96, 2], [0.85, 1.04, 0.26, 1.05, 1.25, 1.9, 2.64, 2.76], [0.2, 1.04, 0.28, 1.05, 1.25, 1.9, 2.64, 2.76],
-            [-1.3, 1.04, 0.28, 1.05, 1.25, 1.9, 2.64, 2.76], [-3.25, 1.04, 0.3, 1.05, 1.25, 1.9, 2.64, 2.76],
-        ],
-        bands: ['dhbbbb', 'bsbbbb', 'bsgbbg', 'bsgbbb', 'bsbbbb', 'bsgbbb', 'bsbbbb'],
-        tail: ['bb', 'rs', 'bb', 'bb', 'bb'],
-        pillars: [], mirror: [1.65, 0.08, 0.24],
-        // A roof light, a rear window and a rear bumper under the plate.
-        fittings: s => s.box([0, -1.6, 2.78], [0.6, 0.6, 0.08], TRIM).box([0, -3.25, 1.6], [1, 0.03, 0.5], GLASS).box([0, -3.25, 0.675], [1.96, 0.02, 0.2], TRIM),
-    },
+    { name: 'Little one', paints: ['brick', 'mustard', 'teal', 'blue'], share: 4, w: 0.8, back: -1.68, front: 1.68, belt: 0.93, top: 1.43, lid: 0.13, glass: [-1.34, 0.78], roof: [-0.98, 0.06], axle: 1.1, wheel: 0.3, round: 0.42, drop: 0.19, tail: 0.13, pillars: [-0.34] },
+    { name: 'Estate', paints: ['blue', 'sage', 'ink', 'brick'], share: 4, own: true, w: 0.89, back: -2.25, front: 2.25, belt: 0.95, top: 1.44, lid: 0.13, glass: [-2.1, 1], roof: [-1.84, 0.24], axle: 1.38, wheel: 0.33, round: 0.24, drop: 0.14, tail: 0, pillars: [-0.25, -1.2], bike: true },
+    { name: 'Parcel van', paints: ['mustard', 'blue', 'brick'], share: 2, w: 0.98, back: -2.6, front: 2.5, belt: 1.27, top: 2.16, lid: 0.34, glass: [0.45, 2.22], roof: [-2.45, 1.6], axle: 1.65, wheel: 0.35, round: 0.34, drop: 0.16, tail: 0, pillars: [], box: true },
+    { name: 'Camper', paints: ['sage', 'rose', 'teal'], share: 2, w: 0.95, back: -2.3, front: 2.3, belt: 1.19, top: 1.96, lid: 0.27, glass: [-2.14, 2.18], roof: [-1.98, 1.68], axle: 1.42, wheel: 0.35, round: 0.44, drop: 0.05, tail: 0, pillars: [1, 0.1, -0.95], band: true, load: true },
 ];
 
-export const CARS: Car[] = SPECS.map(spec => ({ ...spec, build: (s, paint) => build(spec, s, paint) }));
+const smooth = (from: number, to: number, x: number) => (t => t * t * (3 - 2 * t))(Math.max(0, Math.min(1, (x - from) / (to - from))));
+
+function build(c: Spec, tier: number): Skin {
+    const s = new Skin(), fine = tier === 0, { w, back, front, belt, top, lid, round: r, axle } = c, edges = fine ? 5 : 2, roof = c.own ? PAINT : CREAM, tall = c.box || c.band;
+    const bend = (x: number, y: number, z: number) => {
+        const t = Math.max(0, (z - 0.45) / (belt - 0.45));
+        return z - t * (c.drop * smooth(c.glass[1] - 0.3, front, y) + c.tail * smooth(c.glass[0] + 0.3, back, y) + 0.018 * (x / w) ** 2);
+    };
+    const mid = SILL + (belt - SILL) * 0.62, line = c.band ? CREAM : PAINT;
+    s.stack([
+        [SILL, w - 0.07, back + 0.1, front - 0.1, r * 0.8, DARK], [SILL + 0.1, w - 0.035, back + 0.04, front - 0.04, r * 0.9, DARK], [SILL + 0.105, w - 0.025, back + 0.03, front - 0.03, r, PAINT],
+        [SILL + 0.24, w - 0.004, back + 0.004, front - 0.004, r, PAINT], [mid, w, back, front, r, line], ...c.band ? [[mid + 0.045, w, back, front, r, PAINT] as const] : [],
+        [belt - 0.1, w - 0.012, back + 0.015, front - 0.02, r, PAINT], [belt - 0.035, w - 0.045, back + 0.05, front - 0.06, r * 0.95, PAINT], [belt, w - 0.11, back + 0.12, front - 0.14, r * 0.8, PAINT],
+    ], edges, bend);
+    // The roof comes down over the glass, so that the windows stay low.
+    const g = w - 0.095, t = w - (c.box ? 0.12 : 0.17), [g0, g1] = c.glass, [r0, r1] = c.roof, gr = Math.min(r, 0.3), edge = top - lid, half = (belt + edge) / 2, y = (ends: [number, number]) => (ends[0] + ends[1]) / 2;
+    if (c.box) s.stack([[belt - 0.05, w - 0.03, back + 0.02, 0.5, 0.16, PAINT], [edge - 0.05, w - 0.08, back + 0.07, 0.42, 0.18, PAINT], [edge + 0.02, w - 0.1, back + 0.1, 0.4, 0.18, PAINT]], edges);
+    s.stack([[belt - 0.06, g, g0, g1, gr, GLASS], [half, (g + t) / 2 + 0.01, y([g0, r0]) - 0.012, y([g1, r1]) + 0.012, gr, GLASS], [edge, t, r0, r1, gr, GLASS]], edges);
+    s.stack([
+        [edge - 0.015, t + 0.024, r0 - 0.035, r1 + 0.045, gr, roof], [edge + 0.02, t + 0.034, r0 - 0.045, r1 + 0.055, gr + 0.02, roof], [top - 0.06, t + 0.012, r0 - 0.012, r1 - lid * 0.25, gr + 0.02, roof],
+        [top - 0.02, t - 0.02, r0 + 0.025, r1 - lid * 0.25 - 0.05, gr, roof], [top, t - 0.12, r0 + 0.13, r1 - lid * 0.25 - 0.17, gr, roof],
+    ], edges, (x, _, z) => z + 0.025 * (1 - (x / w) ** 2));
+    for (const side of [-1, 1]) {
+        const post = (from: number, to: number, x: number, radius: number) => s.bar([[side * (g - x), from, belt - 0.04], [side * (t - x), to, edge]], radius, PAINT, fine ? 5 : 3), corner = gr * 0.3;
+        if (!c.box) post(g0 + corner, r0 + corner, corner, 0.035);
+        post(g1 - corner, r1 - corner, corner, 0.034);
+        if (fine) for (const q of c.pillars) post(q, q * 0.97, -0.005, 0.026);
+        for (const a of [axle, -axle]) wheel(s, c, side, a, fine);
+        // Round lamps with a light rim, and small rear ones.
+        const lamp: Vec = [side * (w - Math.max(0.24, r * 0.62)), 0, tall ? 0.72 : 0.64], rear: Vec = [side * (w - Math.max(0.17, r * 0.5)), 0, tall ? 0.78 : 0.66];
+        const inset = ([x]: Vec) => r * (1 - Math.sqrt(1 - Math.max(0, (Math.abs(x) - w + r) / r) ** 2)) + 0.01, ahead = ([x, , z]: Vec): Axes => [[-1, 0, 0], [0, 0, 1], [0, 1, 0], [x, front - inset([x, 0, 0]), z]];
+        if (fine) s.plate([[0.13, -0.03, CHROME], [0.128, 0.02, CHROME], [0.1, 0.035, CHROME], [0.095, 0.03, CHROME]], ahead(lamp), 16);
+        s.glow = true;
+        s.plate([[fine ? 0.097 : 0.125, 0.025, '#fff3cf'], [0.06, 0.05, '#fffbe9'], [0, 0.055, '#fffbe9']], ahead(lamp), fine ? 16 : 6);
+        s.net([-1, 1].map(k => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([px, pz]): Vec => [rear[0] + px * (k < 0 ? 0.06 : 0.042), back + inset(rear) - (k < 0 ? -0.02 : 0.03), rear[2] + pz * (tall ? 0.125 : 0.08) * (k < 0 ? 1.08 : 1)])), ['#a8271c', '#a8271c']);
+        s.face([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([px, pz]): Vec => [rear[0] + px * 0.042, back + inset(rear) - 0.03, rear[2] + pz * (tall ? 0.125 : 0.08)]), [0, -1, 0], '#d8402e');
+        s.glow = false;
+        if (!fine) continue;
+        const mirror = g1 - 0.24;
+        s.bar([[side * (g - 0.01), mirror, belt + 0.02], [side * (w + 0.06), mirror + 0.02, belt + 0.09]], 0.014, DARK, 4);
+        s.ball([0.062, 0.035, tall ? 0.12 : 0.06], tall ? DARK : PAINT, [side * (w + 0.1), mirror + 0.02, belt + (tall ? 0.17 : 0.11)], 8, 4);
+        for (const q of c.box ? [1] : c.band ? [0.95] : c.pillars.map(pillar => pillar + 0.15)) s.box([side > 0 ? w - 0.02 : -w - 0.018, q, belt - 0.16], [side > 0 ? w + 0.018 : 0.02 - w, q + 0.15, belt - 0.13], CHROME);
+    }
+    for (const [end, way] of [[front, 1], [back, -1]]) {
+        const long = w - r * 0.75;
+        if (fine) {
+            s.loft([[-long, 0.045, 0.055, CHROME], [long, 0.045, 0.055, CHROME]], 8, { square: 3, at: ([x, z, along]) => [along, end + way * (0.012 + x), 0.4 + z] });
+            s.box([-0.24, Math.min(end + way * 0.03, end + way * 0.075), 0.46], [0.24, Math.max(end + way * 0.03, end + way * 0.075), 0.56], '#f3eede');
+        } else s.box([-long, Math.min(end, end + way * 0.05), 0.35], [long, Math.max(end, end + way * 0.05), 0.46], CHROME);
+    }
+    if (c.band) s.plate([[0.14, 0, CHROME], [0.13, 0.03, CREAM], [0, 0.035, CREAM]], [[-1, 0, 0], [0, 0, 1], [0, 1, 0], [0, front - 0.012, 0.93]], fine ? 18 : 8);
+    if (c.bike) bicycle(s, top, fine);
+    if (c.load) {
+        const z = top + 0.07;
+        if (fine) {
+            for (const side of [-0.62, 0.62]) s.bar([[side, -1.9, z + 0.03], [side, 0.2, z + 0.03]], 0.018, DARK, 4);
+            for (const q of [-1.9, -1.2, -0.5, 0.2]) s.bar([[-0.62, q, z + 0.03], [0.62, q, z + 0.03]], 0.018, DARK, 4);
+        }
+        s.stack([[z + 0.03, 0.3, -1.75, -0.95, 0.06, COLOURS.rose], [z + 0.3, 0.3, -1.75, -0.95, 0.06, COLOURS.rose], [z + 0.33, 0.27, -1.72, -0.98, 0.06, COLOURS.rose]], fine ? 3 : 1);
+        s.loft([[-0.5, 0.11, 0.11, COLOURS.teal], [0.5, 0.11, 0.11, COLOURS.teal]], fine ? 12 : 6, { at: ([x, q, along]) => [along, x - 0.35, z + 0.17 + q] });
+    }
+    return s;
+}
+
+/** A wheel with a light cap in a dark arch, and a lip of paint over it. */
+function wheel(s: Skin, { w, wheel: r }: Spec, side: number, at: number, fine: boolean): void {
+    const sides = fine ? 18 : 8, count = fine ? 10 : 5, axes: Axes = [[0, side, 0], [0, 0, 1], [side, 0, 0], [side * w, at, r]];
+    const arch = Array.from({ length: count + 1 }, (_, i): Vec => (a => [side * (w + 0.004), at + Math.cos(a) * (r + 0.075), r + Math.sin(a) * (r + 0.075)])((-0.07 + i / count * 1.14) * Math.PI));
+    if (fine) s.bar(arch, 0.03, PAINT, 4);
+    s.face(arch.map(([x, y, z]): Vec => [x + side * 0.004, y, z]), [side, 0, 0], DARK);
+    s.plate([[r, -0.17, TYRE], [r, 0.03, TYRE], [r - 0.03, 0.05, TYRE], [r * 0.6, 0.053, TYRE]].slice(fine ? 0 : 1) as [number, number, string][], axes, sides);
+    s.plate([[r * 0.66, 0.056, CREAM], [0, 0.072, CREAM]], axes, sides);
+    if (fine) s.plate([[r * 0.27, 0.066, CHROME], [0, 0.088, CHROME]], axes, 10);
+}
+
+/** A bicycle on the roof. */
+function bicycle(s: Skin, top: number, fine: boolean): void {
+    const x = 0.22, z = top + 0.095, sides = fine ? 4 : 3, bar = (points: Vec[], radius: number, colour = COLOURS.mustard) => s.bar(points, radius, colour, sides);
+    for (const at of [-1.12, -0.1]) s.bar(Array.from({ length: fine ? 16 : 8 }, (_, i): Vec => (a => [x, at + Math.cos(a) * 0.33, z + 0.33 + Math.sin(a) * 0.33])(i / (fine ? 8 : 4) * Math.PI)), 0.021, DARK, sides, true);
+    bar([[x, -0.69, z + 0.27], [x, -0.84, z + 0.8]], 0.018);
+    bar([[x, -0.83, z + 0.76], [x, -0.32, z + 0.82]], 0.018);
+    bar([[x, -0.69, z + 0.27], [x, -0.28, z + 0.7]], 0.02);
+    bar([[x, -0.32, z + 0.86], [x, -0.1, z + 0.33]], 0.016);
+    if (!fine) return;
+    bar([[x, -1.12, z + 0.33], [x, -0.69, z + 0.27]], 0.014);
+    bar([[x, -1.12, z + 0.33], [x, -0.83, z + 0.76]], 0.011);
+    bar([[x - 0.2, -0.3, z + 0.93], [x + 0.2, -0.3, z + 0.93]], 0.015, DARK);
+    bar([[x, -0.95, z + 0.9], [x, -0.72, z + 0.9]], 0.03, DARK);
+    for (const q of [0.05, -1.3]) {
+        bar([[-0.64, q, z], [0.64, q, z]], 0.02, DARK);
+        for (const side of [-0.6, 0.6]) bar([[side, q, top - 0.03], [side, q, z]], 0.02, DARK);
+    }
+}
+
+export const CARS: Car[] = SPECS.map(spec => ({
+    name: spec.name, length: spec.front - spec.back, width: 2 * spec.w, height: spec.top, axle: spec.axle, cab: (spec.roof[1] + spec.glass[1]) / 2, share: spec.share,
+    paints: spec.paints.map(name => COLOURS[name]), build: tier => build(spec, tier),
+}));

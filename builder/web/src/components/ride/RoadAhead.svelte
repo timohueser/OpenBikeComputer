@@ -3,9 +3,10 @@
     import { appearance } from '../../lib/theme.svelte';
     import type { Stretch } from '../../lib/trailview/ride/intervals';
     import type { RideLine } from '../../lib/trailview/ride/ride';
+    import { zoneColour } from './workout';
 
-    /** The next kilometres of the road in the colours of its grade, with the rider on it, and the hard stretches under it. */
-    let { route, metres, stretches, zone }: { route: RideLine; metres: number; stretches: readonly Stretch[]; zone: number } = $props();
+    /** The next kilometres of the road in the colours of its grade, with the rider on it, and the parts of the workout under it. */
+    let { route, metres, stretches }: { route: RideLine; metres: number; stretches: readonly Stretch[] } = $props();
 
     /** Metres: what shows, how much of it is behind the rider, and the lowest height of the plot, so that a flat road looks flat. */
     const SPAN_M = 3000, BEHIND_M = 200, FLAT_M = 70;
@@ -47,7 +48,7 @@
         <b style:left={`${share(metres)}%`} style:top={`${scale(route.shownHeight(metres))}%`}></b>
     </div>
     <!-- A lane of their own under the road: the colour of a zone never touches the colours of the grade. -->
-    {#if stretches.length}<div class="lane">{#each shown as { from, to }, i (i)}<i style:left={`${share(from)}%`} style:right={`${100 - share(to)}%`} style:background={`var(--zone-${zone + 1})`}></i>{/each}</div>{/if}
+    {#if stretches.length}<div class="lane">{#each shown as { part, effort, from, to } (part)}<i style:left={`${share(from)}%`} style:right={`${100 - share(to)}%`} style:background={zoneColour(effort)}></i>{/each}</div>{/if}
 </div>
 
 <style>

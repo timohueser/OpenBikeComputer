@@ -137,7 +137,7 @@ export interface Guest {
     /** Makes what it draws with, again on a new device. `frame` is the frame uniform of the eye's view. */
     attach(gpu: Gpu, frame: GPUBuffer): Promise<void>;
     detach(): void;
-    /** Draws what has a depth, before the terrain. */
+    /** Draws what has a depth, after the terrain and the route. */
     draw(pass: GPURenderPassEncoder, surface: GPUBindGroup, ground: GPUBindGroup, features: GPUBindGroup): void;
     /** Shades the frame of `size` pixels in the top left of `scene`, which has `depth`. */
     shade(encoder: GPUCommandEncoder, scene: GPUTexture, depth: GPUTexture, size: [number, number], surface: GPUBindGroup, ground: GPUBindGroup, features: GPUBindGroup): void;
@@ -972,7 +972,6 @@ export class TrailView {
             // Before the terrain: the ground that the trees and the houses hide fails the depth test. The owned view draws the meshes and the terrain only.
             if (!owned) this.instances.draw(pass, group);
             if (!owned) this.houses.draw(pass, group);
-            if (!owned && this.terrain.surface && this.terrain.features) this.guest?.draw(pass, this.terrain.surface, group, this.terrain.features);
             if (once) {
                 this.terrain.draw(pass, group, owned, 'under');
                 pass.end();
@@ -985,6 +984,8 @@ export class TrailView {
             if (this.extras.debug !== 'cracks' && !owned) this.sky.draw(pass, group);
             // After the sky, which draws where nothing did: the route and its pins write no depth.
             if (!owned && this.terrain.surface && this.terrain.features) this.route.draw(pass, this.terrain.surface, this.terrain.features);
+            // After the route, whose depth is pulled toward the eye: it would cover the wheels and the feet on it.
+            if (!owned && this.terrain.surface && this.terrain.features) this.guest?.draw(pass, this.terrain.surface, group, this.terrain.features);
             pass.end();
             if (!owned && this.terrain.surface && this.terrain.features) this.guest?.shade(encoder, targets.scene!, targets.depth!, [width, height], this.terrain.surface, group, this.terrain.features);
             if (this.terrain.surface && this.terrain.features) this.lightPools.encode(encoder, targets.scene!, targets.depth!, [width, height], this.terrain.surface, group, this.terrain.features);
