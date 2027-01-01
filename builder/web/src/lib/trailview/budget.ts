@@ -74,7 +74,7 @@ export const BUDGETS: Record<Tier, Budget> = {
     desktop: {
         outputPixels: 2560 * 1600,
         frameRate: 60, terrainShare: 1, groundPages: 192, loads: { terrain: 6, ground: 4, houses: 6, stamps: 8, canopy: 9, models: 6 },
-        caps: { groundDecode: 96, stamp: 48, house: 32, planHeap: 55, nodes: 64, debugRecords: 32, terrainBodies: 64, featureBodies: 32, groundBodies: 16 },
+        caps: { groundDecode: 48, stamp: 48, house: 32, planHeap: 55, nodes: 64, debugRecords: 32, terrainBodies: 64, featureBodies: 32, groundBodies: 16 },
         planWorkers: 2, planAsks: 9, stampWorkers: 3, strokeTiles: 16, recordsMb: 64,
         lod: { least: 4.6, most: 8, morph: 0.3 },
     },

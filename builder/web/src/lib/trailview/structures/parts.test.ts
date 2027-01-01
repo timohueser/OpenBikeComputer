@@ -1,13 +1,15 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { DEEPEST, unitScale, type Feature } from '../stream/features';
 import { metresPerUnit, RULES, SLEEPER_M, worldPoint } from '../terrain/bins';
 import { OWNER } from '../terrain/lod';
 import { BOX } from './node';
 import { partInput, partMeshes, partVolumes } from './parts';
-import { near_volumes as nearVolumes } from './pkg/obc_trailview_parts_bridge';
+import { initSync, near_volumes as nearVolumes } from './pkg/obc_trailview_parts_bridge';
 import { STRUCTURE_VERTEX } from './mesh';
 import { VOID_M } from './tunnels';
+
+beforeAll(() => initSync({ module: readFileSync(new URL('./pkg/obc_trailview_parts_bridge_bg.wasm', import.meta.url)) }));
 
 const table = JSON.parse(readFileSync(new URL('../../../../../../data/trailview/parts.json', import.meta.url), 'utf8'));
 

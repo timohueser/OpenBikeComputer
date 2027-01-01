@@ -105,6 +105,34 @@ describe('the snow of the ground', () => {
 
 });
 
+describe('the ground workers', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('give the tiles that read one colour tile to one worker each time, and those of the next colour tile to the other', async () => {
+        const jobs: number[] = [];
+        let started = 0;
+        vi.stubGlobal('Worker', class extends FakeWorker {
+            private readonly index = started++;
+            postMessage(message: { id: number; job?: unknown }) {
+                if (message.job) jobs.push(this.index);
+                super.postMessage(message);
+            }
+        });
+        opens.clear();
+        opens.set('ground', async () => source(undefined, { trailview_format: 3 }));
+        const layers: Record<string, string> = { 'trailview-ground': 'ground', 'trailview-colour-q1': 'colour', 'trailview-colour-q2': 'colour' };
+        opens.set('colour', async () => ({ ...source(undefined, { trailview_format: 2 }), maxZoom: 4 }));
+        const view = (await GroundSource.open({ trailview_rules: 'rules', layers } as unknown as PlannerConfig, BUDGETS.desktop.caps))!;
+        const workers = async (z: number, tiles: [number, number][]) => {
+            jobs.length = 0;
+            for (const [x, y] of tiles) await view.pages(z, x, y, [0, 1], { weight: 0, band: 10 }, 0);
+            return [...jobs];
+        };
+        expect(await workers(5, [[4, 6], [5, 6], [4, 7], [5, 7], [4, 6], [6, 6], [4, 8]])).toEqual([1, 1, 1, 1, 1, 0, 0]);
+        expect(await workers(4, [[4, 6], [5, 6], [4, 7], [4, 6]])).toEqual([0, 1, 1, 0]);
+    });
+});
+
 describe('the decode probe', () => {
     afterEach(() => vi.unstubAllGlobals());
 
