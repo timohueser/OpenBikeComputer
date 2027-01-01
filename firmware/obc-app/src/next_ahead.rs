@@ -230,8 +230,7 @@ impl Default for NextAhead {
 /// round-robin order.
 #[inline]
 fn slot_of(cat: PoiCategory) -> usize {
-    // Directory id 7 belongs to summits and is not a service slot.
-    PoiCategory::ALL.iter().position(|candidate| *candidate == cat).expect("service category")
+    PoiCategory::ALL.iter().position(|candidate| *candidate == cat).expect("every category is in ALL")
 }
 
 #[cfg(test)]

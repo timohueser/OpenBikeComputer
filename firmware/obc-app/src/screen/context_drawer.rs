@@ -102,7 +102,7 @@ pub(crate) struct ContextFacts<'a> {
 /// value" is one `u8` for every binding there will ever be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContextValue {
-    /// The Up-ahead timeline's category filter: Everything, then the six categories. Rider
+    /// The Up-ahead timeline's category filter: Everything, then the categories it offers. Rider
     /// selection state, so it lives in [`AppState`] rather than in [`Settings`]: the list opens on
     /// Everything every time, and a value that is reset on entry is not a preference. It sits in
     /// the app plane because the sheet that edits it is above the screen that reads it.

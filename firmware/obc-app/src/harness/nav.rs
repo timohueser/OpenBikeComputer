@@ -18,7 +18,7 @@ const POS: (i32, i32) = (7_500_000, 43_500_000);
 /// The nearest Water POI's coordinate (lon, lat µdeg) — what the confirm's request targets.
 const POI: (i32, i32) = (7_500_000, 43_500_500);
 
-/// A map with one named Water POI due north of [`POS`] and one unnamed Campsite (subtype 5 → the
+/// A map with one named Water POI due north of [`POS`] and one unnamed Campsite (subtype 21 → the
 /// "Campsite" fallback label), for the name-fallback path.
 fn fixture() -> Vec<u8> {
     let water = vec![PoiSpec { lat: POI.1, lon: POI.0, subtype: 1, name: "Fountain North".into(), payload: 0xFFFF }];

@@ -14,8 +14,8 @@ public enum StatField: String, CaseIterable, Codable, Sendable {
         case .moving: "Time moving"; case .timeToGo: "Time to go"; case .arrival: "Arrival"; case .clock: "Clock"
         case .heartRate: "Heart rate"; case .power: "Power"; case .cadence: "Cadence"; case .energy: "Energy"
         case .heartGraph: "Heart rate graph"; case .powerGraph: "Power graph"
-        case .waypoint: "Next waypoint"; case .water: "Next water"; case .campsite: "Next campsite"; case .lodging: "Next lodging"
-        case .resupply: "Next resupply"; case .pharmacy: "Next pharmacy"; case .bikeShop: "Next bike shop"; case .waypoints: "Waypoint list"
+        case .waypoint: "Next waypoint"; case .water: "Next water"; case .campsite: "Next campsites"; case .lodging: "Next hotels & huts"
+        case .resupply: "Next groceries"; case .pharmacy: "Next pharmacies"; case .bikeShop: "Next bike repair"; case .waypoints: "Waypoint list"
         }
     }
 

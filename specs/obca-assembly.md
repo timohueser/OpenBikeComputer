@@ -441,7 +441,7 @@ A cell whose LOD `L` region is empty contributes an empty leaf, like an absent c
 2. Deduplicate by source identity (`obcm-map.md` §7.3). §3.6 gives each POI exactly one cell, so a
    duplicate is dropped and SHOULD be reported.
 3. Rebuild the hours pool: collect each source blob, deduplicate the 29-byte blobs, and remap every
-   service record's `HoursRef` to the new index. `0xFFFF` stays `0xFFFF`. Summits keep their signed elevation and settlements their population.
+   place record's `HoursRef` to the new index. `0xFFFF` stays `0xFFFF`. Summits keep their signed elevation and settlements their population.
 4. Re-bin each category into a fresh quadtree over the **assembly** bbox and re-chunk at the
    directory's shared `Chunk Size`, per `obcm-map.md` §7.1–§7.3.
 5. Order records within a chunk by source identity so the output is deterministic.

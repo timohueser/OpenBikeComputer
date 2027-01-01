@@ -1272,7 +1272,7 @@ Addition must be checked for overflow. Identical immutable content can share a r
 
 A display coordinate does not establish routable access. The optional OSM metadata carries only an
 explicit source-topology association and its allowed profile mask. Without OSM metadata, the hours
-reference must be `0xFFFF`. A linked non-service entity uses the same hours pool as service POIs.
+reference must be `0xFFFF`. A linked non-service entity uses the same hours pool as places.
 Missing, unsupported or failed hours remain Unknown under the shared §7 opening-status rules.
 
 ### 9.2 Multilingual article bundles

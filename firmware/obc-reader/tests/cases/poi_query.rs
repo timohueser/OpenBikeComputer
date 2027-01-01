@@ -420,6 +420,8 @@ fn summit_spatial_query_preserves_metadata_and_clamps_the_search_radius() {
         }
     }
     assert!(query(&bytes, PoiCategory::Water, pos).is_empty());
+    let listed = query(&build_poi_map(BBOX, CS, &[(7, vec![peaks[36].clone()])]), PoiCategory::Peak, pos);
+    assert_eq!(listed[0].name, "Mönch 36", "a listed summit keeps its diacritics");
     let empty = build_poi_map(BBOX, CS, &[]);
     let src = SliceSource(&empty);
     let tables = MapTables::parse(&src).unwrap();

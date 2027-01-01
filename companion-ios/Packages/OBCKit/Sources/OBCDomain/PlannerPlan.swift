@@ -184,6 +184,7 @@ extension WaypointCategory {
     }
 
     public init?(placeKind: String) {
+        // A café has an icon of its own on the phone, but no category of its own.
         let placeKind = placeKind == "cafe" ? "food" : placeKind
         guard let category = Self.allCases.first(where: { $0.placeKind == placeKind }) else { return nil }
         self = category
