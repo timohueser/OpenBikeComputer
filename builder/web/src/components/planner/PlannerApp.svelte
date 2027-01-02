@@ -73,6 +73,7 @@
     import { routingKey, type RoutingLine, type Surface } from '../../lib/planner/routing';
     import { surfaceLines } from '../../lib/planner/surface-data';
     import { DRAWER_CLOSED, DRAWER_MIN, resizeDrawer } from '../../lib/planner/drawer';
+    import { mainRoadStretches } from '../../lib/planner/main-roads';
     import { closureStretches } from '../../lib/planner/route-closures';
     import { alpineStretches } from '../../lib/planner/route-difficulty';
     import { legGaps, routeGaps } from '../../lib/planner/route-gaps';
@@ -387,7 +388,7 @@
     const conflicts = $derived(multi ? nightOrderConflicts(shown.trip, shown.line) : []);
     const gaps = $derived(visualRoute ? routeGaps(visualStops, coordinates) : []);
     const gapLegs = $derived(visualRoute ? legGaps(visualStops, coordinates, visualRoute.gapLegs) : []);
-    const routeNotes = $derived(notesOf(gaps, gapLegs, closureStretches(visualRoute), alpineStretches(visualRoute)));
+    const routeNotes = $derived(notesOf(gaps, gapLegs, closureStretches(visualRoute), alpineStretches(visualRoute), mainRoadStretches(visualRoute, shown.trip.bike)));
     // Plan edits rebuild the notes without a new route, so the shown note is kept by key; a route without it marks nothing.
     let shownKey = $state<string | null>(null);
     let previewNote = $state.raw<RouteNote>();

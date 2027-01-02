@@ -29,9 +29,10 @@ export interface RouteLeg {
     /** The planner's straight line for a leg with no legal path; never in an answer. */
     gap?: boolean;
 }
-/** Why the rider may have no access to an edge that the route uses; `specs/route-api.md` lists the kinds. */
+/** Why the rider may have no access to an edge that the route uses, or that the edge is a fast main road (`mainroad`);
+ * `specs/route-api.md` lists the kinds. */
 export interface RouteClosure {
-    kind: 'permit' | 'private' | 'farm' | 'sidepath' | 'discouraged' | 'limited' | 'seasonal' | 'conditional' | 'unclear' | 'locked' | 'reported';
+    kind: 'permit' | 'private' | 'farm' | 'sidepath' | 'discouraged' | 'limited' | 'seasonal' | 'conditional' | 'unclear' | 'locked' | 'reported' | 'mainroad';
     condition: string;
 }
 /** The facts of each edge, one channel for each fact (`specs/route-api.md`). A missing channel is null on every edge, and

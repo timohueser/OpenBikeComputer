@@ -9,7 +9,7 @@ use crate::cost::CostBasis;
 use crate::model::{decimetres, height, Point, Road, Surface, NO_ELEVATION};
 use crate::{Error, Result};
 
-pub const FORMAT: u32 = 12;
+pub const FORMAT: u32 = 13;
 pub const MAGIC: [u8; 8] = *b"OBCROUTE";
 /// The magic of the install marker `install.bin`.
 pub const INSTALL_MAGIC: [u8; 8] = *b"OBCRINST";
@@ -1364,7 +1364,7 @@ mod tests {
         encode_set(&set, &mut bytes).unwrap();
         assert_eq!(decode_set(&bytes).unwrap(), set);
         // The last kind of the enum is the last of the list.
-        assert_eq!(Kind::Reported as usize, Kind::ALL.len() - 1);
+        assert_eq!(Kind::MainRoad as usize, Kind::ALL.len() - 1);
     }
 
     const BOUNDS: [i32; 4] = [7_999_000, 46_999_000, 8_100_000, 47_100_000];

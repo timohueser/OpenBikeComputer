@@ -12,15 +12,16 @@
         void [notes, open];
         return () => onPreview?.();
     });
-    const icons = { access: 'lock', alpine: 'mountain', gap: 'flag', unrouted: 'flag' };
+    const icons = { access: 'lock', alpine: 'mountain', gap: 'flag', mainroad: 'car', unrouted: 'flag' };
     const summary = $derived.by(() => {
-        if (notes.length === 1) return notes[0].label;
+        // The label of a main road takes two lines, and how long it is says more.
+        if (notes.length === 1) return notes[0].kind === 'mainroad' ? `${noteDistance(notes[0].length!)} on a main road` : notes[0].label;
         const counts = new Map<RouteNote['kind'], number>();
         for (const { kind } of notes) counts.set(kind, (counts.get(kind) ?? 0) + 1);
         return [...counts].map(([kind, n]) => {
             const s = n === 1 ? '' : 's';
             return { access: `${n} access warning${s}`, alpine: `${n} alpine path${s}`,
-                gap: `${n} route gap${s}`, unrouted: `${n} section${s} with no legal path` }[kind];
+                gap: `${n} route gap${s}`, mainroad: `${n} stretch${n === 1 ? '' : 'es'} on a main road`, unrouted: `${n} section${s} with no legal path` }[kind];
         }).join(' · ');
     });
     const along = (km: number) => distanceIn(km * 1000).toFixed(1);

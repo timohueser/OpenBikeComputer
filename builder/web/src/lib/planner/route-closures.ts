@@ -10,7 +10,7 @@ export interface Stretch {
     at: number;
 }
 
-type Warning = Exclude<RouteClosure['kind'], 'sidepath'>;
+type Warning = Exclude<RouteClosure['kind'], 'sidepath' | 'mainroad'>;
 type WarningClosure = RouteClosure & { kind: Warning };
 
 export interface ClosureStretch extends Stretch {
@@ -39,8 +39,9 @@ export function noteDistance(km: number, step = 1): string {
     return km < 1 ? `${Math.round(km * 1000 / step) * step} m` : `${km.toFixed(1)} km`;
 }
 
-// A signed cycle path beside the road is a choice for the router, not a warning for the rider.
-const warns = (closure: RouteClosure): closure is WarningClosure => closure.kind !== 'sidepath';
+// A signed cycle path beside the road is a choice for the router, not a warning for the rider. A main road is open, and
+// only a long stretch of it gets a note (`main-roads.ts`).
+const warns = (closure: RouteClosure): closure is WarningClosure => closure.kind !== 'sidepath' && closure.kind !== 'mainroad';
 
 /** The stretches of the line where the rider may have no access. The router uses them, because nothing says for sure that the road is closed. */
 export function closureStretches(line?: Pick<RoutingLine, 'coordinates' | 'edges'>): ClosureStretch[] {
