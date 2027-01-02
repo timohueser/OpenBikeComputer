@@ -1,9 +1,9 @@
-//! `obc-bake` builds the published cell catalog once, centrally, and uploads it.
+//! `obc-bake` builds the cell catalog of the bike computer's maps.
 //! The web app only selects, downloads, and assembles these cells;
 //! raw OSM processing stays here as maintainer tooling.
 //!
 //! A bake takes the Geofabrik regions of `data/regions/` ([`regions`]), the
-//! checked-in schema and skins, and writes one self-contained publish tree:
+//! checked-in schema and skins, and writes one self-contained tree:
 //!
 //! ```text
 //! data/regions ─┐
@@ -12,18 +12,16 @@
 //!                                    <tree>/{schema.json, skins/<id>.json}
 //!                                     │
 //!                                     ├─▶ obc-pack catalog ──▶ catalog.json + satellites
-//!                                     ├─▶ obc-bake verify ──▶ digests, headers, reader round-trips
-//!                                     └─▶ publish ──▶ cells first, root last
+//!                                     └─▶ obc-bake verify ──▶ digests, headers, reader round-trips
 //! ```
 //!
 //! With no positional ids, `bake` processes every Geofabrik region; positional
-//! ids select a subset. The output tree is the interface between the long-running,
-//! resumable bake and the credentialed publish command.
+//! ids select a subset. Nothing here publishes: `obc data publish` alone writes
+//! production.
 //!
-//! Four properties are structural: curation is reviewable ([`regions`]); skip keys
+//! Three properties are structural: curation is reviewable ([`regions`]); skip keys
 //! hash source bytes, schema and format ([`cells`]); verification reads the catalog
-//! and sampled cells ([`verify`]); publishing uploads and checks every referenced
-//! object before replacing the root ([`publish`]).
+//! and sampled cells ([`verify`]).
 //!
 //! ## Where it runs
 //!
@@ -42,7 +40,6 @@ mod known_empty;
 pub mod landmarks;
 pub mod presets;
 pub mod previews;
-pub mod publish;
 pub mod regions;
 pub mod source;
 pub mod terrain;

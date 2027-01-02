@@ -3,19 +3,15 @@
 //! ```text
 //! obc-bake regions [--regions DIR]
 //! obc-bake bake --out TREE [REGION…] [--skin ID]… [flags]
-//! obc-bake publish TREE [--target dir:PATH] [--dry-run]
 //! obc-bake verify TREE [--sample N]
 //! obc-bake check-obcm-version [--catalog-url URL]
 //! ```
 //!
-//! `bake` and `publish` are separate commands on purpose: a bake is hours and may be resumed,
-//! re-run, or done on a different machine from the one that publishes. The tree in between
-//! is the interface, and it is exactly the tree `obc-pack catalog` walks.
+//! The tree of a bake is exactly the tree `obc-pack catalog` walks. Nothing here publishes:
+//! `obc data publish` alone writes production.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-
-use obc_bake::publish::{DirStore, ObjectStore, PublishOptions};
 
 const USAGE: &str = "\
 usage:
@@ -101,13 +97,6 @@ usage:
       can disagree on, it is resumable, and the run says when it starts.
       `tools/landmark_capture.py` is found through OBC_LANDMARK_CAPTURE_TOOL.
 
-  obc-bake publish TREE [flags]
-      Regenerate and publish content first, then replace catalog.json last: pinned
-      objects at objects/<sha256>, the root and its records under cell-catalog/.
-        --target TARGET      `dir:PATH` (default: dry run)
-        --dry-run            generate + plan, upload nothing
-        --verbose            report per-object upload and verification progress
-
   obc-bake verify TREE [--sample N]
       Verify catalog pins, cell header bboxes, reader round-trips and lockstep.
 
@@ -126,7 +115,6 @@ fn main() -> ExitCode {
             "regions" => run_regions(rest),
             "bake" => run_bake(rest),
             "terrain" => run_terrain(rest),
-            "publish" => run_publish(rest),
             "verify" => run_verify(rest),
             "check-obcm-version" => run_guard(rest),
             "--help" | "-h" | "help" => {
@@ -535,36 +523,6 @@ fn run_verify(args: &[String]) -> Result<(), String> {
     } else {
         Err(format!("{} guard problem(s), {} verify problem(s)", guard.problems.len(), report.problems.len()))
     }
-}
-
-fn run_publish(args: &[String]) -> Result<(), String> {
-    let (flags, positional) = Flags::parse(args, &["dry-run", "verbose"], &["target"])?;
-    let tree = positional.first().ok_or_else(|| format!("publish needs a bake tree\n\n{USAGE}"))?;
-
-    let target = flags.get("target").unwrap_or("");
-    let dry_run = flags.has("dry-run") || target.is_empty();
-    let store: Box<dyn ObjectStore> = match target {
-        t if t.starts_with("dir:") => Box::new(DirStore::new(&t["dir:".len()..])),
-        "" => Box::new(DirStore::new(".")), // unused: dry_run is on
-        other => return Err(format!("unknown --target `{other}` (expected `dir:PATH`)")),
-    };
-
-    println!("publishing {tree} → {}{}", store.describe(), if dry_run { " (dry run)" } else { "" });
-    let publish_opts = PublishOptions { dry_run, verbose: flags.has("verbose") };
-    let report = obc_bake::publish::publish(Path::new(tree), store.as_ref(), publish_opts)?;
-    for warning in &report.warnings {
-        eprintln!("warning: {warning}");
-    }
-    println!(
-        "{} cells, {} region(s), {} skin(s), {} objects, {} bytes{}",
-        report.cells,
-        report.regions.len(),
-        report.skins,
-        report.objects,
-        report.bytes,
-        if dry_run { " — nothing uploaded" } else { "" }
-    );
-    Ok(())
 }
 
 fn run_guard(args: &[String]) -> Result<(), String> {

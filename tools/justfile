@@ -304,19 +304,16 @@ data *args:
 
 # Bake the published cell catalog. `obc bake` processes every Geofabrik region in data/regions/;
 # positional ids narrow it (`obc bake europe/austria --force`). Output goes to
-# $OBC_BAKE_TREE (default ~/obc-bake). `verify` and `publish` use that same tree
-# automatically, while an explicit tree remains available as their first argument:
+# $OBC_BAKE_TREE (default ~/obc-bake). `verify` uses that same tree
+# automatically, while an explicit tree remains available as its first argument:
 #
 #   obc bake europe/germany/baden-wuerttemberg
 #   obc bake terrain --sources /tmp/dem   # the OBCT band, own revision track
 #   obc bake landmarks europe/switzerland # capture + compile, own revision track
 #   obc bake verify
-#   obc bake publish                  # plan only
-#   obc bake publish --target dir:/tmp/site
 #
-# Publish puts the root at cell-catalog/ and each pinned object at objects/<sha256> of the
-# directory. Production is not a destination: `obc data publish prod` alone writes its bucket.
-[doc("Bake, verify, or publish to a directory using $OBC_BAKE_TREE")]
+# Nothing here publishes: `obc data publish prod` alone writes the production bucket.
+[doc("Bake or verify the cell catalog in $OBC_BAKE_TREE")]
 [group('maps')]
 bake *args:
     #!/usr/bin/env bash
@@ -342,11 +339,6 @@ bake *args:
         verify_tree="$tree"
         if (( $# )) && [[ "$1" != -* ]]; then verify_tree="$1"; shift; fi
         _run "$bin" verify "$verify_tree" "$@" ;;
-      publish)
-        shift
-        publish_tree="$tree"
-        if (( $# )) && [[ "$1" != -* ]]; then publish_tree="$1"; shift; fi
-        _run "$bin" publish "$publish_tree" "$@" ;;
       terrain)
         # The terrain artifact class, on its own revision track (obcc-catalog.md §13). Same
         # tree as `bake`, deliberately a separate command: it needs DEM tiles and no OSM

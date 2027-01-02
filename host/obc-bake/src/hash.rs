@@ -18,7 +18,7 @@ pub fn file(path: &Path) -> Result<(u64, String), String> {
 }
 
 /// Hash an open stream with a fixed-size buffer, returning its byte count and digest.
-pub(crate) fn reader(mut input: impl Read) -> std::io::Result<(u64, String)> {
+fn reader(mut input: impl Read) -> std::io::Result<(u64, String)> {
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; HASH_BUF];
     let mut total = 0u64;
