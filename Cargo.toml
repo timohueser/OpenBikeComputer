@@ -124,14 +124,16 @@ serde_json = "1"
 sha2 = { version = "0.11", default-features = false }
 zlib-rs = "0.6.7"
 console_error_panic_hook = "0.1"
-eframe = "0.29"
+# OpenGL shows the device's colours as they are. The default, wgpu, converts them to the profile of
+# the display.
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "system_fonts", "wayland", "x11"] }
 flate2 = "1"
 getrandom = "0.4"
 image = { version = "0.25", default-features = false }
 image-webp = "0.2"
 js-sys = "0.3"
 osmpbfreader = "0.19"
-rfd = "0.14"
+rfd = "0.18"
 rusqlite = "0.44"
 schemars = "1"
 serde = "1"
@@ -140,6 +142,9 @@ tokio = "1"
 unicode-normalization = "0.1"
 ureq = "3"
 wasm-bindgen = "0.2"
+# For its default features, which eframe enables only with its own: Linux needs no libwayland to
+# build, and GNOME gets window frames.
+winit = "0.30"
 zip = { version = "9", default-features = false }
 
 # Full debug info is most of each test binary. Line tables keep file and line in backtraces;

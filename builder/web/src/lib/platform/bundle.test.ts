@@ -1,5 +1,5 @@
 // The build-product guard: every claim this repository makes about the files
-// Vite actually emits is asserted here, against what Rollup put in the emitted
+// Vite actually emits is asserted here, against what the bundler put in the emitted
 // output rather than against source imports or a grep of them.
 //
 // One file, because Vitest isolates by file and not by test: the product is built once.
@@ -8,7 +8,7 @@ import { build } from "vite";
 import { describe, expect, it } from "vitest";
 import { registryAttribution } from "../../../vite/third-party-licenses";
 
-/** The slice of Rollup's single-input result the four blocks read — per chunk
+/** The slice of the bundler's single-input result the four blocks read — per chunk
  *  `{ fileName, isEntry, modules, code }`, per asset `{ fileName, source }`.
  *  Vite re-exports the builder but not this type. */
 type Built = Array<{
@@ -67,7 +67,7 @@ function product(mode: string, env: Record<string, string> = {}): Promise<Built>
 const web = () => product("planner", { VITE_SITE_BASE: "../", NODE_ENV: "production" });
 
 /** Every source module in every emitted chunk of one product, and only the ones
- *  Rollup put in an entry chunk. */
+ *  the bundler put in an entry chunk. */
 const chunks = (b: Built) => b.filter((f) => f.type === "chunk");
 const modulesOf = (b: Built) => chunks(b).flatMap((f) => Object.keys(f.modules ?? {}));
 const entryModulesOf = (b: Built) =>

@@ -1,7 +1,8 @@
-//! Possible closures: why a rider may have no access to a road that the router keeps open.
+//! Possible closures: why a rider may have no access to a road that the router keeps open. `MainRoad`
+//! is no closure: it names an open road that a rider may want to avoid.
 use serde::{Deserialize, Serialize};
 
-/// Why the rider may have no access to a road that the router keeps open.
+/// What a route reports about a road that the router keeps open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
@@ -28,11 +29,14 @@ pub enum Kind {
     Locked,
     /// A mapper wrote in a note that the way is shut; the condition is the note.
     Reported,
+    /// A main road with a limit over 50 km/h where no place for a cyclist is mapped; the condition
+    /// is the limit in km/h.
+    MainRoad,
 }
 
 impl Kind {
     /// Every kind in the order of the enum: a route package stores the place in this list.
-    pub const ALL: [Kind; 11] = [
+    pub const ALL: [Kind; 12] = [
         Kind::Permit,
         Kind::Private,
         Kind::Farm,
@@ -44,13 +48,15 @@ impl Kind {
         Kind::Unclear,
         Kind::Locked,
         Kind::Reported,
+        Kind::MainRoad,
     ];
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Closure {
     pub kind: Kind,
-    /// The OSM condition, or the OSM access value or tag for the other kinds.
+    /// The OSM condition, or the OSM access value or tag for the other kinds. An entry of `MainRoad`
+    /// has the limit.
     pub condition: String,
 }
 

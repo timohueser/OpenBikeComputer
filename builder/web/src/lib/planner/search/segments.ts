@@ -53,7 +53,7 @@ export function routeSegments(line: Pick<RoutingLine, 'coordinates' | 'elevation
     const surface = (i: number) => pushing?.[i] == null ? null : surfaces?.[i] ?? 'Unknown';
     const facts: [string, (edge: number) => boolean][] = [
         ['unpaved', i => UNPAVED.includes(surface(i))], ['unknown_surface', i => surface(i) === 'Unknown'],
-        ['pushing', i => pushing?.[i] === true], ['closure', i => !!closures?.[i]?.length],
+        ['pushing', i => pushing?.[i] === true], ['closure', i => !!closures?.[i]?.some(({ kind }) => kind !== 'mainroad')],
     ];
     for (const [kind, keep] of facts) for (const [from, to] of runs(keep)) segments.push(plain(kind, from, to));
     known.set(line, segments);

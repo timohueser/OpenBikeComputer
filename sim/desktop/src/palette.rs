@@ -60,7 +60,8 @@ struct PaletteGui {
 }
 
 impl eframe::App for PaletteGui {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx();
         if ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Q)) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
@@ -73,7 +74,7 @@ impl eframe::App for PaletteGui {
         }
         let tex = self.texture.as_ref().expect("uploaded just above");
 
-        egui::CentralPanel::default().frame(egui::Frame::none()).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::new()).show(ui, |ui| {
             let (w, h) = (self.fb.width() as f32, self.fb.height() as f32);
             // The largest integer scale that fits, capped at `--scale`.
             let avail = ui.available_size();

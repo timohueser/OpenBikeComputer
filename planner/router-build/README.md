@@ -149,8 +149,8 @@ unknown.
 | One-way | Binds riding only; `oneway:bicycle=no` or a contraflow lane opens it; roundabouts imply it; circular junctions need an explicit tag; `alternating` is two-way; `reversible` keeps both directions and the route reports a possible closure; the device map shares these rules (`obc_places::routing::access`) |
 | Access and direction | Separate cycling, walking and pushing; pushing follows foot access unless `bicycle:pushing` restricts it |
 | Node identity | Shared OSM node IDs create junctions; geometry crossings do not |
-| Via-node turn restrictions | Mode-specific forbidden transitions |
-| Any other turn restriction: via ways, several `from` or `to` ways, a missing member, an unknown value | Ignored: it forbids one turn, and closing its roads would cost far more routes than it saves; the warnings count each reason, once for each restricted mode |
+| Via-node turn restrictions | Mode-specific forbidden transitions, for each pair of a `from` and a `to` way |
+| Any other turn restriction: via ways, several `to` ways of an `only_` value, a missing member, an unknown value | Ignored: it forbids one turn, and closing its roads would cost far more routes than it saves; the warnings count each reason, once for each restricted mode |
 | `yes`, `designated`, `official`, `permissive`, `mtb`, `optional_sidepath` | Keep the mode |
 | `no`; `dismount` for riding | Exclude the mode |
 | Any other access value, on a way or a node | Keep the mode; the route reports a possible closure (`planner_router_build::source::classify`). `use_sidepath` and `discouraged` cost three times the road, and the others the chance that the way is shut (`src/risk.rs`). `agricultural` and `forestry` cost nothing: the owner decided that farm and forest roads are open |
@@ -305,6 +305,8 @@ osmium sort first.osm.pbf second.osm.pbf -o region.osm.pbf
 | Signalled junction | A road inside the route that enters a signal group ([junction costs](#junction-costs)), not at its two ends |
 | Fast main road | Class 2 with a limit over 50 km/h or no tagged limit, and no cycle track by `traffic::protection` |
 | Slow main road | Class 2 with a tagged limit of 50 km/h or less |
+| Exposed main road | Where the rider cycles on a trunk, primary or secondary road with a tagged limit over 50 km/h and no mapped place for a rider in the direction of travel (`traffic::exposed`). No tagged limit is no evidence, so this is less than the fast main road |
+| Longest exposed stretch | The exposed metres of the longest stretch of a route; for a panel, of all its routes. A run under 100 m crosses the road or joins two ways, and does not count. A break of up to 500 m does not end a stretch. The note of the planner has the same rules |
 | `signed route %` | The length on a way of a signed route |
 | Overlay kind | `cycle path`: a cycleway, or a `highway=path` or `highway=footway` with `bicycle=designated`. `cycle lane or track`: `traffic::protection` gives a lane or a track in one of the two directions. `signed route`: a way of a signed route. A walking profile has only the last kind |
 | Same routes | Each route has at most 10 % of its length farther than 30 m from the other |

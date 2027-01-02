@@ -67,7 +67,7 @@ channel is `null` on every edge. A client accepts a channel that it does not kno
 | --- | --- |
 | `surfaces` | `Unknown`, `Paved`, `Compacted`, `Gravel`, `Dirt` or `Rough` |
 | `pushing` | `true` where the rider must push the bicycle |
-| `closures` | `null`, or a list of possible closures, each `{"kind", "condition"}` |
+| `closures` | `null`, or a list of possible closures and main roads, each `{"kind", "condition"}` |
 | `sac_scale` | The OSM `sac_scale` as an integer from `0` (`strolling`) through `1` (`hiking`, T1) to `6` (`difficult_alpine_hiking`, T6), or `null` when the way has none |
 
 The router blocks a mode only for the access value `no`; `dismount` blocks riding only. It uses an
@@ -78,7 +78,9 @@ as a gate, belongs to the edges of the road that arrives at the node. A closure 
 only to the direction of travel that its tag names. `sidepath` and `discouraged` triple the road's
 distance cost factor. `permit`, `private`, `limited`, `unclear`, `locked` and `reported` cost the
 chance that the way is shut: a longer way in and back, and once the detour. `farm`, `seasonal` and
-`conditional` add no cost:
+`conditional` add no cost. `mainroad` is no closure: it reports an open road to a rider who cycles,
+never to one who pushes or walks. It adds no cost of its own, and it says nothing about how many
+cars use the road:
 
 | `kind` | Source | `condition` |
 | --- | --- | --- |
@@ -93,6 +95,7 @@ chance that the way is shut: a longer way in and back, and once the detour. `far
 | `unclear` | An access value or a barrier that the router does not know, a reversible one-way, a cycleway that nothing opens to walkers, or `access=no` with a `foot` tag that opens the way | The value, `barrier=VALUE`, `oneway=reversible`, `cycleway` or `access=no` |
 | `locked` | A gate with `locked=yes` that has no open tag for the mode | `locked=yes` |
 | `reported` | A mapper wrote in a note that the way is shut | The note |
+| `mainroad` | A trunk, primary or secondary road with a tagged limit over 50 km/h and, in the direction of travel, no mapped cycle lane, cycle track, shoulder for cyclists (`cycleway=shoulder`) or bus lane for cyclists, and no mapped path beside the road. A road without a tagged limit has no entry | The limit in whole km/h, such as `80` |
 
 ### Legs and totals
 

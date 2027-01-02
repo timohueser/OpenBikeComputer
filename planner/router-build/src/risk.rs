@@ -16,14 +16,14 @@ const STEP: f64 = 0.05;
 const SIGNED: u8 = 1;
 
 /// The chance of `kind` in steps. A farm or forest road is open to a rider and a walker, and
-/// `use_sidepath` and `discouraged` shut nothing. A condition depends on the date of the ride.
+/// `use_sidepath`, `discouraged` and a main road shut nothing. A condition depends on the date of the ride.
 fn steps(kind: Kind) -> u8 {
     match kind {
         Kind::Reported => 15,
         Kind::Locked => 12,
         Kind::Private => 7,
         Kind::Permit | Kind::Limited | Kind::Unclear => 2,
-        Kind::Farm | Kind::Sidepath | Kind::Discouraged | Kind::Seasonal | Kind::Conditional => 0,
+        Kind::Farm | Kind::Sidepath | Kind::Discouraged | Kind::Seasonal | Kind::Conditional | Kind::MainRoad => 0,
     }
 }
 

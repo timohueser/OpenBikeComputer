@@ -433,7 +433,7 @@ site *args:
     # Generated bindings are gitignored; existence cannot prove that any bridge
     # matches its Rust source, so always rebuild — warm builds are incremental.
     _say "refreshing the wasm bridges…"; ( cd "$fe" && _run npm run build:wasm )
-    # vite/esbuild strips types without checking them; svelte-check is what
+    # vite strips types without checking them; svelte-check is what
     # fails loudly when the app drifts from a bridge's generated bindings.
     _say "type-checking the frontend…"; ( cd "$fe" && _run npm run check )
     _say "building the web app…"

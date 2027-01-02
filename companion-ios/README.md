@@ -28,7 +28,7 @@ The app links two Rust libraries, `OBCHost` (`sim/phone/host`) and `planner-serv
 
 ## Setup and build
 
-Install Xcode 26.x, an iOS simulator runtime, XcodeGen, Node.js 22 or later and the Rust
+Install Xcode 26.x, an iOS simulator runtime, XcodeGen, Node.js 24 or later and the Rust
 toolchain.
 
 ```sh

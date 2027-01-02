@@ -22,21 +22,6 @@ all-features = true
 # add a specific RustSec id here, with a comment, only when one is triaged as not affecting us.
 yanked = "deny"
 ignore = [
-    # quick-xml 0.30 DoS-class issues (quadratic duplicate-attribute check; unbounded
-    # namespace allocations). Reached only through the desktop sim's Linux accessibility
-    # stack (eframe -> accesskit -> atspi -> zbus), which parses D-Bus introspection XML
-    # from the local session bus — never untrusted input — and never ships on the device.
-    # atspi pins quick-xml ^0.30, so the fixed release isn't reachable without an eframe
-    # major bump; drop these when the eframe stack next moves.
-    "RUSTSEC-2026-0194",
-    "RUSTSEC-2026-0195",
-    # zbus 4 and zvariant 4: a message from another program on the same bus can end the connection,
-    # use up memory or cause a panic. Reached only through the window and file dialog libraries of
-    # the desktop sim and the USB feeder on Linux (eframe -> accesskit, rfd -> ashpd), never on the
-    # device or a server. Drop these when eframe and rfd move to zbus 5.19.2.
-    "RUSTSEC-2026-0724",
-    "RUSTSEC-2026-0740",
-    "RUSTSEC-2026-0741",
     # crypto-bigint 0.5 timing side channels. Reached only through p256 in trouble-host,
     # the nRF54L BLE stack, for the ephemeral ECDH keys of LE Secure Connections pairing; an
     # attacker would have to time the device's CPU during a pairing. The fix (0.7.6) needs
@@ -69,15 +54,15 @@ allow = [
 confidence-threshold = 0.8
 # The workspace's own obc-* crates carry no `license` field (never published); skip them.
 private = { ignore = true }
-# eframe/egui's bundled default fonts ship under the SIL Open Font License plus a non-SPDX
-# Ubuntu Font License reference, alongside the usual MIT/Apache dual-license. Scope those two
+# eframe/egui's bundled default fonts ship under the SIL Open Font License and the
+# Ubuntu Font Licence, alongside the usual MIT/Apache dual-license. Scope those two
 # to just this crate rather than allowing OFL globally.
 exceptions = [
     # The host PBF reader and its iterator helpers use the permissive WTFPL.
     { crate = "osmpbfreader", allow = ["WTFPL"] },
     { crate = "par-map", allow = ["WTFPL"] },
     { crate = "pub-iterator-type", allow = ["WTFPL"] },
-    { crate = "epaint_default_fonts", allow = ["OFL-1.1", "LicenseRef-UFL-1.0"] },
+    { crate = "epaint_default_fonts", allow = ["OFL-1.1", "Ubuntu-font-1.0"] },
     # Mozilla's CA root store, as data, under the Community Data License Agreement
     # (permissive — attribution only, no copyleft on anything that uses it). Reached
     # through ureq's rustls, which needs a trust store for TLS. Scoped to the crate

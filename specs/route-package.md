@@ -1,12 +1,12 @@
 # Regional routing package
 
-The routing package of one region, format 12: a binary cell directory, a JSON description, and one
+The routing package of one region, format 13: a binary cell directory, a JSON description, and one
 compressed object for each part of each cell. An installer writes the parts of a set of cells as
 files, and the route engine reads those files.
 
 ## Version and readers
 
-- Version: `format` 12 in `package.json` and in `directory.bin`; directory magic `OBCROUTE`;
+- Version: `format` 13 in `package.json` and in `directory.bin`; directory magic `OBCROUTE`;
   install marker magic `OBCRINST`. A change of a byte layout needs a new format value.
 - Writer: [`planner/router-build`](../planner/router-build/README.md), `cells::write`, in the step
   `planner/routing` of `obc data`. The step `planner/routing/cells/grid` publishes the files.
@@ -34,7 +34,7 @@ each integer with no alignment need. A digest is SHA-256 as 64 lower-case hexade
 
 | Key | Value |
 | --- | --- |
-| `format` | 12 |
+| `format` | 13 |
 | `region`, `bounds`, `source_sha256`, `attribution`, `warnings` | The region ID, its bounds `[west, south, east, north]` in degrees, the SHA-256 of each OSM file followed by the terrain input digests, the credit of the data, and the warnings of the bake |
 | `profiles` | Sorted by name. Each is `{"group", "profile"}`: the profile group number and the `Profile` of the engine |
 | `levels` | The size limit of each level of the package, level 1 first: the `routing.cell_sizes` that partitioned its roads, one for each level of the partition |
@@ -42,7 +42,7 @@ each integer with no alignment need. A digest is SHA-256 as 64 lower-case hexade
 | `counts` | Exactly `cells` (the cell count of each level, level 1 first), `long_roads`, `roads` and `turns` |
 
 `routing/directory.bin` is the cell directory. `routing/objects/SHA256` is an object, named by the
-digest of its bytes. A release that has `routing/directory.bin` holds a package of format 12.
+digest of its bytes. A release that has `routing/directory.bin` holds a package of format 13.
 
 The identity of the package is the digest of `directory.bin`. The directory holds the digest of
 `package.json`, and the digests of each object and each part. A route answer names the identity
@@ -275,8 +275,9 @@ The record has no junction and no OSM way ID.
 The set table is `sets` + 1 offsets (u32) from its first set, then the closure sets in the order of
 their first road. A set is a count (u8) and its entries: `modes` (u8), `kind` (u8, the order of
 `closures::Kind`: permit, private, farm, sidepath, discouraged, limited, seasonal, conditional,
-unclear, locked, reported), and the condition as a varint length and UTF-8. Entries for the way in its direction come
-before those of the arrival node. A repeated entry keeps its first place. [The route API](route-api.md#edges) lists the kinds.
+unclear, locked, reported, mainroad), and the condition as a varint length and UTF-8. Entries for
+the way in its direction come before those of the arrival node. A repeated entry keeps its first
+place. [The route API](route-api.md#edges) lists the kinds.
 
 ## Installed files and the installer
 
