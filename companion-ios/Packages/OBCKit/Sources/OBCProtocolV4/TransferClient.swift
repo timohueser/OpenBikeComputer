@@ -78,6 +78,9 @@ public actor TransferClient {
     public func storeID() async throws -> StoreID {
         try await acquire()
         defer { release() }
+        // An idle client does not hear of a link loss, and the card may be another one since. The
+        // report makes the core forget the card it knew, which would refuse the answer.
+        try reportRestored(to: client())
         return try await identifyStore()
     }
 
