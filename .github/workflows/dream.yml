@@ -45,7 +45,7 @@ jobs:
         run: python3 tools/dream/collect.py --out .dream/input ${SINCE:+--since "$SINCE"}
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
       - run: npm install -g @anthropic-ai/claude-code@2.1.314
       # No --bare: it also removes Grep, Glob, Write and the subagent tool.
       # The result is under RUNNER_TEMP, outside the working directory, so the agent cannot write it.

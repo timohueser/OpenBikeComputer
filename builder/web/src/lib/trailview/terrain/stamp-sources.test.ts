@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { partsSources, stampBundle, versionOf } from '../../../../vite/stamp-bundle';
@@ -22,6 +24,12 @@ describe('stamp sources', () => {
         expect(modules.length).toBeGreaterThan(10);
         const outside = modules.map(id => (id.startsWith(ROOT) ? id.slice(ROOT.length) : id)).filter(file => !digested(file));
         expect(outside).toEqual([]);
+    }, 30_000);
+
+    // The bake runs from the repository root, a build of the page from builder/web.
+    it('give one version from every working directory', async () => {
+        const script = `${ROOT}builder/web/scripts/trailview-stamps.mjs`, { version } = await stampBundle();
+        for (const cwd of [ROOT, tmpdir()]) expect(execFileSync('node', [script, '--version'], { cwd, encoding: 'utf8' })).toBe(version);
     }, 30_000);
 
     it('take the sources of the parts bridge for its bytes, and refuse a package built from other sources', () => {

@@ -4,7 +4,7 @@
 // text have to travel with the distribution. A `dependencies` list cannot answer that
 // question — Svelte is a *devDependency* whose runtime is nonetheless compiled into every
 // chunk, and plenty of production deps are tree-shaken away entirely. The only honest
-// source is the build product itself, so this reads the modules Rollup actually put in the
+// source is the build product itself, so this reads the modules the bundler actually put in the
 // emitted chunks and collects a licence text for each npm package behind them.
 //
 // The result is emitted as an asset, which means it ships with the static site. The firmware

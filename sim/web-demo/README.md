@@ -7,7 +7,7 @@ ride from `fixtures/sources/sim-grimsel/`. The ride is the route's own track, cl
 
 ## Build and test
 
-Needs Rust with the `wasm32-unknown-unknown` target, Trunk 0.22.3, Node.js 22 and Python 3.11 or
+Needs Rust with the `wasm32-unknown-unknown` target, Trunk 0.22.3, Node.js 24 and Python 3.11 or
 newer. Run from the repository root:
 
 ```sh

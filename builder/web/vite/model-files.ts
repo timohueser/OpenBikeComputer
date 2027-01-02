@@ -25,7 +25,7 @@ const SOURCES = path.join(ROOT, "src/lib/trailview");
 export async function bakeModels(): Promise<{ baked: Baked; modules: string[] }> {
     const out = await build({
         configFile: false, root: ROOT, logLevel: "silent", ssr: { noExternal: true },
-        build: { ssr: ENTRY, write: false, minify: false, rollupOptions: { output: { inlineDynamicImports: true } } },
+        build: { ssr: ENTRY, write: false, minify: false, rolldownOptions: { output: { codeSplitting: false } } },
     });
     const [chunk] = (Array.isArray(out) ? out[0] : out as { output: { code: string; moduleIds: string[] }[] }).output;
     const dir = await mkdtemp(path.join(tmpdir(), "trailview-models-"));

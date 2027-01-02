@@ -3,13 +3,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig, loadEnv } from "vite";
-import { arena } from "./vite/arena";
-import { bundleVersions } from "./vite/bundle-version";
-import { modelFiles } from "./vite/model-files";
-import { stampVersion } from "./vite/stamp-bundle";
-import { thirdPartyLicenses } from "./vite/third-party-licenses";
-import { plannerConfig } from "./src/lib/planner/config";
-import { testConfig } from "./test-support/planner/config";
+import { arena } from "./vite/arena.ts";
+import { bundleVersions } from "./vite/bundle-version.ts";
+import { modelFiles } from "./vite/model-files.ts";
+import { stampVersion } from "./vite/stamp-bundle.ts";
+import { thirdPartyLicenses } from "./vite/third-party-licenses.ts";
+import { plannerConfig } from "./src/lib/planner/config.ts";
+import { testConfig } from "./test-support/planner/config.ts";
 
 // Modes that build one page of their own, into `dist/MODE`: the product, the operator page
 // of `obc data ui`, the TrailView 3D view and the TrailView of the iPhone app.
@@ -58,12 +58,12 @@ export default defineConfig(({ mode }) => {
         build: {
             outDir: `dist/${mode}`,
             copyPublicDir: false,
-            rollupOptions: { input: PAGES[mode] },
+            rolldownOptions: { input: PAGES[mode] },
             emptyOutDir: true,
         },
         worker: {
                 // The assembly worker dynamically imports the wasm bridge, so its bundle
-                // code-splits — and rollup only code-splits ES output, while Vite's default
+                // code-splits — and the bundler only code-splits ES output, while Vite's default
                 // worker format is still "iife".
                 //
                 // Module workers are Chrome 80, Safari 15, Firefox 114 — comfortably below
