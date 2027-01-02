@@ -98,6 +98,30 @@ pub(crate) fn label_font(label: &str, room: i32) -> Font {
     }
 }
 
+/// How a label fits one row in `room` pixels: whole in the largest of Body, Label and Caption, else
+/// over two Caption lines, broken at the last space that fits.
+pub(crate) fn label_lines(label: &str, room: i32) -> (Font, &str, Option<&str>) {
+    let fits = |text: &str, font| text_width(text, font) as i32 <= room;
+    let font = [Font::Body, Font::Label, Font::Caption].into_iter().find(|&font| fits(label, font));
+    let split = || label.rmatch_indices(' ').find(|(at, _)| fits(&label[..*at], Font::Caption));
+    match font.map_or_else(split, |_| None) {
+        Some((at, _)) => (Font::Caption, &label[..at], Some(&label[at + 1..])),
+        None => (font.unwrap_or(Font::Caption), label, None),
+    }
+}
+
+/// Draw the lines of [`label_lines`] centred in the row `(top, height)`.
+pub(crate) fn row_label(cv: &mut impl Surface, label: &str, x: i32, (top, h): (i32, i32), room: i32, ink: u16) {
+    let (font, first, second) = label_lines(label, room);
+    let Some(second) = second else {
+        cv.text_vcentered(first, x, (top, h), font, TextAlign::Left, ink);
+        return;
+    };
+    for (line, at) in [(first, top + 1), (second, top + h / 2 - 1)] {
+        cv.text_vcentered(line, x, (at, h / 2), font, TextAlign::Left, ink);
+    }
+}
+
 /// The muted ink of a second line under a label lettered in `ink`.
 pub(crate) fn sub_ink(ink: u16) -> u16 {
     match ink {
@@ -147,7 +171,7 @@ fn row_text(cv: &mut impl Surface, area: Rectangle, label: &str, line2: Option<L
         }
         None => {
             let (top, h) = (area.top_left.y, area.size.height as i32);
-            cv.text_vcentered(label, x, (top, h), font, TextAlign::Left, ink);
+            row_label(cv, label, x, (top, h), room, ink);
         }
     }
 }

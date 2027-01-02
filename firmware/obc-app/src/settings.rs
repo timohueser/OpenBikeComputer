@@ -14,6 +14,7 @@ pub use obc_formats::bike::BikeType;
 
 pub(crate) use obc_ports::DateTime;
 use obc_ports::Volume;
+use obc_reader::{PoiCategory, PoiCategorySet};
 
 pub const DATETIME_MIN_YEAR: u16 = 2020;
 pub const DATETIME_MAX_YEAR: u16 = 2099;
@@ -487,7 +488,7 @@ settings_table! {
         map_peaks: bool = true, since(22), ble_writable;
         map_landmarks: bool = true, since(22), ble_writable;
         map_pois: bool = true, since(22), ble_writable;
-        /// Bit positions follow PoiCategory::ALL, not the wire category IDs.
+        /// The first seven categories of [`MAP_CATEGORY_BITS`].
         map_poi_categories: u8 = 0x7f, since(22), ble_writable, range(0, 0x7f);
         theme: Theme = Theme::Light, since(23), ble_writable;
         /// The rider's maximum heart rate (bpm) and FTP (W), which the effort zones are taken
@@ -498,6 +499,8 @@ settings_table! {
         /// A click on every button gesture.
         key_tones: bool = false, since(25), ble_writable;
         setup: SetupStep = SetupStep::Done, since(26);
+        /// The other seven categories of [`MAP_CATEGORY_BITS`].
+        map_poi_categories_more: u8 = 0b101, since(28), ble_writable, range(0, 0x7f);
     }
 
     pub const DEFAULT;
@@ -525,9 +528,44 @@ settings_table! {
 /// The in-memory footprint, pinned. [`Settings`] is copied whole into the live `App`, the board's
 /// Config cache and the `.rodata` [`DEFAULT`](Settings::DEFAULT) image, so a field that widens the
 /// struct widens every one of those.
-const _: () = assert!(core::mem::size_of::<Settings>() == 124, "Settings grew — was that deliberate?");
+const _: () = assert!(core::mem::size_of::<Settings>() == 126, "Settings grew — was that deliberate?");
+
+/// The category of each switch bit: seven in `map_poi_categories`, then seven in
+/// `map_poi_categories_more`. Append-only, because stored settings hold the bits. The peaks are not
+/// here: they have the switch `map_peaks`.
+const MAP_CATEGORY_BITS: [PoiCategory; 14] = [
+    PoiCategory::Water,
+    PoiCategory::Campsite,
+    PoiCategory::Accommodation,
+    PoiCategory::Resupply,
+    PoiCategory::Pharmacy,
+    PoiCategory::BikeShop,
+    PoiCategory::Train,
+    PoiCategory::Food,
+    PoiCategory::CableCar,
+    PoiCategory::Pass,
+    PoiCategory::Shelter,
+    PoiCategory::Toilets,
+    PoiCategory::Rest,
+    PoiCategory::Viewpoint,
+];
 
 impl Settings {
+    /// The categories whose map icons are switched on, without the peaks.
+    pub(crate) fn map_categories(&self) -> PoiCategorySet {
+        let bits = u16::from(self.map_poi_categories) | u16::from(self.map_poi_categories_more) << 7;
+        let on = MAP_CATEGORY_BITS.iter().enumerate().filter(|(i, _)| bits & (1 << i) != 0);
+        on.fold(PoiCategorySet::EMPTY, |set, (_, &category)| set.with(category))
+    }
+
+    pub(crate) fn toggle_map_category(&mut self, category: PoiCategory) {
+        match MAP_CATEGORY_BITS.iter().position(|&c| c == category) {
+            Some(i @ 0..7) => self.map_poi_categories ^= 1 << i,
+            Some(i) => self.map_poi_categories_more ^= 1 << (i - 7),
+            None => {}
+        }
+    }
+
     /// A factory-fresh device: the defaults, with setup at its first step. Hosts boot it when the
     /// store holds no valid blob, and a factory reset writes it.
     pub const FACTORY: Settings = Settings { setup: SetupStep::Hello, ..Settings::DEFAULT };
@@ -558,7 +596,7 @@ impl Settings {
     }
 }
 
-pub const VERSION: u8 = 27;
+pub const VERSION: u8 = 28;
 
 /// The oldest layout [`decode`] accepts. An older blob resets to [`Settings::FACTORY`].
 pub const MIN_SUPPORTED: u8 = 19;
@@ -609,8 +647,9 @@ const _: () = {
     assert!(off::sound == 123);
     assert!(off::key_tones == 124);
     assert!(off::setup == 125);
-    assert!(PAYLOAD_LEN == 126, "the CRC moved");
-    assert!(ENCODED_LEN == 128, "the blob is no longer 8 RRAM lines");
+    assert!(off::map_poi_categories_more == 126);
+    assert!(PAYLOAD_LEN == 127, "the CRC moved");
+    assert!(ENCODED_LEN == 144, "the blob is no longer 9 RRAM lines");
 };
 
 #[cfg(test)]
@@ -666,6 +705,7 @@ mod tests {
             map_landmarks: false,
             map_pois: false,
             map_poi_categories: 3,
+            map_poi_categories_more: 0b1000,
             bike_type: BikeType::Touring,
             waypoint_mode: WaypointMode::Always,
             language: Language::De,
@@ -697,7 +737,7 @@ mod tests {
     /// The v26 blobs, byte for byte, as released devices store them in RRAM. They stay as decode
     /// fixtures: a device that updates from v26 keeps its settings.
     #[rustfmt::skip]
-    const V26_FACTORY: [u8; ENCODED_LEN] = [
+    const V26_FACTORY: [u8; 128] = [
         0x1a, 0x00, 0x00, 0xe9, 0x07, 0x01, 0x01, 0x0c, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x06, 0x00,
         0x01, 0x02, 0x03, 0x04, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -708,7 +748,7 @@ mod tests {
         0x04, 0x01, 0x01, 0x01, 0x01, 0x01, 0x7f, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01, 0x4b, 0x73,
     ];
     #[rustfmt::skip]
-    const V26_EVERY_FIELD_SET: [u8; ENCODED_LEN] = [
+    const V26_EVERY_FIELD_SET: [u8; 128] = [
         0x1a, 0x01, 0x01, 0xea, 0x07, 0x06, 0x1d, 0x0e, 0x28, 0x78, 0x00, 0x05, 0x00, 0x01, 0x06, 0x01,
         0x02, 0x03, 0x04, 0x05, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x0a, 0x54, 0x69,
         0x6d, 0x6f, 0x27, 0x73, 0x20, 0x4f, 0x42, 0x43, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -722,28 +762,30 @@ mod tests {
     /// The current blobs, byte for byte. A failure means the stored format changed: bump
     /// [`VERSION`] instead of editing these bytes.
     #[test]
-    fn the_v27_blobs_are_pinned_byte_for_byte() {
+    fn the_v28_blobs_are_pinned_byte_for_byte() {
         #[rustfmt::skip]
         const FACTORY: [u8; ENCODED_LEN] = [
-            0x1b, 0x00, 0x00, 0xe9, 0x07, 0x01, 0x01, 0x0c, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x06, 0x00,
+            0x1c, 0x00, 0x00, 0xe9, 0x07, 0x01, 0x01, 0x0c, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x06, 0x00,
             0x01, 0x02, 0x03, 0x04, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02,
             0x01, 0x01, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
-            0x04, 0x01, 0x01, 0x01, 0x01, 0x01, 0x7f, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01, 0x35, 0x33,
+            0x04, 0x01, 0x01, 0x01, 0x01, 0x01, 0x7f, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01, 0x05, 0xc9,
+            0xe3, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         ];
         #[rustfmt::skip]
         const EVERY_FIELD_SET: [u8; ENCODED_LEN] = [
-            0x1b, 0x01, 0x01, 0xea, 0x07, 0x06, 0x1d, 0x0e, 0x28, 0x78, 0x00, 0x05, 0x00, 0x01, 0x06, 0x01,
+            0x1c, 0x01, 0x01, 0xea, 0x07, 0x06, 0x1d, 0x0e, 0x28, 0x78, 0x00, 0x05, 0x00, 0x01, 0x06, 0x01,
             0x02, 0x03, 0x04, 0x05, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x0a, 0x54, 0x69,
             0x6d, 0x6f, 0x27, 0x73, 0x20, 0x4f, 0x42, 0x43, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
             0x03, 0x00, 0x00, 0x03, 0x02, 0x01, 0x01, 0x01, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, 0x00, 0x00,
-            0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x01, 0xb9, 0xfa, 0x00, 0x01, 0x01, 0x01, 0xda, 0xa9,
+            0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x01, 0xb9, 0xfa, 0x00, 0x01, 0x01, 0x01, 0x08, 0x97,
+            0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         ];
         for (what, value, golden) in
             [("factory", Settings::FACTORY, FACTORY), ("every field set", every_field_set(), EVERY_FIELD_SET)]
@@ -753,12 +795,16 @@ mod tests {
         }
     }
 
-    /// A v26 blob decodes to the same settings, and its retired byte 110 is ignored.
+    /// A v26 blob keeps its values and takes the default of the newer row, and its retired byte 110 is
+    /// ignored.
     #[test]
     fn a_v26_blob_decodes_and_ignores_the_retired_byte() {
         assert_eq!(V26_EVERY_FIELD_SET[110], 2, "the fixture stores a non-zero retired byte");
         assert_eq!(decode(&V26_FACTORY), Some(Settings::FACTORY));
-        assert_eq!(decode(&V26_EVERY_FIELD_SET), Some(every_field_set()));
+        assert_eq!(
+            decode(&V26_EVERY_FIELD_SET),
+            Some(Settings { map_poi_categories_more: 0b101, ..every_field_set() })
+        );
     }
 
     /// One row per decode-time clamp: a stored value out of its range reads back as exactly this.
@@ -777,6 +823,12 @@ mod tests {
             ("UTC offset high", S { utc_offset_min: 2000, ..d }, None, S { utc_offset_min: UTC_OFFSET_MAX, ..d }),
             ("UTC offset low", S { utc_offset_min: -2000, ..d }, None, S { utc_offset_min: UTC_OFFSET_MIN, ..d }),
             ("POI category bits", S { map_poi_categories: 0xff, ..d }, None, S { map_poi_categories: 0x7f, ..d }),
+            (
+                "more category bits",
+                S { map_poi_categories_more: 0xff, ..d },
+                None,
+                S { map_poi_categories_more: 0x7f, ..d },
+            ),
             ("month 13 day 99", S { clock: at(2025, 13, 99), ..d }, None, S { clock: at(2025, 12, 31), ..d }),
             ("Feb 31 leap year", S { clock: at(2024, 2, 31), ..d }, None, S { clock: at(2024, 2, 29), ..d }),
             ("Feb 31 common year", S { clock: at(2025, 2, 31), ..d }, None, S { clock: at(2025, 2, 28), ..d }),
@@ -801,7 +853,7 @@ mod tests {
         let mut expected = every_field_set();
         (expected.theme, expected.max_hr, expected.ftp_w) = (Theme::Light, 0, 0);
         (expected.sound, expected.key_tones) = (SoundLevel::Loud, false);
-        expected.setup = SetupStep::Done;
+        (expected.setup, expected.map_poi_categories_more) = (SetupStep::Done, 0b101);
 
         let mut old = encode(&expected);
         old[0] = 22;
@@ -816,7 +868,7 @@ mod tests {
     fn version_24_blob_keeps_existing_values_and_defaults_the_sound_rows() {
         let mut expected = every_field_set();
         (expected.sound, expected.key_tones) = (SoundLevel::Loud, false);
-        expected.setup = SetupStep::Done;
+        (expected.setup, expected.map_poi_categories_more) = (SetupStep::Done, 0b101);
 
         let mut old = encode(&expected);
         old[0] = 24;
@@ -830,7 +882,7 @@ mod tests {
     /// A device updated from before setup existed is set up already.
     #[test]
     fn version_25_blob_keeps_existing_values_and_reads_setup_as_done() {
-        let expected = Settings { setup: SetupStep::Done, ..every_field_set() };
+        let expected = Settings { setup: SetupStep::Done, map_poi_categories_more: 0b101, ..every_field_set() };
 
         let mut old = encode(&expected);
         old[0] = 25;
@@ -861,7 +913,7 @@ mod tests {
             "units", "fix_interval_s", "power_saver", "stat_fields", "stat_cycle_s", "device_name", "climb_mode",
             "idle_return", "map_clock", "map_scale_bar", "bike_type", "waypoint_mode", "language", "map_contours",
             "brightness", "find_hide_closed", "find_results", "map_peaks", "map_landmarks", "map_pois",
-            "map_poi_categories", "theme", "max_hr", "ftp_w", "sound", "key_tones",
+            "map_poi_categories", "theme", "max_hr", "ftp_w", "sound", "key_tones", "map_poi_categories_more",
         ]);
     }
 
@@ -898,6 +950,7 @@ mod tests {
                 map_landmarks: false,
                 map_pois: false,
                 map_poi_categories: 0b100_0001,
+                map_poi_categories_more: 0b100_0010,
                 theme: Theme::Dark,
                 max_hr: 185,
                 ftp_w: 250,

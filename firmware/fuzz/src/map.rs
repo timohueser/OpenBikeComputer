@@ -9,9 +9,8 @@ use obc_formats::obcm::landmarks::{
     PHOTO_MAX_COMPRESSED, PHOTO_PIXELS, RECORD_LEN, SECTION_HEADER_LEN, SECTION_VERSION,
 };
 use obc_formats::obcm::{
-    PoiMetadata, SourceId, HEADER_LANDMARK_OFFSET_OFF, HEADER_PEAK_OFFSET_OFF, POI_HOURS_BLOB_LEN,
+    subtype_of_kind, PoiMetadata, SourceId, HEADER_LANDMARK_OFFSET_OFF, HEADER_PEAK_OFFSET_OFF, POI_HOURS_BLOB_LEN,
     SETTLEMENT_CATEGORY_ID, SETTLEMENT_SUBTYPE_TOWN, SETTLEMENT_SUBTYPE_VILLAGE, SUMMIT_CATEGORY_ID, SUMMIT_SUBTYPE_ID,
-    TRAIN_SUBTYPE_ID,
 };
 use obc_map_scene::{cos_lat, ground_dist_m_cl, BBox};
 use obc_reader::landmarks::{self, LandmarkDirectory, LandmarkHit, LandmarkQuery};
@@ -542,18 +541,18 @@ fn pois() -> Vec<u8> {
             (PoiCategory::Water.id(), vec![spec(1_000, 300, 1, "Fountain", 0xFFFF), spec(-9_000, -400, 2, "", 0xFFFF)]),
             (
                 PoiCategory::Accommodation.id(),
-                vec![spec(4_000, -900, 7, "Hotel Krone", 0), spec(30_000, 9_000, 12, "Hut", 2)],
+                vec![spec(4_000, -900, 22, "Hotel Krone", 0), spec(30_000, 9_000, 26, "Hut", 2)],
             ),
             (
                 PoiCategory::Resupply.id(),
-                (0..12).map(|i| spec(700 * i, 150 * i, 13, "Markt", (i % 3) as u16)).collect(),
+                (0..12).map(|i| spec(700 * i, 150 * i, 6, "Markt", (i % 3) as u16)).collect(),
             ),
             (
                 PoiCategory::Train.id(),
                 vec![PoiSpec {
                     lat: station_at(0),
                     lon: station_at(4),
-                    subtype: TRAIN_SUBTYPE_ID,
+                    subtype: subtype_of_kind("train_station"),
                     name: "Station".into(),
                     payload: 0xFFFF,
                 }],

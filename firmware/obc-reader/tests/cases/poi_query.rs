@@ -41,12 +41,12 @@ fn brute_force(
 /// Subtype to category id for the fixtures, so the tests do not depend on the reader's own table.
 fn cat_of(subtype: u8) -> u8 {
     match subtype {
-        1..=4 => 1,   // Water
-        5..=6 => 2,   // Campsite
-        7..=12 => 3,  // Accommodation
-        13..=16 => 4, // Resupply
-        17 => 5,      // Pharmacy
-        18 => 6,      // Bike shop
+        1..=5 => 1,   // Water
+        21 => 2,      // Campsite
+        22..=26 => 3, // Accommodation
+        6..=12 => 4,  // Resupply
+        37 => 5,      // Pharmacy
+        27..=28 => 6, // Bike repair
         _ => 0,
     }
 }
@@ -101,7 +101,7 @@ fn grid_nearest_matches_brute_force() {
             if (i + j) % 2 == 0 {
                 water.push(PoiSpec { lat, lon, subtype: 1, name, payload: 0xFFFF });
             } else {
-                bikes.push(PoiSpec { lat, lon, subtype: 18, name, payload: 0xFFFF });
+                bikes.push(PoiSpec { lat, lon, subtype: 27, name, payload: 0xFFFF });
             }
         }
     }
@@ -151,7 +151,7 @@ fn all_in_one_chunk() {
         pois.push(PoiSpec {
             lat: 43_500_000 + k * 200,
             lon: 7_500_000 + k * 150,
-            subtype: 5,
+            subtype: 21,
             name: String::new(),
             payload: 0xFFFF,
         });
@@ -201,7 +201,7 @@ fn more_than_16_in_first_ring() {
         pois.push(PoiSpec {
             lat: 43_500_000 + (k % 6) * 800 - 2000,
             lon: 7_500_000 + (k / 6) * 800 - 2000,
-            subtype: 17,
+            subtype: 37,
             name: format!("Ph{k}"),
             payload: 0xFFFF,
         });
@@ -224,14 +224,14 @@ fn ring_expansion_finds_the_16th_just_outside() {
         pois.push(PoiSpec {
             lat: 43_500_000 + (k % 4) * 600 - 900,
             lon: 7_500_000 + (k / 4) * 600 - 900,
-            subtype: 7,
+            subtype: 22,
             name: format!("H{k}"),
             payload: 0xFFFF,
         });
     }
     // The 16th sits outside the initial ring, so the first pass finds only 15 and cannot prove
     // completeness.
-    let far = PoiSpec { lat: 43_500_000 + 27_000, lon: 7_500_000, subtype: 7, name: "Far".into(), payload: 0xFFFF };
+    let far = PoiSpec { lat: 43_500_000 + 27_000, lon: 7_500_000, subtype: 22, name: "Far".into(), payload: 0xFFFF };
     pois.push(far.clone());
     let bytes = build_poi_map(BBOX, CS, &[(3, pois.clone())]);
     let got = query(&bytes, PoiCategory::Accommodation, pos);
@@ -253,7 +253,7 @@ fn straddling_ring_boundary_no_duplicates() {
         pois.push(PoiSpec {
             lat: 43_500_000 + (r as f32 * ang.cos()) as i32,
             lon: 7_500_000 + (r as f32 * ang.sin() * 1.4) as i32,
-            subtype: 13,
+            subtype: 6,
             name: format!("S{k}"),
             payload: 0xFFFF,
         });
@@ -283,16 +283,16 @@ fn empty_category_returns_empty_ok() {
 #[test]
 fn names_and_fields_round_trip() {
     let pois = vec![
-        PoiSpec { lat: 43_500_100, lon: 7_500_200, subtype: 15, name: "Backerei Mueller".into(), payload: 0xFFFF },
-        PoiSpec { lat: 43_500_300, lon: 7_500_400, subtype: 13, name: String::new(), payload: 0xFFFF },
+        PoiSpec { lat: 43_500_100, lon: 7_500_200, subtype: 7, name: "Dorfladen Mueller".into(), payload: 0xFFFF },
+        PoiSpec { lat: 43_500_300, lon: 7_500_400, subtype: 6, name: String::new(), payload: 0xFFFF },
     ];
     let bytes = build_poi_map(BBOX, CS, &[(4, pois)]);
     let got = query(&bytes, PoiCategory::Resupply, (7_500_000, 43_500_000));
     assert_eq!(got.len(), 2);
-    let bakery = got.iter().find(|p| p.subtype == 15).unwrap();
-    assert_eq!(bakery.name.as_str(), "Backerei Mueller");
-    assert_eq!((bakery.lat, bakery.lon), (43_500_100, 7_500_200));
-    let supermarket = got.iter().find(|p| p.subtype == 13).unwrap();
+    let shop = got.iter().find(|p| p.subtype == 7).unwrap();
+    assert_eq!(shop.name.as_str(), "Dorfladen Mueller");
+    assert_eq!((shop.lat, shop.lon), (43_500_100, 7_500_200));
+    let supermarket = got.iter().find(|p| p.subtype == 6).unwrap();
     assert_eq!(supermarket.name.as_str(), "", "unnamed POI ⇒ empty name (app shows the label)");
 }
 
@@ -390,13 +390,13 @@ fn summit_spatial_query_preserves_metadata_and_clamps_the_search_radius() {
         .map(|i| PoiSpec {
             lat: pos.1 + (i % 8 - 4) * 140_000,
             lon: pos.0 + (i / 8 - 5) * 140_000,
-            subtype: 19,
+            subtype: 32,
             name: format!("Mönch {i}"),
             payload: if i % 3 == 0 { i16::MIN as u16 } else { (i as i16 - 25) as u16 },
         })
         .collect();
     let mut records = peaks.clone();
-    records.push(PoiSpec { lat: pos.1, lon: pos.0, subtype: 19, name: String::new(), payload: 10 });
+    records.push(PoiSpec { lat: pos.1, lon: pos.0, subtype: 32, name: String::new(), payload: 10 });
     records.push(PoiSpec { lat: pos.1, lon: pos.0, subtype: 1, name: "Wrong category".into(), payload: 0xFFFF });
     let bytes = build_poi_map((6_000_000, 42_000_000, 9_000_000, 45_000_000), CS, &[(7, records)]);
     let src = SliceSource(&bytes);
@@ -420,6 +420,8 @@ fn summit_spatial_query_preserves_metadata_and_clamps_the_search_radius() {
         }
     }
     assert!(query(&bytes, PoiCategory::Water, pos).is_empty());
+    let listed = query(&build_poi_map(BBOX, CS, &[(7, vec![peaks[36].clone()])]), PoiCategory::Peak, pos);
+    assert_eq!(listed[0].name, "Mönch 36", "a listed summit keeps its diacritics");
     let empty = build_poi_map(BBOX, CS, &[]);
     let src = SliceSource(&empty);
     let tables = MapTables::parse(&src).unwrap();
@@ -511,7 +513,7 @@ fn coverage_and_train_are_explicit() {
     let bytes = build_poi_map(
         BBOX,
         CS,
-        &[(8, vec![PoiSpec { lat: 43_000_001, lon: 7_000_001, subtype: 20, name: "Station".into(), payload: 0xffff }])],
+        &[(8, vec![PoiSpec { lat: 43_000_001, lon: 7_000_001, subtype: 29, name: "Station".into(), payload: 0xffff }])],
     );
     let src = SliceSource(&bytes);
     let tables = MapTables::parse(&src).unwrap();
@@ -526,10 +528,9 @@ fn coverage_and_train_are_explicit() {
     let mut page = heapless::Vec::<_, PLACE_PAGE_SIZE>::new();
     while query.step(&reader, None, 1, &mut page) == QueryProgress::Pending {}
     assert_eq!(query.progress(), QueryProgress::Ready { more: false, coverage_complete: false });
-    assert_eq!(page[0].poi.subtype, 20);
-    assert_eq!(PoiCategorySet::ALL.len(), 10);
+    assert_eq!(page[0].poi.subtype, 29);
+    assert_eq!(PoiCategorySet::ALL.len(), PoiCategory::ALL.len());
     assert!(PoiCategorySet::ALL.contains(PoiCategory::Train));
-    assert_eq!(PoiCategorySet::ALL.bits() & (1 << 6), 0, "summits are not services");
 }
 
 #[test]
@@ -541,7 +542,7 @@ fn a_place_walk_refuses_branches_that_share_their_children() {
     let mut bytes = build_poi_map(
         BBOX,
         CS,
-        &[(8, vec![PoiSpec { lat: 43_000_001, lon: 7_000_001, subtype: 20, name: "Station".into(), payload: 0xffff }])],
+        &[(8, vec![PoiSpec { lat: 43_000_001, lon: 7_000_001, subtype: 29, name: "Station".into(), payload: 0xffff }])],
     );
     // The category's index becomes sixteen levels in which all four siblings name one block of
     // children, over empty leaves: every reference points forward, and 4^16 paths reach the leaves.
@@ -576,7 +577,7 @@ fn a_place_walk_refuses_branches_that_share_their_children() {
     let progress = (0..steps).map(|_| places.step(&reader, None, 1, &mut page)).find(|p| *p != QueryProgress::Pending);
     assert!(matches!(progress, Some(QueryProgress::Failed(_))), "{progress:?}");
 
-    let mut points = MapPointQuery::new(reader.generation(), reader.bbox, PoiCategorySet::ALL, false);
+    let mut points = MapPointQuery::new(reader.generation(), reader.bbox, PoiCategorySet::ALL);
     let ended = (0..steps).find_map(|_| points.step(&reader, |_| {}).err());
     assert!(ended.is_some());
 }
@@ -586,7 +587,7 @@ fn search_arena_retains_category_indexes_and_records_between_queries() {
     use crate::common::CountingSource;
     use obc_reader::reader::places::PlaceCache;
     // Several separate trees exceed the renderer's small index cache, but fit the search arena.
-    let categories = [(1, 1), (4, 13), (6, 18), (7, 19), (10, 25), (11, 26), (12, 27)];
+    let categories = [(1, 1), (4, 6), (6, 27), (7, 32), (10, 13), (11, 31), (12, 33)];
     let specs = categories.map(|(category, subtype)| {
         (
             category,

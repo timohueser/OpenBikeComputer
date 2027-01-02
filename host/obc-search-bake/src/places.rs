@@ -3,9 +3,10 @@ use geo::Geometry;
 use osmpbfreader::OsmId;
 use serde_json::{json, Value};
 
-fn kind(f: &Feature) -> Option<(&str, &str)> {
-    if let Some(kind) = obc_places::classify(f.tags.iter().map(|(k, v)| (k.as_str(), v.as_str()))) {
-        return Some((kind.key, kind.value));
+/// The tag that names what the object is.
+fn identity(f: &Feature) -> Option<(&str, &str)> {
+    if let Some(source) = obc_places::kind::source_tag(|key| f.tag(key)) {
+        return Some(source);
     }
     [
         "place",
@@ -40,11 +41,13 @@ fn kind(f: &Feature) -> Option<(&str, &str)> {
 }
 
 pub fn record(f: &Feature, i: usize, index: &Index<'_>) -> Option<Value> {
-    let shared = obc_places::classify(f.tags.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    let on_lift = f.tag("_lift") == "yes";
+    let kind = obc_places::kind::kind(|key| f.tag(key), on_lift);
+    let shared = obc_places::subtype(|key| f.tag(key), on_lift);
     if (f.road() && shared.is_none()) || f.tags.contains_key("_interpolation_range") {
         return None;
     }
-    let (key, value) = kind(f)?;
+    let (key, value) = identity(f)?;
     // Keep the OSM place node as the searchable identity of a linked administrative area.
     if key == "boundary" && index.linked_place(i).is_some() {
         return None;
@@ -52,10 +55,12 @@ pub fn record(f: &Feature, i: usize, index: &Index<'_>) -> Option<Value> {
     if !f.tags.contains_key("_poi") && f.name().is_empty() {
         return None;
     }
-    if shared.is_some_and(|k| k.value == "peak") && !matches!(f.source, OsmId::Node(_)) {
+    if kind == Some("summit") && !matches!(f.source, OsmId::Node(_)) {
         return None;
     }
-    if (key == "place" || value == "peak") && f.name().trim().is_empty() {
+    // A peak or saddle without a name is no place, whatever else its tags say.
+    let nameless_rock = shared.is_none() && matches!(kind, Some("summit" | "pass"));
+    if nameless_rock || (key == "place" && f.name().trim().is_empty()) {
         return None;
     }
     let point = match (&f.source, &f.geometry) {
@@ -134,7 +139,6 @@ pub fn record(f: &Feature, i: usize, index: &Index<'_>) -> Option<Value> {
     } else {
         key
     };
-    let kind = obc_places::kind::kind(|key| f.tag(key), f.tag("_lift") == "yes");
     Some(json!({"object_type":object_type,"object_id":object_id,"osm_key":key,"osm_value":value,"kind":kind,
         "address_type":address_type,"country_code":country,
         "centroid":[f64::from(obc_places::to_udeg(point.x())) / 1e6, f64::from(obc_places::to_udeg(point.y())) / 1e6],

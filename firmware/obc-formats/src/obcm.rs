@@ -12,7 +12,7 @@ pub use poi::*;
 pub use writer::*;
 
 pub const MAGIC: [u8; 4] = *b"OBCM";
-pub const VERSION: u8 = 20;
+pub const VERSION: u8 = 21;
 /// Fixed header, including optional terrain and landmark region pointers.
 pub const HEADER_LEN: usize = 71;
 /// Header offset of the `Offset Scale` byte.

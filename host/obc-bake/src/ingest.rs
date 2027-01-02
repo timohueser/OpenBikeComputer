@@ -112,6 +112,7 @@ mod tests {
     /// the truth table: node and closed-way classification, name folding, and both dedup pairs.
     #[test]
     fn poi_fixture_end_to_end() {
+        use obc_formats::obcm::{poi_label_of, poi_subtype_id, subtype_of_kind};
         const POI_PBF: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../builder/tests/corpus/data/poi.osm.pbf");
         assert!(
             std::path::Path::new(POI_PBF).exists(),
@@ -124,7 +125,10 @@ mod tests {
 
         assert_eq!(ing.source.pois.len(), 15, "distinct usable OSM identities survive");
 
-        let find = |name: Option<&str>, subtype: u8| {
+        // A place by its kind, a settlement by its label.
+        let find = |name: Option<&str>, what: &str| {
+            let subtype =
+                poi_subtype_id(what).unwrap_or_else(|| (40..44).find(|&s| poi_label_of(s) == Some(what)).unwrap());
             ing.source
                 .pois
                 .iter()
@@ -133,36 +137,39 @@ mod tests {
         };
 
         // N1: named water node, exact µdeg grid.
-        let n1 = find(Some("Marktbrunnen"), 1);
+        let n1 = find(Some("Marktbrunnen"), "drinking_water");
         assert_eq!((n1.lat_udeg, n1.lon_udeg, n1.from_node), (47_995_000, 7_850_000, true));
         // The node and building retain separate source identities.
-        let n2 = find(Some("Edeka Mueller"), 13);
+        let n2 = find(Some("Edeka Mueller"), "supermarket");
         assert_eq!((n2.lat_udeg, n2.lon_udeg, n2.from_node), (47_989_900, 7_859_900, true));
         // N3: CJK name folded to empty ⇒ unnamed.
-        let n3 = find(None, 1);
+        let n3 = find(None, "drinking_water");
         assert_eq!((n3.lat_udeg, n3.lon_udeg), (47_980_000, 7_840_000));
         // Nearby service identities stay distinct.
-        find(Some("Brunnen A"), 1);
-        assert!(!ing.source.pois.iter().any(|p| p.subtype == 2), "no drinking-water tag on the spring");
+        find(Some("Brunnen A"), "drinking_water");
+        assert!(
+            !ing.source.pois.iter().any(|p| p.subtype == subtype_of_kind("spring")),
+            "no drinking-water tag on the spring"
+        );
         // W2: unnamed campsite way ⇒ POI at the ring centroid.
-        let w2 = find(None, 5);
+        let w2 = find(None, "campsite");
         assert_eq!((w2.lat_udeg, w2.lon_udeg, w2.from_node), (48_000_200, 7_870_200, false));
         // N4 (amenity=parking) never classified.
         assert_eq!(obc_places::metadata::format_counts(&ing.source.pois, 0).matches("water 3").count(), 1);
 
         // The settlement rows: one of each class, the fall-backs, and the area centroid.
-        let city = find(Some("Testville"), 21);
+        let city = find(Some("Testville"), "City");
         assert_eq!(city.population, Some(250_000));
-        assert_eq!(find(Some("Kleinstadt"), 22).population, None);
-        find(Some("Grüßau"), 23);
-        find(Some("A very long settlement n"), 24);
-        find(Some("Tokyo"), 23);
-        find(Some("Baeckerdorf"), 15);
-        assert_eq!(find(Some("Freiburg"), 21).population, Some(220_286), "a shorter short_name is stored");
-        let ring = find(Some("Ringdorf"), 23);
+        assert_eq!(find(Some("Kleinstadt"), "Town").population, None);
+        find(Some("Grüßau"), "Village");
+        find(Some("A very long settlement n"), "Hamlet");
+        find(Some("Tokyo"), "Village");
+        find(Some("Baeckerdorf"), "bakery");
+        assert_eq!(find(Some("Freiburg"), "City").population, Some(220_286), "a shorter short_name is stored");
+        let ring = find(Some("Ringdorf"), "Village");
         assert_eq!((ring.lat_udeg, ring.lon_udeg, ring.from_node), (47_950_200, 7_900_200, false));
-        find(Some("Mirnyy"), 23);
-        assert_eq!(obc_places::metadata::format_counts(&ing.source.pois, 0).matches("settlement 8").count(), 1);
+        find(Some("Mirnyy"), "Village");
+        assert_eq!(obc_places::metadata::format_counts(&ing.source.pois, 0).matches("settlements 8").count(), 1);
     }
 
     #[test]

@@ -1,18 +1,13 @@
 {
   "schema": 1,
   "artifact": "sim/desktop/assets/grimsel-demo.obcm",
-  "obcm_version": 20,
+  "obcm_version": 21,
   "map": {
-    "bytes": 10084352,
-    "sha256": "0c19f80e88f22f1da365d62b4552bbb9c6c0e422e8def517f694e2014c45e0d1",
-    "format_upgrade": {
-      "input_sha256": "6aedecd2d20ba254fd8b4f37ee744afec125c19291571d997069af872ecf3c4f",
-      "input_obcm_version": 19,
-      "policy": "Only the header version byte changes. A v19 navigation section reads as v20 with every direction rideable, so the map carries no one-way rules or bike-blocking barriers until it is next packed from source."
-    }
+    "bytes": 10100736,
+    "sha256": "0fcde7960ad344f4e57e6aa47ee6eeb4a0f1539934c8e983beada820386ec52d"
   },
-  "producer_commit": "e0a047c6c",
-  "obc_pack_sha256": "a73373000d77ec3ed7be073fd32d364b5557dca5be1647050de2e08025a48d68",
+  "producer_commit": "577fa44ac",
+  "obc_pack_sha256": "2d77f140decce61e7a856ac2289f11475d847babea392612349c17b0617ccad9",
   "source_packages": {
     "assistant-osm": "c63f8846fd6a3bfadd7a315a647e288c5d6cf22caefa43ff339cc3950966c224",
     "assistant-switzerland-content": "42a2f4986a77641753c99a91df8a3b419dd20cbf4ac1e35512a608a936434ebd",

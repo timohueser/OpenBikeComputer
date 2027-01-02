@@ -1,16 +1,15 @@
-pub const POI_CATEGORY_COUNT: u8 = 10;
-/// Geographic landmarks share the POI spatial index, outside the service categories.
-pub const SUMMIT_CATEGORY_ID: u8 = 7;
-pub const SUMMIT_SUBTYPE_ID: u8 = 19;
-pub const TRAIN_CATEGORY_ID: u8 = 8;
-pub const TRAIN_SUBTYPE_ID: u8 = 20;
+/// The place categories of `planner/search/place-kinds.json`.
+pub const POI_CATEGORY_COUNT: u8 = 15;
+/// The summits are also the landmark index of Peak View.
+pub const SUMMIT_CATEGORY_ID: u8 = PoiCategory::Peak.id();
+pub const SUMMIT_SUBTYPE_ID: u8 = subtype_of_kind("summit");
 pub const SUMMIT_ELEVATION_UNKNOWN: i16 = i16::MIN;
-/// Settlement names share the POI spatial index, outside the service categories.
+/// Settlement names share the POI spatial index, outside the place categories.
 pub const SETTLEMENT_CATEGORY_ID: u8 = 9;
-pub const SETTLEMENT_SUBTYPE_CITY: u8 = 21;
-pub const SETTLEMENT_SUBTYPE_TOWN: u8 = 22;
-pub const SETTLEMENT_SUBTYPE_VILLAGE: u8 = 23;
-pub const SETTLEMENT_SUBTYPE_HAMLET: u8 = 24;
+pub const SETTLEMENT_SUBTYPE_CITY: u8 = POI_SUBTYPES.len() as u8 + 1;
+pub const SETTLEMENT_SUBTYPE_TOWN: u8 = SETTLEMENT_SUBTYPE_CITY + 1;
+pub const SETTLEMENT_SUBTYPE_VILLAGE: u8 = SETTLEMENT_SUBTYPE_CITY + 2;
+pub const SETTLEMENT_SUBTYPE_HAMLET: u8 = SETTLEMENT_SUBTYPE_CITY + 3;
 /// The record payload when the source gives no population. Every other value is a population in
 /// hundreds of people, so `0xFFFE` is the largest the payload can hold.
 pub const SETTLEMENT_POPULATION_UNKNOWN: u16 = 0xFFFF;
@@ -42,7 +41,7 @@ pub struct PoiApproach {
     pub profile_mask: u8,
 }
 
-/// Fixed metadata shared by service and landmark records. Identity is scoped to the map revision.
+/// Fixed metadata shared by place and landmark records. Identity is scoped to the map revision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PoiMetadata {
     pub source: SourceId,
@@ -104,7 +103,7 @@ pub const POI_CHUNK_SIZE: usize = 512;
 pub const POI_CAT_ENTRY_LEN: usize = 13;
 pub const POI_DIR_POOL_FIELDS_LEN: usize = 6;
 
-/// The browsable POI categories. Discriminants are stable wire ids.
+/// The place categories. Discriminants are stable wire ids: a stored route names them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum PoiCategory {
@@ -114,24 +113,35 @@ pub enum PoiCategory {
     Resupply = 4,
     Pharmacy = 5,
     BikeShop = 6,
-    Train = TRAIN_CATEGORY_ID,
-    Restaurant = 10,
-    Cafe = 11,
-    Fuel = 12,
+    Peak = 7,
+    Train = 8,
+    Food = 10,
+    CableCar = 11,
+    Pass = 12,
+    Shelter = 13,
+    Toilets = 14,
+    Rest = 15,
+    Viewpoint = 16,
 }
 
 impl PoiCategory {
+    /// Every category, in the order that the web planner and the device show.
     pub const ALL: [PoiCategory; POI_CATEGORY_COUNT as usize] = [
         PoiCategory::Water,
+        PoiCategory::Resupply,
+        PoiCategory::Food,
         PoiCategory::Campsite,
         PoiCategory::Accommodation,
-        PoiCategory::Resupply,
-        PoiCategory::Pharmacy,
         PoiCategory::BikeShop,
         PoiCategory::Train,
-        PoiCategory::Restaurant,
-        PoiCategory::Cafe,
-        PoiCategory::Fuel,
+        PoiCategory::CableCar,
+        PoiCategory::Peak,
+        PoiCategory::Pass,
+        PoiCategory::Shelter,
+        PoiCategory::Toilets,
+        PoiCategory::Pharmacy,
+        PoiCategory::Rest,
+        PoiCategory::Viewpoint,
     ];
 
     #[inline]
@@ -141,35 +151,35 @@ impl PoiCategory {
 
     #[inline]
     pub const fn from_id(id: u8) -> Option<PoiCategory> {
-        Some(match id {
-            1 => PoiCategory::Water,
-            2 => PoiCategory::Campsite,
-            3 => PoiCategory::Accommodation,
-            4 => PoiCategory::Resupply,
-            5 => PoiCategory::Pharmacy,
-            6 => PoiCategory::BikeShop,
-            TRAIN_CATEGORY_ID => PoiCategory::Train,
-            10 => PoiCategory::Restaurant,
-            11 => PoiCategory::Cafe,
-            12 => PoiCategory::Fuel,
-            _ => return None,
-        })
+        let mut i = 0;
+        while i < Self::ALL.len() {
+            if Self::ALL[i].id() == id {
+                return Some(Self::ALL[i]);
+            }
+            i += 1;
+        }
+        None
     }
 
-    /// Stable device-facing category label, distinct from a subtype fallback label.
+    /// The English name, as the web planner shows it.
     #[inline]
     pub const fn name(self) -> &'static str {
         match self {
             PoiCategory::Water => "Water",
-            PoiCategory::Campsite => "Campsite",
-            PoiCategory::Accommodation => "Lodging",
-            PoiCategory::Resupply => "Resupply",
-            PoiCategory::Pharmacy => "Pharmacy",
-            PoiCategory::BikeShop => "Bike shop",
-            PoiCategory::Train => "Train station",
-            PoiCategory::Restaurant => "Restaurant",
-            PoiCategory::Cafe => "Cafe",
-            PoiCategory::Fuel => "Fuel station",
+            PoiCategory::Resupply => "Groceries",
+            PoiCategory::Food => "Food",
+            PoiCategory::Campsite => "Campsites",
+            PoiCategory::Accommodation => "Hotels & huts",
+            PoiCategory::BikeShop => "Bike repair",
+            PoiCategory::Train => "Trains & ferries",
+            PoiCategory::CableCar => "Cable cars",
+            PoiCategory::Peak => "Peaks",
+            PoiCategory::Pass => "Passes",
+            PoiCategory::Shelter => "Shelters",
+            PoiCategory::Toilets => "Toilets & showers",
+            PoiCategory::Pharmacy => "Pharmacies",
+            PoiCategory::Rest => "Rest stops",
+            PoiCategory::Viewpoint => "Viewpoints",
         }
     }
 }
@@ -218,57 +228,99 @@ pub const fn settlement_class_of(subtype_id: u8) -> Option<SettlementClass> {
     })
 }
 
-/// One append-only subtype row.
+/// One subtype: a place kind of `planner/search/place-kinds.json`.
 #[derive(Debug, Clone, Copy)]
 pub struct PoiSubtype {
     pub category: PoiCategory,
+    pub kind: &'static str,
     pub label: &'static str,
 }
 
-const fn subtype(category: PoiCategory, label: &'static str) -> PoiSubtype {
-    PoiSubtype { category, label }
+const fn subtype(category: PoiCategory, kind: &'static str, label: &'static str) -> PoiSubtype {
+    PoiSubtype { category, kind, label }
 }
 
-/// Canonical subtype table, indexed by `subtype_id - 1`.
-pub const POI_SUBTYPES: [PoiSubtype; 18] = [
-    subtype(PoiCategory::Water, "Drinking water"),
-    subtype(PoiCategory::Water, "Spring"),
-    subtype(PoiCategory::Water, "Water tap"),
-    subtype(PoiCategory::Water, "Water point"),
-    subtype(PoiCategory::Campsite, "Campsite"),
-    subtype(PoiCategory::Campsite, "Caravan site"),
-    subtype(PoiCategory::Accommodation, "Hotel"),
-    subtype(PoiCategory::Accommodation, "Hostel"),
-    subtype(PoiCategory::Accommodation, "Guest house"),
-    subtype(PoiCategory::Accommodation, "Motel"),
-    subtype(PoiCategory::Accommodation, "Wilderness hut"),
-    subtype(PoiCategory::Accommodation, "Alpine hut"),
-    subtype(PoiCategory::Resupply, "Supermarket"),
-    subtype(PoiCategory::Resupply, "Convenience"),
-    subtype(PoiCategory::Resupply, "Bakery"),
-    subtype(PoiCategory::Resupply, "Marketplace"),
-    subtype(PoiCategory::Pharmacy, "Pharmacy"),
-    subtype(PoiCategory::BikeShop, "Bike shop"),
+/// Canonical subtype table, indexed by `subtype_id - 1`, in the order of the shared file.
+pub const POI_SUBTYPES: [PoiSubtype; 39] = [
+    subtype(PoiCategory::Water, "drinking_water", "Drinking water"),
+    subtype(PoiCategory::Water, "water_tap", "Water tap"),
+    subtype(PoiCategory::Water, "water_point", "Water point"),
+    subtype(PoiCategory::Water, "spring", "Spring"),
+    subtype(PoiCategory::Water, "fountain", "Fountain"),
+    subtype(PoiCategory::Resupply, "supermarket", "Supermarket"),
+    subtype(PoiCategory::Resupply, "convenience", "Convenience shop"),
+    subtype(PoiCategory::Resupply, "greengrocer", "Greengrocer"),
+    subtype(PoiCategory::Resupply, "butcher", "Butcher"),
+    subtype(PoiCategory::Resupply, "deli", "Deli"),
+    subtype(PoiCategory::Resupply, "marketplace", "Market"),
+    subtype(PoiCategory::Resupply, "fuel", "Petrol station"),
+    subtype(PoiCategory::Food, "restaurant", "Restaurant"),
+    subtype(PoiCategory::Food, "cafe", "Café"),
+    subtype(PoiCategory::Food, "fast_food", "Fast food"),
+    subtype(PoiCategory::Food, "pub", "Pub"),
+    subtype(PoiCategory::Food, "biergarten", "Beer garden"),
+    subtype(PoiCategory::Food, "ice_cream", "Ice cream"),
+    subtype(PoiCategory::Food, "bakery", "Bakery"),
+    subtype(PoiCategory::Food, "pastry", "Pastry shop"),
+    subtype(PoiCategory::Campsite, "campsite", "Campsite"),
+    subtype(PoiCategory::Accommodation, "hotel", "Hotel"),
+    subtype(PoiCategory::Accommodation, "hostel", "Hostel"),
+    subtype(PoiCategory::Accommodation, "guest_house", "Guest house"),
+    subtype(PoiCategory::Accommodation, "motel", "Motel"),
+    subtype(PoiCategory::Accommodation, "hut", "Hut"),
+    subtype(PoiCategory::BikeShop, "bike_shop", "Bike shop"),
+    subtype(PoiCategory::BikeShop, "repair_station", "Repair station"),
+    subtype(PoiCategory::Train, "train_station", "Station"),
+    subtype(PoiCategory::Train, "ferry", "Ferry"),
+    subtype(PoiCategory::CableCar, "cable_car_station", "Cable car station"),
+    subtype(PoiCategory::Peak, "summit", "Peak"),
+    subtype(PoiCategory::Pass, "pass", "Pass"),
+    subtype(PoiCategory::Shelter, "shelter", "Shelter"),
+    subtype(PoiCategory::Toilets, "toilets", "Toilets"),
+    subtype(PoiCategory::Toilets, "shower", "Shower"),
+    subtype(PoiCategory::Pharmacy, "pharmacy", "Pharmacy"),
+    subtype(PoiCategory::Rest, "picnic_site", "Picnic site"),
+    subtype(PoiCategory::Viewpoint, "viewpoint", "Viewpoint"),
 ];
 
-pub const RESTAURANT_SUBTYPE_ID: u8 = 25;
-pub const CAFE_SUBTYPE_ID: u8 = 26;
-pub const FUEL_SUBTYPE_ID: u8 = 27;
-const RESTAURANT_SUBTYPE: PoiSubtype = subtype(PoiCategory::Restaurant, "Restaurant");
-const CAFE_SUBTYPE: PoiSubtype = subtype(PoiCategory::Cafe, "Cafe");
-const FUEL_SUBTYPE: PoiSubtype = subtype(PoiCategory::Fuel, "Fuel station");
-const TRAIN_SUBTYPE: PoiSubtype = subtype(PoiCategory::Train, "Train station");
+/// The subtype id of a place kind. A kind that no place category holds stops the build of a constant.
+pub const fn subtype_of_kind(kind: &str) -> u8 {
+    match poi_subtype_id(kind) {
+        Some(id) => id,
+        None => panic!("no place category holds this kind"),
+    }
+}
+
+/// The subtype id of a place kind, or `None` when no place category holds the kind.
+pub const fn poi_subtype_id(kind: &str) -> Option<u8> {
+    let mut i = 0;
+    while i < POI_SUBTYPES.len() {
+        if same(POI_SUBTYPES[i].kind.as_bytes(), kind.as_bytes()) {
+            return Some(i as u8 + 1);
+        }
+        i += 1;
+    }
+    None
+}
+
+const fn same(a: &[u8], b: &[u8]) -> bool {
+    let mut i = 0;
+    while i < a.len() && i < b.len() && a[i] == b[i] {
+        i += 1;
+    }
+    i == a.len() && i == b.len()
+}
 
 #[inline]
 pub fn poi_subtype_row(subtype_id: u8) -> Option<&'static PoiSubtype> {
-    match subtype_id {
-        TRAIN_SUBTYPE_ID => Some(&TRAIN_SUBTYPE),
-        RESTAURANT_SUBTYPE_ID => Some(&RESTAURANT_SUBTYPE),
-        CAFE_SUBTYPE_ID => Some(&CAFE_SUBTYPE),
-        FUEL_SUBTYPE_ID => Some(&FUEL_SUBTYPE),
-        0 => None,
-        _ => POI_SUBTYPES.get(subtype_id as usize - 1),
-    }
+    POI_SUBTYPES.get((subtype_id as usize).checked_sub(1)?)
+}
+
+/// Whether the record payload of this subtype is an hours reference. A summit holds an elevation
+/// there and a settlement a population.
+#[inline]
+pub const fn poi_has_hours(subtype_id: u8) -> bool {
+    subtype_id != SUMMIT_SUBTYPE_ID && settlement_class_of(subtype_id).is_none()
 }
 
 #[inline]
@@ -276,12 +328,10 @@ pub fn poi_category_of(subtype_id: u8) -> Option<PoiCategory> {
     poi_subtype_row(subtype_id).map(|row| row.category)
 }
 
-/// Directory category for a service, geographic landmark or settlement record.
+/// Directory category for a place or settlement record.
 #[inline]
 pub fn poi_directory_category_of(subtype_id: u8) -> Option<u8> {
-    if subtype_id == SUMMIT_SUBTYPE_ID {
-        Some(SUMMIT_CATEGORY_ID)
-    } else if settlement_class_of(subtype_id).is_some() {
+    if settlement_class_of(subtype_id).is_some() {
         Some(SETTLEMENT_CATEGORY_ID)
     } else {
         poi_category_of(subtype_id).map(PoiCategory::id)
@@ -290,15 +340,10 @@ pub fn poi_directory_category_of(subtype_id: u8) -> Option<u8> {
 
 #[inline]
 pub fn poi_label_of(subtype_id: u8) -> Option<&'static str> {
-    if subtype_id == SUMMIT_SUBTYPE_ID {
-        Some("Summit")
-    } else if let Some(class) = settlement_class_of(subtype_id) {
-        Some(class.name())
-    } else {
-        poi_subtype_row(subtype_id).map(|row| row.label)
+    match settlement_class_of(subtype_id) {
+        Some(class) => Some(class.name()),
+        None => poi_subtype_row(subtype_id).map(|row| row.label),
     }
 }
 
-const _: () = assert!(SETTLEMENT_CATEGORY_ID > TRAIN_CATEGORY_ID);
-const _: () = assert!(SETTLEMENT_SUBTYPE_CITY > TRAIN_SUBTYPE_ID);
 const _: () = assert!(POI_HOURS_BLOB_LEN == 1 + POI_HOURS_DAYS * POI_HOURS_SLOTS_PER_DAY * 2);

@@ -117,7 +117,11 @@ fn an_empty_settlement_category_gives_no_results() {
 
 #[test]
 fn a_settlement_name_keeps_its_diacritics() {
-    let map = build_poi_map(BBOX, CS, &[(SETTLEMENT_CATEGORY_ID, vec![spec(MID_LAT, MID_LON, 23, "Grüßau", 4)])]);
+    let map = build_poi_map(
+        BBOX,
+        CS,
+        &[(SETTLEMENT_CATEGORY_ID, vec![spec(MID_LAT, MID_LON, SETTLEMENT_SUBTYPE_VILLAGE, "Grüßau", 4)])],
+    );
     let found = settlements(&map, &WHOLE_MAP);
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].name.as_str(), "Grüßau");

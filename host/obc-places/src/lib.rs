@@ -9,87 +9,27 @@ pub mod osm;
 pub mod routing;
 
 use obc_formats::obcm::{
-    poi_directory_category_of, poi_label_of, SETTLEMENT_SUBTYPE_CITY, SETTLEMENT_SUBTYPE_HAMLET,
-    SETTLEMENT_SUBTYPE_TOWN, SETTLEMENT_SUBTYPE_VILLAGE, SUMMIT_SUBTYPE_ID,
+    poi_subtype_id, SETTLEMENT_SUBTYPE_CITY, SETTLEMENT_SUBTYPE_HAMLET, SETTLEMENT_SUBTYPE_TOWN,
+    SETTLEMENT_SUBTYPE_VILLAGE,
 };
 
-/// One row of the canonical table: the OSM `key=value` classification and the subtype id it maps to.
-/// The subtype's category and fallback label live once in `obc-formats`, and this row derives them
-/// via [`PoiKind::category`] and [`PoiKind::label`], so that mapping is never maintained twice. Only
-/// the OSM tag classification, which the device never needs, stays packer-side.
-pub struct PoiKind {
-    pub subtype: u8,
-    pub key: &'static str,
-    pub value: &'static str,
-}
-
-impl PoiKind {
-    /// The category id this subtype belongs to, derived from `obc-formats`' canonical table. Every
-    /// `POI_TABLE` subtype is valid there, so the unwrap never trips.
-    pub fn category(&self) -> u8 {
-        poi_directory_category_of(self.subtype).expect("POI_TABLE subtype has a directory category")
+/// The record subtype of the object whose tag values `tag` gives (empty when it lacks the tag): its
+/// [`kind::kind`], else its settlement class. An object can carry both, and the place is the one the
+/// rider looks for. `None` for an object that is neither, and for one that needs a name and has none.
+pub fn subtype<'a>(tag: impl Fn(&str) -> &'a str, on_lift: bool) -> Option<u8> {
+    let named = !tag("name").trim().is_empty();
+    if let Some((kind, subtype)) = kind::kind(&tag, on_lift).and_then(|kind| Some((kind, poi_subtype_id(kind)?))) {
+        let needs_name = kind == "summit" || (kind == "pass" && tag("mountain_pass") != "yes");
+        return (named || !needs_name).then_some(subtype);
     }
-
-    /// The device fallback label for this subtype, shown when OSM has no usable name.
-    pub fn label(&self) -> &'static str {
-        poi_label_of(self.subtype).expect("POI_TABLE subtype is in obc-formats' canonical table")
-    }
-}
-
-const fn kind(subtype: u8, key: &'static str, value: &'static str) -> PoiKind {
-    PoiKind { subtype, key, value }
-}
-
-/// The canonical OSM-tag to subtype classification. Subtype ids are normative and append-only:
-/// never renumber. The subtype to category and label half lives in `obc-formats`. First match in
-/// table order wins (see [`classify`]).
-pub const POI_TABLE: [PoiKind; 24] = [
-    kind(1, "amenity", "drinking_water"),
-    kind(2, "natural", "spring"),
-    kind(3, "man_made", "water_tap"),
-    kind(4, "amenity", "water_point"),
-    kind(5, "tourism", "camp_site"),
-    kind(6, "tourism", "caravan_site"),
-    kind(7, "tourism", "hotel"),
-    kind(8, "tourism", "hostel"),
-    kind(9, "tourism", "guest_house"),
-    kind(10, "tourism", "motel"),
-    kind(11, "tourism", "wilderness_hut"),
-    kind(12, "tourism", "alpine_hut"),
-    kind(13, "shop", "supermarket"),
-    kind(14, "shop", "convenience"),
-    kind(15, "shop", "bakery"),
-    kind(16, "amenity", "marketplace"),
-    kind(17, "amenity", "pharmacy"),
-    kind(18, "shop", "bicycle"),
-    kind(SUMMIT_SUBTYPE_ID, "natural", "peak"),
-    kind(20, "railway", "station"),
-    // Settlements come last: a node can carry both `place=village` and a service tag, and the
-    // service tag is the one the rider looks for.
-    kind(SETTLEMENT_SUBTYPE_CITY, "place", "city"),
-    kind(SETTLEMENT_SUBTYPE_TOWN, "place", "town"),
-    kind(SETTLEMENT_SUBTYPE_VILLAGE, "place", "village"),
-    kind(SETTLEMENT_SUBTYPE_HAMLET, "place", "hamlet"),
-];
-
-/// The first matching row of [`POI_TABLE`] wins, whatever the order of the tags.
-pub fn classify<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<&'static PoiKind> {
-    let mut best = None;
-    let (mut drinking, mut legal) = ("", "");
-    for (key, value) in tags {
-        match key {
-            "drinking_water" => drinking = value,
-            "drinking_water:legal" => legal = value,
-            _ => {}
-        }
-        for (i, kind) in POI_TABLE.iter().enumerate().take(best.unwrap_or(POI_TABLE.len())) {
-            if kind.key == key && kind.value == value {
-                best = Some(i);
-                break;
-            }
-        }
-    }
-    best.map(|i| &POI_TABLE[i]).filter(|row| kind::water_allowed(row.value, drinking, legal))
+    let class = match tag("place") {
+        "city" => SETTLEMENT_SUBTYPE_CITY,
+        "town" => SETTLEMENT_SUBTYPE_TOWN,
+        "village" => SETTLEMENT_SUBTYPE_VILLAGE,
+        "hamlet" => SETTLEMENT_SUBTYPE_HAMLET,
+        _ => return None,
+    };
+    named.then_some(class)
 }
 
 /// Convert exact-osmium degrees to the µdeg grid.

@@ -78,7 +78,7 @@ impl Feature {
 
 pub fn poi(tags: &Tags) -> bool {
     let named = tags.keys().any(|k| k.as_str() == "name" || k.starts_with("name:"));
-    obc_places::classify(tags.iter().map(|(k, v)| (k.as_str(), v.as_str()))).is_some()
+    obc_places::subtype(|key| tags.get(key).map_or("", |v| v.as_str()), true).is_some()
         || tags.iter().any(|(key, value)| match (key.as_str(), value.as_str()) {
             (_, "no") => false,
             ("amenity", "parking_space" | "parking_entrance" | "waste_disposal" | "hunting_stand") => false,

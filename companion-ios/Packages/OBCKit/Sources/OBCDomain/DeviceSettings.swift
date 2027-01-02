@@ -1,5 +1,6 @@
 /// The settings of the device that a phone can change, under the names of its own menu: the Config object of
-/// `specs/ble-interface.md` §7.3. The cases of each choice stand in the order of their numbers there.
+/// `specs/ble-interface.md` §7.3. The cases of each choice stand in the order of their numbers there,
+/// except the place kinds.
 public struct DeviceSettings: Equatable, Sendable {
     public static let maxNameUTF8Bytes = 48
     public enum ClimbPanel: String, CaseIterable, Sendable { case off = "Off", manual = "Manual", auto = "Auto" }
@@ -9,7 +10,8 @@ public struct DeviceSettings: Equatable, Sendable {
     public enum Sound: String, CaseIterable, Sendable { case off = "Off", quiet = "Quiet", loud = "Loud" }
     public enum Language: String, CaseIterable, Sendable { case english = "English", german = "Deutsch", french = "Français", spanish = "Español" }
     public enum MapLayer: String, CaseIterable, Sendable { case clock = "Clock", scale = "Scale bar", contours = "Contours", peaks = "Peaks", landmarks = "Landmarks" }
-    public enum PlaceKind: String, CaseIterable, Sendable { case water = "Water", campsites = "Campsites", lodging = "Lodging", resupply = "Resupply", pharmacy = "Pharmacy", bikeShops = "Bike shops", trains = "Trains" }
+    /// The place categories of the map, in the order of the planner. The peaks are a layer.
+    public enum PlaceKind: CaseIterable, Sendable { case water, groceries, food, campsites, lodging, bikeRepair, trains, cableCars, passes, shelters, toilets, pharmacies, restStops, viewpoints }
 
     /// The rider's name for it. A new name is a write like any other.
     public var name: String
@@ -21,7 +23,7 @@ public struct DeviceSettings: Equatable, Sendable {
     public var maxHeartRate: Int?, ftp: Int?
     public var layers = Set(MapLayer.allCases)
     /// `kinds` keeps its choice while the device shows no places at all.
-    public var showsPlaces = true, kinds = Set(PlaceKind.allCases)
+    public var showsPlaces = true, kinds: Set<PlaceKind> = [.water, .groceries, .food, .campsites, .lodging, .bikeRepair, .trains, .passes, .pharmacies]
     public var hidesClosed = true, results = 4
     /// 0 to 4.
     public var brightness = 4

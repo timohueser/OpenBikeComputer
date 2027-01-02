@@ -57,7 +57,7 @@ fn place_vector_uses_the_production_metadata_decoder() {
     use obc_formats::obcm::{PoiApproach, PoiMetadata, SourceId};
     let bytes = fixture("place-train-v15.bin");
     assert_eq!(bytes.len(), 64);
-    assert_eq!(bytes[8], 20);
+    assert_eq!(bytes[8], 29);
     let expected = PoiMetadata {
         source: SourceId::osm(1, 123),
         approach: Some(PoiApproach { source: SourceId::osm(1, 456), lat: 46_561_320, lon: 8_361_490, profile_mask: 5 }),

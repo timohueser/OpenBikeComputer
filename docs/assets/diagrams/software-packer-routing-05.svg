@@ -27,7 +27,7 @@
     <text class="d-sub" x="246" y="96"  style="font-size:12px" fill="#5c5a2e" font-size="12px">amenity=drinking_water → Water</text>
     <text class="d-sub" x="246" y="112" style="font-size:12px" fill="#5c5a2e" font-size="12px">natural=spring &#160;&#160;&#160;&#160;&#160;→ Water</text>
     <text class="d-sub" x="246" y="128" style="font-size:12px" fill="#5c5a2e" font-size="12px">tourism=camp_site &#160;&#160;→ Campsite</text>
-    <text class="d-sub" x="246" y="142" style="font-size:12px;fill:#a9501c" fill="#5c5a2e" font-size="12px">… 19 subtypes, 7 categories</text>
+    <text class="d-sub" x="246" y="142" style="font-size:12px;fill:#a9501c" fill="#5c5a2e" font-size="12px">… 39 subtypes, 15 categories</text>
   </g>
 
   <!-- fold names -->

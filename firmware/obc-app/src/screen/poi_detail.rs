@@ -350,8 +350,19 @@ fn draw_hours(
     compact: bool,
     category: Option<PoiCategory>,
 ) {
-    // Drinking water has no opening hours, so "not listed" there would read as missing data.
-    if !(matches!(heading, Msg::PoiDetailHoursNotListed) && category == Some(PoiCategory::Water)) {
+    // These places have no opening hours, so "not listed" there would read as missing data.
+    let always_open = matches!(
+        category,
+        Some(
+            PoiCategory::Water
+                | PoiCategory::Peak
+                | PoiCategory::Pass
+                | PoiCategory::Shelter
+                | PoiCategory::Rest
+                | PoiCategory::Viewpoint
+        )
+    );
+    if !(matches!(heading, Msg::PoiDetailHoursNotListed) && always_open) {
         at_cap(cv, rx.t(heading), X, head_cap, Font::Label, TextAlign::Left, palette::SUBTEXT);
     }
     let (font, step) = range_face(compact);

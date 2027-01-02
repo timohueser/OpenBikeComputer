@@ -10,22 +10,13 @@ use obc_reader::{
 use obc_route::{window::RouteWindow, RouteReader, Waypoint, WaypointCursor};
 
 pub(crate) const ROWS: usize = 6;
-pub(crate) const SERVICES: [PoiCategory; 7] = [
-    PoiCategory::Water,
-    PoiCategory::Resupply,
-    PoiCategory::Restaurant,
-    PoiCategory::Cafe,
-    PoiCategory::BikeShop,
-    PoiCategory::Train,
-    PoiCategory::Fuel,
-];
+pub(crate) const SERVICES: [PoiCategory; 5] =
+    [PoiCategory::Water, PoiCategory::Resupply, PoiCategory::Food, PoiCategory::BikeShop, PoiCategory::Train];
 pub(crate) const DEFAULT_FILTER: PoiCategorySet = PoiCategorySet::only(PoiCategory::Water)
     .with(PoiCategory::Resupply)
-    .with(PoiCategory::Restaurant)
-    .with(PoiCategory::Cafe)
+    .with(PoiCategory::Food)
     .with(PoiCategory::BikeShop)
-    .with(PoiCategory::Train)
-    .with(PoiCategory::Fuel);
+    .with(PoiCategory::Train);
 const GROUP_M: u32 = 1_000;
 const SETTLEMENT_CORRIDOR_M: u16 = 1_150;
 const CORE: [PoiCategory; 2] = [PoiCategory::Water, PoiCategory::Resupply];
@@ -862,12 +853,12 @@ mod tests {
             (-20_000, -20_000, 160_000, 20_000),
             512,
             &[
-                (9, vec![spec(10_000, 22, "Waldkirch"), spec(12_000, 22, "Waldkirch"), spec(50_000, 22, "Waldkirch")]),
+                (9, vec![spec(10_000, 41, "Waldkirch"), spec(12_000, 41, "Waldkirch"), spec(50_000, 41, "Waldkirch")]),
                 (1, vec![spec(11_900, 1, "Water"), spec(50_100, 1, "Other water")]),
-                (11, vec![spec(9_800, 26, "Cafe")]),
+                (10, vec![spec(9_800, 14, "Cafe")]),
             ],
         );
-        let area = obcm_testkit::pack_poi_record(0, 12_000, 22, "Waldkirch", u16::MAX);
+        let area = obcm_testkit::pack_poi_record(0, 12_000, 41, "Waldkirch", u16::MAX);
         let offset = bytes.windows(area.len()).position(|record| record == area).unwrap();
         bytes[offset + 36..offset + 44].copy_from_slice(&SourceId::osm(2, 99).0.to_le_bytes());
         let source = SliceSource(&bytes);
@@ -886,7 +877,7 @@ mod tests {
         }
         assert_eq!(towns.len(), 2, "the area is redundant, the distant place node is distinct");
         assert!(towns[0].services.contains(PoiCategory::Water), "water nearest the area belongs to the town node");
-        assert!(towns[0].services.contains(PoiCategory::Cafe));
+        assert!(towns[0].services.contains(PoiCategory::Food));
         assert!(towns[1].services.contains(PoiCategory::Water));
         state.turn_page(true);
         settle(&mut state, Some(&reader), &route);
@@ -902,19 +893,18 @@ mod tests {
         let source = SliceSource(&bytes);
         let index = RouteIndex::read(&source).unwrap();
         let route = RouteReader::new(&index, &source);
-        let mut far = spec(10_000, 25, "Far restaurant");
+        let mut far = spec(10_000, 13, "Far restaurant");
         far.lat = 2_000;
-        let mut village = spec(10_000, 23, "Village");
+        let mut village = spec(10_000, 42, "Village");
         village.lat = 7_000;
         let bytes = build_poi_map(
             (-20_000, -20_000, 160_000, 20_000),
             512,
             &[
-                (9, vec![village, spec(90_000, 24, "Empty")]),
+                (9, vec![village, spec(90_000, 43, "Empty")]),
                 (1, vec![spec(10_100, 1, "Water"), spec(40_000, 1, "Fountain")]),
-                (10, vec![spec(10_200, 25, "Restaurant"), far]),
-                (11, vec![spec(10_300, 26, "Cafe")]),
-                (12, vec![spec(10_400, 27, "Fuel")]),
+                (4, vec![spec(10_400, 12, "Fuel")]),
+                (10, vec![spec(10_200, 13, "Restaurant"), spec(10_300, 14, "Cafe"), far]),
             ],
         );
         let src = obc_reader::SliceSource(&bytes);
@@ -950,10 +940,9 @@ mod tests {
         assert_eq!(places.len(), 2);
         let village = places.iter().find(|r| r.name() == "Village").unwrap();
         assert!(village.services.contains(PoiCategory::Water));
-        assert!(village.services.contains(PoiCategory::Restaurant));
-        assert!(village.services.contains(PoiCategory::Cafe));
-        assert!(village.services.contains(PoiCategory::Fuel));
-        assert!(!village.services.contains(PoiCategory::Resupply));
+        assert!(village.services.contains(PoiCategory::Food));
+        assert!(village.services.contains(PoiCategory::Resupply));
+        assert!(!village.services.contains(PoiCategory::BikeShop));
         assert_eq!(places[1].name(), "Fountain");
         let a = &mut app.ui.ahead;
         a.rows.clear();
@@ -975,7 +964,7 @@ mod tests {
         let bytes = build_poi_map(
             (-20_000, -20_000, 60_000, 20_000),
             512,
-            &[(9, vec![spec(10_000, 23, "Village")]), (1, vec![spec(10_100, 1, "Fountain")])],
+            &[(9, vec![spec(10_000, 42, "Village")]), (1, vec![spec(10_100, 1, "Fountain")])],
         );
         let src = obc_reader::SliceSource(&bytes);
         let tables = MapTables::parse(&src).unwrap();
@@ -1004,7 +993,7 @@ mod tests {
         let bytes = build_poi_map(
             (-20_000, -20_000, 160_000, 20_000),
             512,
-            &[(9, vec![spec(10_000, 23, "Passed village")]), (1, vec![spec(11_000, 1, "Water ahead")])],
+            &[(9, vec![spec(10_000, 42, "Passed village")]), (1, vec![spec(11_000, 1, "Water ahead")])],
         );
         let src = obc_reader::SliceSource(&bytes);
         let tables = MapTables::parse(&src).unwrap();
@@ -1034,7 +1023,7 @@ mod tests {
                 (-20_000, -20_000, 60_000, 20_000),
                 512,
                 &[
-                    (9, vec![spec(4_000, 23, "West"), spec(10_000, 23, "Village"), spec(16_000, 23, "East")]),
+                    (9, vec![spec(4_000, 42, "West"), spec(10_000, 42, "Village"), spec(16_000, 42, "East")]),
                     (1, water),
                 ],
             );

@@ -5,10 +5,10 @@ base_url = "https://fixtures.openbikecomputer.com/v1/"
 # pin one immutable revision; changing bytes means changing all three values.
 [packages.sim-grimsel]
 summary = "Full Grimsel simulator map, terrain, routes, and tracks"
-archive = "packages/10011618372d538e759d74fd77fe87fba25a84a29cf8263a34142e53589decc2.tar.gz"
-sha256 = "10011618372d538e759d74fd77fe87fba25a84a29cf8263a34142e53589decc2"
-bytes = 4198669
-provenance = "OBCM v20, upgraded from the v19 map by its version byte alone, so it carries no one-way rules or bike-blocking barriers. Light and authored Dusk styles. Pinned assistant-osm Switzerland snapshot 2026-09-13; unchanged Copernicus GLO-30 terrain. The recorded climb is cleaned by fixtures/clean_track.py, and its OBCR v5 route is converted from it. Schema 2 multilingual Swiss landmarks and separate bounded peak articles with original Sources. Canonical fixture bbox, and 19 settlement records. Exact source, producer and output identities: sources/ride-assistant/grimsel-v20.json."
+archive = "packages/a6076bc9f3f9558a64bf1be9540d6025f253bb14baf28233b05bf6b675e89b20.tar.gz"
+sha256 = "a6076bc9f3f9558a64bf1be9540d6025f253bb14baf28233b05bf6b675e89b20"
+bytes = 4188419
+provenance = "OBCM v21, packed from source. Light and authored Dusk styles. Pinned assistant-osm Switzerland snapshot 2026-09-13; unchanged Copernicus GLO-30 terrain. The recorded climb is cleaned by fixtures/clean_track.py, and its OBCR v5 route is converted from it. Schema 2 multilingual Swiss landmarks and separate bounded peak articles with original Sources. Canonical fixture bbox, and 19 settlement records. Exact source, producer and output identities: sources/ride-assistant/grimsel-v21.json."
 license = "ODbL-1.0 (map); Copernicus data terms (terrain); GPL-3.0-only (authored routes/tracks); CC-BY-SA and source-specific media licenses (landmarks, embedded credits)"
 tracked_sources = { "tracks/grimsel-climb.gpx" = "sources/sim-grimsel/tracks/grimsel-climb.gpx", "routes/grimsel-climb.obcr" = "sources/sim-grimsel/routes/grimsel-climb.obcr", "routes/TP1.OBT" = "sources/sim-grimsel/routes/TP1.OBT" }
 
@@ -23,19 +23,19 @@ tracked_sources = { "locations.json" = "sources/peak-view/locations.json" }
 
 [packages.sim-monaco]
 summary = "Monaco POI-dense simulator map and up-ahead track"
-archive = "packages/ff9acd66adcf25a22f66f322d62558ecfa47bca2e0524677225655c1f3660256.tar.gz"
-sha256 = "ff9acd66adcf25a22f66f322d62558ecfa47bca2e0524677225655c1f3660256"
-bytes = 456475
-provenance = "OBCM v20, upgraded from the v19 map by its version byte alone, so it carries no one-way rules or bike-blocking barriers. Light and authored Dusk styles. Pinned assistant-osm Monaco snapshot 2026-09-13; unchanged authored 2.7 km up-ahead track. Canonical fixture bbox, and Monaco itself as the one settlement record, a town. Exact sources and output: sources/ride-assistant/monaco-v20.json."
+archive = "packages/145a6f43a3d94b0d25c909163cb5ca4f2f16e17b17c0d4290606eca3231fa93d.tar.gz"
+sha256 = "145a6f43a3d94b0d25c909163cb5ca4f2f16e17b17c0d4290606eca3231fa93d"
+bytes = 489042
+provenance = "OBCM v21, packed from source. Light and authored Dusk styles. Pinned assistant-osm Monaco snapshot 2026-09-13; unchanged authored 2.7 km up-ahead track. Canonical fixture bbox, and two settlement records, a city and a town. Exact sources and output: sources/ride-assistant/monaco-v21.json."
 license = "ODbL-1.0 (map); GPL-3.0-only (authored track)"
 tracked_sources = { "tracks/monaco-upahead.gpx" = "sources/sim-monaco/tracks/monaco-upahead.gpx" }
 
 [packages.sim-freiburg]
 summary = "Freiburg to Emmendingen simulator map with a typical settlement density"
-archive = "packages/3db5781b6a1043274db5c8a5f7de8e78e1bb3a3a6fb88635df8e7778df56f344.tar.gz"
-sha256 = "3db5781b6a1043274db5c8a5f7de8e78e1bb3a3a6fb88635df8e7778df56f344"
-bytes = 8135965
-provenance = "OBCM v20, upgraded from the v19 map by its version byte alone, so it carries no one-way rules or bike-blocking barriers. Light and authored Dusk styles. Geofabrik europe/germany/baden-wuerttemberg/freiburg-regbez snapshot 2026-08-03 on the canonical box 7.77,47.97,7.93,48.14 (the city of Freiburg north to Emmendingen). 44 settlement records: one city, three towns, 26 villages and 14 hamlets, four of them from closed ways, and 16 with a population. No terrain, route or track. Exact source and output identities: sources/ride-assistant/freiburg-v20.json."
+archive = "packages/cf358a5a930d4d92bdeef6ddfb8b6aa811261913dfb8b646e4d2b0cac97897ec.tar.gz"
+sha256 = "cf358a5a930d4d92bdeef6ddfb8b6aa811261913dfb8b646e4d2b0cac97897ec"
+bytes = 9114718
+provenance = "OBCM v21, packed from source. Light and authored Dusk styles. Geofabrik europe/germany/baden-wuerttemberg snapshot 2026-09-22 on the canonical box 7.77,47.97,7.93,48.14 (the city of Freiburg north to Emmendingen). 44 settlement records: one city, three towns, 26 villages and 14 hamlets. No terrain, route or track. Exact source and output identities: sources/ride-assistant/freiburg-v21.json."
 license = "ODbL-1.0 (map)"
 
 [scenarios.grimsel]
@@ -119,20 +119,20 @@ summary = "Pinned map sources, compiled country content, and authored motion for
 packages = ["assistant-osm", "assistant-terrain", "assistant-wiki", "assistant-replays", "assistant-switzerland-content"]
 
 [packages.sim-assistant-meiringen]
-summary = "Swiss v20 regional map, terrain, landmark content, and authored Meiringen motion"
-archive = "packages/e5d14c8438170aeb06e67e02a1a3dd8e9a6261cbe5800aa2430561ccb8663736.tar.gz"
-sha256 = "e5d14c8438170aeb06e67e02a1a3dd8e9a6261cbe5800aa2430561ccb8663736"
-bytes = 34579974
-provenance = "OBCM v20, upgraded from the v19 Swiss regional crop by its version byte alone, so it carries no one-way rules or bike-blocking barriers. Light and authored Dusk styles. Selected by 8.1..8.4 E, 46.5..46.8 N from the full pinned 2026-09-13 Switzerland PBF. Shipping bake/cut/assemble with schema 2 multilingual country landmarks, separate bounded peak articles, settlement names and four unchanged native Copernicus terrain cells. Not a full-country map. Exact hashes and attribution: sources/ride-assistant/meiringen-v20.json and packaged build.json."
+summary = "Swiss v21 regional map, terrain, landmark content, and authored Meiringen motion"
+archive = "packages/b4f41ab6706d3dede165945856d3778381625ac4973ae2efc6531ed776eb0cb0.tar.gz"
+sha256 = "b4f41ab6706d3dede165945856d3778381625ac4973ae2efc6531ed776eb0cb0"
+bytes = 36738120
+provenance = "OBCM v21, packed from source. Light and authored Dusk styles. Selected by 8.1..8.4 E, 46.5..46.8 N from the full pinned 2026-09-13 Switzerland PBF. Shipping bake/cut/assemble with schema 2 multilingual country landmarks, separate bounded peak articles, settlement names and four unchanged native Copernicus terrain cells. Not a full-country map. Exact hashes and attribution: sources/ride-assistant/meiringen-v21.json and packaged build.json."
 license = "ODbL-1.0 (map); Copernicus DEM Licence (terrain); GPL-3.0-only (authored motion); CC-BY-SA and source-specific media licenses (landmarks, embedded credits)"
 tracked_sources = { "replays/meiringen-out-and-back.gpx" = "sources/ride-assistant/replays/meiringen-out-and-back.gpx", "replays/meiringen-loop-crossing.gpx" = "sources/ride-assistant/replays/meiringen-loop-crossing.gpx", "replays/meiringen-forward-rejoin.gpx" = "sources/ride-assistant/replays/meiringen-forward-rejoin.gpx" }
 
 [packages.sim-assistant-west-cork]
-summary = "West Cork v20 regional map, terrain, landmark content, and authored motion"
-archive = "packages/c476e20f7ca6c04fc59c2edeb0861abc174294e31aa6318cf2eaaa16ea98600c.tar.gz"
-sha256 = "c476e20f7ca6c04fc59c2edeb0861abc174294e31aa6318cf2eaaa16ea98600c"
-bytes = 2471238
-provenance = "OBCM v20, upgraded from the v19 West Cork regional map by its version byte alone, so it carries no one-way rules or bike-blocking barriers. Light and authored Dusk styles. Pinned 2026-09-13 West Cork OSM crop, Copernicus GLO-30, and four-site assistant-wiki compiler input through shipping bake/cut/assemble. Landmark section v1 retains supported captured languages with shared photos and Sources. The native raster is unchanged. Exact hashes and producer attribution: sources/ride-assistant/west-cork-v20.json and packaged build.json."
+summary = "West Cork v21 regional map, terrain, landmark content, and authored motion"
+archive = "packages/dff3bbf008aa5b5b2422176f5eaa8e685d37e2c1f386b259cf8d78689f8886f9.tar.gz"
+sha256 = "dff3bbf008aa5b5b2422176f5eaa8e685d37e2c1f386b259cf8d78689f8886f9"
+bytes = 2839168
+provenance = "OBCM v21, packed from source. Light and authored Dusk styles. Pinned 2026-09-13 West Cork OSM crop, Copernicus GLO-30, and four-site assistant-wiki compiler input through shipping bake/cut/assemble. Landmark section v1 retains supported captured languages with shared photos and Sources. The native raster is unchanged. Exact hashes and producer attribution: sources/ride-assistant/west-cork-v21.json and packaged build.json."
 license = "ODbL-1.0 (map); Copernicus DEM Licence (terrain); GPL-3.0-only (authored motion); CC-BY-SA and source-specific media licenses (landmarks, embedded credits)"
 tracked_sources = { "replays/dunlough-access.gpx" = "sources/ride-assistant/replays/dunlough-access.gpx" }
 

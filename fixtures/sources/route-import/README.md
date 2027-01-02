@@ -1,7 +1,7 @@
 # Captured route-import exports
 
 Real GPX files from the route planners riders use. `firmware/obc-route/src/symbol.rs` maps a
-planner's freeform `<sym>` or `<type>` text onto one of six POI categories. That table is a
+planner's freeform `<sym>` or `<type>` text onto one of the place categories. That table is a
 curation read off real exports, not a standard, so it is held by real exports and not by GPX
 written for a test.
 

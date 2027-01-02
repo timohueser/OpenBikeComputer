@@ -51,7 +51,7 @@ start_unguided = "p*4 f p f p"
 # ends in `w` too, or the residue bakes into the PNG.
 peak = "B d d d p f"
 peak_article = "{peak} p f p f"
-place_detail = "A p d d d p u p f p f"
+place_detail = "A p d p u p f p f"
 landmarks = "A d d d p f"
 detour_pre = "p p p p T"
 dfu_pre = "B u p d*5 p d d d p p"
@@ -472,7 +472,7 @@ langs = ["es"]
 [[frame]]
 name = "poi-detail-split-hours"
 map = "{monaco}"
-script = "A p d*4 p u p f p f"
+script = "A p d*12 p u p f p f"
 expect = "PoiDetail"
 args = ["--center", "7413793,43734832", "--heading", "0", "--clock", "2025-01-06T12:00"]
 
@@ -625,7 +625,7 @@ expect = "ContextDrawer"
 [[frame]]
 name = "find-six-closed"
 map = "{monaco}"
-script = "A p C w p d p w d p w b d d d p f*64"
+script = "A p C w p d p w d p w b d p f*64"
 expect = "FindPlace"
 args = ["--center", "7416969,43730798", "--heading", "0", "--clock", "2025-01-06T23:00"]
 
@@ -637,9 +637,9 @@ expect = "FindPlace"
 args = ["--heading", "0", "--center", "-9829419,51482665"]
 
 [[frame]]
-name = "find-categories-fuel"
+name = "find-categories-end"
 map = "{cork}"
-script = "A p d*9 f"
+script = "A p d*14 f"
 expect = "FindPlace"
 args = ["--heading", "0", "--center", "-9829419,51482665"]
 
@@ -661,21 +661,21 @@ args = ["--heading", "0", "--center", "-9829419,51482665"]
 [[frame]]
 name = "find-pharmacy-empty"
 map = "{cork}"
-script = "A p d*4 p f*64"
+script = "A p d*12 p f*64"
 expect = "FindPlace"
 args = ["--heading", "0", "--center", "-9829419,51482665"]
 
 [[frame]]
 name = "find-six-next"
 map = "{monaco}"
-script = "A p C w p d p w d p w b d d d p f*64 d f"
+script = "A p C w p d p w d p w b d p f*64 d f"
 expect = "FindPlace"
 args = ["--center", "7416969,43730798", "--heading", "0", "--clock", "2025-01-06T23:00"]
 
 [[frame]]
 name = "find-six-more"
 map = "{monaco}"
-script = "A p C w p d p w d p w b d d d p f*64 d*6 f"
+script = "A p C w p d p w d p w b d p f*64 d*5 f"
 expect = "FindPlace"
 args = ["--center", "7416969,43730798", "--heading", "0", "--clock", "2025-01-06T23:00"]
 
@@ -1864,7 +1864,7 @@ args = ["--gpx", "{upgpx}", "--at", "25"]
 name = "up-ahead-poi-detail"
 map = "{monaco}"
 env = "monaco-route"
-script = "{up_base} d*5 p f w"
+script = "{up_base} d*6 f*400 d*3 p f w"
 expect = "PoiDetail"
 args = ["--gpx", "{upgpx}", "--at", "25"]
 
@@ -1901,7 +1901,7 @@ args = ["--gpx", "{upgpx}", "--at", "25"]
 name = "stats-next-category"
 map = "{monaco}"
 env = "monaco-route"
-script = "{u5_climb_off} p*4 b f*6"
+script = "{u5_climb_off} p*4 b f*3 T f*3"
 expect = "Statistics"
 args = ["--gpx", "{upgpx}", "--at", "25", "--stat-fields", "next-water,next-resupply,next-pharmacy,speed,dist-to-go"]
 
@@ -3009,7 +3009,7 @@ langs = ["de", "fr", "es"]
 name = "up-ahead-filter-editor"
 map = "{grimsel}"
 env = "routes"
-script = "{start_unguided} A d p f*400 C w p w d d"
+script = "{start_unguided} A d p f*400 C w p w d d d"
 expect = "ContextDrawer"
 args = ["--clock", "2025-06-29T14:40", "--gpx", "{gpx}", "--at", "30"]
 langs = ["de", "fr", "es"]
@@ -3020,7 +3020,7 @@ langs = ["de", "fr", "es"]
 name = "up-ahead-poi-detail"
 map = "{monaco}"
 env = "monaco-route"
-script = "{up_base} d*5 p f w"
+script = "{up_base} d*6 f*400 d*3 p f w"
 expect = "PoiDetail"
 args = ["--gpx", "{upgpx}", "--at", "25"]
 langs = ["de", "fr", "es"]

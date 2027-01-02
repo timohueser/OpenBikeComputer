@@ -10,11 +10,67 @@
   <node id="9" lat="48.0032" lon="8.0032"><tag k="place" v="hamlet"/><tag k="railway" v="station"/><tag k="name" v="Station"/></node>
   <node id="30" lat="48.0036" lon="8.0036"><tag k="highway" v="bus_stop"/><tag k="name" v="Bus"/></node>
   <node id="31" lat="48.0037" lon="8.0037"><tag k="amenity" v="shelter"/><tag k="shelter_type" v="picnic_shelter"/><tag k="name" v="Roof"/></node>
+  <node id="100" lat="48.0100" lon="8.01"><tag k="man_made" v="water_tap"/><tag k="drinking_water" v="yes"/></node>
+  <node id="101" lat="48.0102" lon="8.01"><tag k="amenity" v="water_point"/><tag k="drinking_water" v="yes"/></node>
+  <node id="102" lat="48.0104" lon="8.01"><tag k="natural" v="spring"/><tag k="drinking_water" v="yes"/></node>
+  <node id="103" lat="48.0106" lon="8.01"><tag k="amenity" v="fountain"/><tag k="drinking_water" v="yes"/></node>
+  <node id="104" lat="48.0108" lon="8.01"><tag k="shop" v="supermarket"/></node>
+  <node id="105" lat="48.0110" lon="8.01"><tag k="shop" v="convenience"/></node>
+  <node id="106" lat="48.0112" lon="8.01"><tag k="shop" v="greengrocer"/></node>
+  <node id="107" lat="48.0114" lon="8.01"><tag k="shop" v="butcher"/></node>
+  <node id="108" lat="48.0116" lon="8.01"><tag k="shop" v="deli"/></node>
+  <node id="109" lat="48.0118" lon="8.01"><tag k="amenity" v="fuel"/></node>
+  <node id="110" lat="48.0120" lon="8.01"><tag k="amenity" v="restaurant"/></node>
+  <node id="111" lat="48.0122" lon="8.01"><tag k="amenity" v="fast_food"/></node>
+  <node id="112" lat="48.0124" lon="8.01"><tag k="amenity" v="pub"/></node>
+  <node id="113" lat="48.0126" lon="8.01"><tag k="amenity" v="biergarten"/></node>
+  <node id="114" lat="48.0128" lon="8.01"><tag k="shop" v="ice_cream"/></node>
+  <node id="115" lat="48.0130" lon="8.01"><tag k="shop" v="pastry"/></node>
+  <node id="116" lat="48.0132" lon="8.01"><tag k="tourism" v="hostel"/></node>
+  <node id="117" lat="48.0134" lon="8.01"><tag k="tourism" v="guest_house"/></node>
+  <node id="118" lat="48.0136" lon="8.01"><tag k="tourism" v="motel"/></node>
+  <node id="119" lat="48.0138" lon="8.01"><tag k="tourism" v="wilderness_hut"/><tag k="amenity" v="restaurant"/></node>
+  <node id="120" lat="48.0140" lon="8.01"><tag k="shop" v="bicycle"/></node>
+  <node id="121" lat="48.0142" lon="8.01"><tag k="amenity" v="bicycle_repair_station"/></node>
+  <node id="122" lat="48.0144" lon="8.01"><tag k="railway" v="halt"/></node>
+  <node id="123" lat="48.0146" lon="8.01"><tag k="amenity" v="ferry_terminal"/></node>
+  <node id="124" lat="48.0148" lon="8.01"><tag k="natural" v="peak"/><tag k="name" v="Gipfel"/></node>
+  <node id="125" lat="48.0150" lon="8.01"><tag k="natural" v="saddle"/><tag k="name" v="Joch"/></node>
+  <node id="126" lat="48.0152" lon="8.01"><tag k="mountain_pass" v="yes"/><tag k="highway" v="path"/></node>
+  <node id="127" lat="48.0154" lon="8.01"><tag k="amenity" v="shelter"/></node>
+  <node id="128" lat="48.0156" lon="8.01"><tag k="amenity" v="toilets"/></node>
+  <node id="129" lat="48.0158" lon="8.01"><tag k="amenity" v="public_bath"/></node>
+  <node id="130" lat="48.0160" lon="8.01"><tag k="amenity" v="pharmacy"/></node>
+  <node id="131" lat="48.0162" lon="8.01"><tag k="tourism" v="picnic_site"/></node>
+  <node id="132" lat="48.0164" lon="8.01"><tag k="tourism" v="viewpoint"/></node>
+  <node id="133" lat="48.0166" lon="8.01"><tag k="amenity" v="fountain"/></node>
+  <node id="134" lat="48.0168" lon="8.01"><tag k="tourism" v="caravan_site"/></node>
+  <node id="135" lat="48.0170" lon="8.01"><tag k="amenity" v="fuel"/><tag k="automated" v="yes"/></node>
+  <node id="136" lat="48.0172" lon="8.01"><tag k="amenity" v="shelter"/><tag k="shelter_type" v="public_transport"/></node>
+  <node id="137" lat="48.0174" lon="8.01"><tag k="natural" v="peak"/><tag k="tourism" v="viewpoint"/></node>
+  <node id="138" lat="48.0176" lon="8.01"><tag k="natural" v="saddle"/></node>
+  <node id="139" lat="48.0178" lon="8.01"><tag k="man_made" v="water_tap"/></node>
+  <node id="200" lat="48.0200" lon="8.0200"><tag k="aerialway" v="station"/></node>
+  <node id="201" lat="48.0300" lon="8.0300"/>
+  <node id="202" lat="48.0298" lon="8.0298"/>
+  <node id="203" lat="48.0298" lon="8.0302"/>
+  <node id="204" lat="48.0302" lon="8.0302"/>
+  <node id="205" lat="48.0302" lon="8.0298"/>
+  <node id="206" lat="48.0200" lon="8.0400"><tag k="aerialway" v="station"/></node>
+  <node id="207" lat="48.0300" lon="8.0500"/>
+  <node id="208" lat="48.0299" lon="8.0499"/>
+  <node id="209" lat="48.0299" lon="8.0501"/>
+  <node id="210" lat="48.0301" lon="8.0501"/>
+  <node id="211" lat="48.0301" lon="8.0499"/>
   <way id="10"><nd ref="3"/><nd ref="4"/><nd ref="5"/><nd ref="6"/><nd ref="3"/><tag k="tourism" v="hotel"/><tag k="name" v="Inn"/></way>
   <way id="11"><nd ref="3"/><nd ref="4"/><nd ref="5"/></way>
   <way id="12"><nd ref="5"/><nd ref="6"/><nd ref="3"/></way>
   <way id="13"><nd ref="3"/><nd ref="4"/><nd ref="5"/><nd ref="6"/><nd ref="3"/><tag k="highway" v="pedestrian"/><tag k="amenity" v="marketplace"/><tag k="name" v="Market Square"/></way>
-  <relation id="20"><member type="way" ref="11" role="outer"/><member type="way" ref="12" role="outer"/><tag k="type" v="multipolygon"/><tag k="tourism" v="camp_site"/><tag k="tents" v="no"/><tag k="name" v="Camp"/></relation>
+  <way id="220"><nd ref="200"/><nd ref="201"/><tag k="aerialway" v="gondola"/></way>
+  <way id="221"><nd ref="202"/><nd ref="203"/><nd ref="204"/><nd ref="205"/><nd ref="202"/><tag k="aerialway" v="station"/><tag k="name" v="Bergstation"/></way>
+  <way id="222"><nd ref="206"/><nd ref="207"/><tag k="aerialway" v="t-bar"/></way>
+  <way id="223"><nd ref="208"/><nd ref="209"/><nd ref="210"/><nd ref="211"/><nd ref="208"/><tag k="aerialway" v="station"/><tag k="name" v="Skilift"/></way>
+  <relation id="20"><member type="way" ref="11" role="outer"/><member type="way" ref="12" role="outer"/><tag k="type" v="multipolygon"/><tag k="tourism" v="camp_site"/><tag k="tents" v="yes"/><tag k="name" v="Camp"/></relation>
   <relation id="21"><member type="way" ref="11" role="outer"/><member type="way" ref="99" role="outer"/><tag k="type" v="multipolygon"/><tag k="shop" v="supermarket"/><tag k="name" v="Incomplete"/></relation>
   <relation id="22"><member type="way" ref="11" role="outer"/><member type="way" ref="12" role="outer"/><member type="node" ref="7" role="admin_centre"/><tag k="type" v="boundary"/><tag k="boundary" v="administrative"/><tag k="admin_level" v="8"/><tag k="name" v="Testdorf"/><tag k="name:en" v="Test Village"/></relation>
 </osm>

@@ -2,16 +2,14 @@
   "schema": 3,
   "package": "sim-freiburg",
   "archive": {
-    "bytes": 8135965,
-    "sha256": "3db5781b6a1043274db5c8a5f7de8e78e1bb3a3a6fb88635df8e7778df56f344"
+    "bytes": 9114718,
+    "sha256": "cf358a5a930d4d92bdeef6ddfb8b6aa811261913dfb8b646e4d2b0cac97897ec"
   },
-  "base_artifact_producer": {
-    "source_commit": "3d835f672",
+  "producer": {
+    "source_commit": "577fa44ac",
     "executables_sha256": {
-      "obc-pack": "94593bc035466f33eff445914bced6d87acf658c0b58262dac01add7dd5dc01d",
-      "obc-bake": "d54eaf480cfb47b95818891cda3fb770f863f68b58cb6ce00c94c5728ce570bf",
-      "obc-dem": "2f69a941c0de98529e12f31bc28e0f1cd9fc5ac87618593d07b54d31fe3f91dc",
-      "obcm-assemble": "7cdd8f52acce5d99ed3c20599a78a464bf1c7cd51618bc9194ffd83a4aadd222"
+      "obc-pack": "2d77f140decce61e7a856ac2289f11475d847babea392612349c17b0617ccad9",
+      "obcm-assemble": "72b12c922dd35d02d62c6da14e8fcd07bae7913a95976ade4354ccadf81f8399"
     }
   },
   "bounds_lon_lat": [
@@ -22,22 +20,17 @@
   ],
   "source_packages": {},
   "source_pbf": {
-    "path": "europe/germany/baden-wuerttemberg/freiburg-regbez-latest.osm.pbf",
-    "url": "https://download.geofabrik.de/europe/germany/baden-wuerttemberg/freiburg-regbez-latest.osm.pbf",
-    "snapshot": "2026-08-03",
-    "last_modified": "Tue, 04 Aug 2026 03:56:44 GMT",
-    "bytes": 158362659,
-    "sha256": "1f1928036dbed787f42b3176d5bca8f4d213c64a936fa86d242d3dc993300707"
+    "path": "europe/germany/baden-wuerttemberg-latest.osm.pbf",
+    "url": "https://download.geofabrik.de/europe/germany/baden-wuerttemberg-latest.osm.pbf",
+    "snapshot": "2026-09-22",
+    "last_modified": "Tue, 22 Sep 2026 23:50:46 GMT",
+    "bytes": 648248160,
+    "sha256": "02c30ffdc035158daa66d036ee3ee5c0b163a87d2ca5f8d439f6985b036169f8"
   },
   "map": {
-    "bytes": 11746905,
-    "sha256": "9ecef3c901b50d7d15fb1e5bacf1425f63e68aaee19ab5404a9d4475627184c5",
-    "obcm_version": 20,
-    "format_upgrade": {
-      "input_sha256": "4534b27a40c4c134e091ded346df4b1b606aa3351c5c93770b7b089d3a140108",
-      "input_obcm_version": 19,
-      "policy": "Only the header version byte changes. A v19 navigation section reads as v20 with every direction rideable, so the map carries no one-way rules or bike-blocking barriers until it is next packed from source."
-    },
+    "bytes": 13310553,
+    "sha256": "4eae1eaa5c8617b7b5878bd02d982e910ff74561ab174dd60a89c54990f8122f",
+    "obcm_version": 21,
     "settlement_records": 44,
     "settlement_classes": {
       "city": 1,
@@ -87,5 +80,5 @@
     ]
   },
   "network": "No download during production: the pinned source packages, the Geofabrik extract and the land polygons were all read from the local caches.",
-  "recipe": "fixtures/build-map-package.sh freiburg CACHED/freiburg-regbez-latest.osm.pbf"
+  "recipe": "fixtures/build-map-package.sh freiburg CACHED/baden-wuerttemberg-latest.osm.pbf"
 }

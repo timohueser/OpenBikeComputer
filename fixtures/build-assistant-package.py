@@ -59,7 +59,8 @@ def assembly_inputs(tree: Path, region_id: str, native: Path, out: Path) -> None
                           "sha256": entry["sha256"], "partial": bool(entry.get("partial", False))})
     out.mkdir(parents=True, exist_ok=True)
     write_json(out / "cells.json", {"schema": catalog["schema"], "cells": cells})
-    write_json(out / "skin.json", next(s for s in catalog["skins"] if s["id"] == "default"))
+    for name in ("default", "dusk"):
+        write_json(out / (name + ".json"), next(s for s in catalog["skins"] if s["id"] == name))
     terrain = []
     for path in sorted(native.glob("*.obcd")):
         scale, i, j = path.stem.split("_")
@@ -102,7 +103,7 @@ def bake(region: str, work: Path, store: Store, bin_dir: Path, landmarks: Path |
     (local_source / (prefix + ".poly")).write_text(region + " validation crop\n1\n" + "".join(f" {lon} {lat}\n" for lon, lat in polygon) + "END\nEND\n")
     regions = work / "regions"
     (regions / region_id).parent.mkdir(parents=True)
-    (regions / f"{region_id}.toml").write_text(f'name = "{region} validation crop"\nkind = "geofabrik"\n')
+    (regions / f"{region_id}.toml").write_text(f'name = "{region} validation crop"\nkind = "geofabrik"\nareas = ["{region_id}"]\n')
     if landmarks is None and region == "meiringen":
         landmarks = store.package_root("assistant-switzerland-content") / "content.json"
     if landmarks is None:
@@ -126,8 +127,8 @@ def bake(region: str, work: Path, store: Store, bin_dir: Path, landmarks: Path |
                                              "built_at": "2026-09-15T00:00:00Z"})
     run(bin_dir / "obc-bake", "bake", region_id, "--regions", regions, "--source", local_source,
         "--dem-sources", store.package_root("assistant-terrain"), *peak_args,
-        "--presets-dir", ROOT / "builder/presets", "--skin", "default", "--out", tree,
-        "--generated-at", "2026-09-15T00:00:00Z", "--summary-json", work / "summary.json", "--fail-fast")
+        "--presets-dir", ROOT / "builder/presets", "--skin", "default", "--skin", "dusk", "--out", tree,
+        "--summary-json", work / "summary.json", "--fail-fast")
     native = work / "native-terrain"
     run(bin_dir / "obc-dem", "bake", "--sources", store.package_root("assistant-terrain"),
         "--bbox", f"{south},{west},{north},{east}", "--posting-log2", "9", "--cell-log2", "19", "--out", native)
@@ -135,7 +136,7 @@ def bake(region: str, work: Path, store: Store, bin_dir: Path, landmarks: Path |
     assembly_inputs(tree, region_id, native, assembled)
     result = assembled / (region + ".obcm")
     run(bin_dir / "obcm-assemble", "--cells", assembled / "cells.json",
-        "--light-skin", assembled / "skin.json", "--dark-skin", ROOT / "builder/presets/skins/dusk.json",
+        "--light-skin", assembled / "default.json", "--dark-skin", assembled / "dusk.json",
         "--terrain", assembled / "native-terrain.json", "--out", result, "--accept-partial", "--json")
     content = json.loads(landmarks.read_text())
     return result, {"recipe_commit": recipe_commit,

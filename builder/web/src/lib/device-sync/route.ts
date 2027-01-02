@@ -13,14 +13,17 @@ import { SURFACES, type RoutingLine, type Surface } from '../planner/routing';
 const MAX_WAYPOINTS = 32;
 
 /** The device numbers of `PoiCategory` (`firmware/obc-formats/src/obcm/poi.rs`); another place is generic, 0. */
-const categories: Partial<Record<PlaceCategory, number>> = { water: 1, camp: 2, hotel: 3, shop: 4, food: 4, pharmacy: 5, bike: 6 };
+const categories: Record<PlaceCategory, number> = {
+    water: 1, camp: 2, hotel: 3, shop: 4, pharmacy: 5, bike: 6, peak: 7, station: 8,
+    food: 10, lift: 11, pass: 12, shelter: 13, toilets: 14, rest: 15, viewpoint: 16
+};
 /** The device bike types: on foot is Touring. */
 const bikes = { road: 0, gravel: 1, mtb: 2, touring: 3, hiking: 3 };
 
 const micro = (degrees: number) => Math.round(degrees * 1e6);
 function categoryOf(point?: RoutePoint): number {
     const kind = point?.placeKind && poiKinds[point.placeKind];
-    return kind ? categories[kind.category] ?? 0 : 0;
+    return kind ? categories[kind.category] : 0;
 }
 
 /** A route for the device: its OBCR name and its file. */

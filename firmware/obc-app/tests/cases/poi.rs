@@ -30,8 +30,8 @@ fn fixture() -> Vec<u8> {
         PoiSpec { lat: 43_500_000, lon: 7_501_000, subtype: 2, name: "Spring East".into(), payload: 0xFFFF }, // due east
         PoiSpec { lat: 43_490_000, lon: 7_500_000, subtype: 1, name: "Well South".into(), payload: 0xFFFF }, // due south, farther
     ];
-    // Unnamed campsite (subtype 5 → "Campsite" fallback label).
-    let campsite = vec![PoiSpec { lat: 43_501_000, lon: 7_500_000, subtype: 5, name: String::new(), payload: 0xFFFF }];
+    // Unnamed campsite (subtype 21 → "Campsite" fallback label).
+    let campsite = vec![PoiSpec { lat: 43_501_000, lon: 7_500_000, subtype: 21, name: String::new(), payload: 0xFFFF }];
     build_poi_map(BBOX, 512, &[(1, water), (2, campsite)])
 }
 
@@ -123,7 +123,7 @@ fn reentering_requeries() {
     let _ = render(&mut app, &bytes);
     assert_eq!(app.poi_snapshot_len(), 3);
 
-    open_poi_list(&mut app, 1); // Campsite takes a new snapshot.
+    open_poi_list(&mut app, 3); // Campsites takes a new snapshot.
     assert!(app.base_needs_reader(), "re-entering a category needs the Reader again (scratch invalidated)");
     let _ = render(&mut app, &bytes);
     assert_eq!(app.poi_snapshot_len(), 1, "Campsite has one POI — the fresh snapshot replaced Water's");
@@ -137,7 +137,7 @@ fn empty_category_snapshots_empty() {
     let mut app = App::new_idle(AppState::new(POS.0, POS.1, 0.05));
     app.state.user_fix = Some(Fix::at(POS.1, POS.0));
 
-    // Accommodation is category index 2 (Water, Campsite, Accommodation…) and empty in the fixture.
+    // Row 2 is Food, which the fixture leaves empty.
     open_poi_list(&mut app, 2);
     let _ = render(&mut app, &bytes);
     assert!(!app.base_needs_reader(), "an empty category still counts as snapshotted (query ran)");

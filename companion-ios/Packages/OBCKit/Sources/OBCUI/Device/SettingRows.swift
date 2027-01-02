@@ -82,7 +82,7 @@ struct SettingRows: View {
                 LightKey(name: layer.rawValue, isOn: now.layers.contains(layer)) { now.layers.formSymmetricDifference([layer]) } sign: { layer.sign }
             }
             ForEach(DeviceSettings.PlaceKind.allCases, id: \.self) { kind in
-                LightKey(name: kind.rawValue, isOn: now.shows(kind)) { now.toggle(kind) } sign: { Icon(kind.category, 22) }
+                LightKey(name: kind.category.title, isOn: now.shows(kind)) { now.toggle(kind) } sign: { Icon(kind.category, 22) }
             }
         }
         RowSheet {
@@ -121,7 +121,22 @@ private extension DeviceSettings.MapLayer {
 }
 private extension DeviceSettings.PlaceKind {
     var category: PlaceCategory {
-        switch self { case .water: .water; case .campsites: .camp; case .lodging: .hotel; case .resupply: .shop; case .pharmacy: .pharmacy; case .bikeShops: .bike; case .trains: .station }
+        switch self {
+        case .water: .water
+        case .groceries: .shop
+        case .food: .food
+        case .campsites: .camp
+        case .lodging: .hotel
+        case .bikeRepair: .bike
+        case .trains: .station
+        case .cableCars: .lift
+        case .passes: .pass
+        case .shelters: .shelter
+        case .toilets: .toilets
+        case .pharmacies: .pharmacy
+        case .restStops: .rest
+        case .viewpoints: .viewpoint
+        }
     }
 }
 #endif

@@ -171,10 +171,21 @@ extension WaypointCategory {
         case .resupply: "shop"
         case .pharmacy: "pharmacy"
         case .bikeShop: "bike"
+        case .peak: "peak"
+        case .station: "station"
+        case .food: "food"
+        case .cableCar: "lift"
+        case .pass: "pass"
+        case .shelter: "shelter"
+        case .toilets: "toilets"
+        case .rest: "rest"
+        case .viewpoint: "viewpoint"
         }
     }
 
     public init?(placeKind: String) {
+        // A café has an icon of its own on the phone, but no category of its own.
+        let placeKind = placeKind == "cafe" ? "food" : placeKind
         guard let category = Self.allCases.first(where: { $0.placeKind == placeKind }) else { return nil }
         self = category
     }

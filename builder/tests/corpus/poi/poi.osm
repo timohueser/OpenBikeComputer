@@ -12,16 +12,16 @@
     N2 (502) -> resupply/supermarket, "Edeka Mueller" (folded ü)  KEPT (node
                  beats W1's way-centroid ~27 m away)
     N3 (503) -> water/drinking_water, CJK name folds to EMPTY     KEPT, unnamed
-    N4 (504) -> amenity=parking: not in the table                 (no candidate)
+    N4 (504) -> amenity=parking: no kind of place                 (no candidate)
     N5 (505) -> water/drinking_water, "Brunnen A", node           KEPT (named
                  beats the unnamed spring N6 ~40 m away)
     N6 (506) -> water/spring, unnamed, 40 m from N5               DROPPED (dedup)
     W1 (601) -> resupply/supermarket closed way, centroid
                  (47.9901, 7.8601) inside the N2 pair             DROPPED (dedup)
-    W2 (602) -> campsite/camp_site closed way, unnamed,
+    W2 (602) -> campsite/campsite closed way, unnamed,
                  centroid (48.0002, 7.8702)                       KEPT
 
-  Settlements (subtypes 21-24, category 9). The name keeps its UTF-8 spelling
+  Settlements (subtypes 40-43, category 9). The name keeps its UTF-8 spelling
   and the population is stored as hundreds of people:
     N7 (530) -> settlement/city, "Testville", population 250000   KEPT, pop 2500
     N8 (531) -> settlement/town, "Kleinstadt", no population      KEPT, unknown
@@ -33,7 +33,7 @@
                  "Mirnyy": Cyrillic transliterates, so no fall-back is needed
     N12 (535) -> settlement/village, "東京" + name:en=Tokyo       KEPT as "Tokyo"
     N13 (536) -> place=village with no name                       (no candidate)
-    N14 (537) -> resupply/bakery, "Baeckerdorf" (folded ä)        KEPT: the
+    N14 (537) -> food/bakery, "Baeckerdorf" (folded ä)        KEPT: the
                  service tag wins over the place tag
     N15 (538) -> settlement/city, name "Freiburg im Breisgau"
                  with short_name "Freiburg"                       KEPT as
@@ -58,7 +58,7 @@
     <tag k="amenity" v="drinking_water"/>
     <tag k="name" v="北京"/>
   </node>
-  <!-- N4: tagged but not in the POI table -> no candidate -->
+  <!-- N4: tagged but no kind of place -> no candidate -->
   <node id="504" version="1" lat="47.9850" lon="7.8450">
     <tag k="amenity" v="parking"/>
   </node>

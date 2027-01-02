@@ -1,5 +1,5 @@
 //! The place kind of an OSM object: the one rule from tags to the kinds that the place categories of
-//! `planner/search/place-kinds.json` hold.
+//! `planner/search/place-kinds.json` and the subtypes of the device map hold.
 
 /// An object with the tag `key=value` is a place of `kind`. The first row whose tag the object has wins, so a hut
 /// with a restaurant is a hut.
@@ -58,13 +58,18 @@ const OTHER_SHELTERS: [&str; 6] =
     ["public_transport", "field_shelter", "smoking", "changing_rooms", "parking", "wildlife_hide"];
 
 /// Only a dedicated drinking-water amenity implies potability without a separate tag.
-pub(crate) fn water_allowed(kind: &str, drinking: &str, legal: &str) -> bool {
+fn water_allowed(kind: &str, drinking: &str, legal: &str) -> bool {
     match kind {
         "drinking_water" | "water_tap" | "water_point" | "spring" | "fountain" => {
             legal != "no" && (drinking == "yes" || (kind == "drinking_water" && drinking.is_empty()))
         }
         _ => true,
     }
+}
+
+/// The tag that decides the kind of an object.
+pub fn source_tag<'a>(tag: impl Fn(&str) -> &'a str) -> Option<(&'static str, &'static str)> {
+    KINDS.iter().find(|&&(key, value, _)| tag(key) == value).map(|&(key, value, _)| (key, value))
 }
 
 /// The place kind of the object whose tag values `tag` gives (empty when it lacks the tag), or `None` for no place.
@@ -128,17 +133,14 @@ mod tests {
             let source = (key, value);
             let dedicated = value == "drinking_water";
             assert_eq!(of(&[source], false), Some(if dedicated { value } else { "undrinkable_water" }));
-            assert_eq!(crate::classify([source]).is_some(), dedicated);
             let yes = ("drinking_water", "yes");
             assert_eq!(of(&[source, yes], false), Some(value));
-            assert_eq!(crate::classify([yes, source]).unwrap().value, value);
             for tags in [
                 vec![source, ("drinking_water", "no")],
                 vec![source, ("drinking_water", "conditional")],
                 vec![source, yes, ("drinking_water:legal", "no")],
             ] {
                 assert_eq!(of(&tags, false), Some("undrinkable_water"));
-                assert!(crate::classify(tags).is_none());
             }
         }
     }
@@ -193,6 +195,27 @@ mod tests {
             kinds.dedup();
         }
         assert_eq!(categorised, given);
+    }
+
+    /// The device holds the categories of the planner, with the same names, kinds and labels in the same order.
+    #[test]
+    fn the_device_table_is_the_place_categories_of_the_planner() {
+        use obc_formats::obcm::{PoiCategory, POI_SUBTYPES};
+        let table: serde_json::Value =
+            serde_json::from_str(include_str!("../../../planner/search/place-kinds.json")).unwrap();
+        let text = |value: &serde_json::Value| value.as_str().unwrap().to_string();
+        let mut categories = Vec::new();
+        let mut kinds = Vec::new();
+        for category in table["categories"].as_object().unwrap().values() {
+            categories.push(text(&category["plural"]));
+            for (kind, label) in category["kinds"].as_object().unwrap() {
+                kinds.push((text(&category["plural"]), kind.clone(), text(label)));
+            }
+        }
+        assert_eq!(PoiCategory::ALL.map(PoiCategory::name).as_slice(), categories);
+        let device: Vec<_> =
+            POI_SUBTYPES.iter().map(|s| (s.category.name().into(), s.kind.into(), s.label.into())).collect();
+        assert_eq!(device, kinds);
     }
 
     #[test]

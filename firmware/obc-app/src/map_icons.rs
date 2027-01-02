@@ -1,7 +1,7 @@
 //! Bounded map marks. Storage is read only when a padded viewport or selection changes.
 use embedded_graphics::prelude::Point;
 use heapless::Vec;
-use obc_formats::obcm::{poi_category_of, SUMMIT_SUBTYPE_ID};
+use obc_formats::obcm::poi_category_of;
 use obc_map_scene::BBox;
 use obc_reader::{
     landmarks::{map_section, LandmarkDirectory, LandmarkQuery, QueryProgress},
@@ -22,35 +22,19 @@ const HALO_RADIUS: i32 = 14;
 const FULL_CONTOURS_MAX_MPP: f32 = 10.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
 enum Kind {
-    Peak,
     Landmark,
-    Water,
-    Campsite,
-    Accommodation,
-    Resupply,
-    Pharmacy,
-    BikeShop,
-    Train,
-    Restaurant,
-    Cafe,
-    Fuel,
+    Place(PoiCategory),
 }
 
+/// The counters that [`Kind::slot`] indexes: the landmarks, then the category ids.
+const KIND_SLOTS: usize = 17;
+
 impl Kind {
-    fn service(cat: PoiCategory) -> Self {
-        match cat {
-            PoiCategory::Water => Self::Water,
-            PoiCategory::Campsite => Self::Campsite,
-            PoiCategory::Accommodation => Self::Accommodation,
-            PoiCategory::Resupply => Self::Resupply,
-            PoiCategory::Pharmacy => Self::Pharmacy,
-            PoiCategory::BikeShop => Self::BikeShop,
-            PoiCategory::Train => Self::Train,
-            PoiCategory::Restaurant => Self::Restaurant,
-            PoiCategory::Cafe => Self::Cafe,
-            PoiCategory::Fuel => Self::Fuel,
+    fn slot(self) -> usize {
+        match self {
+            Self::Landmark => 0,
+            Self::Place(category) => category.id() as usize,
         }
     }
 }
@@ -65,32 +49,25 @@ struct Mark {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Selection {
-    peaks: bool,
     landmarks: bool,
     categories: PoiCategorySet,
 }
 impl Selection {
     fn includes(self, kind: Kind) -> bool {
         match kind {
-            Kind::Peak => self.peaks,
             Kind::Landmark => self.landmarks,
-            _ => PoiCategory::ALL.into_iter().any(|cat| Kind::service(cat) == kind && self.categories.contains(cat)),
+            Kind::Place(category) => self.categories.contains(category),
         }
     }
     fn for_view(settings: &Settings, mpp: f32) -> Self {
         let mut categories = PoiCategorySet::EMPTY;
         if settings.map_pois && mpp <= 10.0 {
-            for (i, cat) in PoiCategory::ALL.into_iter().enumerate() {
-                if u16::from(settings.map_poi_categories) & (1u16 << i) != 0 {
-                    categories = categories.with(cat);
-                }
-            }
+            categories = settings.map_categories();
         }
-        Self {
-            peaks: settings.map_peaks && settings.map_contours && mpp <= FULL_CONTOURS_MAX_MPP,
-            landmarks: settings.map_landmarks && mpp <= 20.0,
-            categories,
+        if settings.map_peaks && settings.map_contours && mpp <= FULL_CONTOURS_MAX_MPP {
+            categories = categories.with(PoiCategory::Peak);
         }
+        Self { landmarks: settings.map_landmarks && mpp <= 20.0, categories }
     }
 }
 
@@ -176,7 +153,7 @@ impl MapIcons {
             // Reproject valid cached marks while the bounded query fills the new view.
             self.marks.retain(|mark| selection.includes(mark.kind) && in_bounds(bounds, mark.position));
             self.coverage = Some(bounds);
-            self.query = Some(MapPointQuery::new(self.generation, bounds, selection.categories, selection.peaks));
+            self.query = Some(MapPointQuery::new(self.generation, bounds, selection.categories));
             self.landmarks = None;
             if selection.landmarks {
                 match self.start_landmarks(reader, bounds) {
@@ -250,18 +227,12 @@ impl MapIcons {
             let mut done = false;
             for _ in 0..8 {
                 done = query.step(reader, |point| {
-                    let kind = if point.subtype == SUMMIT_SUBTYPE_ID {
-                        Kind::Peak
-                    } else if let Some(cat) = poi_category_of(point.subtype) {
-                        Kind::service(cat)
-                    } else {
-                        return;
-                    };
+                    let Some(category) = poi_category_of(point.subtype) else { return };
                     self.retain(Mark {
                         id: point.source.0,
                         position: point.position,
                         elevation: point.elevation_m.unwrap_or(i16::MIN),
-                        kind,
+                        kind: Kind::Place(category),
                     });
                 })?;
                 if done {
@@ -325,12 +296,12 @@ impl MapIcons {
             let _ = self.marks.push(mark);
             return;
         }
-        let mut counts = [0u8; 12];
+        let mut counts = [0u8; KIND_SLOTS];
         for old in &self.marks {
-            counts[old.kind as usize] += 1;
+            counts[old.kind.slot()] += 1;
         }
         let largest = *counts.iter().max().unwrap();
-        let own_count = counts[mark.kind as usize];
+        let own_count = counts[mark.kind.slot()];
         let worst = self
             .marks
             .iter()
@@ -338,7 +309,7 @@ impl MapIcons {
             .filter(
                 |(_, old)| {
                     if own_count < largest {
-                        counts[old.kind as usize] == largest
+                        counts[old.kind.slot()] == largest
                     } else {
                         old.kind == mark.kind
                     }
@@ -382,11 +353,11 @@ impl MapIcons {
             let (x, y) = vp.to_screen(mark.position.0, mark.position.1);
             let dx = i64::from(x) - vp.w as i64 / 2;
             let dy = i64::from(y) - vp.h as i64 / 2;
-            (dx * dx + dy * dy, mark.id, mark.kind as u8, mark.position)
+            (dx * dx + dy * dy, mark.id, mark.kind.slot(), mark.position)
         };
         crate::sort::sort_unstable_dyn(&mut order, &|a, b| key(*a).cmp(&key(*b)));
         let mut placed = Vec::<(Point, Kind), DRAW_LIMIT>::new();
-        let mut counts = [0u8; 12];
+        let mut counts = [0u8; KIND_SLOTS];
         let mut rejected = 0u64;
         for round in 0..limit as u8 {
             let before = placed.len();
@@ -395,7 +366,7 @@ impl MapIcons {
                     return placed;
                 }
                 let mark = self.marks[i as usize];
-                if rejected & (1u64 << i) != 0 || counts[mark.kind as usize] != round {
+                if rejected & (1u64 << i) != 0 || counts[mark.kind.slot()] != round {
                     continue;
                 }
                 rejected |= 1u64 << i;
@@ -410,7 +381,7 @@ impl MapIcons {
                     continue;
                 }
                 let _ = placed.push((Point::new(x, y), mark.kind));
-                counts[mark.kind as usize] += 1;
+                counts[mark.kind.slot()] += 1;
             }
             if placed.len() == before {
                 break;
@@ -427,7 +398,7 @@ fn in_bounds(b: BBox, p: (i32, i32)) -> bool {
 // Scale the compact bitmaps to legible device pixels without a larger asset or cache.
 fn draw_glyph(cv: &mut impl Surface, p: Point, kind: Kind) {
     let rows: [u16; 11] = match kind {
-        Kind::Peak => {
+        Kind::Place(PoiCategory::Peak) => {
             cv.triangle(p + Point::new(0, -6), p + Point::new(-10, 4), p + Point::new(10, 4), 0xffff);
             cv.triangle(p + Point::new(0, -4), p + Point::new(-7, 3), p + Point::new(7, 3), 0x0000);
             return;
@@ -445,7 +416,7 @@ fn draw_glyph(cv: &mut impl Surface, p: Point, kind: Kind) {
             0b11111111111,
             0,
         ],
-        Kind::Water => [
+        Kind::Place(PoiCategory::Water) => [
             0b00000100000,
             0b00001110000,
             0b00001110000,
@@ -458,7 +429,7 @@ fn draw_glyph(cv: &mut impl Surface, p: Point, kind: Kind) {
             0b00011111000,
             0,
         ],
-        Kind::Campsite => [
+        Kind::Place(PoiCategory::Campsite) => [
             0,
             0b00000100000,
             0b00001110000,
@@ -471,7 +442,7 @@ fn draw_glyph(cv: &mut impl Surface, p: Point, kind: Kind) {
             0b11111111111,
             0,
         ],
-        Kind::Accommodation => [
+        Kind::Place(PoiCategory::Accommodation) => [
             0,
             0,
             0b10000000000,
@@ -484,7 +455,7 @@ fn draw_glyph(cv: &mut impl Surface, p: Point, kind: Kind) {
             0,
             0,
         ],
-        Kind::Resupply => [
+        Kind::Place(PoiCategory::Resupply) => [
             0b00011111000,
             0b00100000100,
             0b00100000100,
@@ -497,7 +468,7 @@ fn draw_glyph(cv: &mut impl Surface, p: Point, kind: Kind) {
             0,
             0,
         ],
-        Kind::Pharmacy => [
+        Kind::Place(PoiCategory::Pharmacy) => [
             0,
             0b00011100000,
             0b00011100000,
@@ -510,7 +481,7 @@ fn draw_glyph(cv: &mut impl Surface, p: Point, kind: Kind) {
             0b00011100000,
             0,
         ],
-        Kind::BikeShop => [
+        Kind::Place(PoiCategory::BikeShop) => [
             0,
             0b00110001100,
             0b00010010000,
@@ -523,46 +494,7 @@ fn draw_glyph(cv: &mut impl Surface, p: Point, kind: Kind) {
             0,
             0,
         ],
-        Kind::Restaurant => [
-            0b10010010000,
-            0b10010010110,
-            0b10010010110,
-            0b11110010110,
-            0b00100010110,
-            0b00100010010,
-            0b00100000010,
-            0b00100000010,
-            0b00100000010,
-            0,
-            0,
-        ],
-        Kind::Cafe => [
-            0,
-            0,
-            0b11111110000,
-            0b11111111100,
-            0b11111110110,
-            0b11111110110,
-            0b11111111100,
-            0b01111100000,
-            0b11111111110,
-            0,
-            0,
-        ],
-        Kind::Fuel => [
-            0b01111100000,
-            0b11000110010,
-            0b11000110101,
-            0b11111110001,
-            0b11111111101,
-            0b11111110101,
-            0b11111110101,
-            0b11111110010,
-            0b11111110000,
-            0b11111111000,
-            0,
-        ],
-        Kind::Train => [
+        Kind::Place(PoiCategory::Train) => [
             0b00111111100,
             0b01000000010,
             0b01011111010,
@@ -575,8 +507,99 @@ fn draw_glyph(cv: &mut impl Surface, p: Point, kind: Kind) {
             0b01111111110,
             0,
         ],
+        Kind::Place(PoiCategory::Food) => [
+            0b10010010000,
+            0b10010010110,
+            0b10010010110,
+            0b11110010110,
+            0b00100010110,
+            0b00100010010,
+            0b00100000010,
+            0b00100000010,
+            0b00100000010,
+            0,
+            0,
+        ],
+        Kind::Place(PoiCategory::CableCar) => [
+            0b11100000000,
+            0b00011111000,
+            0b00000100111,
+            0b00000100000,
+            0b01111111110,
+            0b01000100010,
+            0b01000100010,
+            0b01111111110,
+            0b01111111110,
+            0b01111111110,
+            0,
+        ],
+        Kind::Place(PoiCategory::Pass) => [
+            0,
+            0b00100000100,
+            0b00100000100,
+            0b01110001110,
+            0b01110001110,
+            0b01111011110,
+            0b11111111111,
+            0b11111111111,
+            0b11111111111,
+            0,
+            0,
+        ],
+        Kind::Place(PoiCategory::Shelter) => [
+            0,
+            0b00000100000,
+            0b00011111000,
+            0b01111111110,
+            0b11111111111,
+            0b00100000100,
+            0b00100000100,
+            0b00100000100,
+            0b00100000100,
+            0b00100000100,
+            0,
+        ],
+        Kind::Place(PoiCategory::Toilets) => [
+            0b01100100110,
+            0b01100100110,
+            0b00000100000,
+            0b11110100110,
+            0b11110101111,
+            0b11110101111,
+            0b01100101111,
+            0b01100100110,
+            0b01100100110,
+            0b01100100110,
+            0,
+        ],
+        Kind::Place(PoiCategory::Rest) => [
+            0,
+            0,
+            0b00111111100,
+            0b00010001000,
+            0b11111111111,
+            0b00100000100,
+            0b01100000110,
+            0b01000000010,
+            0b11000000011,
+            0,
+            0,
+        ],
+        Kind::Place(PoiCategory::Viewpoint) => [
+            0,
+            0,
+            0b00011111000,
+            0b01110001110,
+            0b11001110011,
+            0b10011111001,
+            0b11001110011,
+            0b01110001110,
+            0b00011111000,
+            0,
+            0,
+        ],
     };
-    let ink = if kind == Kind::Water { 0x0015 } else { 0x2104 };
+    let ink = if kind == Kind::Place(PoiCategory::Water) { 0x0015 } else { 0x2104 };
     let (left, top) = (p.x - 11, p.y - 11);
     // A one-pixel white outline follows the glyph, drawn whole before the ink. Band `k` is the two
     // device rows either side of glyph row `k`'s top edge: the cells of rows `k - 1` and `k` both
@@ -611,6 +634,19 @@ mod tests {
     use obc_reader::{MapCache, MapTables};
     use obcm_testkit::{build_poi_map, PoiSpec};
 
+    /// The kinds of a crowded view.
+    const KINDS: [Kind; 9] = [
+        Kind::Landmark,
+        Kind::Place(PoiCategory::Peak),
+        Kind::Place(PoiCategory::Water),
+        Kind::Place(PoiCategory::Campsite),
+        Kind::Place(PoiCategory::Accommodation),
+        Kind::Place(PoiCategory::Resupply),
+        Kind::Place(PoiCategory::Pharmacy),
+        Kind::Place(PoiCategory::BikeShop),
+        Kind::Place(PoiCategory::Train),
+    ];
+
     struct CountSource<'a> {
         bytes: &'a [u8],
         reads: Cell<usize>,
@@ -628,10 +664,11 @@ mod tests {
             SliceSource(self.bytes).read_at(off, dst)
         }
     }
+    /// One place of every category, on one line; the summit is 3000 m high.
     fn map() -> std::vec::Vec<u8> {
         let mut cats = std::vec::Vec::new();
         for (i, cat) in PoiCategory::ALL.into_iter().enumerate() {
-            let subtype = [1, 5, 7, 13, 17, 18, 20, 25, 26, 27][i];
+            let subtype = (1..).find(|&s| poi_category_of(s) == Some(cat)).unwrap();
             cats.push((
                 cat.id(),
                 std::vec![PoiSpec {
@@ -639,14 +676,10 @@ mod tests {
                     lon: 8_000_000 + 100 * i as i32,
                     subtype,
                     name: "".into(),
-                    payload: 0xffff
+                    payload: if cat == PoiCategory::Peak { 3000 } else { 0xffff },
                 }],
             ));
         }
-        cats.push((
-            7,
-            std::vec![PoiSpec { lat: 46_000_500, lon: 8_000_000, subtype: 19, name: "".into(), payload: 3000 }],
-        ));
         build_poi_map((7_900_000, 45_900_000, 8_100_000, 46_100_000), 512, &cats)
     }
     fn settle(icons: &mut MapIcons, reader: Option<&Reader>, vp: &Viewport, settings: &Settings) {
@@ -689,10 +722,11 @@ mod tests {
         let reader = Reader::new(&source, &tables, &cache);
         let mut icons = MapIcons::new();
         let mut settings = Settings { map_landmarks: false, ..Settings::default() };
+        let shown = settings.map_categories().len() + 1;
         let vp = view();
         settle(&mut icons, Some(&reader), &vp, &settings);
-        assert_eq!(icons.marks.len(), 8, "all seven categories and unnamed summit");
-        assert!(icons.marks.iter().any(|m| m.kind == Kind::Peak && m.elevation == 3000));
+        assert_eq!(icons.marks.len(), shown, "the default categories and the unnamed summit");
+        assert!(icons.marks.iter().any(|m| m.kind == Kind::Place(PoiCategory::Peak) && m.elevation == 3000));
         let reads = source.reads.get();
         settle(&mut icons, Some(&reader), &vp, &settings);
         let rotated = Viewport::new_rotated(240.0, 320.0, vp.cam_lon + 50, vp.cam_lat, vp.zoom, 0.3);
@@ -700,10 +734,10 @@ mod tests {
         assert_eq!(reads, source.reads.get(), "pan and rotation inside cover do not read storage");
         let zoomed = Viewport::new(240.0, 320.0, vp.cam_lon, vp.cam_lat, obc_render::zoom_for_mpp(9.0));
         icons.prepare(Some(&reader), &zoomed, &settings, 1000);
-        assert_eq!(icons.marks.len(), 8, "zoom retains existing marks before refill finishes");
+        assert_eq!(icons.marks.len(), shown, "zoom retains existing marks before refill finishes");
         assert!(icons.query.is_some(), "transition is exercised during a partial query");
         assert_eq!(icons.wake_in(1000), Some(1), "refill resumes on the next available frame");
-        settings.map_poi_categories = 3;
+        (settings.map_poi_categories, settings.map_poi_categories_more) = (3, 0);
         icons.prepare(Some(&reader), &vp, &settings, 1001);
         assert_eq!(icons.marks.len(), 3, "disabled categories disappear without blanking enabled marks");
         settle(&mut icons, Some(&reader), &vp, &settings);
@@ -757,7 +791,11 @@ mod tests {
         }
         assert!(steps > 1, "the host runs several steps within one pass");
         assert_eq!(repaints, 1, "the query asks for one repaint, when it closes");
-        assert_eq!(app.ui.map_icons.marks.len(), 8, "the default categories and the summit");
+        assert_eq!(
+            app.ui.map_icons.marks.len(),
+            app.settings().map_categories().len() + 1,
+            "the default categories and the summit"
+        );
         assert_eq!(app.ui.map_icons.wake_in(1_001), None, "a closed query arms no wake");
     }
 
@@ -767,18 +805,8 @@ mod tests {
         let mut icons = MapIcons::new();
         for i in 0..100 {
             let position = vp.to_map(20.0 + (i % 10) as f32 * 21.0, 45.0 + (i / 10) as f32 * 22.0);
-            for kind in [
-                Kind::Peak,
-                Kind::Landmark,
-                Kind::Water,
-                Kind::Campsite,
-                Kind::Accommodation,
-                Kind::Resupply,
-                Kind::Pharmacy,
-                Kind::BikeShop,
-                Kind::Train,
-            ] {
-                icons.retain(Mark { id: i + 1 + (kind as u64) * 100, position, elevation: 1000, kind });
+            for kind in KINDS {
+                icons.retain(Mark { id: i + 1 + (kind.slot() as u64) * 100, position, elevation: 1000, kind });
             }
         }
         assert_eq!(icons.marks.len(), CAPACITY);
@@ -803,28 +831,24 @@ mod tests {
         }
         let mut settings = Settings::default();
         assert!(Selection::for_view(&settings, 10.01).categories.is_empty());
-        assert!(Selection::for_view(&settings, 10.0).peaks);
-        assert!(!Selection::for_view(&settings, 10.01).peaks, "index-only contours do not show peaks");
+        assert!(Selection::for_view(&settings, 10.0).categories.contains(PoiCategory::Peak));
+        assert!(
+            !Selection::for_view(&settings, 10.01).categories.contains(PoiCategory::Peak),
+            "index-only contours do not show peaks"
+        );
         settings.map_contours = false;
-        assert!(!Selection::for_view(&settings, 1.0).peaks, "the contour switch also hides peaks");
+        assert!(
+            !Selection::for_view(&settings, 1.0).categories.contains(PoiCategory::Peak),
+            "the contour switch also hides peaks"
+        );
         settings.map_contours = true;
         settings.map_peaks = false;
-        assert!(!Selection::for_view(&settings, 1.0).peaks);
+        assert!(!Selection::for_view(&settings, 1.0).categories.contains(PoiCategory::Peak));
     }
     #[test]
     fn crowded_views_offer_nearest_from_each_category_before_seconds() {
         let vp = view();
-        let kinds = [
-            Kind::Peak,
-            Kind::Landmark,
-            Kind::Water,
-            Kind::Campsite,
-            Kind::Accommodation,
-            Kind::Resupply,
-            Kind::Pharmacy,
-            Kind::BikeShop,
-            Kind::Train,
-        ];
+        let kinds = KINDS;
         let mut icons = MapIcons::new();
         for i in 0..27 {
             icons.retain(Mark {
@@ -862,7 +886,7 @@ mod tests {
             "source order does not change selection"
         );
         for mark in &mut icons.marks {
-            mark.kind = Kind::Water;
+            mark.kind = Kind::Place(PoiCategory::Water);
         }
         assert_eq!(
             icons.placements(&vp, &mut PointPlacement::new(&[])).len(),
@@ -879,19 +903,8 @@ mod tests {
         let ground = Rgb888::new(1, 2, 3);
         let colour = |c: u16| Rgb888::new((c >> 8) as u8, c as u8, 7);
         let white = colour(0xffff);
-        for kind in [
-            Kind::Landmark,
-            Kind::Water,
-            Kind::Campsite,
-            Kind::Accommodation,
-            Kind::Resupply,
-            Kind::Pharmacy,
-            Kind::BikeShop,
-            Kind::Train,
-            Kind::Restaurant,
-            Kind::Cafe,
-            Kind::Fuel,
-        ] {
+        let places = PoiCategory::ALL.into_iter().filter(|&c| c != PoiCategory::Peak).map(Kind::Place);
+        for kind in places.chain([Kind::Landmark]) {
             let mut buf = crate::harness::support::Buf::new(40, 40);
             buf.px.fill(ground);
             draw_glyph(&mut obc_render::Canvas::new(&mut buf, &colour), Point::new(20, 20), kind);
@@ -921,7 +934,7 @@ mod tests {
                 id: i as u64 + 1,
                 position: vp.to_map(40.0 + i as f32 * 32.0, 160.0),
                 elevation: 1000,
-                kind: Kind::Water,
+                kind: Kind::Place(PoiCategory::Water),
             });
         }
         let free = icons.placements(&vp, &mut PointPlacement::new(&[]));
@@ -939,11 +952,16 @@ mod tests {
     fn full_cache_reserves_space_for_sparse_categories() {
         let mut icons = MapIcons::new();
         for i in 0..CAPACITY {
-            icons.retain(Mark { id: i as u64 + 1, position: (i as i32, 0), elevation: 0, kind: Kind::Water });
+            icons.retain(Mark {
+                id: i as u64 + 1,
+                position: (i as i32, 0),
+                elevation: 0,
+                kind: Kind::Place(PoiCategory::Water),
+            });
         }
-        icons.retain(Mark { id: 100, position: (1000, 0), elevation: 0, kind: Kind::Campsite });
+        icons.retain(Mark { id: 100, position: (1000, 0), elevation: 0, kind: Kind::Place(PoiCategory::Campsite) });
         assert_eq!(icons.marks.len(), CAPACITY);
-        assert!(icons.marks.iter().any(|m| m.kind == Kind::Campsite));
+        assert!(icons.marks.iter().any(|m| m.kind == Kind::Place(PoiCategory::Campsite)));
         assert!(!icons.marks.iter().any(|m| m.id == 64), "farthest item from the crowded category yields its slot");
     }
 
@@ -960,8 +978,13 @@ mod tests {
         let tables = MapTables::parse(&source).unwrap();
         let cache = MapCache::new();
         let reader = Reader::new(&source, &tables, &cache);
-        let settings =
-            Settings { map_peaks: false, map_landmarks: false, map_poi_categories: 1, ..Settings::default() };
+        let settings = Settings {
+            map_peaks: false,
+            map_landmarks: false,
+            map_poi_categories: 1,
+            map_poi_categories_more: 0,
+            ..Settings::default()
+        };
         let mut icons = MapIcons::new();
         settle(&mut icons, Some(&reader), &vp, &settings);
         assert_eq!(icons.marks.len(), CAPACITY);
@@ -1005,7 +1028,7 @@ mod tests {
         let reads = source.reads.get();
         icons.prepare(Some(&reader), &moving, &settings, 10000);
         assert_eq!(source.reads.get(), reads, "a settled dense view does not keep reading");
-        let mut query = MapPointQuery::new(reader.generation(), vp.visible_bbox(), PoiCategorySet::ALL, true);
+        let mut query = MapPointQuery::new(reader.generation(), vp.visible_bbox(), PoiCategorySet::ALL);
         for _ in 0..1000 {
             let before = source.reads.get();
             let done = query.step(&reader, |_| {}).unwrap();
@@ -1041,7 +1064,7 @@ mod tests {
             }
             now += 50;
         }
-        assert_eq!(icons.marks.len(), 8);
+        assert_eq!(icons.marks.len(), settings.map_categories().len() + 1);
         assert!(icons.wake_in(now).is_none());
         let reads = source.reads.get();
         icons.prepare(Some(&reader), &view(), &settings, now + 5000);

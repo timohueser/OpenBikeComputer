@@ -51,7 +51,7 @@ pub fn place_record() -> Vec<u8> {
     let mut bytes = vec![0xff; 64];
     bytes[0..4].copy_from_slice(&46_561_323i32.to_le_bytes());
     bytes[4..8].copy_from_slice(&8_361_496i32.to_le_bytes());
-    bytes[8] = 20;
+    bytes[8] = 29;
     bytes[9] = 7;
     bytes[10..17].copy_from_slice(b"Station");
     bytes[34..36].copy_from_slice(&0xffffu16.to_le_bytes());
@@ -66,7 +66,7 @@ pub fn place_record() -> Vec<u8> {
 
 /// The deterministic route source: a short rolling track at 48°N with two `<wpt>`
 /// waypoints listed out of ride order (as GPX carries them). One carries a `<sym>` the
-/// converter maps (`Drinking Water` → Water), the other a `<type>` it doesn't (`Viewpoint` →
+/// converter maps (`Drinking Water` → Water), the other a `<type>` it doesn't (`Parking` →
 /// generic) — so the fixture pins both halves of the symbol mapping.
 pub const ROUTE_GPX: &str = include_str!("route-source.gpx");
 
@@ -366,6 +366,7 @@ pub fn config_v2() -> Vec<u8> {
     v.extend_from_slice(&[1, 185]); // dark, max heart rate
     v.extend_from_slice(&le16(250)); // FTP
     v.extend_from_slice(&[1, 1]); // quiet, key tones
+    v.push(0b100_0010); // cable cars and viewpoints remembered
     v
 }
 

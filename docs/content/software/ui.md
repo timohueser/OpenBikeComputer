@@ -144,7 +144,7 @@ An incoming card closes the drawer. Dismissing it returns to the underlying scre
 ### What the map drawer controls
 
 Map display holds switches for the clock, the scale bar, and the contour layer, and a Map icons
-menu with switches for peaks, landmarks, and the service categories. Icons stay upright at their
+menu with switches for peaks, landmarks, and the place categories. Icons stay upright at their
 source coordinates as the map rotates, and a group appears only at scales where its icons help
 instead of crowd. Placement takes the nearest unobstructed icon from each enabled group in turn, so
 one dense category cannot take the screen from the others.
@@ -254,7 +254,7 @@ shorter time; the device has no arrival model.
 
 ## POI browser
 
-In Ride Assistant, **Find a place** lists ten service categories. Choose one, then **More places**
+In Ride Assistant, **Find a place** lists fifteen place categories. Choose one, then **More places**
 to browse nearby places in pages of up to eight.
 
 <figure class="fig">

@@ -43,7 +43,7 @@ final class RouteObjectCodecTests: XCTestCase {
         XCTAssertEqual(decoded.waypoints[1].distanceAlongMeters, 1700)
 
         // The fixture's fountain has `<sym>Drinking Water</sym>` and sits 13 m left of travel.
-        // The summit's `<type>Viewpoint</type>` is unmapped and sits on a vertex, so on-route.
+        // The summit's `<type>Parking</type>` is unmapped and sits on a vertex, so on-route.
         XCTAssertEqual(decoded.waypoints[0].category, .water)
         XCTAssertEqual(decoded.waypoints[0].lateralOffsetMeters, -13)
         XCTAssertNil(decoded.waypoints[1].category)

@@ -1,37 +1,19 @@
-//! OSM point-of-interest extraction: classify nodes and closed ways against the fixed
-//! category/subtype table, normalize names for the device font, and collapse OSM double-mapping.
-//!
-//! The shared category table is canonical and append-only: ids are stable, mirrored in firmware, and pinned
-//! normatively in `obcm-map.md`. Subtype `0` is reserved, and `0xFF` is the end-of-chunk sentinel.
-//! First match in table order wins, the same convention as the config's style map.
+//! OSM place extraction: classify nodes and closed ways by [`crate::subtype`], normalize names for
+//! the device font, and collapse OSM double-mapping.
 //!
 //! This stage is deliberately config-free: the tag mapping is hardcoded, so packing the same extract
 //! always yields the same POIs.
 
 use std::collections::HashMap;
 
-use obc_formats::obcm::{settlement_class_of, POI_NAME_LEN, SETTLEMENT_POPULATION_UNKNOWN, SUMMIT_SUBTYPE_ID};
+use obc_formats::obcm::{
+    poi_category_of, settlement_class_of, PoiCategory, POI_NAME_LEN, SETTLEMENT_POPULATION_UNKNOWN, SUMMIT_SUBTYPE_ID,
+};
 
 /// The largest population the payload can hold: every value below the unknown one is real.
 const SETTLEMENT_POPULATION_MAX: u16 = SETTLEMENT_POPULATION_UNKNOWN - 1;
 
 use crate::hours::Schedule;
-
-use crate::{PoiKind, POI_TABLE};
-
-/// Category display names for the pack log, indexed by category id (0 unused).
-pub const CATEGORY_NAMES: [&str; 10] = [
-    "",
-    "water",
-    "campsite",
-    "accommodation",
-    "resupply",
-    "pharmacy",
-    "bike shop",
-    "summit",
-    "train station",
-    "settlement",
-];
 
 /// A classified POI candidate. Coordinates are µdeg (`round(deg * 1e6)`), the
 /// same grid the serializer's chunk coords live on.
@@ -45,7 +27,7 @@ pub struct Poi {
     pub subtype: u8,
     pub lon_udeg: i32,
     pub lat_udeg: i32,
-    /// At most 24 bytes: ASCII-folded service names or UTF-8 summit names.
+    /// At most 24 bytes: ASCII-folded place names, or UTF-8 summit and settlement names.
     pub name: Option<String>,
     /// Nodes mark entrances; way-centroids are derived. Drives dedup priority.
     pub from_node: bool,
@@ -58,7 +40,7 @@ pub struct Poi {
     pub population: Option<u32>,
 }
 
-/// Explicit source links for offline landmark preparation, including entities with no service category.
+/// Explicit source links for offline landmark preparation, including entities with no place category.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LandmarkLink {
     pub metadata: obc_formats::obcm::PoiMetadata,
@@ -92,11 +74,6 @@ pub fn classify_linked<'a>(tags: impl IntoIterator<Item = (&'a str, &'a str)> + 
     })
 }
 
-/// Look up a subtype's table row (subtype ids are 1-based and dense).
-pub fn table_row(subtype: u8) -> &'static PoiKind {
-    &POI_TABLE[subtype as usize - 1]
-}
-
 /// Classified OSM point metadata before schedule parsing and DEM height lookup.
 #[derive(Debug, PartialEq)]
 pub struct Classification<'a> {
@@ -107,13 +84,15 @@ pub struct Classification<'a> {
     pub population: Option<u32>,
 }
 
-/// Use the shared category priority, then normalize device names and metadata.
-/// The no-match path allocates nothing.
+/// Classify by [`crate::subtype`], then normalize device names and metadata. An aerialway station
+/// passes here as if a rider lift reached it: only the ingest, which reads the lift lines, can tell
+/// ([`crate::osm::Lifts`]). The no-match path allocates nothing.
 pub fn classify<'a, I>(tags: I) -> Option<Classification<'a>>
 where
     I: IntoIterator<Item = (&'a str, &'a str)> + Clone,
 {
-    let subtype = crate::classify(tags.clone())?.subtype;
+    let tag = |key: &str| tags.clone().into_iter().find(|(k, _)| *k == key).map_or("", |(_, v)| v);
+    let subtype = crate::subtype(tag, true)?;
     let mut raw_name: Option<&str> = None;
     let mut short_name: Option<&str> = None;
     let mut name_en: Option<&str> = None;
@@ -287,87 +266,39 @@ pub fn resolve_approaches(
     }
 }
 
-/// The pack-log line: per-category counts + how many dedup dropped, e.g.
-/// `pois: water 312, campsite 41, … (dedup dropped 57)`.
+/// The pack-log line: the count of each category and of the settlements, and how many dedup dropped.
 pub fn format_counts(pois: &[Poi], dropped: usize) -> String {
-    let mut counts = [0usize; CATEGORY_NAMES.len()];
-    for p in pois {
-        counts[table_row(p.subtype).category() as usize] += 1;
-    }
-    let per_cat: Vec<String> =
-        (1..CATEGORY_NAMES.len()).map(|c| format!("{} {}", CATEGORY_NAMES[c], counts[c])).collect();
-    format!("pois: {} (dedup dropped {dropped})", per_cat.join(", "))
+    let count = |category| pois.iter().filter(|p| poi_category_of(p.subtype) == category).count();
+    let places: Vec<String> =
+        PoiCategory::ALL.iter().map(|&c| format!("{} {}", c.name().to_lowercase(), count(Some(c)))).collect();
+    format!("pois: {}, settlements {} (dedup dropped {dropped})", places.join(", "), count(None))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{ring_centroid, to_udeg};
-
-    /// Pin the packer's OSM-tag classification: subtype ids are normative and append-only, so any
-    /// edit to an existing row must fail a test rather than slip through review. This also asserts
-    /// that every subtype maps back to the expected category and label in `obc-formats`, so the two
-    /// crates cannot drift.
-    #[test]
-    fn table_is_pinned() {
-        // (subtype, key, value, expected category id, expected fallback label). The last two columns
-        // are what `obc-formats` must return for this subtype.
-        let expect: [(u8, &str, &str, u8, &str); 24] = [
-            (1, "amenity", "drinking_water", 1, "Drinking water"),
-            (2, "natural", "spring", 1, "Spring"),
-            (3, "man_made", "water_tap", 1, "Water tap"),
-            (4, "amenity", "water_point", 1, "Water point"),
-            (5, "tourism", "camp_site", 2, "Campsite"),
-            (6, "tourism", "caravan_site", 2, "Caravan site"),
-            (7, "tourism", "hotel", 3, "Hotel"),
-            (8, "tourism", "hostel", 3, "Hostel"),
-            (9, "tourism", "guest_house", 3, "Guest house"),
-            (10, "tourism", "motel", 3, "Motel"),
-            (11, "tourism", "wilderness_hut", 3, "Wilderness hut"),
-            (12, "tourism", "alpine_hut", 3, "Alpine hut"),
-            (13, "shop", "supermarket", 4, "Supermarket"),
-            (14, "shop", "convenience", 4, "Convenience"),
-            (15, "shop", "bakery", 4, "Bakery"),
-            (16, "amenity", "marketplace", 4, "Marketplace"),
-            (17, "amenity", "pharmacy", 5, "Pharmacy"),
-            (18, "shop", "bicycle", 6, "Bike shop"),
-            (19, "natural", "peak", 7, "Summit"),
-            (20, "railway", "station", 8, "Train station"),
-            (21, "place", "city", 9, "City"),
-            (22, "place", "town", 9, "Town"),
-            (23, "place", "village", 9, "Village"),
-            (24, "place", "hamlet", 9, "Hamlet"),
-        ];
-        assert_eq!(POI_TABLE.len(), expect.len(), "the pin covers every row; `zip` would skip the tail");
-        for (row, &(sub, k, v, cat, label)) in POI_TABLE.iter().zip(expect.iter()) {
-            assert_eq!((row.subtype, row.key, row.value), (sub, k, v), "packer classification pinned");
-            // The derived shared category + label match the pinned expectation → no drift.
-            assert_eq!((row.category(), row.label()), (cat, label), "obc-formats table agrees for subtype {sub}");
-        }
-        // Subtype ids are dense and 1-based (table_row indexes on that).
-        for (i, row) in POI_TABLE.iter().enumerate() {
-            assert_eq!(row.subtype as usize, i + 1);
-        }
-    }
+    use obc_formats::obcm::{poi_label_of, subtype_of_kind, SETTLEMENT_SUBTYPE_TOWN};
 
     #[test]
-    fn classify_first_match_wins_table_order() {
-        // Both water rows present — drinking_water (row 0) beats spring (row 1),
-        // regardless of tag iteration order.
-        let fwd = [("amenity", "drinking_water"), ("natural", "spring")];
-        let rev = [("natural", "spring"), ("amenity", "drinking_water")];
-        assert_eq!(classify(fwd).unwrap().subtype, 1);
-        assert_eq!(classify(rev).unwrap().subtype, 1);
-        // Cross-category: supermarket (row 12) beats pharmacy (row 16).
-        let mixed = [("amenity", "pharmacy"), ("shop", "supermarket")];
-        assert_eq!(classify(mixed).unwrap().subtype, 13);
+    fn a_rock_without_a_name_is_no_place_and_a_marked_pass_is() {
+        let subtype = |tags: &[(&'static str, &'static str)]| classify(tags.iter().copied()).map(|c| c.subtype);
+        assert_eq!(subtype(&[("natural", "peak"), ("name", "  ")]), None);
+        assert_eq!(subtype(&[("natural", "saddle")]), None);
+        assert_eq!(subtype(&[("natural", "saddle"), ("name", "Joch")]), Some(subtype_of_kind("pass")));
+        assert_eq!(subtype(&[("natural", "saddle"), ("mountain_pass", "yes")]), Some(subtype_of_kind("pass")));
+        assert_eq!(
+            subtype(&[("natural", "saddle"), ("tourism", "alpine_hut")]),
+            Some(subtype_of_kind("hut")),
+            "only the pass needs the name"
+        );
     }
 
     #[test]
     fn summit_names_heights_and_close_twins_are_preserved() {
         let Classification { subtype, name, raw_hours: hours, elevation_m: height, .. } =
             classify([("natural", "peak"), ("name", "Mönch"), ("ele", "4107.4 m"), ("opening_hours", "24/7")]).unwrap();
-        assert_eq!((subtype, name.as_deref(), hours, height), (19, Some("Mönch"), None, Some(4107)));
+        assert_eq!((subtype, name.as_deref(), hours, height), (SUMMIT_SUBTYPE_ID, Some("Mönch"), None, Some(4107)));
         assert!(classify([("natural", "peak")]).is_none());
         let tags = |height| classify([("natural", "peak"), ("name", "Hill"), ("ele", height)]).unwrap().elevation_m;
         assert_eq!(tags("-25.7"), Some(-26));
@@ -376,8 +307,8 @@ mod tests {
         }
         let name = classify([("natural", "peak"), ("name", "abcdefghijklmnopqrstuvwé")]).unwrap().name.unwrap();
         assert_eq!(name, "abcdefghijklmnopqrstuvw", "UTF-8 truncation keeps whole characters");
-        let a = poi(19, 48.0, 7.8, Some("West summit"), true);
-        let b = poi(19, 48.0001, 7.8, Some("East summit"), true);
+        let a = poi(SUMMIT_SUBTYPE_ID, 48.0, 7.8, Some("West summit"), true);
+        let b = poi(SUMMIT_SUBTYPE_ID, 48.0001, 7.8, Some("East summit"), true);
         let (mut summits, dropped) = dedupe(vec![a.clone(), a, b]);
         assert_eq!((summits.len(), dropped), (2, 1), "distinct nearby summits are not merged");
         summits[0].elevation_m = Some(100);
@@ -395,14 +326,14 @@ mod tests {
     #[test]
     fn classify_no_match_and_name_capture() {
         assert_eq!(classify([("amenity", "parking"), ("name", "P1")]), None);
-        assert_eq!(classify([("shop", "butcher")]), None);
+        assert_eq!(classify([("shop", "florist")]), None);
         let Classification { subtype: sub, name, raw_hours: hours, .. } =
             classify([("name", "Alte Quelle"), ("natural", "spring"), ("drinking_water", "yes")]).unwrap();
-        assert_eq!((sub, name.as_deref(), hours), (2, Some("Alte Quelle"), None));
+        assert_eq!((sub, name.as_deref(), hours), (subtype_of_kind("spring"), Some("Alte Quelle"), None));
         // opening_hours captured raw alongside the match (parsed by the caller).
         let Classification { subtype: sub, raw_hours: hours, .. } =
             classify([("shop", "supermarket"), ("opening_hours", "Mo-Fr 08:00-18:00")]).unwrap();
-        assert_eq!((sub, hours), (13, Some("Mo-Fr 08:00-18:00")));
+        assert_eq!((sub, hours), (subtype_of_kind("supermarket"), Some("Mo-Fr 08:00-18:00")));
         // Key and value must both match — near misses don't classify.
         assert_eq!(classify([("natural", "water")]), None);
         assert_eq!(classify([("building", "supermarket")]), None);
@@ -516,17 +447,11 @@ mod tests {
 
     #[test]
     fn counts_line_format() {
-        let pois = vec![
-            poi(1, 48.0, 7.8, None, true),
-            poi(2, 48.1, 7.8, None, true),
-            poi(5, 48.2, 7.8, None, false),
-            poi(13, 48.3, 7.8, None, true),
-        ];
-        assert_eq!(
-            format_counts(&pois, 3),
-            "pois: water 2, campsite 1, accommodation 0, resupply 1, pharmacy 0, bike shop 0, summit 0, \
-             train station 0, settlement 0 (dedup dropped 3)"
-        );
+        let of = |kind| poi(subtype_of_kind(kind), 48.0, 7.8, None, true);
+        let pois = [of("spring"), of("fountain"), of("campsite"), poi(SETTLEMENT_SUBTYPE_TOWN, 48.0, 7.8, None, true)];
+        let line = format_counts(&pois, 3);
+        assert!(line.starts_with("pois: water 2, groceries 0, food 0, campsites 1, "), "{line}");
+        assert!(line.ends_with(", viewpoints 0, settlements 1 (dedup dropped 3)"), "{line}");
     }
 
     /// One settlement tag set: the `place` value plus whatever else the case needs.
@@ -538,17 +463,17 @@ mod tests {
 
     #[test]
     fn place_tags_classify_to_settlement_subtypes() {
-        for (value, subtype) in [("city", 21), ("town", 22), ("village", 23), ("hamlet", 24)] {
+        for (value, label) in [("city", "City"), ("town", "Town"), ("village", "Village"), ("hamlet", "Hamlet")] {
             let c = place(value, &[("name", "Ort")]).expect("a named place classifies");
-            assert_eq!((c.subtype, c.name.as_deref()), (subtype, Some("Ort")));
+            assert_eq!((poi_label_of(c.subtype), c.name.as_deref()), (Some(label), Some("Ort")));
         }
         assert_eq!(place("suburb", &[("name", "Ort")]), None, "only the four captured classes");
     }
 
     #[test]
-    fn a_service_tag_wins_over_a_place_tag() {
+    fn a_place_kind_wins_over_a_settlement_tag() {
         let c = place("village", &[("shop", "bakery"), ("name", "Baeckerdorf")]).expect("classifies");
-        assert_eq!(c.subtype, 15, "the settlement rows sit last in table order");
+        assert_eq!(c.subtype, subtype_of_kind("bakery"));
     }
 
     #[test]

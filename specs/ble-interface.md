@@ -250,7 +250,7 @@ Crosses GATT on the `config` characteristic (§3.3), whole-blob on both read and
 encoded size **128 bytes**.
 
 ```
-Config v2 (89 bytes, little-endian; a switch is 0 = off · 1 = on):
+Config v2 (90 bytes, little-endian; a switch is 0 = off · 1 = on):
   units            u8   0 = metric · 1 = imperial
   fix_interval_s   u16  1..=120
   power_saver      u8   switch
@@ -273,20 +273,22 @@ Config v2 (89 bytes, little-endian; a switch is 0 = off · 1 = on):
   find_results     u8   0 = 2 · 1 = 4 · 2 = 6 places
   map_peaks        u8   switch
   map_landmarks    u8   switch
-  map_places       u8   switch over all of place_kinds
-  place_kinds      u8   bit 0 water · 1 campsites · 2 lodging · 3 resupply · 4 pharmacies ·
-                        5 bike shops · 6 trains
+  map_places       u8   switch over all of place_kinds and place_kinds_more
+  place_kinds      u8   bit 0 water · 1 campsites · 2 hotels and huts · 3 groceries · 4 pharmacies ·
+                        5 bike repair · 6 trains and ferries
   theme            u8   0 = light · 1 = dark · 2 = smyck
   max_hr           u8   120..=220 bpm, 0 = not set
   ftp_w            u16  50..=600 W, 0 = not set
   sound            u8   0 = off · 1 = quiet · 2 = loud
   key_tones        u8   switch
+  place_kinds_more u8   bit 0 food · 1 cable cars · 2 passes · 3 shelters ·
+                        4 toilets and showers · 5 rest stops · 6 viewpoints
   [future fields append here; readers MUST ignore unknown trailing bytes]
 
 Stats fields: 0 speed · 1 average speed · 2 ridden · 3 to go · 4 climbed · 5 to climb · 6 grade ·
   7 elevation · 8 moving time · 9 clock · 10 next waypoint · 11 waypoint list · 12 heart rate ·
-  13 power · 14 cadence · 15 next water · 16 next campsite · 17 next lodging · 18 next resupply ·
-  19 next pharmacy · 20 next bike shop · 21 time to go · 22 arrival · 23 trip to go · 24 energy ·
+  13 power · 14 cadence · 15 next water · 16 next campsite · 17 next hotel or hut · 18 next groceries ·
+  19 next pharmacy · 20 next bike repair · 21 time to go · 22 arrival · 23 trip to go · 24 energy ·
   25 heart rate graph · 26 power graph
 ```
 

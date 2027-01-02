@@ -11,8 +11,8 @@ use obc_formats::obcm::{
 };
 use obc_map_scene::{cos_lat, ground_dist_m_cl, BBox};
 
-/// Bound the ten service categories, summit landmarks and settlements.
-pub const POI_MAX_CATEGORIES: usize = 12;
+/// Bound the fifteen place categories and the settlements.
+pub const POI_MAX_CATEGORIES: usize = 16;
 
 /// Upper bound on the POI `chunk_size` the reader accepts. The packer writes 512-byte chunks, so
 /// this caps the on-wire `u16` well below the geometry [`super::MAX_CHUNK_BYTES`] and a corrupt
@@ -317,22 +317,15 @@ impl<'a> Reader<'a> {
 }
 
 /// Decode a POI record's name from `buf` at record offset `off`: `name_len` at `off+9` and the
-/// name at `off+10`. Empty for an unnamed record. The stored name is already pre-folded printable
-/// ASCII, but this stays defensive: `name_len` is clamped to what the field and the buffer hold,
-/// and a non-printable byte is dropped, so a bad chunk yields a short name and never a panic.
+/// name at `off+10`. Empty for an unnamed record. Summits and settlements hold UTF-8, the other
+/// places its ASCII subset. `name_len` is clamped to what the field and the buffer hold, a control
+/// character is dropped and an invalid name is empty, so a bad chunk never panics.
 pub(super) fn decode_poi_name(buf: &[u8], off: usize) -> heapless::String<POI_NAME_LEN> {
-    let mut name = heapless::String::new();
     let name_off = off + 10;
-    // Clamp to the 24-byte field and to the bytes actually present in the buffer.
     let len = (buf[off + 9] as usize).min(POI_NAME_LEN).min(buf.len().saturating_sub(name_off));
-    for &b in &buf[name_off..name_off + len] {
-        // Printable ASCII only, the device font's range. `push` cannot fail, because
-        // `len <= POI_NAME_LEN`, the String capacity.
-        if (0x20..=0x7E).contains(&b) {
-            let _ = name.push(b as char);
-        }
-    }
-    name
+    let text = core::str::from_utf8(&buf[name_off..name_off + len]).unwrap_or("");
+    // The capacity is in bytes and holds the whole field, so no character is cut.
+    text.chars().filter(|c| !c.is_control()).collect()
 }
 
 /// Parse the POI directory at `offset` from `src`: the count byte, the shared `chunk_size`, one

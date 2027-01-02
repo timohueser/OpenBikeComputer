@@ -10,9 +10,8 @@
 use std::collections::BTreeMap;
 
 use obc_formats::obcm::{
-    poi_directory_category_of, settlement_class_of, CHUNK_END, POI_CATEGORY_COUNT, POI_CAT_ENTRY_LEN, POI_CHUNK_SIZE,
-    POI_HOURS_BLOB_LEN, POI_HOURS_REF_NONE, POI_RECORD_LEN, SETTLEMENT_CATEGORY_ID, SUMMIT_CATEGORY_ID,
-    SUMMIT_SUBTYPE_ID,
+    poi_directory_category_of, poi_has_hours, settlement_class_of, CHUNK_END, POI_CATEGORY_COUNT, POI_CAT_ENTRY_LEN,
+    POI_CHUNK_SIZE, POI_HOURS_BLOB_LEN, POI_HOURS_REF_NONE, POI_RECORD_LEN, SETTLEMENT_CATEGORY_ID,
 };
 
 use crate::emit::{place, scaled, MapWriter};
@@ -28,7 +27,7 @@ fn directory_len(categories: usize) -> usize {
     1 + 2 + categories * POI_CAT_ENTRY_LEN + 4 + 2
 }
 
-/// One merged record, with service hours references remapped to the shared pool.
+/// One merged record, with its hours reference remapped to the shared pool.
 pub struct MergedPoi {
     pub(crate) metadata: obc_formats::obcm::PoiMetadata,
     pub lat: i32,
@@ -37,7 +36,7 @@ pub struct MergedPoi {
     /// Bytes 9..34 of the source record (`Name Len` plus the 24-byte name), copied verbatim so the
     /// assembler never re-folds a name.
     name: [u8; 25],
-    /// Service hours reference, or the original signed summit height.
+    /// Hours reference, or the original summit height or settlement population.
     payload: u16,
 }
 
@@ -73,7 +72,7 @@ impl MergedPois {
             return Err(Error::Capacity("shared hours pool exceeds the format limit".into()));
         }
         for poi in &mut self.pois {
-            if has_hours(poi.subtype) && poi.payload != POI_HOURS_REF_NONE {
+            if poi_has_hours(poi.subtype) && poi.payload != POI_HOURS_REF_NONE {
                 poi.payload =
                     pool.binary_search(&self.pool[poi.payload as usize]).expect("existing service schedule") as u16;
             }
@@ -81,12 +80,6 @@ impl MergedPois {
         self.pool = pool;
         Ok(())
     }
-}
-
-/// Only a service place references the hours pool. A summit's payload holds an elevation and a
-/// settlement's holds a population, so neither is remapped.
-fn has_hours(subtype: u8) -> bool {
-    subtype != SUMMIT_SUBTYPE_ID && settlement_class_of(subtype).is_none()
 }
 
 /// Collect every POI record from `cells`, deduplicate by `(lat, lon, subtype)`, and rebuild the
@@ -128,7 +121,7 @@ pub fn merge(cells: &[&Cell<'_>]) -> Result<MergedPois> {
                     let lat = i32::from_le_bytes(rec[0..4].try_into().expect("4 bytes"));
                     let lon = i32::from_le_bytes(rec[4..8].try_into().expect("4 bytes"));
                     let hours_ref = u16::from_le_bytes(rec[34..36].try_into().expect("2 bytes"));
-                    let blob = if !has_hours(subtype) || hours_ref == POI_HOURS_REF_NONE {
+                    let blob = if !poi_has_hours(subtype) || hours_ref == POI_HOURS_REF_NONE {
                         None
                     } else {
                         Some(*pool.get(hours_ref as usize).ok_or_else(|| {
@@ -174,7 +167,7 @@ pub fn merge(cells: &[&Cell<'_>]) -> Result<MergedPois> {
             lon,
             subtype,
             name,
-            payload: if has_hours(subtype) {
+            payload: if poi_has_hours(subtype) {
                 blob.map_or(POI_HOURS_REF_NONE, |b| pool_index[&b])
             } else {
                 // A summit's elevation and a settlement's population travel unchanged.
@@ -223,9 +216,6 @@ impl PoiSection {
 /// `(lat, lon, subtype)` key, so the output is deterministic.
 pub fn layout(merged: &MergedPois, global_bbox: UBox) -> Result<PoiSection> {
     let mut category_ids: Vec<_> = obc_formats::obcm::PoiCategory::ALL.iter().map(|c| c.id()).collect();
-    if merged.pois.iter().any(|p| p.subtype == SUMMIT_SUBTYPE_ID) {
-        category_ids.push(SUMMIT_CATEGORY_ID);
-    }
     if merged.pois.iter().any(|p| settlement_class_of(p.subtype).is_some()) {
         category_ids.push(SETTLEMENT_CATEGORY_ID);
     }
@@ -356,7 +346,7 @@ fn pack_record(p: &MergedPoi) -> [u8; POI_RECORD_LEN] {
     rec
 }
 
-/// The section a shard with no POIs writes: empty service categories and an empty pool.
+/// The section a shard with no POIs writes: empty place categories and an empty pool.
 pub fn empty_layout(global_bbox: UBox) -> Result<PoiSection> {
     layout(&MergedPois { pois: Vec::new(), pool: Vec::new(), duplicates: 0 }, global_bbox)
 }
@@ -378,7 +368,7 @@ mod tests {
             payload,
         };
         let mut merged = MergedPois {
-            pois: vec![poi(1, 0), poi(1, POI_HOURS_REF_NONE), poi(SUMMIT_SUBTYPE_ID, 1700)],
+            pois: vec![poi(1, 0), poi(1, POI_HOURS_REF_NONE), poi(obc_formats::obcm::SUMMIT_SUBTYPE_ID, 1700)],
             pool: vec![open],
             duplicates: 0,
         };
@@ -406,26 +396,28 @@ mod tests {
         // Every category present, every one empty, and every `Index Offset` on a unit boundary just
         // past the directory's own filler — an empty category still has to be nameable.
         let dir_end = crate::emit::align_up((AT + POI_DIR_LEN) as u64) as usize;
-        for c in 0..POI_CATEGORY_COUNT as usize {
+        let mut ids = obc_formats::obcm::PoiCategory::ALL.map(|c| c.id());
+        ids.sort_unstable();
+        for (c, id) in ids.into_iter().enumerate() {
             let at = 3 + c * POI_CAT_ENTRY_LEN;
-            assert_eq!(bytes[at], obc_formats::obcm::PoiCategory::ALL[c].id());
+            assert_eq!(bytes[at], id);
             let index_offset = u32::from_le_bytes(bytes[at + 1..at + 5].try_into().unwrap()) as usize;
-            assert_eq!(index_offset * unit, dir_end, "category {} names the first boundary past the directory", c + 1);
+            assert_eq!(index_offset * unit, dir_end, "category {id} names the first boundary past the directory");
             assert_eq!(u32::from_le_bytes(bytes[at + 5..at + 9].try_into().unwrap()), 0, "node count");
         }
         let pool_off = u32::from_le_bytes(bytes[POI_DIR_LEN - 6..POI_DIR_LEN - 2].try_into().unwrap()) as usize * unit;
         assert_eq!(pool_off, dir_end);
         assert_eq!(u16::from_le_bytes(bytes[POI_DIR_LEN - 2..POI_DIR_LEN].try_into().unwrap()), 0);
 
-        // The directory has ten 13-byte entries, a 3-byte header and 6-byte pool reference.
-        assert_eq!(POI_DIR_LEN, 139, "the §7.1 directory is the width every gap here is measured from");
+        // The directory has fifteen 13-byte entries, a 3-byte header and 6-byte pool reference.
+        assert_eq!(POI_DIR_LEN, 204, "the §7.1 directory is the width every gap here is measured from");
         let dir_gap = dir_end - AT - POI_DIR_LEN;
-        assert_eq!(dir_gap, 5, "139 → 144 at U = 16");
-        assert_eq!(&bytes[POI_DIR_LEN..POI_DIR_LEN + dir_gap], &[obc_formats::obcm::FILLER; 5], "§1.2's fill byte");
+        assert_eq!(dir_gap, 4, "204 → 208 at U = 16");
+        assert_eq!(&bytes[POI_DIR_LEN..POI_DIR_LEN + dir_gap], &[obc_formats::obcm::FILLER; 4], "§1.2's fill byte");
         // The pool's own two `count` bytes, then the run that leaves the nav directory nameable.
         assert_eq!(&bytes[dir_gap + POI_DIR_LEN..][..2], &0u16.to_le_bytes(), "an empty pool is a bare count");
         assert_eq!(&bytes[dir_gap + POI_DIR_LEN + 2..], &[obc_formats::obcm::FILLER; 14], "the tail run");
-        assert_eq!(bytes.len(), 160, "144 (directory + filler) + 16 (the pool, rounded up)");
+        assert_eq!(bytes.len(), 224, "208 (directory + filler) + 16 (the pool, rounded up)");
         assert_eq!(
             bytes.len() as u64,
             empty_layout((0, 0, 1_000_000, 1_000_000)).expect("an empty section lays out").section_len()

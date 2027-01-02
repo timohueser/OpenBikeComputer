@@ -48,8 +48,8 @@ fn build_map_with_pool(blobs: &[[u8; POI_HOURS_BLOB_LEN]], ref_a: u16, ref_b: u1
     let poi_off = resolve_offset(&base, 32);
 
     // Two hotels near the map centre, so nearest_pois returns both.
-    let rec_a = pack_poi_record(50_000_000, 50_000_000, 7, "Hotel A", ref_a);
-    let rec_b = pack_poi_record(50_001_000, 50_001_000, 7, "Hotel B", ref_b);
+    let rec_a = pack_poi_record(50_000_000, 50_000_000, 22, "Hotel A", ref_a);
+    let rec_b = pack_poi_record(50_001_000, 50_001_000, 22, "Hotel B", ref_b);
     let chunk = pack_poi_chunk(&[rec_a, rec_b], 512);
     let pool = hours_pool(blobs);
 

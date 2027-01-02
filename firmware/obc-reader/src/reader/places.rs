@@ -11,7 +11,10 @@ use crate::{CorridorPoi, Error, Poi, PoiCategorySet, RoutePath};
 use core::cell::Cell;
 use heapless::Vec;
 use obc_formats::io::{rd_i32, rd_u16};
-use obc_formats::obcm::{poi_directory_category_of, PoiMetadata, SourceId, POI_RECORD_LEN, SETTLEMENT_CATEGORY_ID};
+use obc_formats::obcm::{
+    poi_directory_category_of, poi_has_hours, PoiMetadata, SourceId, POI_HOURS_REF_NONE, POI_RECORD_LEN,
+    SETTLEMENT_CATEGORY_ID,
+};
 use obc_map_scene::{cos_lat, delta_m, ground_dist_m_cl, BBox};
 
 /// Resident page capacity; identity continuations expose all matching places.
@@ -483,8 +486,7 @@ impl PlaceQuery {
                         cursor.record += 1;
                         return;
                     }
-                    let hours_ref =
-                        if entry.category_id == SETTLEMENT_CATEGORY_ID { 0xffff } else { rd_u16(bytes, off + 34) };
+                    let hours_ref = if poi_has_hours(subtype) { rd_u16(bytes, off + 34) } else { POI_HOURS_REF_NONE };
                     let mut opening = None;
                     // Geometry decides first; only an admitted place pays for its hours and name.
                     let mut offer = |distance_m: u32, dist_along_m: u32, offset_m: i32| {
