@@ -122,9 +122,13 @@ struct FactRows: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).opacity(unfolded > 0 ? 1 : 0).accessibilityHidden(unfolded == 0)
                 .overlay(alignment: .topLeading) { Text(start).lineLimit(1).opacity(unfolded > 0 ? 0 : 1).accessibilityHidden(unfolded > 0) }
-                arrow(isLong && !(facts.speaksOfHours && hoursHeight > Self.line))
+                // The line of the hours has the arrow when both are long.
+                let hasArrow = isLong && !(facts.speaksOfHours && hoursHeight > Self.line)
+                Button(action: toggle) { arrow(hasArrow) }
+                    .buttonStyle(QuietPress()).disabled(!hasArrow).accessibilityHidden(!hasArrow)
+                    .accessibilityLabel("About this place").accessibilityValue(unfolded > 0 ? "Open" : "Closed")
             }
-            .font(.look(15)).padding(.top, 11).padding(.bottom, 12)
+            .font(.look(15)).padding(.vertical, 11)
         }
         .contentShape(Rectangle()).onTapGesture { if isLong { toggle() } }
     }

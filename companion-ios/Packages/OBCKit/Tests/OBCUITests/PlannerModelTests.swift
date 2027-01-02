@@ -214,6 +214,16 @@ struct PlannerModelTests {
         #expect(model.routePoints.map(\.coordinate) == model.geometry)
     }
 
+    /// The card of a search result offers Visit also for a place that is a marker already.
+    @Test func aVisitOfAMarkedPlaceMakesItAStop() {
+        let model = PlannerModel.sample(PlannerTestSource())
+        model.addPoint(cafe, kind: .marker)
+        model.addPoint(cafe)
+        #expect(model.markers.isEmpty && model.points.filter { $0.place.id == cafe.id }.map(\.kind) == [.visit])
+        model.addPoint(cafe)
+        #expect(model.points.count == 3)
+    }
+
     @Test func aVisitInsideTheRouteMayTurnBackButAShapingPointAndTheEndsMayNot() async {
         let source = PlannerTestSource()
         let model = PlannerModel.sample(source)

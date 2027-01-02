@@ -54,6 +54,15 @@ struct PlacesPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Highlight places").font(.look(17, .bold))
+            // Over the map of a small phone, the slots of a search leave too little height.
+            ViewThatFits(in: .vertical) { groups; ScrollView { groups }.scrollIndicators(.hidden) }
+        }
+        .animation(.arrive, value: layers.lit)
+        .padding(12).frame(width: 290).floatPanel()
+    }
+
+    private var groups: some View {
+        VStack(alignment: .leading, spacing: 12) {
             ForEach(Look.placeGroups, id: \.label) { group in
                 VStack(alignment: .leading, spacing: 5) {
                     Text(group.label).font(.look(13, .semibold)).foregroundStyle(Look.inkSoft).accessibilityAddTraits(.isHeader)
@@ -61,8 +70,6 @@ struct PlacesPanel: View {
                 }
             }
         }
-        .animation(.arrive, value: layers.lit)
-        .padding(12).frame(width: 290).floatPanel()
     }
 
     private func key(_ kind: PlaceCategory) -> some View {

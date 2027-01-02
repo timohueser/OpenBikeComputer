@@ -337,8 +337,12 @@ final class PlannerSession {
     }
     func startHere() async {
         map.locate()
-        if let here = await position() { start(at: .init(id: UUID().uuidString, name: map.name(near: here) ?? "My position", coordinate: here)) }
-        else { say(map.isRefused ? "Allow the location in Settings, or tap the map." : "No position yet. Tap the map to choose the start.") }
+        if let here = await position() {
+            // Not `start(at:)`: the position can come late, when the rider is in a search.
+            model.setStart(.init(id: UUID().uuidString, name: map.name(near: here) ?? "My position", coordinate: here))
+            show(nil)
+            fitsNextRoute = !model.hasRoute
+        } else { say(map.isRefused ? "Allow the location in Settings, or tap the map." : "No position yet. Tap the map to choose the start.") }
     }
 
     /// A word for the rider that goes by itself.

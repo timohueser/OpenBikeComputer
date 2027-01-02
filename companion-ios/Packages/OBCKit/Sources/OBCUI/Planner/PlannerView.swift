@@ -21,8 +21,9 @@ struct PlannerView: View {
                 ZStack(alignment: .bottom) {
                     ZStack(alignment: .bottom) {
                         PlanMap(session: session) { panel = nil }
+                        // On a phone on its side, the map keys are higher than the map. They give way, not the drawer.
                         // The drawer slides over the map keys. An open panel lies beside them, the menu over them.
-                        mapKeys.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).zIndex(panel == nil ? 0 : 1)
+                        mapKeys.frame(minHeight: 0, maxHeight: .infinity, alignment: .top).frame(maxWidth: .infinity, alignment: .trailing).zIndex(panel == nil ? 0 : 1)
                         if session.search.isViewOld { viewKey.padding(.top, 14 + top).frame(maxHeight: .infinity, alignment: .top).transition(.panel(.top)) }
                         let lift = lift(in: area.size.height)
                         VStack(spacing: 0) {
@@ -174,7 +175,7 @@ struct PlannerView: View {
             .overlay(alignment: .topTrailing) {
                 Group {
                     switch panel {
-                    case .places: PlacesPanel(layers: session.layers).padding(.trailing, 64).transition(.panel(.topTrailing))
+                    case .places: PlacesPanel(layers: session.layers).padding(.trailing, 64).padding(.bottom, 12).transition(.panel(.topTrailing))
                     case .layers: LayersPanel(layers: session.layers).padding(.top, 43).padding(.trailing, 64).transition(.panel(.topTrailing))
                     case .menu: PlanMenu(session: session) { withAnimation(.arrive) { self.panel = nil } }.padding(.trailing, Look.edge).padding(.top, -4).transition(.panel(.topTrailing))
                     }

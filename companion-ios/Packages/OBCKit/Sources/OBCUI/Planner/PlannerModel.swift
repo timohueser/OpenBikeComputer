@@ -429,9 +429,10 @@ final class PlannerModel {
         return points.indices.dropFirst().first { (pointDistances[points[$0].id] ?? along(points[$0].place.coordinate)) > distance } ?? state.stopEnd
     }
 
-    /// A route point joins the leg it is nearest to.
+    /// A route point joins the leg it is nearest to. A marker that the route visits becomes a stop.
     func addPoint(_ place: MapPlace, kind: PlannerPointKind = .visit) {
-        guard !(points + markers).contains(where: { $0.place.id == place.id }) else { return }
+        if let marker = markers.first(where: { $0.place.id == place.id }) { return setPointKind(id: marker.id, kind: kind) }
+        guard !points.contains(where: { $0.place.id == place.id }) else { return }
         let end = legEnd(near: place.coordinate), index = stopIndex(near: place.coordinate)
         edit {
             var point = Self.newPoint(place, kind: kind, in: $0)
