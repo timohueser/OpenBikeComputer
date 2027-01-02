@@ -18,7 +18,6 @@ export of the device model.
 | `projects/OBC_PCB/` | The main board. Its [README](projects/OBC_PCB/README.md) has the ERC and DRC commands, the GPIO map and the bring-up rules. It uses `shared/power_management.kicad_sch`. |
 | `projects/USB_Baseboard/` | The USB board. It is in the parts list. |
 | `projects/USB_Flex/` | The USB flex cable. It is not in the parts list. |
-| `projects/OBC_Fit_Test/` | A fit-test schematic with no layout. |
 | `libraries/` | `obc.kicad_sym`, `obc.pretty/` and `3dmodels/` ([README](libraries/3dmodels/README.md): units, origin, source of each model). |
 | `bom.py` | Combines both board exports with the separately purchased parts in `offboard.csv`. |
 | `rf/` | Field simulations of antennas: the main board, and a reference case for each of its two antennas. See [Simulate the antennas](#simulate-the-antennas). |
