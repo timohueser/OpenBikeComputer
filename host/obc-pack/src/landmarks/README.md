@@ -56,7 +56,7 @@ map-wide language argument.
 | `landmarks/<region id>/` | One compiled artifact per curated region, written by `obc bake landmarks`. |
 | `<region id>/content.json` + `<qid>.rgb222` | The artifact itself. The cell bake cuts every cell of every region whose coverage reaches it. |
 | `<region id>/landmarks.json` | The declaration: region, recipe version, the digests the capture ran under, and one digest over every other file of the directory. |
-| catalogue root, `landmarks` | Each artifact's counts, languages, digest and licence URLs (`obcc-catalog.md` §14). `obc bake verify` re-computes the digest; `obc bake publish` refuses a directory with no declaration. |
+| catalogue root, `landmarks` | Each artifact's counts, languages, digest and licence URLs (`obcc-catalog.md` §14). `obc bake verify` re-computes the digest; `obc-pack catalog` refuses a directory with no declaration. |
 
 `obc data` compiles the same content in `device/landmark-content` and `device/peak-content`, and
 writes one artifact per network cell in `device/landmarks/<leaf>` and `device/peaks/<leaf>`

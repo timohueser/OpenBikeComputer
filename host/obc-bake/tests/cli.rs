@@ -2,8 +2,7 @@
 //! contract as the library API, and `.github/workflows/bake.yml` is the caller that
 //! cannot be unit-tested.
 //!
-//! Offline: `--source` points at a directory of fixture extracts, and the publish
-//! step is a dry run.
+//! Offline: `--source` points at a directory of fixture extracts.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -23,7 +22,7 @@ fn obc_bake() -> Command {
     cmd
 }
 
-/// The CLI loop tests orchestration, idempotency, and publication. Keep its geometry fixture small
+/// The CLI loop tests orchestration and idempotency. Keep its geometry fixture small
 /// so enabling an expensive production-only LOD pass does not turn this contract test into a map
 /// benchmark; the shipped ladder has dedicated packer and real-map coverage.
 fn fixture_presets(dir: &Path) -> PathBuf {
@@ -57,7 +56,7 @@ fn regions_lists_the_curated_coverage() {
 }
 
 #[test]
-fn bake_then_publish_is_the_whole_loop() {
+fn a_bake_writes_its_catalog_and_a_second_one_skips() {
     let dir = scratch("loop");
     let extracts = dir.join("extracts/europe");
     std::fs::create_dir_all(&extracts).unwrap();
@@ -111,10 +110,6 @@ fn bake_then_publish_is_the_whole_loop() {
     assert!(out.status.success());
     assert!(String::from_utf8_lossy(&out.stdout).contains("unchanged"), "the second run must skip");
 
-    let out = obc_bake().arg("publish").arg(&tree).arg("--dry-run").output().expect("run publish");
-    let log = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    assert!(out.status.success(), "{log}");
-    assert!(log.contains("nothing uploaded"), "{log}");
     let manifest = std::fs::read_to_string(tree.join("catalog.json")).expect("manifest written");
     assert!(manifest.contains("\"id\":\"europe/testland\""), "{manifest}");
 

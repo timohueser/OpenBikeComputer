@@ -22,8 +22,7 @@
 # root : maps/ : ~/.cache/obcm/builds search.
 #OBC_MAPS_DIRS="$HOME/maps:$HOME/Downloads"
 
-# Cell-catalog operator settings. `obc bake`, `obc bake verify`, and
-# `obc bake publish` all use this tree.
+# Cell-catalog operator settings. `obc bake` and `obc bake verify` use this tree.
 OBC_BAKE_TREE="$HOME/obc-bake"
 # The terrain reference archive (host/obc-dem/reference/README.md). When set, `obc bake`
 # and `obc bake terrain` pass it as --reference unless the command line names one.

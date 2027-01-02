@@ -512,12 +512,12 @@ fn intersecting_landmark_artifacts_reach_the_cut_and_key_their_own_cells() {
     assert_eq!(status[&format!("{EAST_CORE} [coarse]")], CellStatus::Unchanged, "east is out of that region's reach");
 }
 
-/// The landmark class through the catalog, the publish plan, and verify.
+/// The landmark class through the catalog and verify.
 ///
 /// The three states an operator can be in: the artifact is the one the cells were cut from, a file
-/// beside the content document moved, and the artifact is gone. Only the first may publish.
+/// beside the content document moved, and the artifact is gone. Only the first verifies.
 #[test]
-fn the_landmark_class_is_published_credited_and_verified() {
+fn the_landmark_class_is_credited_and_verified() {
     let f = fixture_dirs("landmark-publish");
     f.write_landmarks("europe/west", "west sources");
     f.bake(&FixtureCutter::new(), &[], SNAPSHOT, false);
@@ -534,17 +534,6 @@ fn the_landmark_class_is_published_credited_and_verified() {
     let license = obc_pack::catalog::license_txt(&generated.root, &obc_pack::landmarks::attribution());
     assert!(license.contains(&obc_pack::landmarks::attribution()), "{license}");
     assert!(license.contains(PHOTO_LICENSE), "every licence the artifact uses:\n{license}");
-
-    // Every file of the artifact is published, on a stable key: nothing pins them.
-    let keys: Vec<String> =
-        obc_bake::publish::plan(&f.tree, &generated).expect("plan").into_iter().map(|o| o.key).collect();
-    for want in [
-        "cell-catalog/landmarks/europe/west/content.json",
-        "cell-catalog/landmarks/europe/west/landmarks.json",
-        "cell-catalog/landmarks/europe/west/Q1.rgb222",
-    ] {
-        assert!(keys.contains(&want.to_string()), "{want} is not in the plan: {keys:?}");
-    }
 
     assert!(obc_bake::verify::verify_cell_tree(&f.tree, Default::default()).unwrap().ok());
 
@@ -830,17 +819,6 @@ fn a_terrain_bake_publishes_cells_ocean_runs_and_a_priced_region_selection() {
         .expect("verify runs");
     assert!(report.ok(), "{}", report.render());
     assert_eq!(report.terrain_cells, 5);
-
-    // The object layout, planned rather than uploaded — every pinned object at its digest, terrain
-    // included, and the manifest still last by construction.
-    let plan = obc_bake::publish::plan(&f.tree, &generated).expect("the publish plan");
-    let keys: Vec<&str> = plan.iter().map(|o| o.key.as_str()).collect();
-    assert_eq!(*keys.last().expect("a plan"), "cell-catalog/catalog.json");
-    for sha256 in doc.cells.iter().map(|entry| &entry.sha256).chain([&terrain.cell_index.sha256]) {
-        assert!(keys.contains(&format!("objects/{sha256}").as_str()), "{sha256} is not in the plan");
-    }
-    // The producer record travels with the root it explains, on a stable key.
-    assert!(keys.contains(&"cell-catalog/terrain.json"), "{keys:?}");
 }
 
 /// A cell short of a reference tile the index names is refused, because this stage publishes: it
@@ -1498,95 +1476,4 @@ fn a_tampered_satellite_fails_verification() {
     let report = obc_bake::verify::verify_cell_tree(&f.tree, Default::default()).expect("verify runs");
     assert!(!report.ok());
     assert!(report.problems.iter().any(|p| p.contains("cells/coarse/index.json")), "{:?}", report.problems);
-}
-
-/// A same-length rewrite between generation and upload must not be placed under the
-/// digest-addressed key the root already chose.
-#[test]
-fn publish_plan_rejects_a_pin_changed_after_generation() {
-    let f = fixture_dirs("publish-race");
-    f.bake(&FixtureCutter::new(), &[], SNAPSHOT, false);
-    let generated = f.catalog();
-    let satellite = generated.satellites.first().expect("a generated satellite");
-    let path = f.tree.join(&satellite.rel_path);
-    let mut bytes = std::fs::read(&path).unwrap();
-    bytes[0] ^= 1;
-    std::fs::write(&path, &bytes).unwrap();
-
-    let error = obc_bake::publish::plan(&f.tree, &generated).expect_err("changed bytes must not use the old pin");
-    assert_eq!(error, format!("{}: digest changed after catalog generation", path.display()));
-
-    bytes.push(0);
-    std::fs::write(&path, &bytes).unwrap();
-    let error = obc_bake::publish::plan(&f.tree, &generated).expect_err("length check must precede hashing");
-    assert_eq!(
-        error,
-        format!(
-            "{}: changed from {} to {} bytes after catalog generation",
-            path.display(),
-            satellite.bytes,
-            bytes.len()
-        )
-    );
-}
-
-/// A cell tree publishes root-last: the satellites are ordinary objects and must all be fetchable
-/// before the document naming them is.
-#[test]
-fn a_cell_tree_publishes_its_root_last() {
-    let f = fixture_dirs("publish");
-    f.bake(&FixtureCutter::new(), &[], SNAPSHOT, false);
-    f.catalog();
-
-    let generated = f.catalog();
-    obc_pack::catalog::write_all_atomic(&f.tree, &generated).expect("catalog files");
-    let objects = obc_bake::publish::plan(&f.tree, &generated).expect("plan");
-    let keys: Vec<&str> = objects.iter().map(|o| o.key.as_str()).collect();
-    assert_eq!(*keys.last().unwrap(), "cell-catalog/catalog.json", "the root is last by construction");
-    assert!(keys.contains(&"cell-catalog/schema.json"), "the schema document is published too: {keys:?}");
-    for satellite in &generated.satellites {
-        assert!(
-            keys.contains(&format!("objects/{}", satellite.sha256).as_str()),
-            "{} is not pinned",
-            satellite.rel_path
-        );
-    }
-    assert!(
-        !keys.contains(&"cell-catalog/cells/coarse/index.json"),
-        "a pinned stable key would permit mixed generations"
-    );
-    assert!(keys.contains(&"cell-catalog/regions/europe/west/boundary.poly"), "{keys:?}");
-    assert!(keys.iter().all(|k| !k.contains("/.")), "no bake-state dotfile is published: {keys:?}");
-
-    let dest = f.dir.join("published");
-    let store = obc_bake::publish::DirStore::new(&dest);
-    let report = obc_bake::publish::publish(
-        &f.tree,
-        &store,
-        obc_bake::publish::PublishOptions { dry_run: false, verbose: true },
-    )
-    .expect("publish");
-    assert_eq!(report.cells, 30);
-    let root = dest.join("cell-catalog/catalog.json");
-    let old_root: obc_pack::catalog::Catalog = serde_json::from_str(&std::fs::read_to_string(&root).unwrap()).unwrap();
-    let old_coarse = old_root.cell_index.iter().find(|entry| entry.band == "coarse").unwrap().sha256.clone();
-    // A consumer resolves `../objects/<sha256>` against the root's URL (obcc-catalog.md §9).
-    let old_coarse_object = root.parent().unwrap().join("../objects").join(&old_coarse);
-    assert!(old_coarse_object.is_file());
-
-    // A later scoped publish replaces only the objects its new root references.
-    let narrowed = fixture_dirs("publish-narrow");
-    narrowed.bake(&FixtureCutter::new(), &["europe/west"], SNAPSHOT, false);
-    narrowed.catalog();
-    let narrowed_report = obc_bake::publish::publish(
-        &narrowed.tree,
-        &store,
-        obc_bake::publish::PublishOptions { dry_run: false, verbose: false },
-    )
-    .expect("scoped publish");
-    assert_eq!(narrowed_report.regions, vec!["europe/west"]);
-    let new_root: obc_pack::catalog::Catalog = serde_json::from_str(&std::fs::read_to_string(&root).unwrap()).unwrap();
-    let new_coarse = &new_root.cell_index.iter().find(|entry| entry.band == "coarse").unwrap().sha256;
-    assert_ne!(&old_coarse, new_coarse, "changed satellite bytes get a new immutable key");
-    assert!(old_coarse_object.is_file(), "the prior root remains readable after its replacement");
 }
