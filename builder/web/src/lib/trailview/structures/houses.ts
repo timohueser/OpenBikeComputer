@@ -290,13 +290,15 @@ export class Houses {
         if (!this.features || (!this.resources && !camera)) return;
         const n = 2 ** ZOOM, ex = (lonLat[0] + 180) / 360 * n, lat = lonLat[1] * Math.PI / 180;
         const ey = (1 - Math.log(Math.tan(lat) + 1 / Math.cos(lat)) / Math.PI) / 2 * n;
-        const reach = RADIUS_M / (EARTH_M * Math.cos(lat) / n), wanted: { name: string; x: number; y: number; d: number }[] = [];
+        const reach = RADIUS_M / (EARTH_M * Math.cos(lat) / n), wanted: { name: string; x: number; y: number; d: number; tile: number }[] = [];
+        const side = 2 ** (ZOOM - DEEPEST), away = (x: number, y: number, size: number) => Math.hypot(Math.max(x - ex, 0, ex - x - size), Math.max(y - ey, 0, ey - y - size));
         for (let y = Math.floor(ey - reach); y <= Math.floor(ey + reach); y++) for (let x = Math.floor(ex - reach); x <= Math.floor(ex + reach); x++) {
-            const d = Math.hypot(Math.max(x - ex, 0, ex - x - 1), Math.max(y - ey, 0, ey - y - 1));
-            if (d <= reach) wanted.push({ name: `${x}/${y}`, x, y, d });
+            const d = away(x, y, 1);
+            if (d <= reach) wanted.push({ name: `${x}/${y}`, x, y, d, tile: away(x - x % side, y - y % side, side) });
         }
         wanted.sort((a, b) => a.d - b.d);
-        for (const { name, x, y } of wanted) {
+        // The quarters of a feature tile load one after the other: a town's tile alone is past the worker's cap, which would decode it again for each.
+        for (const { name, x, y } of [...wanted].sort((a, b) => a.tile - b.tile)) {
             if (this.tiles.has(name) || this.pending.has(name) || this.failures.waits(name) || this.pending.size >= this.budget.loads.houses) continue;
             this.pending.add(name);
             this.load(x, y).then(result => {

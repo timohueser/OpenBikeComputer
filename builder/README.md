@@ -197,6 +197,10 @@ own traps ([planner tests](web/tests/browser/planner/README.md)).
   site, so a large WGSL function keeps one call site. Assign a WGSL array through a pointer one
   element at a time. WebKit puts the Metal error at the end of a long message; when a shader stops
   compiling with no change of its text, compare the phone's WebGPU features between the two runs.
+- iOS ends a web page that reaches 1,536 MB, GPU memory included, and TrailView in a town comes near it.
+  JavaScriptCore lets a heap grow to about twice its live data, so what a worker keeps counts double.
+  Do not ask a small typed array for its `buffer`: that alone makes it an `ArrayBuffer`, which holds more
+  than its numbers. WebAssembly memory is copied whole each time it grows (`builder/ground-plan-wasm`).
 - A slower TrailView first frame can be pure ordering in the GPU process. Take a Chromium
   trace of the GPU main thread before you look for more work.
 - `obc data ui` refuses an `Origin` that is not its own host, so the dev proxy keeps the Host

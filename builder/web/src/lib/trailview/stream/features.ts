@@ -162,8 +162,8 @@ function heapBytes(value: unknown, seen: Set<object>): number {
         if (typeof at !== 'object' || at === null || seen.has(at)) continue;
         seen.add(at);
         if (ArrayBuffer.isView(at)) {
-            bytes += 200;
-            stack.push(at.buffer);
+            // Not `at.buffer`: asking for it makes JavaScriptCore give a small array an ArrayBuffer, which holds more than its numbers.
+            bytes += 200 + at.byteLength;
         } else if (at instanceof ArrayBuffer) bytes += at.byteLength;
         else if (Array.isArray(at)) {
             bytes += 48 + 12 * at.length;

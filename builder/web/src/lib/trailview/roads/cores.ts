@@ -48,7 +48,14 @@ export interface Stand { half: number; radius?: number; corner?: boolean }
  */
 export interface Beside { out: number; turn: number; path: boolean; band: boolean }
 
-const coresByTile = new TileMap<Shapes, Cores>(), stationsByLine = new TileMap<Line, Station[]>();
+const coresByTile = new TileMap<Shapes, Cores>();
+
+/**
+ * The stations of the lines asked for last, at most STATIONS of them: a node asks again for the lines near it, but the
+ * lamps and the frontages of a tile walk all its lines once, and a town's tile has a hundred thousand stations.
+ */
+const stationsByLine = new Map<Line, Station[]>(), STATIONS = 20000;
+let stationCount = 0;
 
 /** The cores of a tile's shapes, made once per tile. */
 export function coresOf(shapes: Shapes): Cores {
@@ -76,7 +83,16 @@ export function coresOf(shapes: Shapes): Cores {
 
 /** The stations of a way, each with the way's half-width there. */
 export function stationsIn(cores: Pick<Cores, 'partners'>, line: Line): Station[] {
-    return stationsByLine.get(line) ?? stationsByLine.set(line, stationsOf(line, v => halfAt(line, v, cores.partners))).get(line)!;
+    const known = stationsByLine.get(line), stations = known ?? stationsOf(line, v => halfAt(line, v, cores.partners));
+    if (known) stationsByLine.delete(line);
+    else stationCount += stations.length;
+    stationsByLine.set(line, stations);
+    for (const [old, { length }] of stationsByLine) {
+        if (stationCount <= STATIONS || old === line) break;
+        stationsByLine.delete(old);
+        stationCount -= length;
+    }
+    return stations;
 }
 
 /** A way's side reaches at most this many metres past its half-width: a sidewalk or a shoulder, then its band. */
