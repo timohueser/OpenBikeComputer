@@ -356,6 +356,10 @@ pub fn boolean(subj: &[Vec<P>], clip: &[Vec<P>], rule: OverlayRule, anchor: P) -
 
 /// A boolean whose result keeps its connected parts apart: each an outer ring and its holes.
 pub fn shapes(subj: &[Vec<P>], clip: &[Vec<P>], rule: OverlayRule, anchor: P) -> Vec<Rings> {
+    shapes_by(solver(), subj, clip, rule, anchor)
+}
+
+fn shapes_by(solver: Solver, subj: &[Vec<P>], clip: &[Vec<P>], rule: OverlayRule, anchor: P) -> Vec<Rings> {
     if subj.is_empty() && matches!(rule, OverlayRule::Subject | OverlayRule::Difference | OverlayRule::Intersect) {
         return Vec::new();
     }
@@ -366,7 +370,7 @@ pub fn shapes(subj: &[Vec<P>], clip: &[Vec<P>], rule: OverlayRule, anchor: P) ->
             .collect()
     };
     let (s, c) = (shift(subj), shift(clip));
-    let out = Overlay::from_subj_and_clip_custom(&s, &c, options(), solver()).overlay(rule, FillRule::NonZero);
+    let out = Overlay::from_subj_and_clip_custom(&s, &c, options(), solver).overlay(rule, FillRule::NonZero);
     out.into_iter()
         .map(|shape| {
             shape.into_iter().map(|c| c.into_iter().map(|q| [q.x + anchor[0], q.y + anchor[1]]).collect()).collect()
@@ -399,6 +403,14 @@ pub fn cut(rings: &[Vec<P>], lines: &[[P; 2]], anchor: P) -> Vec<Rings> {
 
 pub fn union(rings: &[Vec<P>], anchor: P) -> Rings {
     boolean(rings, &[], OverlayRule::Subject, anchor)
+}
+
+/// The union for a reader with a tolerance: its outline can lie some units off the rings. The snap radius grows with
+/// each pass of the solver. At the fixed radius of `solver`, two nearly parallel edges can cross again two units
+/// further after each pass, and every pass goes over all the rings: in a town, hundreds of passes.
+pub fn rough_union(rings: &[Vec<P>]) -> Rings {
+    let solver = Solver { precision: Precision::HIGH, ..solver() };
+    shapes_by(solver, rings, &[], OverlayRule::Subject, [0, 0]).into_iter().flatten().collect()
 }
 
 #[cfg(test)]
