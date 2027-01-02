@@ -37,7 +37,7 @@
         drawing = null, highlightedPlaceIds = [], theme = "light", active = true, contours = true, slopeAngle = false, wayLayer = null, pickMode = false,
         routing = false, draw = false,
         showRoute = true, hoverProgress = null,
-        placeKinds = [], highlightedKind = null, mapOverlays = { network: 'none', access: false }, accessMode = 'cycling', routingPackage, dataLayer, bottomInset = 0, bottomKept = 0,
+        highlightedKind = null, mapOverlays = { network: 'none', access: false }, accessMode = 'cycling', routingPackage, dataLayer, bottomInset = 0, bottomKept = 0,
         onPick = null, part = null, searchRing = [], week = null, activeNight = null, lit = null, towns = [], litStop = null,
         onStopHover, onStopOpen, onEmptyClick, onPointSelect, onPointHover, onPointMove, onPointPreview, onDayEndDrag, onLegClick, onInsert, onDrawn, onPlaceClick, onBounds, onRiderMove, onMoveStart, onZoom, onRouteHover, onDayClick, popup,
     }: {
@@ -60,8 +60,7 @@
         pickMode?: boolean; showRoute?: boolean; theme?: "light" | "dark"; active?: boolean; contours?: boolean; slopeAngle?: boolean;
         /** The layer of the ways that the map draws; the trail grade follows the travel mode. */
         wayLayer?: WayLayer | null;
-        /** The kinds of places that the map draws, and the one of them that it highlights. */
-        placeKinds?: PlaceCategory[]; highlightedKind?: PlaceCategory | null;
+        highlightedKind?: PlaceCategory | null;
         mapOverlays?: OverlayOptions;
         /** The region's data layers, the shown one if any, the layer date, and the shown layer's labels beside the overnight stops. */
         dataLayer?: { layers: DataLayer[]; shown?: DataLayer; date: string; notes?: { coordinate: Coordinate; text: string }[] };
@@ -1030,7 +1029,7 @@
 <div class="map-frame" class:dragging-pin={draggingPin} data-map-theme={theme} bind:clientWidth={frameWidth} bind:clientHeight={frameHeight}>
     <div class="map-canvas" bind:this={container} aria-label="Route map" aria-busy={loading && !failure}></div>
     {#if map}
-        <PlaceMarks {map} {ready} {theme} url={config.places} kinds={placeKinds} highlight={highlightedKind} pinned={pinnedPlaces} still={!!drawing || !!onPick} onOpen={openMark} />
+        <PlaceMarks {map} {ready} {theme} url={config.places} highlight={highlightedKind} pinned={pinnedPlaces} still={!!drawing || !!onPick} onOpen={openMark} />
     {/if}
     <div class="popup-storage"><div bind:this={popupContent}>
         {#if placeList}

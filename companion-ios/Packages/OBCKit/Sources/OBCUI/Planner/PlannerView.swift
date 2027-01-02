@@ -21,8 +21,9 @@ struct PlannerView: View {
                 ZStack(alignment: .bottom) {
                     ZStack(alignment: .bottom) {
                         PlanMap(session: session) { panel = nil }
+                        // On a phone on its side, the map keys are higher than the map. They give way, not the drawer.
                         // The drawer slides over the map keys. An open panel lies beside them, the menu over them.
-                        mapKeys.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).zIndex(panel == nil ? 0 : 1)
+                        mapKeys.frame(minHeight: 0, maxHeight: .infinity, alignment: .top).frame(maxWidth: .infinity, alignment: .trailing).zIndex(panel == nil ? 0 : 1)
                         if session.search.isViewOld { viewKey.padding(.top, 14 + top).frame(maxHeight: .infinity, alignment: .top).transition(.panel(.top)) }
                         let lift = lift(in: area.size.height)
                         VStack(spacing: 0) {
@@ -85,18 +86,18 @@ struct PlannerView: View {
         }
         .padding(.top, 12 + top).padding(.trailing, 12)
     }
-    /// The key shows the kind that is lit, as the map does.
+    /// The key shows the highlighted kind, as the map does.
     private var placesKey: some View {
-        let lit = session.layers.lit.first
+        let lit = session.layers.lit
         return Button { toggle(.places) } label: {
             ZStack {
-                if let lit { PlaceDisc(kind: lit, isLit: true).id(lit).transition(.scale(scale: 0.6).combined(with: .opacity)) }
+                if let lit { PlaceDisc(kind: lit).id(lit).transition(.scale(scale: 0.6).combined(with: .opacity)) }
                 else { Icon(.place, 21).transition(.opacity) }
             }
             .frame(width: 44, height: 44)
         }
         .buttonStyle(.key(.plain, .top, isOn: panel == .places)).animation(.arrive, value: lit)
-        .accessibilityLabel("Places").accessibilityValue(lit.map { "\($0.title) lit" } ?? "")
+        .accessibilityLabel("Highlight places").accessibilityValue(lit?.title ?? "")
     }
     /// The slots of the search cover this much of the map.
     private var top: CGFloat { session.search.isOn ? SlotRow.height : 0 }
@@ -174,7 +175,7 @@ struct PlannerView: View {
             .overlay(alignment: .topTrailing) {
                 Group {
                     switch panel {
-                    case .places: PlacesPanel(layers: session.layers).padding(.trailing, 64).transition(.panel(.topTrailing))
+                    case .places: PlacesPanel(layers: session.layers).padding(.trailing, 64).padding(.bottom, 12).transition(.panel(.topTrailing))
                     case .layers: LayersPanel(layers: session.layers).padding(.top, 43).padding(.trailing, 64).transition(.panel(.topTrailing))
                     case .menu: PlanMenu(session: session) { withAnimation(.arrive) { self.panel = nil } }.padding(.trailing, Look.edge).padding(.top, -4).transition(.panel(.topTrailing))
                     }
@@ -228,7 +229,7 @@ private struct PlanMap: View {
             },
             onDrag: { id, coordinate in session.drag(id, to: coordinate) },
             network: layers.network,
-            source: model.service, isOnline: isOnline, hiddenCategories: layers.hidden, highlightedCategories: layers.lit,
+            source: model.service, isOnline: isOnline, highlighted: layers.lit,
             onPlace: { place in session.marker = nil; if !look(at: place.coordinate) { withAnimation(.settle) { session.show(.place(place)) } } },
             strokes: strokes, focus: session.focus, handle: session.map)
     }
@@ -250,7 +251,7 @@ private struct PlanMap: View {
         if case .place(let place) = session.card, !places.contains(where: { $0.id == place.id }) { places.append(place) }
         let known = Set(pins.map(\.id))
         pins += places.filter { !known.contains($0.id) }
-            .map { .init(id: $0.id, title: $0.name, coordinate: $0.coordinate, category: PlaceCategory.category(for: $0), kind: .place) }
+            .map { .init(id: $0.id, title: $0.name, coordinate: $0.coordinate, icon: $0.icon, kind: .place) }
         if case .spot(let place) = session.card { pins.append(.init(id: place.id, title: place.name, coordinate: place.coordinate, kind: .spot)) }
         return pins
     }

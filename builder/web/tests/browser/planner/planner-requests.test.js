@@ -125,8 +125,8 @@ test('a planning session stays inside the request budget', async ({ page }) => {
   }
   phase('search');
 
-  await page.getByRole('button', { name: 'Kinds of places' }).click();
-  await page.getByRole('button', { name: 'Highlight Water' }).click();
+  await page.getByRole('button', { name: 'Highlight places' }).click();
+  await page.getByRole('button', { name: 'Water', exact: true }).click();
   await idle();
   phase('show places');
   await drag(-200, -60);

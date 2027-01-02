@@ -155,19 +155,19 @@ final class OBCNativeMapView: MLNMapView {
     private func installPOIImages(_ style: MLNStyle) {
         // The shared web style creates these images at runtime; they are absent from its sprite atlas.
         guard style.image(forName: "poi-camp-light") == nil else { return }
-        for category in PlaceCategory.allCases {
-            style.setImage(PlannerPin.place(category, radius: 12, icon: 13, traitCollection), forName: "lit-\(category.rawValue)")
+        for (name, path) in Look.placeIcons {
+            style.setImage(PlannerPin.place(path, radius: 12, icon: 13, traitCollection), forName: "lit-\(name)")
         }
         for dark in [false, true] {
             let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
             let halo = UIColor(Look.panel).resolvedColor(with: traits), ink = UIColor(Look.ink).resolvedColor(with: traits)
-            for category in PlaceCategory.allCases {
+            for (name, path) in Look.placeIcons {
                 let image = UIGraphicsImageRenderer(size: CGSize(width: 22, height: 22)).image { context in
-                    let box = CGRect(x: 3, y: 3, width: 16, height: 16), path = Look.path(of: category)
+                    let box = CGRect(x: 3, y: 3, width: 16, height: 16)
                     PlannerPin.stroke(path, in: box, width: 4, halo, context.cgContext)
                     PlannerPin.stroke(path, in: box, width: 1.4, ink, context.cgContext)
                 }
-                style.setImage(image, forName: "poi-\(category.rawValue)-\(dark ? "dark" : "light")")
+                style.setImage(image, forName: "poi-\(name)-\(dark ? "dark" : "light")")
             }
         }
     }
@@ -224,7 +224,7 @@ final class OBCNativeMapView: MLNMapView {
                                     longitude: text("lon").flatMap(Double.init) ?? feature.coordinate.longitude)
         return MapPlace(id: NativePlaceKind.source(for: feature.identifier) ?? "\(kind)-\(coordinate.latitude)-\(coordinate.longitude)",
                         name: text("name:en") ?? text("name") ?? NativePlaceKind.entries[kind]?.label ?? "Place", coordinate: coordinate,
-                        kind: NativePlaceKind.kind(for: kind), label: NativePlaceKind.label(of: kind), hours: text("opening_hours"),
+                        kind: NativePlaceKind.kind(for: kind), ownKind: kind, hours: text("opening_hours"),
                         website: text("website"), phone: text("phone"), description: text("description"), detailsLoaded: feature.attributes["description"] != nil)
     }
 

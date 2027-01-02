@@ -7,8 +7,14 @@ enum RouteNetwork: String, CaseIterable {
     }
 }
 
+/// Categories that stand together under one heading where a rider picks one.
+struct PlaceGroup: Decodable {
+    let label: String
+    let categories: [PlaceCategory]
+}
+
 // The ids and names match planner/search/place-kinds.json.
-enum PlaceCategory: String, CaseIterable, Identifiable {
+enum PlaceCategory: String, CaseIterable, Identifiable, Decodable {
     case hotel, camp, shelter, rest, shop, food, water, toilets, bike, pharmacy, station, lift, viewpoint, peak, pass
 
     var id: String { rawValue }
@@ -19,7 +25,7 @@ enum PlaceCategory: String, CaseIterable, Identifiable {
         case .shelter: "Shelters"
         case .rest: "Rest stops"
         case .shop: "Groceries"
-        case .food: "Cafés & restaurants"
+        case .food: "Food"
         case .water: "Water"
         case .toilets: "Toilets & showers"
         case .bike: "Bike repair"

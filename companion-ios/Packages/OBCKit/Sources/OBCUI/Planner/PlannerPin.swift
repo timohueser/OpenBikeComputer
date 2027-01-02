@@ -37,8 +37,8 @@ import UIKit
             case .finish: icon(.finish, 17)
             case .place, .detour:
                 let size: CGFloat = selected || pin.kind == .detour ? 16 : 12
-                guard let category = pin.category else { return icon(.place, size) }
-                stroke(Look.path(of: category), in: CGRect(x: 22 - size / 2, y: 22 - size / 2, width: size, height: size), width: size > 12 ? 1.4 : 1.2, onFace, cg)
+                guard let path = pin.icon.flatMap({ Look.placeIcons[$0] }) else { return icon(.place, size) }
+                stroke(path, in: CGRect(x: 22 - size / 2, y: 22 - size / 2, width: size, height: size), width: size > 12 ? 1.4 : 1.2, onFace, cg)
             case .night(let day): number(day, onFace)
             default: if let number = pin.number { Self.number(number, onFace) } else { icon(.place, 17) }
             }
@@ -46,13 +46,13 @@ import UIKit
     }
 
     /// A place of a kind that is lit, in its amber disc.
-    static func place(_ category: PlaceCategory, radius: CGFloat, icon size: CGFloat, _ traits: UITraitCollection) -> UIImage {
+    static func place(_ path: String, radius: CGFloat, icon size: CGFloat, _ traits: UITraitCollection) -> UIImage {
         let ink = color(Look.onAmber, traits), side = radius * 2
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { context in
             let face = UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: side, height: side).insetBy(dx: 0.6, dy: 0.6))
             color(Look.amber, traits).setFill(); face.fill()
             ink.setStroke(); face.lineWidth = 1.2; face.stroke()
-            stroke(Look.path(of: category), in: CGRect(x: radius - size / 2, y: radius - size / 2, width: size, height: size), width: 1.3, ink, context.cgContext)
+            stroke(path, in: CGRect(x: radius - size / 2, y: radius - size / 2, width: size, height: size), width: 1.3, ink, context.cgContext)
         }
     }
 

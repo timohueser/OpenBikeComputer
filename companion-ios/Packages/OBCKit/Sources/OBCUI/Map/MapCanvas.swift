@@ -12,7 +12,8 @@ struct PlannerMapPin: Identifiable, Equatable {
     let id: String
     let title: String
     let coordinate: Coordinate
-    var category: PlaceCategory?
+    /// The icon of a place among `Look.placeIcons`.
+    var icon: String?
     /// The number of a stop in ride order.
     var number: Int?
     var kind: Kind = .place
@@ -36,8 +37,7 @@ struct MapCanvas: UIViewRepresentable {
     var network = RouteNetwork.none
     let source: any PlannerDataSource
     let isOnline: Bool
-    var hiddenCategories: Set<PlaceCategory> = []
-    var highlightedCategories: Set<PlaceCategory> = []
+    var highlighted: PlaceCategory?
     var onPlace: (MapPlace) -> Void = { _ in }
     /// Lines in place of the route line.
     var strokes: [MapStroke]?
@@ -148,7 +148,7 @@ struct MapCanvas: UIViewRepresentable {
         /// The found places without room at `crowdedZoom` and `crowdedDirection`.
         private var crowded: Set<String> = []
         private var crowdedZoom = 0.0, crowdedDirection = 0.0
-        private struct PlaceFilter: Equatable { let shown, lit: Set<String>; let pinned: [String] }
+        private struct PlaceFilter: Equatable { let lit: PlaceCategory?; let pinned: [String] }
         private var placeFilter: PlaceFilter?
         let cursorAnnotation = MLNPointAnnotation()
         let places = NativeViewportLayer(identifier: "highlighted-places")
@@ -184,19 +184,18 @@ struct MapCanvas: UIViewRepresentable {
             }
         }
         func updatePlaces(_ map: OBCNativeMapView) {
-            let shown = Set(PlaceCategory.allCases.filter { !parent.hiddenCategories.contains($0) }.map(\.rawValue))
-            let highlighted = Set(parent.highlightedCategories.map(\.rawValue))
+            let lit = Set([parent.highlighted?.rawValue].compactMap { $0 })
             let source = parent.source
             // A category with no query kind, such as cable cars, is ringed on the map's own places only: a search
             // without kinds would look for a place named "places".
-            let kinds = NativePlaceKind.searchKinds(in: highlighted.intersection(shown))
+            let kinds = NativePlaceKind.searchKinds(in: lit)
             places.update(map, key: kinds.isEmpty ? nil : kinds.joined(separator: ","),
                           release: map.selectedRelease, maximumZoom: 13) { bounds, _, release in
                 var query = PlannerSearchQuery(text: "places", view: bounds)
                 query.kinds = kinds
                 return try await NativePlaceKind.geoJSON(source.search(query, release: release))
             }
-            let filter = PlaceFilter(shown: shown, lit: highlighted.intersection(shown), pinned: parent.pins.map(\.id).sorted())
+            let filter = PlaceFilter(lit: parent.highlighted, pinned: parent.pins.map(\.id).sorted())
             guard filter != placeFilter, let style = map.style else { return }
             placeFilter = filter
             func of(_ categories: Set<String>) -> NSPredicate { NSPredicate(format: "kind IN %@", NativePlaceKind.kinds(in: categories)) }
@@ -209,8 +208,8 @@ struct MapCanvas: UIViewRepresentable {
                 layer.iconOpacity = opacity; layer.textOpacity = opacity
             }
             let features = filter.pinned.compactMap(NativePlaceKind.feature).map { NSNumber(value: $0) }
-            show("planner-poi-icons", of(filter.shown.subtracting(filter.lit)), without: features)
-            show("planner-poi-highlight", of(filter.lit), without: features)
+            show("planner-poi-icons", of(Set(PlaceCategory.allCases.map(\.rawValue)).subtracting(lit)), without: features)
+            show("planner-poi-highlight", of(lit), without: features)
             show("highlighted-place-icons", nil, without: filter.pinned)
         }
 

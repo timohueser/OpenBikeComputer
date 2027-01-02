@@ -3,7 +3,7 @@
     import Icon from '../../lib/ui/Icon.svelte';
     import Callout from './Callout.svelte';
     import type { TilePlace } from '../../lib/planner/place-groups';
-    import { placeCategories, poiKinds } from '../../lib/planner/poi-kinds';
+    import { placeIcon, poiKinds } from '../../lib/planner/poi-kinds';
 
     /** The places of one mark of the map, in a map popup: a click on a place opens it. */
     let { places, onPick, onClose }: { places: TilePlace[]; onPick: (place: TilePlace) => void; onClose: () => void } = $props();
@@ -27,7 +27,7 @@
     <ul class="rows" bind:this={list}>
         {#each rows as place (place.id)}
             <li><button type="button" class="row" onclick={() => onPick(place)}>
-                <Icon path={placeCategories[place.category].icon} size={16} /><span>{place.name ?? sort(place)}</span>{#if place.name}<small>{sort(place)}</small>{/if}
+                <Icon path={placeIcon(place.category, place.kind)} size={16} /><span>{place.name ?? sort(place)}</span>{#if place.name}<small>{sort(place)}</small>{/if}
             </button></li>
         {/each}
     </ul>

@@ -30,7 +30,7 @@
     {#if place.marker}
         <PlaceIcon {place} />
     {:else}
-        <span class="glyph place"><Icon path={placeIcon(place.category)} size={16} /></span>
+        <span class="glyph place"><Icon path={placeIcon(place.category, place.placeKind)} size={16} /></span>
     {/if}
     <div>
         {#if title}{@render title()}{:else}<h2>{place.label}</h2>{/if}

@@ -215,7 +215,7 @@ final class PlannerModel {
             let projection = place.position.map { (distance: $0.along * 1000, error: $0.distance * 1000) }
                 ?? line.projection(of: place.coordinate, near: line.length / 2, window: line.length)
             // A place without a name of its own comes with the lower-case name of its kind.
-            return .init(id: place.source, name: place.name.prefix(1).uppercased() + place.name.dropFirst(), coordinate: place.coordinate, kind: kind, label: NativePlaceKind.label(of: place.kind),
+            return .init(id: place.source, name: place.name.prefix(1).uppercased() + place.name.dropFirst(), coordinate: place.coordinate, kind: kind, ownKind: place.kind,
                          alongRouteMeters: projection.distance, offRouteMeters: projection.error,
                          hours: place.opening_hours, note: place.city.isEmpty ? nil : place.city,
                          website: place.website, phone: place.phone, description: place.description, content: place.content, detailsLoaded: true)
@@ -429,9 +429,10 @@ final class PlannerModel {
         return points.indices.dropFirst().first { (pointDistances[points[$0].id] ?? along(points[$0].place.coordinate)) > distance } ?? state.stopEnd
     }
 
-    /// A route point joins the leg it is nearest to.
+    /// A route point joins the leg it is nearest to. A marker that the route visits becomes a stop.
     func addPoint(_ place: MapPlace, kind: PlannerPointKind = .visit) {
-        guard !(points + markers).contains(where: { $0.place.id == place.id }) else { return }
+        if let marker = markers.first(where: { $0.place.id == place.id }) { return setPointKind(id: marker.id, kind: kind) }
+        guard !points.contains(where: { $0.place.id == place.id }) else { return }
         let end = legEnd(near: place.coordinate), index = stopIndex(near: place.coordinate)
         edit {
             var point = Self.newPoint(place, kind: kind, in: $0)

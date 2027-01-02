@@ -2,16 +2,18 @@
 import OBCPlanner
 import SwiftUI
 
-/// What the search found, in the place of the drawer's content: one line while it is folded, and the list under it.
+/// What the search found, in the place of the drawer's content: its number while it is folded, and the list under it.
 struct SearchResults: View {
     let session: PlannerSession
-    /// A row and a half under three rows say that the list goes on.
-    static let half = PlannerDrawer.folded + 3.5 * PlaceRow.height
+    private static let head: CGFloat = 56
+    static let folded = PlannerDrawer.grip + head
+    /// Half a row under three rows says that the list goes on.
+    static let half = folded + 1 + 3.5 * PlaceRow.height
 
     var body: some View {
         let search = session.search
         VStack(spacing: 0) {
-            head.padding(.horizontal, Look.edge).frame(height: PlannerDrawer.figures)
+            head.padding(.horizontal, Look.edge).frame(height: Self.head, alignment: .top)
             Rectangle().fill(Look.line).frame(height: 1)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -31,9 +33,10 @@ struct SearchResults: View {
     }
 
     private var head: some View {
-        let search = session.search, found = search.found
+        let search = session.search, found = search.found, hasList = found?.rows.isEmpty == false || found?.stretches.isEmpty == false
+        func turn() { withAnimation(.settle) { session.drawer = session.drawer == .folded ? .half : .folded } }
         return HStack(spacing: 10) {
-            Button { withAnimation(.settle) { session.drawer = session.drawer == .folded ? .half : .folded } } label: {
+            Button(action: turn) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(search.failure == nil ? found?.title ?? "Searching" : "No answer").font(.look(18, .bold)).foregroundStyle(Look.ink).contentTransition(.opacity)
                     if let line = search.failure ?? found?.note ?? found?.area {
@@ -48,13 +51,20 @@ struct SearchResults: View {
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(Rectangle())
             }
-            .buttonStyle(QuietPress()).disabled(found?.rows.isEmpty != false && found?.stretches.isEmpty != false)
+            .buttonStyle(QuietPress()).disabled(!hasList)
             if let change = found?.change {
                 key("Apply", .amber) { withAnimation(.settle) { session.apply(change) } }
             } else if search.failure != nil {
                 key("Try again", .plain) { search.again() }
+            } else if hasList {
+                let isFolded = session.drawer == .folded
+                Button(action: turn) {
+                    HStack(spacing: 7) { Icon(isFolded ? .list : .map, 20); Text(isFolded ? "List" : "Map") }.font(.look(16, .semibold)).frame(width: 88, height: 42)
+                }
+                .buttonStyle(.key()).transition(.opacity)
             }
         }
+        .frame(height: 44)
     }
     private func key(_ name: String, _ tone: KeyStyle.Tone, action: @escaping () -> Void) -> some View {
         Button(action: action) { Text(name).font(.look(16, .bold)).padding(.horizontal, 16).frame(height: 42) }
@@ -93,8 +103,7 @@ struct PlaceRow: View {
         HStack(spacing: 10) {
             Button(action: open) {
                 HStack(spacing: 12) {
-                    Group { if let kind = PlaceCategory.category(for: place) { Icon(kind, 21) } else { Icon(.place, 21) } }
-                        .foregroundStyle(Look.inkSoft).frame(width: 24)
+                    Icon(place, 21).foregroundStyle(Look.inkSoft).frame(width: 24)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(place.name).font(.look(17)).foregroundStyle(Look.ink)
                         Text(row.detail).font(.look(14)).foregroundStyle(Look.inkSoft)

@@ -18,7 +18,10 @@ for (const name of ['poi-kinds', 'map-style']) {
 const config = { basemap: '__BASEMAP__', places: '__PLACES__.json', glyphs: '__GLYPHS__', sprites: '__SPRITES__', terrain_attribution: '__TERRAIN_ATTRIBUTION__',
   attribution: '__ATTRIBUTION__', landcover_attribution: '__LANDCOVER_ATTRIBUTION__' };
 const { mapStyle, DEM_TILE, DEM_MAX_ZOOM } = await import(new URL('map-style.mjs', cache).href);
-const { categoryIds, placeCategories, poiKinds } = await import(new URL('poi-kinds.mjs', cache).href);
+const { categoryIds, placeCategories, placeGroups, poiKinds } = await import(new URL('poi-kinds.mjs', cache).href);
+// The kinds with an icon of their own. The name of an image is such a kind, or a category.
+const ownIcons = Object.assign({}, ...categoryIds.map(id => placeCategories[id].icons));
+const iconOr = category => ['match', ['get','kind'], ...Object.keys(ownIcons).flatMap(kind => [kind, kind]), category];
 const maps = new URL('../Packages/OBCKit/Sources/OBCUI/Resources/Map/', import.meta.url);
 await mkdir(maps, { recursive: true });
 await writeFile(new URL('poi-kinds.json', maps), JSON.stringify(poiKinds));
@@ -44,7 +47,7 @@ for (const theme of ['light', 'dark']) {
   const category = ['match', ['get','kind'], ...categoryIds.flatMap(id => [Object.keys(placeCategories[id].kinds), id]), ''];
   style.sources.places = { type: 'vector', url: config.places, attribution: config.attribution };
   style.layers.push({ id: 'planner-poi-icons', type: 'symbol', source: 'places', 'source-layer': 'pois', minzoom: 13, filter: placeFilter,
-      layout: { 'icon-image': ['concat', 'poi-', category, `-${theme}`], 'icon-padding': 1,
+      layout: { 'icon-image': ['concat', 'poi-', iconOr(category), `-${theme}`], 'icon-padding': 1,
         'text-field': ['step', ['zoom'], '', 14, ['coalesce', ['get','name:en'], ['get','name']]],
         'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-anchor': 'top', 'text-offset': [0, 0.9], 'text-optional': true },
       paint: { 'text-color': theme === 'dark' ? '#f2efe3' : '#1c1b14', 'text-halo-color': panel, 'text-halo-width': 1.2 } });
@@ -63,13 +66,13 @@ for (const theme of ['light', 'dark']) {
   // A place is its icon alone. A place of the highlighted kind is a disc with the icon, and comes before the others.
   const lit = structuredClone(style.layers.find(layer => layer.id === 'planner-poi-icons'));
   Object.assign(lit, { id: 'planner-poi-highlight', filter: ['in', ['get','kind'], ['literal',[]]] });
-  Object.assign(lit.layout, { 'icon-image': ['concat', 'lit-', category], 'text-offset': [0, 1.2] });
+  Object.assign(lit.layout, { 'icon-image': ['concat', 'lit-', iconOr(category)], 'text-offset': [0, 1.2] });
   // Below the zoom of the places, the app searches for those of the highlighted kind.
   style.sources['highlighted-places'] = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
   const far = structuredClone(lit);
   Object.assign(far, { id: 'highlighted-place-icons', source: 'highlighted-places', minzoom: 0, maxzoom: 13 });
   delete far['source-layer']; delete far.filter; delete far.layout['text-field'];
-  far.layout['icon-image'] = ['concat', 'lit-', ['get','category']];
+  far.layout['icon-image'] = ['concat', 'lit-', iconOr(['get','category'])];
   style.layers.push(lit, far);
   await writeFile(new URL(theme + '.json', maps), JSON.stringify(style));
 }
@@ -95,7 +98,8 @@ const { gradeBands } = await evaluate('grade.mjs', grade.match(/const band = [\s
 await writeFile(new URL('look.json', look), JSON.stringify({
   light: colors(':root {'), dark: colors(':root[data-theme="dark"]'), icons: ICON_PATHS, surfaces: surfaceBarColors,
   grades: gradeBands.map(({ color, dark }) => [color, dark]),
-  places: Object.fromEntries(categoryIds.map(id => [id, placeCategories[id].icon])),
+  placeGroups,
+  places: { ...Object.fromEntries(categoryIds.map(id => [id, placeCategories[id].icon])), ...ownIcons },
 }));
 for (const face of ['next', 'mono']) {
   await cp(new URL(`fonts/atkinson-hyperlegible-${face}-latin.woff2`, assets), new URL(`${face}.woff2`, look));

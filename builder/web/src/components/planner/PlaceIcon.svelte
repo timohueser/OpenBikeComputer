@@ -2,7 +2,7 @@
     import Icon, { ICON_PATHS } from '../../lib/ui/Icon.svelte';
     import { placeIcon, type PlaceSymbol } from '../../lib/planner/poi-kinds';
 
-    export const placePath = ({ marker, category }: PlaceSymbol) => marker ? ICON_PATHS[marker] : placeIcon(category);
+    export const placePath = ({ marker, category, placeKind }: PlaceSymbol) => marker ? ICON_PATHS[marker] : placeIcon(category, placeKind);
 </script>
 
 <script lang="ts">

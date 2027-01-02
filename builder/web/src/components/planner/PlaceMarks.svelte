@@ -5,20 +5,18 @@
     import type { FeatureCollection, Point } from 'geojson';
     import { CELL, DISC, FIRST_LEVEL, LINE, PER_LINE, ROW_LEVEL, groupPlaces, joined, marksAt, seatAt, type Mark, type TilePlace, type Tree } from '../../lib/planner/place-groups';
     import { placeId, placeTile, placeTileKeys } from '../../lib/planner/place-index';
-    import { placeCategories, poiKinds, type PlaceCategory } from '../../lib/planner/poi-kinds';
+    import { placeCategories, placesIcon, poiKinds, type PlaceCategory } from '../../lib/planner/poi-kinds';
     import type { Coordinate } from '../../lib/planner/map-types';
     import { speed, still as reducedMotion, travel } from '../../lib/ui/motion';
     import PlaceDisc from './PlaceDisc.svelte';
 
-    let { map, ready, theme, url, kinds, highlight, pinned, still, onOpen }: {
+    let { map, ready, theme, url, highlight, pinned, still, onOpen }: {
         map: MapLibre;
         /** The style is loaded. */
         ready: boolean;
         theme: 'light' | 'dark';
         /** The address of the place tiles. */
         url: string;
-        /** The kinds that are on, with the highlighted kind. */
-        kinds: PlaceCategory[];
         highlight: PlaceCategory | null;
         /** The ids of the places that a pin of the map shows, such as a visit: no mark draws or counts them. */
         pinned: string[];
@@ -38,11 +36,10 @@
     // The keys of the shown marks inside the map itself, without the margin: only these take the keyboard focus.
     let inView = $state.raw(new Set<string>());
     let focused = $state('');
-    const quiet = $derived(kinds.filter(kind => kind !== highlight));
     // A new list of the same ids keeps the groups.
     const pins = $derived([...pinned].sort().join(' '));
     const skipped = $derived(new Set(pins.split(' ')));
-    const active = $derived(kinds.length > 0 && (level >= ROW_LEVEL || (!!highlight && level >= FIRST_LEVEL)));
+    const active = $derived(level >= ROW_LEVEL || (!!highlight && level >= FIRST_LEVEL));
     const ids = $derived(shown.filter(mark => inView.has(mark.key)).flatMap(mark => mark.icons.map((_, index) => `${mark.key}/${index}`)));
     // All marks in the map are one stop of the Tab key: the last focused button, or the first.
     const stop = $derived(ids.includes(focused) ? focused : ids[0]);
@@ -96,8 +93,7 @@
 
     /** The groups of the highlighted kind, or of the quiet kinds, without the places that a pin shows. */
     function group(disc: boolean): Tree {
-        const places = [...tiles.values()].flat().filter(place => (disc ? place.category === highlight : quiet.includes(place.category))
-            && !skipped.has(placeId(place.id)));
+        const places = [...tiles.values()].flat().filter(place => (place.category === highlight) === disc && !skipped.has(placeId(place.id)));
         return groupPlaces(places, disc);
     }
 
@@ -191,6 +187,8 @@
         return () => { placed.delete(element); };
     };
 
+    const iconOf = (category: PlaceCategory, places: TilePlace[]) => placesIcon(category, places.map(place => place.kind));
+
     function label(places: TilePlace[], category: PlaceCategory) {
         if (places.length > 1) return `${places.length} places, ${placeCategories[category].plural}`;
         const sort = poiKinds[places[0].kind].label;
@@ -245,13 +243,13 @@
     });
 
     $effect(() => {
-        void [quiet, highlight, skipped];
+        void [highlight, skipped];
         untrack(() => {
             trees = {};
             render();
         });
     });
-    $effect(() => { void [kinds, highlight, level]; untrack(refresh); });
+    $effect(() => { void [highlight, level]; untrack(refresh); });
     $effect(() => { if (ready) untrack(installNames); });
 </script>
 
@@ -263,14 +261,15 @@
             {@const id = `${mark.key}/0`}
             <button type="button" class="disc" data-id={id} tabindex={!still && id === stop ? 0 : -1} aria-label={label(places, category)}
                 {@attach track(mark)} transition:slide|global={mark}>
-                <PlaceDisc icon={placeCategories[category].icon} count={places.length} />
+                <PlaceDisc icon={iconOf(category, places)} count={places.length} />
             </button>
         {:else}
             <div class="row" style:width={`${Math.min(mark.icons.length, PER_LINE) * CELL}px`} {@attach track(mark)} transition:slide|global={mark}>
                 {#each mark.icons as { category, places }, index (category)}
                     {@const id = `${mark.key}/${index}`}
+                    {@const icon = iconOf(category, places)}
                     <button type="button" data-id={id} tabindex={!still && id === stop ? 0 : -1} aria-label={label(places, category)}>
-                        <span class="mark"><svg viewBox="0 0 24 24" width={ICON} height={ICON} aria-hidden="true"><path class="halo" d={placeCategories[category].icon} /><path d={placeCategories[category].icon} /></svg></span>
+                        <span class="mark"><svg viewBox="0 0 24 24" width={ICON} height={ICON} aria-hidden="true"><path class="halo" d={icon} /><path d={icon} /></svg></span>
                     </button>
                 {/each}
             </div>

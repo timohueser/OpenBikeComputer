@@ -21,9 +21,9 @@ struct DrawerHeights: Equatable {
         return height
     }
 
-    /// Where the drawer settles: the position nearest to where the flick would carry it.
+    /// Where the drawer settles: the position nearest to where the flick would carry it, and half open where two are as high.
     func position(from position: DrawerPosition, drag: CGFloat, predicted: CGFloat) -> DrawerPosition {
         let target = self[position] + predicted
-        return DrawerPosition.allCases.min { abs(self[$0] - target) < abs(self[$1] - target) } ?? position
+        return [DrawerPosition.half, .full, .folded].min { abs(self[$0] - target) < abs(self[$1] - target) } ?? position
     }
 }

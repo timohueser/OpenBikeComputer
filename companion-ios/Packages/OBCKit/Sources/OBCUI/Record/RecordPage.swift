@@ -208,9 +208,9 @@ struct RecordPage: View {
         let stops = stops.map(\.stop.place)
         let places = switch sheet { case .places: listed.map(\.place); case .place(let place): [place]; default: [MapPlace]() }
         func pin(_ place: MapPlace, _ kind: PlannerMapPin.Kind) -> PlannerMapPin {
-            .init(id: place.id, title: place.name, coordinate: place.coordinate, category: PlaceCategory.category(for: place), kind: kind)
+            .init(id: place.id, title: place.name, coordinate: place.coordinate, icon: place.icon, kind: kind)
         }
-        return stops.map { pin($0, .detour) } + places.filter { place in !stops.contains { $0.id == place.id } }.map { pin($0, $0.label == nil ? .spot : .place) }
+        return stops.map { pin($0, .detour) } + places.filter { place in !stops.contains { $0.id == place.id } }.map { pin($0, $0.ownKind == nil ? .spot : .place) }
     }
     private func ahead(_ need: WayPlaces.Need) -> [WayPlaces.Ahead] {
         let stops = Set(recorder.way?.stops.map(\.stop.id) ?? [])

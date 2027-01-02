@@ -49,22 +49,22 @@ describe('search results', () => {
     });
     it('distinguishes namesakes and selects the source described by each row', async () => {
         const onSelect = vi.fn();
-        const places = ['village', 'train_station', 'restaurant', 'street', 'address'].map((kind, i) => ({
+        const places = ['village', 'train_station', 'bakery', 'street', 'address'].map((kind, i) => ({
             ...place('n' + i, kind), name: 'Engelberg', lon: 8 + i / 100, country: 'ch', city: 'Engelberg', region: 'Obwalden',
         }));
         Object.assign(places[3], { precision: 'street', city: 'Eriz', region: 'Bern' });
         Object.assign(places[4], { precision: 'house', name: 'Dorfstrasse 5' });
         const rows = await show(places, { onSelect });
-        expect(rows.map(row => row[0])).toEqual(['Village · Obwalden · CH', 'Station · Obwalden · CH', 'Restaurant · Obwalden · CH',
+        expect(rows.map(row => row[0])).toEqual(['Village · Obwalden · CH', 'Station · Obwalden · CH', 'Bakery · Obwalden · CH',
             'Street location only · Eriz · Bern · CH', 'Address · Engelberg · Obwalden · CH']);
         const icons = [...document.querySelectorAll('.place-row .place-icon')];
         expect(icons.map(icon => icon.querySelector('path')?.getAttribute('d'))).toEqual([
-            ICON_PATHS.settlement, placeIcon('station'), placeIcon('food'), ICON_PATHS.street, ICON_PATHS.address,
+            ICON_PATHS.settlement, placeIcon('station'), placeIcon('food', 'bakery'), ICON_PATHS.street, ICON_PATHS.address,
         ]);
         expect(icons.map(icon => icon.classList.contains('geographic'))).toEqual([true, false, false, true, true]);
         expect(icons[3].classList.contains('street')).toBe(true);
         expect([...document.querySelectorAll('.place-row small b')].map(b => b.textContent))
-            .toEqual(['Village', 'Station', 'Restaurant', 'Street location only', 'Address']);
+            .toEqual(['Village', 'Station', 'Bakery', 'Street location only', 'Address']);
         document.querySelectorAll<HTMLButtonElement>('.place-row').forEach(button => button.click());
         expect(onSelect.mock.calls.map(([p]) => [p.id, p.placeKind, p.coordinate, p.label]))
             .toEqual(places.map(p => [p.source, p.kind, [p.lon, p.lat], p.name]));

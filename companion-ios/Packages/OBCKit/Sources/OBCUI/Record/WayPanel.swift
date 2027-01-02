@@ -160,8 +160,7 @@ struct NextStop: View {
         let face = RoundedRectangle(cornerRadius: 5)
         Button(action: open) {
             HStack(spacing: 9) {
-                Group { if let category = PlaceCategory.category(for: stop.place) { Icon(category, 17) } else { Icon(.place, 17) } }
-                    .foregroundStyle(Look.onAmber).frame(width: 30, height: 30)
+                Icon(stop.place, 17).foregroundStyle(Look.onAmber).frame(width: 30, height: 30)
                     .background(Look.amber, in: face).overlay { face.strokeBorder(Look.onAmber, lineWidth: 1.5) }
                 WayLength(meters: meters)
             }

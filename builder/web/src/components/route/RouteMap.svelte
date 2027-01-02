@@ -236,9 +236,9 @@
                 const { x, y } = shown.project(photoAt[i]);
                 return inside({ x, y }) ? [{ id, url, x, y }] : [];
             });
-            shownDiscs = discs.flatMap(({ id, category, coordinate }) => {
+            shownDiscs = discs.flatMap(({ id, category, placeKind, coordinate }) => {
                 const { x, y } = shown.project(coordinate);
-                return inside({ x, y }) ? [{ id, icon: placeIcon(category), x, y }] : [];
+                return inside({ x, y }) ? [{ id, icon: placeIcon(category, placeKind), x, y }] : [];
             });
         };
         place();

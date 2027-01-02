@@ -20,7 +20,7 @@
     import { profileGrades } from '../../lib/planner/grade-data';
     import { config } from '../../lib/planner/map-data';
     import { corridorPlaces, type RoutePlace } from '../../lib/planner/place-index';
-    import { categoryIds, placeCategories, type PlaceCategory } from '../../lib/planner/poi-kinds';
+    import { categoryIds, placeCategories, placesIcon, type PlaceCategory } from '../../lib/planner/poi-kinds';
     import { formatPart, profileAscent, profileDigits, profileHeightAt, profileSamples, sampleIndex } from '../../lib/planner/profile-data';
     import { selectedClimb, STEEPEST_KM, type Pin, type RouteFacts } from '../../lib/planner/route-facts';
     import type { RoutingLine, Surface } from '../../lib/planner/routing';
@@ -338,8 +338,8 @@
         {:else if category && placesState === 'loaded' && !groups.length}
             <span class="note">None within {formatDistance(placeCategories[category].routeM)}</span>
         {:else if category}
-            {@const icon = placeCategories[category].icon}
             {#each groups as group, i (i)}
+                {@const icon = placesIcon(category, group.places.map(({ place }) => place.placeKind))}
                 {@const ids = group.places.map(({ place }) => place.id)}
                 {@const several = ids.length > 1}
                 <span class="place" class:open={listed === i} style:left={`${group.at * 100}%`}
