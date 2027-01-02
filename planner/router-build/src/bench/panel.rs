@@ -9,6 +9,9 @@ pub type Class = (f64, f64, usize);
 /// 100 pairs each within 10 % of 5, 15 and 40 km.
 pub const PANEL: &[Class] = &[(4.5, 5.5, 100), (13.5, 16.5, 100), (36.0, 44.0, 100)];
 pub const TOWN: &[Class] = &[(3.0, 8.0, 100)];
+/// A panel counts the routes with an exposed stretch of at least these lengths: where the planner
+/// shows its note, and where it does for a road bike (`main-roads.ts` of the web planner).
+pub const EXPOSED_KM: [f64; 2] = [2.0, 5.0];
 const SEED: u64 = 3836;
 /// The draws of one class before `sample` gives up.
 const TRIES: u64 = 50_000_000;
@@ -84,6 +87,8 @@ pub struct Panel {
     /// The length of a route against its shortest route: the median, the 95th percentile and the
     /// largest. Not a number for a panel with no route.
     pub detour: [f64; 3],
+    /// For each of `EXPOSED_KM` the routes with such a stretch.
+    pub exposed: [usize; 2],
 }
 
 /// The pooled measures of the routes of `pairs`. A pair with no route counts only as a pair.
@@ -97,10 +102,12 @@ pub fn panel(net: &Net, pairs: &[Pair]) -> Result<Panel, String> {
     let routes: Vec<_> = routes.collect::<Result<Vec<_>, String>>()?.into_iter().flatten().collect();
     let mut total = Measures::default();
     routes.iter().for_each(|(measures, _)| total.add(measures));
+    let exposed =
+        EXPOSED_KM.map(|km| routes.iter().filter(|(measures, _)| measures.longest_exposed_m >= 1000.0 * km).count());
     let mut detours: Vec<f64> = routes.iter().map(|(measures, shortest)| measures.length_m / shortest).collect();
     detours.sort_by(f64::total_cmp);
     // A panel with no route has no quantile.
     let quantile = |q: f64| detours.get((detours.len().saturating_sub(1) as f64 * q).round() as usize).copied();
     let detour = [0.5, 0.95, 1.0].map(|q| quantile(q).unwrap_or(f64::NAN));
-    Ok(Panel { pairs: pairs.len(), routes: routes.len(), total, detour })
+    Ok(Panel { pairs: pairs.len(), routes: routes.len(), total, detour, exposed })
 }

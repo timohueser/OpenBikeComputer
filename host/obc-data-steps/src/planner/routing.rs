@@ -44,7 +44,7 @@ pub static PLANNER_WAYS: Layer = whole("planner/ways", 1, &[&WEB_PLANNER]);
 /// `FORMAT`: raise it by hand when the files of a work layer change. The three work layers share
 /// this format, so a change of the files of one bakes all three again.
 const fn work(name: &'static str) -> Layer {
-    Layer { name, shape: Shape::Whole, format: 14, revision: 1, readers: &[], cache: true }
+    Layer { name, shape: Shape::Whole, format: 15, revision: 1, readers: &[], cache: true }
 }
 
 pub(super) fn validate(routing: &Routing, id: &str) -> Result<(), Unplanned> {

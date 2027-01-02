@@ -124,6 +124,10 @@ fn panel_row(name: &str, panel: &Panel) -> Row {
         ("length / shortest, p95", number(panel.detour[1], 3)),
         ("length / shortest, max", number(panel.detour[2], 3)),
     ]);
+    for (km, count) in panel::EXPOSED_KM.iter().zip(panel.exposed) {
+        let share = 100.0 * count as f64 / panel.routes as f64;
+        cells.push((format!("routes with {km} km exposed %"), number(share, 1)));
+    }
     cells.extend(panel.total.rates().into_iter().map(|(name, rate)| (name.to_string(), number(rate, 2))));
     cells
 }

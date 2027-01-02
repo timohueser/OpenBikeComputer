@@ -16,7 +16,7 @@ describe('route segments for search', () => {
         const edges: Edges = {
             surfaces: ['Paved', 'Gravel', 'Dirt', null, null],
             pushing: [false, false, true, true, null],
-            closures: [null, [{ kind: 'private', condition: '' }], null, null, null],
+            closures: [[{ kind: 'mainroad', condition: '80' }], [{ kind: 'private', condition: '' }], null, null, null],
         };
         expect(routeSegments({ coordinates, elevation: [100, 130, 160, 220, 250, 250], edges })).toEqual([
             { kind: 'climb', from: 0, to: km[4], ascent: 150, gradient: 7.5 },

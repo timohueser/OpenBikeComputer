@@ -59,7 +59,7 @@ current, serving, `next`, rollback, and counts each planner release once:
    stops between two files, and goes on after `next` goes. A fetch first compares the formats of
    the layers of the release with the formats that the services read (see
    [Service runtimes](obc-data-products.md#service-runtimes)). A layer in another format fails the planner release
-   before anything downloads: `needs a routing service that reads planner/routing format 12; it
+   before anything downloads: `needs a routing service that reads planner/routing format 13; it
    reads 9`. Then the fetch downloads the objects and installs the files. Serve keeps reading
    `release.json` and checking the services meanwhile.
 2. The services of the first two planner releases of the order that have an install run. The

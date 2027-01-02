@@ -57,6 +57,11 @@ describe('route notes', () => {
         flushSync();
         expect(document.querySelector('[aria-expanded]')!.textContent).toBe('Alpine path (T4)');
         await unmount(notes);
+        const road: RouteNote = { kind: 'mainroad', label: 'Main road, limit up to 80 km/h, no cycle lane mapped', km: 3, length: 2.7, coordinates: [] };
+        notes = mount(RouteNotes, { target: document.body, props: { notes: [road], onShow: () => {} } });
+        flushSync();
+        expect(document.querySelector('[aria-expanded]')!.textContent).toBe('2.7 km on a main road');
+        await unmount(notes);
         notes = mount(RouteNotes, { target: document.body, props: { notes: [], onShow: () => {} } });
         flushSync();
         expect(document.body.querySelector('button')).toBeNull();

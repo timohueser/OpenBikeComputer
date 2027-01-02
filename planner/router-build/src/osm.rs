@@ -8,7 +8,7 @@ use crate::source::{
     self, signs, Builder, Data, Id, NodeRef, Oneway, Relations, Rule, Sets, Table, Tags, Way, WayFacts, Ways,
 };
 use crate::terrain::{self, Heights};
-use crate::{base, cost, country::Country, sort, Graph, RoadSource, Turn};
+use crate::{base, cost, country::Country, sort, traffic, Graph, RoadSource, Turn};
 use obc_places::routing::access::Barrier;
 use osmpbfreader::{OsmId, OsmObj, OsmPbfReader};
 use planner_router::closures::{Closure, Kind};
@@ -570,8 +570,13 @@ fn walks_unclear_cycleway(tags: &Tags, facts: &WayFacts, direction: &str) -> boo
 
 /// The closure sets of a way forward and backward, with the `cost::doubts` and the `Risk` of each.
 pub(crate) fn way_closures(tags: &Tags, facts: &WayFacts, sets: &mut Sets) -> ([u32; 2], [u8; 2], [u8; 2]) {
-    let [forward, backward] = ["forward", "backward"].map(|direction| {
+    let [forward, backward] = [("forward", 0), ("backward", 1)].map(|(direction, side)| {
         let mut closures = source::closures(tags.iter(), &[direction]);
+        if facts.access[side] & BIKE != 0 {
+            if let Some(limit) = traffic::exposed(tags, side == 1, facts.country()) {
+                closures.push((BIKE, Closure { kind: Kind::MainRoad, condition: format!("{limit:.0}") }));
+            }
+        }
         if walks_unclear_cycleway(tags, facts, direction) {
             closures.push((FOOT | PUSH, Closure { kind: Kind::Unclear, condition: "cycleway".into() }));
         }
@@ -1253,6 +1258,23 @@ mod tests {
         assert_eq!(cycleway(&[("foot", "yes")], false, "CH"), open);
         assert_eq!(cycleway(&[("foot:forward", "yes"), ("foot:backward", "no")], false, "CH"), open);
         assert_eq!(cycleway(&[("foot", "no")], true, "CH"), (false, false));
+    }
+
+    #[test]
+    fn a_cyclist_gets_the_limit_of_a_main_road_where_they_may_ride_and_it_costs_nothing() {
+        let sets = |more: &[(&'static str, &'static str)]| {
+            let tags = tags(&[&[("highway", "primary"), ("maxspeed", "80")], more].concat());
+            let access = super::attributes(&tags, Country::default(), &mut Counts::new()).unwrap().access;
+            let mut sets = Sets::default();
+            let (ids, doubts, risks) = way_closures(&tags, &WayFacts { access, ..WayFacts::default() }, &mut sets);
+            assert_eq!((doubts, risks), ([0; 2], [0; 2]));
+            ids.map(|id| sets.get(id).to_vec())
+        };
+        let main = vec![(BIKE, Closure { kind: Kind::MainRoad, condition: "80".into() })];
+        assert_eq!(sets(&[]), [main.clone(), main.clone()]);
+        assert_eq!(sets(&[("oneway", "yes")]), [main.clone(), vec![]]);
+        assert_eq!(sets(&[("cycleway:right", "lane")]), [vec![], main]);
+        assert_eq!(sets(&[("bicycle", "no")]), [vec![], vec![]]);
     }
 
     #[test]
