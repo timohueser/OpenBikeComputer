@@ -373,7 +373,9 @@ struct FeederApp {
     // telemetry + log
     telemetry: Option<Telemetry>,
     log: std::collections::VecDeque<String>,
-    // outgoing lines queued during a frame, flushed to the port after the UI closure
+    // when `logic` last ran, which paces the replay
+    last_step: Option<Instant>,
+    // outgoing lines queued during a frame, flushed to the port by the next `logic`
     pending: Vec<String>,
     // scheduled button-up edges for "hold" presses: (when, line) without the trailing `\n`
     pending_ups: Vec<(Instant, String)>,
@@ -402,6 +404,7 @@ impl FeederApp {
             sensor_phase: 0,
             telemetry: None,
             log: std::collections::VecDeque::new(),
+            last_step: None,
             pending: Vec::new(),
             pending_ups: Vec::new(),
             preview_cue: Cue::KeyClick,
@@ -612,12 +615,33 @@ impl FeederApp {
 }
 
 impl eframe::App for FeederApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    // The link work is here and not in `ui`, because eframe skips `ui` while another window covers
+    // this one, and the board must still get its fixes.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.drain_events();
         self.fixed_location.poll_search();
+
+        // Queue compass-on-change, emit one location source, sensors, releases, flush.
+        self.queue_compass();
+        // egui's own frame time stands still while the window is covered.
+        let dt = self.last_step.replace(Instant::now()).map_or(0.0, |last| last.elapsed().as_secs_f64());
+        self.step_fixed_location();
+        self.step_playback(dt);
+        self.step_sensors();
+        self.flush_due_ups();
+        self.flush_pending();
+
+        // Keep animating while playing (steady fix stream) or while holds are pending.
+        let playing = self.player.as_ref().is_some_and(|p| p.is_playing());
+        if playing || !self.pending_ups.is_empty() || self.conn.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(16));
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let connected = self.conn.is_some();
 
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
             // Let sliders span the panel width (leave room for the value box), so the replay /
             // compass rows use the full width instead of egui's narrow default.
@@ -660,7 +684,7 @@ impl eframe::App for FeederApp {
                     let can_search = !self.fixed_location.query.trim().is_empty()
                         && self.fixed_location.search.is_none();
                     if ui.add_enabled(can_search, egui::Button::new("Search")).clicked() || submit {
-                        self.fixed_location.start_search(ctx);
+                        self.fixed_location.start_search(ui.ctx());
                     }
                 });
                 if let Some(status) = &self.fixed_location.search_status {
@@ -919,21 +943,6 @@ impl eframe::App for FeederApp {
             });
             });
         });
-
-        // After the UI: queue compass-on-change, emit one location source, sensors, releases, flush.
-        self.queue_compass();
-        let dt = ctx.input(|i| i.stable_dt) as f64;
-        self.step_fixed_location();
-        self.step_playback(dt);
-        self.step_sensors();
-        self.flush_due_ups();
-        self.flush_pending();
-
-        // Keep animating while playing (steady fix stream) or while holds are pending.
-        let playing = self.player.as_ref().is_some_and(|p| p.is_playing());
-        if playing || !self.pending_ups.is_empty() || self.conn.is_some() {
-            ctx.request_repaint_after(Duration::from_millis(16));
-        }
     }
 }
 
