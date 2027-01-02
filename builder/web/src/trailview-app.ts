@@ -75,7 +75,7 @@ async function open({ line, at, metresPerPx = 1, date }: Opening): Promise<void>
 
     const near = at && { metresPerPx, route: line, overlay: { colours: { day: [], grade: [] }, nights: [], profile: [] } };
     const names = landmarkNames(canvas, config, signal);
-    const engine = await startTrailView(canvas, config, view, near, signal, { ...names.controls, onCompile: cover.compiling });
+    const engine = await startTrailView(canvas, config, view, near, signal, { ...names.controls, onCompile: cover.compiling, onCompiled: cover.compiled });
     if (!engine) throw new Refusal('TrailView cannot use the graphics of this iPhone.');
     names.start(engine);
     names.set({ peaks: 'rest', towns: true, poi: false });

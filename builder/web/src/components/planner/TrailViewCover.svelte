@@ -59,6 +59,10 @@
         batch.then(done, done);
     }
 
+    // The share of the pipelines that are compiled.
+    let share = $state(0);
+    export function compiled(next: number) { share = next; }
+
     $effect(() => {
         if (failure) turning?.pause();
     });
@@ -99,11 +103,16 @@
 </script>
 
 <div class="cover" class:standalone class:loading={!failure} class:gone={shown && !failure} class:setup={landscape}>
-    <div class="dial" aria-hidden="true">
-        <svg class="rim" viewBox="-66 -66 132 132"><circle r="56" /><path d="M0-56v8M0 56v-8M-56 0h8M56 0h-8" /></svg>
-        <div class="needle" bind:this={needle}><svg viewBox="-66 -66 132 132"><TrailViewNeedle length={42} width={10} hub={6} /></svg></div>
+    <div class="dial">
+        <svg class="rim" aria-hidden="true" viewBox="-66 -66 132 132"><circle r="56" /><path d="M0-56v8M0 56v-8M-56 0h8M56 0h-8" /></svg>
+        <div class="needle" aria-hidden="true" bind:this={needle}><svg viewBox="-66 -66 132 132"><TrailViewNeedle length={42} width={10} hub={6} /></svg></div>
         {#if landscape}
-            <div class="landscape" out:fade={{ duration: still() ? 0 : speed.unfold }}><TrailViewRidges /></div>
+            <div class="landscape" out:fade={{ duration: still() ? 0 : speed.unfold }}>
+                <div aria-hidden="true"><TrailViewRidges /></div>
+                <svg class="ring" viewBox="-66 -66 132 132" role="progressbar" aria-label="Setting up TrailView" aria-valuenow={Math.round(share * 100)}>
+                    <circle r="61" /><circle class="done" r="61" pathLength="1" stroke-dasharray="{share} 1" transform="rotate(-90)" />
+                </svg>
+            </div>
         {/if}
     </div>
     {#if failure}
@@ -166,9 +175,16 @@
         stroke: var(--line-strong);
         stroke-width: 1.5;
     }
+    .ring {
+        fill: none;
+        stroke: var(--line);
+        stroke-width: 5;
+    }
+    .done { stroke: var(--amber); }
     .standalone { position: fixed; }
     @media (prefers-reduced-motion: no-preference) {
         .rim { transition: opacity var(--unfold) var(--travel); }
+        .done { transition: stroke-dasharray var(--unfold) var(--travel); }
         .needle { transition: opacity var(--open) var(--travel) var(--press); }
         .setup .needle { transition-delay: 0s; }
     }

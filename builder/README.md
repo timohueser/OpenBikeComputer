@@ -201,6 +201,8 @@ own traps ([planner tests](web/tests/browser/planner/README.md)).
   JavaScriptCore lets a heap grow to about twice its live data, so what a worker keeps counts double.
   Do not ask a small typed array for its `buffer`: that alone makes it an `ArrayBuffer`, which holds more
   than its numbers. WebAssembly memory is copied whole each time it grows (`builder/ground-plan-wasm`).
+- WebKit compiles GPU pipelines one after the other and answers only once its queue is empty, and a draw
+  call that waits some 30 s behind them is lost, which ends the page. So `gpu/device.ts` asks for one at a time.
 - A slower TrailView first frame can be pure ordering in the GPU process. Take a Chromium
   trace of the GPU main thread before you look for more work.
 - `obc data ui` refuses an `Origin` that is not its own host, so the dev proxy keeps the Host

@@ -80,7 +80,7 @@ async function main(): Promise<void> {
     try {
         const engine = await TrailView.start(canvas, gpu, release, view, scaleOf(location.search), {
             finest: finestOf(location.search), tier: tierOf(location.search), readDepth: true, ...names.controls,
-            signal: abort.signal, onCompile: cover.compiling,
+            signal: abort.signal, onCompile: cover.compiling, onCompiled: cover.compiled,
         });
         connect(engine, panel, names);
         if (!await viewSettled(engine, abort.signal)) throw new Error('TrailView could not load this place. Reload the page to try again.');
