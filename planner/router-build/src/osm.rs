@@ -147,8 +147,9 @@ fn crossing(tags: &Tags, counts: &mut Counts) -> u8 {
     modes
 }
 
-/// `facts` holds one row for each way of `ways`. A restriction that is no `Rule` is ignored:
-/// it forbids one turn, and the signs on the road still say which.
+/// `facts` holds one row for each way of `ways`. A restriction gives one `Rule` for each pair of a
+/// `from` and a `to` way. One that no `Rule` holds exactly is ignored: it forbids one turn, and the
+/// signs on the road still say which.
 fn relation_rules(
     relation: &source::Relation,
     ways: &Table<Ways>,
@@ -158,7 +159,7 @@ fn relation_rules(
 ) {
     let mut mode_rules = Vec::new();
     let generic = if tags_foot_restriction(&relation.tags) { None } else { relation.tags.get("restriction") };
-    let except_bike = relation.tags.get("except").is_some_and(|v| v.split(';').any(|m| m == "bicycle"));
+    let except_bike = relation.tags.get("except").is_some_and(|v| v.split([';', ',', ' ']).any(|m| m == "bicycle"));
     if let Some(rule) = relation.tags.get("restriction:bicycle").or(if except_bike { None } else { generic }) {
         mode_rules.push((false, rule));
     }
@@ -182,37 +183,41 @@ fn relation_rules(
     let from: Vec<_> = relation.members().filter(|(_, role)| *role == "from").filter_map(|(m, _)| m.way()).collect();
     let to: Vec<_> = relation.members().filter(|(_, role)| *role == "to").filter_map(|(m, _)| m.way()).collect();
     let via: Vec<_> = relation.members().filter(|(_, role)| *role == "via").map(|(member, _)| member).collect();
-    let shape = unsupported_shape(from.len(), to.len(), &via);
+    let shape = unsupported_shape(&from, &to, &via);
     for (walking, value) in mode_rules {
+        let only = value.starts_with("only_");
         let unsupported = shape.or(match value {
             "no_left_turn" | "no_right_turn" | "no_straight_on" | "no_u_turn" | "no_entry" | "no_exit" => None,
+            // The `only_` rules of two `to` ways would each forbid the way of the other.
+            _ if only && to.len() > 1 => Some("several to ways of an only_ value"),
             "only_left_turn" | "only_right_turn" | "only_straight_on" | "only_u_turn" => None,
             _ => Some("unknown value"),
         });
         if let Some(reason) = unsupported {
             count(counts, &format!("ignored restrictions: {reason}"));
         } else if let [Id::Node(via)] = via[..] {
-            rules.push(Rule {
-                from: from[0],
-                to: to[0],
-                via,
-                only: u8::from(value.starts_with("only_")),
-                u_turn: u8::from(value.ends_with("u_turn")),
-                walking: u8::from(walking),
-                padding: [0; 5],
-            });
+            for (&from, &to) in from.iter().flat_map(|from| to.iter().map(move |to| (from, to))) {
+                rules.push(Rule {
+                    from,
+                    to,
+                    via,
+                    only: u8::from(only),
+                    u_turn: u8::from(value.ends_with("u_turn")),
+                    walking: u8::from(walking),
+                    padding: [0; 5],
+                });
+            }
         }
     }
 }
 
-/// Why a restriction with this many `from` and `to` ways and the members `via` is no `Rule`, or
-/// `None` for one `from` way, one `via` node and one `to` way.
-fn unsupported_shape(from: usize, to: usize, via: &[Id]) -> Option<&'static str> {
+/// Why a restriction with these members gives no `Rule` whatever its value, or `None` for one `via`
+/// node with `from` and `to` ways.
+fn unsupported_shape(from: &[i64], to: &[i64], via: &[Id]) -> Option<&'static str> {
     match via {
-        _ if from == 0 || to == 0 => Some("no from or no to way"),
+        _ if from.is_empty() || to.is_empty() => Some("no from or no to way"),
         [] => Some("no via member"),
-        [Id::Node(_)] if from == 1 && to == 1 => None,
-        [Id::Node(_)] => Some("several from or to ways"),
+        [Id::Node(_)] => None,
         _ if via.iter().all(|member| member.way().is_some()) => Some("via ways"),
         _ => Some("other via members"),
     }
@@ -1189,7 +1194,7 @@ mod tests {
         };
         for (tags, members, reason) in [
             (generic("no_u_turn"), vec![from(10), way, to(30)], "via ways"),
-            (generic("no_entry"), vec![from(10), from(20), node, to(30)], "several from or to ways"),
+            (generic("only_straight_on"), vec![from(10), node, to(20), to(30)], "several to ways of an only_ value"),
             (give_way, vec![from(10), node, to(20)], "unknown value"),
             (generic("no_left_turn"), vec![node, to(20)], "no from or no to way"),
             (generic("no_left_turn"), vec![from(10), to(20)], "no via member"),
@@ -1199,9 +1204,32 @@ mod tests {
             assert!(rules.is_empty(), "{reason}");
             assert_eq!(counts, Counts::from([(format!("ignored restrictions: {reason}"), 1)]), "{reason}");
         }
-        for value in ["no_entry", "no_exit"] {
-            let (rules, counts) = read(&generic(value), &[from(10), node, to(20)]);
-            assert!(rules.len() == 1 && rules.values()[0].only == 0 && counts.is_empty(), "{value}");
+    }
+
+    #[test]
+    fn a_restriction_with_several_from_or_to_ways_forbids_the_turn_of_each_pair() {
+        // Way `k` joins junction 2 and node `k`.
+        let ends: Vec<[i64; 2]> = [10, 20, 30, 40].map(|id| [2, id]).to_vec();
+        let ways: Vec<_> = ends.iter().map(|nodes| way(nodes[1], nodes, &[("highway", "path")])).collect();
+        // The forbidden turns as (from way, to way), other than onto the road back.
+        let forbidden = |value, except, from: &[i64], to: &[i64]| {
+            let members: Vec<_> = (from.iter().map(|&id| (Id::Way(id), "from")))
+                .chain([(Id::Node(2), "via")])
+                .chain(to.iter().map(|&id| (Id::Way(id), "to")))
+                .collect();
+            let tags = [("type", "restriction"), ("restriction", value), ("except", except)];
+            let graph = fixture(&ways, &[2, 10, 20, 30, 40], &[], relation(&tags, &members));
+            let way = |road: u32| graph.roads.way(road as usize);
+            let turns = graph.forbidden.values().iter().map(|turn| (way(turn.from), way(turn.to)));
+            let mut turns: Vec<_> = turns.filter(|(from, to)| from != to).collect();
+            turns.sort_unstable();
+            turns
+        };
+        assert_eq!(forbidden("no_entry", "psv", &[10, 20], &[30]), [(10, 30), (20, 30)]);
+        assert_eq!(forbidden("no_exit", "psv", &[10], &[20, 30]), [(10, 20), (10, 30)]);
+        assert_eq!(forbidden("only_straight_on", "psv", &[10, 20], &[30]), [(10, 20), (10, 40), (20, 10), (20, 40)]);
+        for except in ["psv;bicycle", "bicycle,taxi", "psv; bicycle; mofa"] {
+            assert_eq!(forbidden("no_entry", except, &[10, 20], &[30]), [], "{except}");
         }
     }
 

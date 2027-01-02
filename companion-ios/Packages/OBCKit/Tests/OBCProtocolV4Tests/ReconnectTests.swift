@@ -2,9 +2,11 @@ import Foundation
 import Testing
 @testable import OBCProtocolV4
 
-@Suite("Reconnect after an interrupted request", .timeLimit(.minutes(1)))
+@Suite("Reconnect", .timeLimit(.minutes(1)))
 struct ReconnectTests {
     private let link = OneChannelLink()
+    private let object = ObjectID(rawValue: 1)
+    private let revision = Revision(rawValue: 1)
 
     @Test("A request given up while the link is away leaves the next channel open")
     func abandonedRecovery() async throws {
@@ -45,16 +47,48 @@ struct ReconnectTests {
         await link.drop()
         await link.wait { $0.restores == 1 }
         await link.connect()
-        #expect(try await request.value == link.store)
+        #expect(try await request.value == (await link.store))
 
         await expectHealthyVisits(client, restores: 1)
+    }
+
+    @Test("Another card after an idle disconnect is known at the next visit, and a request for the old card stops")
+    func cardSwap() async throws {
+        let client = TransferClient(link: link)
+        let old = await link.store
+        #expect(try await client.storeID() == old)
+        await link.drop()
+        let new = try await link.swapCard()
+        await link.connect()
+        await expectRefusal(of: old, by: new, client)
+
+        await link.drop()
+        await expectHealthyVisits(client, restores: 0)
+
+        await link.connect()
+        #expect(try await client.catalog().storeID == new)
+        await expectRefusal(of: old, by: new, client)
+        await #expect(throws: TransferClientError.storeChanged(previous: old, current: new)) {
+            try await client.requestInstall(storeID: old, objectID: object, revision: revision)
+        }
+        #expect(await link.opcodes.allSatisfy { $0 == .list })
+    }
+
+    private func expectRefusal(of old: StoreID, by new: StoreID, _ client: TransferClient) async {
+        await #expect(throws: TransferClientError.storeChanged(previous: old, current: new)) {
+            try await client.get(objectID: object, revision: revision, expectedStoreID: old)
+        }
+        await #expect(throws: TransferClientError.storeChanged(previous: old, current: new)) {
+            try await client.archiveRide(storeID: old, objectID: object, revision: revision,
+                                         payloadLength: 1, payloadCRC32: 0)
+        }
     }
 
     /// The first visit follows the interrupted request, the later ones an idle link.
     private func expectHealthyVisits(_ client: TransferClient, restores: Int) async {
         for _ in 1...3 {
             await link.connect()
-            #expect((try? await client.storeID()) == link.store)
+            #expect((try? await client.storeID()) == (await link.store))
             #expect(await link.isLinked)
             await link.drop()
         }
@@ -66,7 +100,7 @@ struct ReconnectTests {
 /// firmware do: a second open while the device holds the first channel ends the link.
 private actor OneChannelLink: TransferLink {
     nonisolated let maximumStreamPayload = 512
-    nonisolated let store = try! StoreID(bytes: Data(repeating: 0x71, count: 16))
+    private(set) var store = try! StoreID(bytes: Data(repeating: 0x71, count: 16))
     private(set) var isLinked = true
     private(set) var restores = 0
     private(set) var opcodes: [Opcode] = []
@@ -77,6 +111,11 @@ private actor OneChannelLink: TransferLink {
     var isParked: Bool { control != nil }
 
     func fallSilent() { isSilent = true }
+
+    func swapCard() throws -> StoreID {
+        store = try StoreID(bytes: Data(repeating: 0x72, count: 16))
+        return store
+    }
 
     func connect() {
         isLinked = true
