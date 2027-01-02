@@ -7,7 +7,7 @@ enum Glyph: String, CaseIterable {
     case clock, globe, phone, info, gear, binoculars, eye, calendar, sun, weather, rain, lock
     case up = "triangle-up", downhill = "triangle-down"
     // Only the app has these.
-    case play, pause, finish, points, eyeOff, skip, device, travel, map, sound, heart
+    case play, pause, finish, points, list, eyeOff, skip, device, travel, map, sound, heart
 
     var own: String? {
         switch self {
@@ -15,6 +15,7 @@ enum Glyph: String, CaseIterable {
         case .pause: "M6.5 5h4v14h-4ZM13.5 5h4v14h-4Z"
         case .finish: "M5 22V3h15v11H5M5 6.7h3.75M12.5 6.7h3.75M8.75 10.3h3.75M16.25 10.3H20M8.75 3v11M12.5 3v11M16.25 3v11"
         case .points: "M8.2 5.5a2.2 2.2 0 1 1-4.4 0 2.2 2.2 0 0 1 4.4 0ZM8.2 18.5a2.2 2.2 0 1 1-4.4 0 2.2 2.2 0 0 1 4.4 0ZM6 7.7v8.6M12 5.5h8.5M12 12h8.5M12 18.5h8.5"
+        case .list: "M9 6h11.5M9 12h11.5M9 18h11.5M4.5 6h.01M4.5 12h.01M4.5 18h.01"
         case .eyeOff: Look.path(.eye) + "M4 4l16 16"
         case .skip: "m5 6 6 6-6 6m8-12 6 6-6 6"
         case .travel: "M12 3.5 19 20l-7-3.4L5 20Z"
@@ -39,6 +40,10 @@ struct Icon: View {
     init(named name: String, _ size: CGFloat = 20) { path = Look.path(named: name); isFilled = false; self.size = size }
     init(_ category: PlaceCategory, _ size: CGFloat = 20) {
         path = Look.path(of: category); isFilled = false; self.size = size
+    }
+    /// The icon of a place: a plain pin for a place of no kind.
+    init(_ place: MapPlace, _ size: CGFloat = 20) {
+        path = place.icon.flatMap { Look.placeIcons[$0] } ?? Look.path(.place); isFilled = false; self.size = size
     }
 
     var body: some View {

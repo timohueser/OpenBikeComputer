@@ -12,7 +12,7 @@ import type { QueryDay, Where } from './types';
 export interface Mark extends Value { slot: SlotId; kind?: 'place' | 'day' | 'part' | 'scope' | 'open'; set: (slots: Slots) => Slots }
 
 export const kindMark = (kind: string): Mark =>
-    ({ label: kindWord(kind), slot: 'find', kind: 'place', icon: 'search', path: placeIcon(category(kind)), set: slots => ({ ...slots, find: { kind } }) });
+    ({ label: kindWord(kind), slot: 'find', kind: 'place', icon: 'search', path: placeIcon(category(kind), kind), set: slots => ({ ...slots, find: { kind } }) });
 export const factMark = (fact: string): Mark => ({ label: factWord(fact), slot: 'find', icon: factIcon(fact), set: slots => ({ ...slots, find: { fact } }) });
 const actMark = (act: Act): Mark => ({ label: ACTS[act].label, slot: 'find', icon: ACTS[act].icon, set: slots => withAct(slots, act) });
 

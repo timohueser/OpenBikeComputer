@@ -7,6 +7,7 @@ enum Look {
     private struct Tokens: Decodable {
         let light, dark, icons, places, surfaces: [String: String]
         let grades: [[String]]
+        let placeGroups: [PlaceGroup]
     }
     private static let folder = Bundle.module.resourceURL!.appending(path: "Look")
     private static let tokens = try! JSONDecoder().decode(Tokens.self, from: Data(contentsOf: folder.appending(path: "look.json")))
@@ -36,6 +37,9 @@ enum Look {
     static func path(_ glyph: Glyph) -> String { glyph.own ?? tokens.icons[glyph.rawValue]! }
     static func path(named name: String) -> String { tokens.icons[name] ?? path(.route) }
     static func path(of category: PlaceCategory) -> String { tokens.places[category.rawValue]! }
+    /// The icons of places: one for each category, and one for each kind that has its own, such as `bakery`.
+    static var placeIcons: [String: String] { tokens.places }
+    static var placeGroups: [PlaceGroup] { tokens.placeGroups }
     static func surface(_ surface: RouteSurface) -> Color { let hex = hex(tokens.surfaces[surface.rawValue]!); return Color(day: hex, tent: hex) }
 
     /// The colour of a band of `RouteGrade`.

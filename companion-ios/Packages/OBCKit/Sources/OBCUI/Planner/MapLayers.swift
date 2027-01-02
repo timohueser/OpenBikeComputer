@@ -5,19 +5,15 @@ import SwiftUI
 /// What the map shows besides the route. The phone keeps the choice.
 @MainActor @Observable
 final class MapLayers {
-    var hidden: Set<PlaceCategory> { didSet { store.set(hidden.map(\.rawValue), forKey: "map.hidden") } }
-    var lit: Set<PlaceCategory> { didSet { store.set(lit.map(\.rawValue), forKey: "map.lit") } }
+    /// The one kind of places that shows at every zoom of the map, in amber.
+    var lit: PlaceCategory? { didSet { store.set(lit?.rawValue, forKey: "map.lit") } }
     /// The signed routes on the map: those of the activity, until the rider picks others or none.
     var network: RouteNetwork { didSet { store.set(network != .none, forKey: "map.signed") } }
     @ObservationIgnored private let store: UserDefaults
 
     init(store: UserDefaults = .standard) {
         self.store = store
-        func kinds(_ key: String) -> Set<PlaceCategory>? {
-            store.stringArray(forKey: key).map { Set($0.compactMap(PlaceCategory.init)) }
-        }
-        hidden = kinds("map.hidden") ?? [.rest, .toilets, .pharmacy, .lift]
-        lit = kinds("map.lit") ?? []
+        lit = store.string(forKey: "map.lit").flatMap(PlaceCategory.init)
         network = store.object(forKey: "map.signed") as? Bool == false ? .none : .cycling
     }
 
@@ -26,15 +22,6 @@ final class MapLayers {
         guard network != .none else { return }
         network = switch activity { case .mtb: .mtb; case .hiking: .hiking; case .road, .gravel, .touring: .cycling }
     }
-
-    func toggle(_ kind: PlaceCategory) {
-        if hidden.remove(kind) == nil { hidden.insert(kind); lit.remove(kind) }
-    }
-    /// One kind is lit at a time, on every zoom of the map.
-    func light(_ kind: PlaceCategory) {
-        lit = lit.contains(kind) ? [] : [kind]
-        hidden.remove(kind)
-    }
 }
 
 extension PlaceCategory {
@@ -42,7 +29,6 @@ extension PlaceCategory {
     var shortTitle: String {
         switch self {
         case .hotel: "Hotels"
-        case .food: "Cafés"
         case .toilets: "Toilets"
         case .station: "Trains"
         case .viewpoint: "Views"
@@ -51,53 +37,52 @@ extension PlaceCategory {
     }
 }
 
-/// A kind of place in its round face, amber while the map lights it.
+/// The highlighted kind of places, as its places are on the map.
 struct PlaceDisc: View {
     let kind: PlaceCategory
-    let isLit: Bool
 
     var body: some View {
-        Icon(kind, 17).foregroundStyle(isLit ? Look.onAmber : Look.ink).frame(width: 28, height: 28)
-            .background { Circle().fill(isLit ? Look.amber : Look.panel).strokeBorder(isLit ? Look.onAmber : Look.line, lineWidth: isLit ? 1.5 : 1) }
+        Icon(kind, 17).foregroundStyle(Look.onAmber).frame(width: 28, height: 28)
+            .background { Circle().fill(Look.amber).strokeBorder(Look.onAmber, lineWidth: 1.5) }
     }
 }
 
-/// The kinds of places: a tap shows or hides one, its round icon lights it.
+/// The kinds of places, one key each. The amber one is highlighted on the map, and a second tap ends it.
 struct PlacesPanel: View {
     let layers: MapLayers
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Places").font(.look(17, .bold))
-                Spacer()
-                Text("The round icon lights a kind").font(.look(13)).foregroundStyle(Look.inkSoft)
-            }
-            .padding(.bottom, 4)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible())], spacing: 0) {
-                ForEach(PlaceCategory.allCases) { kind in
-                    let isShown = !layers.hidden.contains(kind), isLit = layers.lit.contains(kind)
-                    HStack(spacing: 0) {
-                        Button { layers.toggle(kind) } label: {
-                            HStack(spacing: 6) {
-                                CheckBox(isOn: isShown)
-                                Text(kind.shortTitle).font(.look(15)).lineLimit(1).minimumScaleFactor(0.85)
-                                Spacer(minLength: 0)
-                            }
-                            .frame(height: 40).contentShape(Rectangle())
-                        }
-                        .accessibilityAddTraits(isShown ? .isSelected : [])
-                        Button { layers.light(kind) } label: {
-                            PlaceDisc(kind: kind, isLit: isLit).frame(width: 32, height: 40).contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Light \(kind.title)").accessibilityAddTraits(isLit ? .isSelected : [])
-                    }
-                    .buttonStyle(QuietPress())
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Highlight places").font(.look(17, .bold))
+            // Over the map of a small phone, the slots of a search leave too little height.
+            ViewThatFits(in: .vertical) { groups; ScrollView { groups }.scrollIndicators(.hidden) }
+        }
+        .animation(.arrive, value: layers.lit)
+        .padding(12).frame(width: 290).floatPanel()
+    }
+
+    private var groups: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(Look.placeGroups, id: \.label) { group in
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(group.label).font(.look(13, .semibold)).foregroundStyle(Look.inkSoft).accessibilityAddTraits(.isHeader)
+                    HStack(spacing: 8) { ForEach(group.categories, content: key) }
                 }
             }
         }
-        .animation(.arrive, value: layers.hidden).animation(.arrive, value: layers.lit)
-        .padding(12).frame(width: 308).floatPanel()
+    }
+
+    private func key(_ kind: PlaceCategory) -> some View {
+        let isOn = layers.lit == kind
+        return Button { layers.lit = isOn ? nil : kind } label: {
+            VStack(spacing: 4) {
+                Icon(kind, 22)
+                Text(kind.shortTitle).font(.look(14, .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .padding(.horizontal, 3).frame(maxWidth: .infinity).frame(height: 54)
+        }
+        .buttonStyle(.key(isOn ? .amber : .plain, isOn: isOn))
+        .accessibilityLabel(kind.title).accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -136,12 +121,3 @@ struct LayersPanel: View {
 }
 
 #endif
-
-private struct CheckBox: View {
-    let isOn: Bool
-    var body: some View {
-        RoundedRectangle(cornerRadius: 3).fill(isOn ? Look.amber : Look.panel).strokeBorder(isOn ? Look.onAmber : Look.lineStrong, lineWidth: 1.5)
-            .overlay { Icon(.check, 14).foregroundStyle(Look.onAmber).scaleEffect(isOn ? 1 : 0.4).opacity(isOn ? 1 : 0) }
-            .frame(width: 20, height: 20)
-    }
-}
