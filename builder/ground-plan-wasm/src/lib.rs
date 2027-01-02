@@ -46,6 +46,56 @@ fn now() -> f64 {
     START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1e3
 }
 
+/// The allocator of `std`, which grows the memory by what one allocation needs. Where a page gets no 4 GiB of address
+/// space for it, as on an iPhone, WebKit copies the whole memory at each growth. A town's build would spend most of its
+/// first seconds on that, so each growth takes a quarter of the memory more.
+#[cfg(target_arch = "wasm32")]
+mod memory {
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::arch::wasm32::memory_size;
+
+    struct Ahead;
+
+    #[global_allocator]
+    static AHEAD: Ahead = Ahead;
+
+    impl Ahead {
+        /// `allocate`, and when that grew the memory, a growth ahead: a freed block stays with the allocator.
+        fn ahead(allocate: impl FnOnce() -> *mut u8) -> *mut u8 {
+            let pages = memory_size(0);
+            let block = allocate();
+            if memory_size(0) > pages {
+                if let Ok(more) = Layout::from_size_align(pages * (64 << 10) / 4, 8) {
+                    // SAFETY: `more` has a size above 0, as a module never runs without memory.
+                    unsafe {
+                        let spare = System.alloc(more);
+                        if !spare.is_null() {
+                            System.dealloc(spare, more);
+                        }
+                    }
+                }
+            }
+            block
+        }
+    }
+
+    // SAFETY: each call goes to `System` unchanged.
+    unsafe impl GlobalAlloc for Ahead {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            Self::ahead(|| unsafe { System.alloc(layout) })
+        }
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            Self::ahead(|| unsafe { System.alloc_zeroed(layout) })
+        }
+        unsafe fn realloc(&self, block: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+            Self::ahead(|| unsafe { System.realloc(block, layout, size) })
+        }
+        unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
+            unsafe { System.dealloc(block, layout) }
+        }
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen(start)]
 pub fn start() {
