@@ -39,7 +39,7 @@ export function tilePages(rgba: ArrayLike<number>, size: number): (PageData | nu
 /** Heights (NaN where unknown) as the 16-bit codes of a page. */
 export function pageData(heights: Float32Array<ArrayBuffer>, min: number, max: number, complete: boolean): PageData {
     const scale = Math.max((max - min) / (UNKNOWN16 - 1), 1e-4);
-    // Not `Uint16Array.from`: it makes megabytes of garbage for each page, and iOS ends a page that reaches 1,536 MB.
+    // Not `Uint16Array.from`: it makes megabytes of garbage for each page, and iOS ends a page that reaches 1,536 MiB.
     const texels = new Uint16Array(heights.length);
     for (let i = 0; i < heights.length; i++) texels[i] = Number.isNaN(heights[i]) ? UNKNOWN16 : Math.round((heights[i] - min) / scale);
     return { texels, min, max, complete, offset: min, scale };

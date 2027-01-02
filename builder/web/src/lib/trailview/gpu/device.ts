@@ -4,7 +4,7 @@ const OPTIONAL_FEATURES: GPUFeatureName[] = ['timestamp-query', 'clip-distances'
 /**
  * Chrome compiles pipelines at the same time. WebKit compiles them in turn, on the thread that takes the page's other GPU
  * calls, and hands them over when its queue is empty. A call that waits about 30 s there is lost: then iOS ends the page, or
- * no frame draws again. So WebKit gets each pipeline after the one before.
+ * no frame draws again. So a browser other than Chrome gets each pipeline after the one before.
  */
 const AT_ONCE = !!globalThis.navigator?.userAgent?.includes('Chrome/');
 
@@ -35,7 +35,7 @@ export class Gpu {
         this.turn = made.then(() => {
             this.compiled++;
             for (const listener of this.compiledListeners) listener(this.compiled);
-        }, () => {});
+        }).catch(() => {});
         return made;
     }
 

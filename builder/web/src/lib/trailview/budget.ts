@@ -89,7 +89,7 @@ export const BUDGETS: Record<Tier, Budget> = {
 
 /**
  * The phone's byte caps added up, in MiB. The owner chose the phone's caps so that the page stays under 896 MiB on an
- * iPhone 13: iOS ends a page there at about 1,408 MiB, and a load keeps 512 MiB of headroom. A change that raises a cap
+ * iPhone 13: iOS ends a page there at 1,536 MiB, and a load keeps 512 MiB of headroom. A change that raises a cap
  * raises this sum and says why; the phone runs measure the memory that the caps leave. The stamped nodes can pass their
  * cap (`nodes`) by the nodes that one frame reads (terrain/stamps.ts).
  */

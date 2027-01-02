@@ -24,7 +24,7 @@ const MITRE: f64 = 2.0 * std::f64::consts::PI / STEPS as f64;
 /// An arc point closer than this to an arc's end (radians) is left out: no needle segment.
 const END_EPS: f64 = 0.01;
 
-/// One solver for every boolean: one path at every segment count, a snap radius of one unit, no
+/// One solver for every boolean but `rough_union`: one path at every segment count, a snap radius of one unit, no
 /// threads.
 pub fn solver() -> Solver {
     Solver { strategy: Strategy::Frag, precision: Precision::ABSOLUTE, multithreading: None }
@@ -405,8 +405,9 @@ pub fn union(rings: &[Vec<P>], anchor: P) -> Rings {
     boolean(rings, &[], OverlayRule::Subject, anchor)
 }
 
-/// The union for a reader with a tolerance: its outline can lie some units off the rings. The snap radius grows with
-/// each pass of the solver. At the fixed radius of `solver`, two nearly parallel edges can cross again two units
+/// The union for `outline::rounds`. Most of its outline lies within some units of the rings, but a single vertex can lie
+/// a hundred units and more off: a corner that moves past `ON_EDGE` of outline.rs gets no round. The snap radius grows
+/// with each pass of the solver. At the fixed radius of `solver`, two nearly parallel edges can cross again two units
 /// further after each pass, and every pass goes over all the rings: in a town, hundreds of passes.
 pub fn rough_union(rings: &[Vec<P>]) -> Rings {
     let solver = Solver { precision: Precision::HIGH, ..solver() };

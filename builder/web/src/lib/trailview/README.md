@@ -211,6 +211,13 @@ uv run --locked --group planner-maps python FIX features features.pmtiles
   boxes; the shadow caster draws by another path.
 - The eye can settle before the buildings draw: a label depth image taken then would put a roof
   pick on the ground behind the building.
+- iOS ends a web page that reaches 1,536 MiB, GPU memory included, and TrailView in a town comes near
+  it. JavaScriptCore lets a heap grow to about twice its live data, so what a worker keeps counts
+  double. Do not ask a small typed array for its `buffer`: that alone makes it an `ArrayBuffer`, which
+  holds more than its numbers. WebKit on an iPhone copies a WebAssembly memory whole each time it grows.
+- WebKit compiles GPU pipelines one after the other and answers only once its queue is empty, and a
+  draw call that waits some 30 s behind them is lost, which ends the page. So `gpu/device.ts` asks for
+  one at a time.
 
 ## The still function
 
