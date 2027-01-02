@@ -129,7 +129,7 @@
             const chunk = await loadTrailView();
             if (abort.signal.aborted) return;
             const start = opened.routes ? opened.view : { ...defaultView([opened.at[0], opened.at[1], opened.at[0], opened.at[1]]), heading: FIRST_HEADING };
-            const started = await chunk.startTrailView(canvas, config, start, near, abort.signal, { ...pointer, onCompile: cover.compiling });
+            const started = await chunk.startTrailView(canvas, config, start, near, abort.signal, { ...pointer, onCompile: cover.compiling, onCompiled: cover.compiled });
             if (!started) {
                 failure = 'gpu' in navigator ? 'TrailView cannot use the graphics card of this device.'
                     : 'TrailView needs WebGPU. Open the planner in a current version of Chrome, Edge or Safari.';

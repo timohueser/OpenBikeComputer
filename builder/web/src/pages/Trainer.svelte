@@ -59,7 +59,7 @@
         const chunk = await loading, { at: [lon, lat] } = firstPlace(plan);
         stop.throwIfAborted();
         const started = await chunk.startTrailView(canvas, config, defaultView([lon, lat, lon, lat]), undefined, stop, {
-            onhover: (x, y) => names?.controls.onhover?.(x, y), onclick: (x, y) => names?.controls.onclick?.(x, y), onCompile: batch => cover?.compiling(batch),
+            onhover: (x, y) => names?.controls.onhover?.(x, y), onclick: (x, y) => names?.controls.onclick?.(x, y), onCompile: batch => cover?.compiling(batch), onCompiled: share => cover?.compiled(share),
         });
         if (!started) {
             failure = 'gpu' in navigator ? 'The ride cannot use the graphics card of this device.' : 'The ride needs WebGPU. Open it in a current version of Chrome or Edge.';

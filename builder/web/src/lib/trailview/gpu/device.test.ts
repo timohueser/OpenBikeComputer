@@ -47,3 +47,29 @@ it('reports device loss to live scopes and drops listeners whose owner ended', a
     expect(onLate).toHaveBeenCalledExactlyOnceWith(info);
     expect(onEnded).not.toHaveBeenCalled();
 });
+
+it('asks WebKit for a pipeline once the one before has ended, and gives their number', async () => {
+    const asked: string[] = [], ends: ((refused?: Error) => void)[] = [];
+    const create = ({ label }: { label: string }) => {
+        asked.push(label);
+        return new Promise<string>((resolve, reject) => ends.push(refused => refused ? reject(refused) : resolve(label)));
+    };
+    mockDevice({ createRenderPipelineAsync: create, createComputePipelineAsync: create, addEventListener: () => {}, lost: new Promise(() => {}) });
+    const gpu = (await Gpu.request())!, { device } = gpu.scope(), counts: number[] = [], closed = new AbortController();
+    gpu.scope().onCompiled(count => counts.push(count), closed.signal);
+    const sky = device.createRenderPipelineAsync({ label: 'sky' } as GPURenderPipelineDescriptor);
+    const stamp = device.createComputePipelineAsync({ label: 'stamp' } as GPUComputePipelineDescriptor);
+    const route = device.createRenderPipelineAsync({ label: 'route' } as GPURenderPipelineDescriptor);
+    await vi.waitFor(() => expect(asked).toEqual(['sky']));
+    ends[0]!();
+    expect(await sky).toBe('sky');
+    await vi.waitFor(() => expect(asked).toEqual(['sky', 'stamp']));
+    ends[1]!(new Error('refused'));
+    await expect(stamp).rejects.toThrow('refused');
+    await vi.waitFor(() => expect(asked).toEqual(['sky', 'stamp', 'route']));
+    expect(counts).toEqual([0, 1]);
+    closed.abort();
+    ends[2]!();
+    await route;
+    expect(counts).toEqual([0, 1]);
+});

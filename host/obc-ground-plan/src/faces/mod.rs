@@ -1631,7 +1631,8 @@ fn candidates<'a>(
         f64::from(d) * metres_per_unit(ctx.origin.y + i64::from(p[1]))
     };
     let units = |m: f64, p: P| ctx.units(m, p);
-    let fills = outline::rounds(&union(&paved, [0, 0]), &lines, &circles, &beyond, &units, plan.extent_m / 2.0, r_max);
+    let paved = stroke::rough_union(&paved);
+    let fills = outline::rounds(&paved, &lines, &circles, &beyond, &units, plan.extent_m / 2.0, r_max);
     let fill_key = (plan.rank(Rank::RailBed), u8::MAX, u8::MAX);
     // A round's band rings of an owned layer belong to the way of its first foot. A deck's band layers are its ways'
     // own: a round's band would name no way.

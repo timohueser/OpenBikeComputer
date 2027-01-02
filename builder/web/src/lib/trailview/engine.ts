@@ -113,10 +113,14 @@ const firstFrames = (gpu: Gpu) => Promise.all(first.map(make => gpu.once(make)))
  * A slow road build should not hold back the rest of the scene.
  */
 const REST_WAIT_MS = 1500;
+/** About how many pipelines the scene has, for the share that `onCompiled` gives. */
+const PIPELINES = 84;
 
 /** The interactive view follows compilation of the first pipelines and the passes that start later. */
 export interface ViewEvents extends Pointer {
     onCompile?: (batch: Promise<unknown>) => void;
+    /** The share of the scene's pipelines that are compiled, 0 to 1. */
+    onCompiled?: (share: number) => void;
 }
 
 /** The options of `TrailView.start`. */
@@ -297,7 +301,7 @@ export class TrailView {
      * in place of the element's size on the screen. `onclick` and `onhover` get a click and a move with no button on the canvas, in CSS pixels (`Pointer`).
      * All but the attach run while `gpu` comes: the frames before it ask for the view's records and stamps.
      */
-    static async start(canvas: HTMLCanvasElement, gpu: Gpu | Promise<Gpu>, config: PlannerConfig, view: View, scale: number, { readDepth = false, finest = FINEST, tier = 'desktop', size, onclick, onhover, signal, features, onCompile }: StartOptions = {}): Promise<TrailView> {
+    static async start(canvas: HTMLCanvasElement, gpu: Gpu | Promise<Gpu>, config: PlannerConfig, view: View, scale: number, { readDepth = false, finest = FINEST, tier = 'desktop', size, onclick, onhover, signal, features, onCompile, onCompiled }: StartOptions = {}): Promise<TrailView> {
         signal?.throwIfAborted();
         const budget = BUDGETS[tier], stop = new AbortController();
         signal?.addEventListener('abort', () => stop.abort(), { signal: stop.signal });
@@ -312,6 +316,7 @@ export class TrailView {
         try {
             const device = await gpu;
             stop.signal.throwIfAborted();
+            if (onCompiled) device.onCompiled(count => onCompiled(Math.min(1, count / PIPELINES)), engine.stop.signal);
             await engine.attach(device, onCompile);
             // End loads immediately, but only release the scope once the first pipelines have finished attaching.
             stop.signal.throwIfAborted();

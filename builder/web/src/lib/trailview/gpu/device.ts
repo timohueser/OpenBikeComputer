@@ -1,6 +1,13 @@
 /** The features that the engine uses when the adapter has them. */
 const OPTIONAL_FEATURES: GPUFeatureName[] = ['timestamp-query', 'clip-distances', 'rg11b10ufloat-renderable'];
 
+/**
+ * Chrome compiles pipelines at the same time. WebKit compiles them in turn, on the thread that takes the page's other GPU
+ * calls, and hands them over when its queue is empty. A call that waits about 30 s there is lost: then iOS ends the page, or
+ * no frame draws again. So a browser other than Chrome gets each pipeline after the one before.
+ */
+const AT_ONCE = !!globalThis.navigator?.userAgent?.includes('Chrome/');
+
 /** The device, and the bytes that each pool holds. A lost device needs a new `Gpu`. */
 export class Gpu {
     readonly pools = new Map<string, number>();
@@ -11,9 +18,33 @@ export class Gpu {
     private readonly loss = new AbortController();
     /** The Gpu that `request()` made: a scope inherits it. */
     private readonly root: Gpu = this;
+    /** The pipelines compiled on the device, who gets their number, and the end of the last one asked for. */
+    private compiled = 0;
+    private readonly compiledListeners = new Set<(count: number) => void>();
+    private turn: Promise<unknown> = Promise.resolve();
 
     private constructor(private readonly gpuAdapter: GPUAdapter, readonly device: GPUDevice, readonly format: GPUTextureFormat) {
         void device.lost.then(info => this.loss.abort(info));
+        const render = device.createRenderPipelineAsync, compute = device.createComputePipelineAsync;
+        device.createRenderPipelineAsync = descriptor => this.compile(() => render.call(device, descriptor));
+        device.createComputePipelineAsync = descriptor => this.compile(() => compute.call(device, descriptor));
+    }
+
+    private compile<T>(make: () => Promise<T>): Promise<T> {
+        const made = AT_ONCE ? make() : this.turn.then(make);
+        this.turn = made.then(() => {
+            this.compiled++;
+            for (const listener of this.compiledListeners) listener(this.compiled);
+        }).catch(() => {});
+        return made;
+    }
+
+    /** Calls `listener` with the number of pipelines compiled on the device: now and after each one, until `signal` aborts. */
+    onCompiled(listener: (count: number) => void, signal: AbortSignal): void {
+        if (signal.aborted) return;
+        listener(this.compiled);
+        this.compiledListeners.add(listener);
+        signal.addEventListener('abort', () => this.compiledListeners.delete(listener), { once: true });
     }
 
     /** The device can outlive many engines. Remove each loss listener when its owner ends. */

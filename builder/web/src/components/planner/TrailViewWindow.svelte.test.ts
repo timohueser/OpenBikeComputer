@@ -150,6 +150,11 @@ it('runs the needle from where it is on to the heading, a quarter turn at least,
 it('shows setup immediately on first open and after shader changes, until a view settles', async () => {
     shown = mount(TrailViewCover, { target: document.body });
     expect(document.querySelector('.cover.setup')).toBeTruthy();
+    const progress = document.querySelector('[role=progressbar]')!;
+    expect(progress.getAttribute('aria-valuenow')).toBe('0');
+    shown.compiled(0.25);
+    flushSync();
+    expect(progress.getAttribute('aria-valuenow')).toBe('25');
     await unmount(shown);
     expect(localStorage.getItem('trailview-shaders')).toBeNull();
 

@@ -14,7 +14,8 @@ use super::{WayLine, LAYERS};
 
 /// A way forms a corner where its carriageway's edge runs within this many units of the corner: the
 /// overlay's snap (1 unit) and the rounding of the centre line's samples and of the edge to the unit
-/// grid (0.71 units each) move a corner off its edge by under 3 units.
+/// grid (0.71 units each) move a corner off its edge by under 3 units. Where `stroke::rough_union` takes several
+/// passes, its snap grows, and a corner can lie farther off.
 const ON_EDGE: f64 = 4.0;
 
 /// The ways at a point: the least `inner_radius_m` and the greatest `sag_plan_m` of the ways whose

@@ -149,7 +149,7 @@ export class TileMap<K extends object, V> extends WeakMap<K, V> {
 
 /**
  * The heap that `value` holds past the objects in `seen`, at the sizes that V8 gives them with 8-byte pointers: a typed
- * array its buffer, an array 12 bytes per item with room to grow, an object 8 bytes per field and 16 more per boxed
+ * array its bytes, an array 12 bytes per item with room to grow, an object 8 bytes per field and 16 more per boxed
  * double, a Map or Set 48 bytes per entry, a string its length, each with a header. On the stamp jobs of the fixture's
  * zoom 13 tiles it gives a third more than the heap that they retain.
  */
@@ -162,8 +162,8 @@ function heapBytes(value: unknown, seen: Set<object>): number {
         if (typeof at !== 'object' || at === null || seen.has(at)) continue;
         seen.add(at);
         if (ArrayBuffer.isView(at)) {
-            bytes += 200;
-            stack.push(at.buffer);
+            // Not `at.buffer`: asking for it makes JavaScriptCore give a small array an ArrayBuffer, which holds more than its numbers.
+            bytes += 200 + at.byteLength;
         } else if (at instanceof ArrayBuffer) bytes += at.byteLength;
         else if (Array.isArray(at)) {
             bytes += 48 + 12 * at.length;
