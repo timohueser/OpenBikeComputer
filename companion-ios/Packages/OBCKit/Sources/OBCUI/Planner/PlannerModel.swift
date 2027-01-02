@@ -215,7 +215,7 @@ final class PlannerModel {
             let projection = place.position.map { (distance: $0.along * 1000, error: $0.distance * 1000) }
                 ?? line.projection(of: place.coordinate, near: line.length / 2, window: line.length)
             // A place without a name of its own comes with the lower-case name of its kind.
-            return .init(id: place.source, name: place.name.prefix(1).uppercased() + place.name.dropFirst(), coordinate: place.coordinate, kind: kind, label: NativePlaceKind.label(of: place.kind),
+            return .init(id: place.source, name: place.name.prefix(1).uppercased() + place.name.dropFirst(), coordinate: place.coordinate, kind: kind, ownKind: place.kind,
                          alongRouteMeters: projection.distance, offRouteMeters: projection.error,
                          hours: place.opening_hours, note: place.city.isEmpty ? nil : place.city,
                          website: place.website, phone: place.phone, description: place.description, content: place.content, detailsLoaded: true)

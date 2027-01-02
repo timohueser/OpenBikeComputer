@@ -120,8 +120,8 @@ On a device, accept the Local Network alert (Settings › Privacy & Security ›
   colours, icons and fonts under `Resources/Look/`, are generated and ignored. Edit the web
   planner sources (`builder/web/src/lib/planner/`) and the place categories
   (`planner/search/place-kinds.json`). The ids and names in `PlaceCategory.swift` are a hand copy
-  of that table, and no test compares them: a new category goes there too. A category without
-  query kinds is lit on the map's own places, not searched.
+  of that table: a new category goes there and into one of the `groups` of the table. No test
+  compares the names. A category without query kinds is lit on the map's own places, not searched.
 - The words of the search (its slots, what a sentence means, what a suggestion completes) are the
   code of the web planner: `SearchWords` calls it in JavaScriptCore. Change the rule there, and only
   the screen here. The service refuses an exact map view with a suggestion, so `search.ts` rounds it.

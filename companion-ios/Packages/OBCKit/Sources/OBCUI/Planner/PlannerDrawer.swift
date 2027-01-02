@@ -16,8 +16,8 @@ struct PlannerDrawer: View {
     /// All the way up: a start, a finish and every option fit. A longer plan scrolls, so the map keeps its part.
     static let full = folded + profile + surfaces + 1 + 4 + 3 * PointList.rowHeight + 14 + PlanOptions.height + 12
 
-    /// The length of the facts of the open place.
-    @State private var facts: CGFloat = 0
+    /// How much longer the facts of the open place are when they are unfolded.
+    @State private var more: CGFloat = 0
     /// A key under the list changes the length of the list.
     @State private var holdsKeys = false
     @GestureState(resetTransaction: Transaction(animation: .settle)) private var drag: CGFloat = 0
@@ -29,7 +29,7 @@ struct PlannerDrawer: View {
                 .frame(maxWidth: .infinity).frame(height: Self.grip)
                 .accessibilityElement().accessibilityLabel("Drawer").accessibilityAdjustableAction(step)
             ZStack(alignment: .top) {
-                if session.showsCard { PointCard(session: session, more: $facts).transition(.drawer) }
+                if session.showsCard { PointCard(session: session, unfolded: unfolded, scrolls: unfolded == 1 && heights.full < heights.half + more, more: $more).transition(.drawer) }
                 else if session.search.stage == .map { SearchResults(session: session).transition(.drawer) }
                 else if !session.model.hasRoute { BlankPlan(session: session).transition(.drawer) }
                 else { route.transition(.drawer) }
@@ -48,12 +48,19 @@ struct PlannerDrawer: View {
     private var position: DrawerPosition { session.showsCard ? session.showsFacts ? .full : .half : session.drawer }
     private var heights: DrawerHeights {
         if session.showsCard {
+            // An open card only folds its facts. From there, the next pull closes it.
             let height = session.restingHeight
-            return .init(folded: Self.folded, half: height, full: session.facts?.hasMore == true ? min(height + facts, room - 6) : height)
+            return .init(folded: session.showsFacts ? height : Self.folded, half: height, full: max(height, min(height + more, room - 6)))
         }
-        if session.search.isOn { return .init(folded: Self.folded, half: SearchResults.half, full: min(Self.full, room - SlotRow.height - 6)) }
+        if session.search.isOn { return .init(folded: SearchResults.folded, half: SearchResults.half, full: min(Self.full, room - SlotRow.height - 6)) }
         guard session.model.hasRoute else { let height = Self.grip + BlankPlan.height(hasStart: session.model.start != nil); return .init(folded: Self.folded, half: height, full: height) }
         return .init(folded: Self.folded, half: Self.half, full: min(Self.full, room - 6))
+    }
+
+    /// How far the facts of the card are unfolded, from 0 to 1. It follows the finger.
+    private var unfolded: CGFloat {
+        let heights = heights, way = heights.full - heights.half
+        return way > 0 ? min(1, max(0, (heights.height(from: position, drag: drag) - heights.half) / way)) : 0
     }
 
     private var pull: some Gesture {
@@ -68,7 +75,7 @@ struct PlannerDrawer: View {
     private func rest(at next: DrawerPosition) {
         let isCard = session.showsCard
         if next == .folded { session.show(nil) }
-        if !isCard { session.drawer = next } else { session.showsFacts = next == .full && session.facts?.hasMore == true }
+        if !isCard { session.drawer = next } else { session.showsFacts = next == .full && more > 0 }
     }
     private func step(_ direction: AccessibilityAdjustmentDirection) {
         let all = DrawerPosition.allCases, index = all.firstIndex(of: position)! + (direction == .increment ? 1 : -1)

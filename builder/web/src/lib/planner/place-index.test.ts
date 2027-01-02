@@ -11,7 +11,6 @@ describe('place identities', () => {
     it('gives every rider-place kind one category and a label, and every place to sleep a stay', () => {
         const kinds = Object.values(table.categories).flatMap(category => Object.keys(category.kinds));
         expect(new Set(kinds).size).toBe(kinds.length);
-        for (const kind of table.on) expect(Object.keys(table.categories)).toContain(kind);
         for (const [category, { kinds }] of Object.entries(table.categories)) {
             for (const [kind, label] of Object.entries(kinds)) expect(poiPlace('n1', kind, undefined, [8, 48])).toMatchObject({ category, label });
             const stays = Object.keys(kinds).filter(kind => Object.hasOwn(table.stay, kind));

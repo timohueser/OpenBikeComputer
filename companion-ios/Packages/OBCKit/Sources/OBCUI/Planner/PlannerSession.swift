@@ -74,7 +74,7 @@ final class PlannerSession {
         model = PlannerModel(service: source)
         search = PlannerSearch(model: model)
         self.library = library; self.draft = draft; self.ride = ride
-        search.surroundings = { [map] in .init(view: map.view(bottom: PlannerDrawer.folded), here: map.position) }
+        search.surroundings = { [map] in .init(view: map.view(bottom: SearchResults.folded), here: map.position) }
         search.locate = { [weak self] in await self?.position() != nil }
         search.onFound = { [weak self] in self?.showFound() }
         map.onMove = { [weak self] in withAnimation(.arrive) { self?.search.viewMoved() } }
@@ -114,8 +114,9 @@ final class PlannerSession {
     var shownPart: ClosedRange<Double> { window ?? 0...max(model.routeLine.length, 1) }
     /// How much of the map the drawer covers when it rests, all the way up left out.
     var restingHeight: CGFloat {
-        showsCard ? PlannerDrawer.grip + PointCard.height(facts) : drawer == .folded ? PlannerDrawer.folded
-            : search.isOn ? SearchResults.half : PlannerDrawer.half
+        showsCard ? PlannerDrawer.grip + PointCard.height(facts)
+            : search.isOn ? drawer == .folded ? SearchResults.folded : SearchResults.half
+            : drawer == .folded ? PlannerDrawer.folded : PlannerDrawer.half
     }
     /// The drawer covers most of the map.
     var isUp: Bool { showsCard ? showsFacts : drawer == .full }
@@ -199,7 +200,7 @@ final class PlannerSession {
             place = point
         case .place(let mapped): liftDrawer(from: [.folded, .full]); place = mapped
         }
-        func know(_ place: MapPlace) { let known = PlaceFacts(place); facts = known.isEmpty ? nil : known }
+        func know(_ place: MapPlace) { let known = PlaceFacts(place); facts = known.lines == 0 ? nil : known }
         know(place)
         Task {
             guard let known = await model.details(of: place), self.card == card else { return }
@@ -233,7 +234,7 @@ final class PlannerSession {
         withAnimation(.settle) {
             if let first = places.first, found.change == nil, places.count == 1 || isTheTown(first) { open(first) }
             else if !found.stretches.isEmpty { fit() }
-            else if !places.isEmpty, found.change != nil || search.bar.isName || !search.bar.usesView || !places.contains(where: { map.shows($0.coordinate, bottom: PlannerDrawer.folded) }) {
+            else if !places.isEmpty, found.change != nil || search.bar.isName || !search.bar.usesView || !places.contains(where: { map.shows($0.coordinate, bottom: SearchResults.folded) }) {
                 focus = places.map(\.coordinate); fitRevision += 1
             }
         }
@@ -256,14 +257,13 @@ final class PlannerSession {
         guard let place = await search.pick(row) else { return }
         withAnimation(.settle) { closeSearch(); open(place) }
     }
-    /// The first place of a plan starts it, the second one is where it goes. Another stop leaves the other places on the map.
+    /// The first place of a plan starts it, the second one is where it goes, and any other is a stop.
     func use(_ place: MapPlace) {
         guard model.start != nil else {
-            closeSearch(); start(at: place)
+            start(at: place)
             return map.overlook(place.coordinate, bottom: restingHeight)
         }
-        if model.hasRoute, search.bar.act != "route" { return add(place, as: .visit) }
-        closeSearch(); finish(at: place)
+        if model.hasRoute, search.bar.act != "route" { add(place, as: .visit) } else { finish(at: place) }
         map.show(place.coordinate, bottom: restingHeight)
     }
     func apply(_ change: PlannerSearch.Change) {
@@ -290,10 +290,12 @@ final class PlannerSession {
 
     func add(_ place: MapPlace, as kind: PlannerPointKind) {
         model.addPoint(kind == .shape ? .init(id: place.id, name: PlannerModel.shapeName, coordinate: place.coordinate) : place, kind: kind)
-        show(nil)
+        if kind == .marker { show(nil) } else { finishSearch() }
     }
-    func start(at place: MapPlace) { model.setStart(place); show(nil); fitsNextRoute = !model.hasRoute }
-    func finish(at place: MapPlace) { let isFirst = !model.hasRoute; model.setFinish(place); show(nil); fitsNextRoute = isFirst }
+    func start(at place: MapPlace) { model.setStart(place); finishSearch(); fitsNextRoute = !model.hasRoute }
+    func finish(at place: MapPlace) { let isFirst = !model.hasRoute; model.setFinish(place); finishSearch(); fitsNextRoute = isFirst }
+    /// A place that the route takes answers the search. A marker does not: the rider can set several.
+    private func finishSearch() { if search.isOn { closeSearch() } else { show(nil) } }
 
     func drag(_ id: String, to coordinate: Coordinate) {
         model.movePoint(id: id, to: coordinate, name: map.name(near: coordinate).map { "Near \($0)" })

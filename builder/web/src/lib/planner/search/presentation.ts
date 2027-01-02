@@ -36,7 +36,7 @@ export const sleepIcon = (placeKind?: string) => stayIcon(stayKind(placeKind));
 export function resultSymbol(p: Destination): PlaceSymbol {
     const marker = p.precision === 'house' ? 'address' : p.precision === 'street' ? 'street'
         : dataKinds[p.kind] === 'town' ? 'settlement' : undefined;
-    return { marker, category: category(p.kind) };
+    return { marker, category: category(p.kind), placeKind: p.kind };
 }
 export function resultFacts(p: Destination) {
     const country = p.country?.toUpperCase();
@@ -54,7 +54,7 @@ export function resultFacts(p: Destination) {
     return { kind: once(kind), locality: (region ? [country] : [p.city, p.region, country]).map(once).filter(Boolean).join(' · ') };
 }
 export function asPlace(p: Destination | SearchPlace): Place {
-    return { id: p.source, placeKind: p.kind, label: p.name, kind: 'place', ...resultSymbol(p), coordinate: [p.lon, p.lat],
+    return { id: p.source, label: p.name, kind: 'place', ...resultSymbol(p), coordinate: [p.lon, p.lat],
         locality: p.city, openingHours: p.opening_hours, hoursStatus: p.hoursStatus, website: p.website, phone: p.phone, content: p.content, ele: p.ele ?? undefined,
         description: p.precision === 'street' ? 'Street location only' : p.description ?? '' };
 }

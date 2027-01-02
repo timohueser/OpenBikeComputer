@@ -1,6 +1,6 @@
 /**
  * Groups the places of the map into marks: from level 12 a disc for each group of the highlighted kind, and from level
- * 16 a row of icons, one for each kind, for each group of the other kinds that are on. Two marks join at the zoom where
+ * 16 a row of icons, one for each kind, for each group of the other kinds. Two marks join at the zoom where
  * they would first overlap and stay joined below it, so the groups of all zooms form one tree: zooming in only splits
  * marks, and zooming out only joins them.
  */

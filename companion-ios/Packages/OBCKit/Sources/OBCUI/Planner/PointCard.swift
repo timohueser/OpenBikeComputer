@@ -66,9 +66,12 @@ struct PointKeys: View {
 /// What a tap opened. It takes the place of the drawer's content.
 struct PointCard: View {
     let session: PlannerSession
-    /// Half open. The first line of the facts is its last one.
-    static func height(_ facts: PlaceFacts?) -> CGFloat { facts == nil ? 124 : 118 + FactsLine.height }
-    /// The length of the facts under that line.
+    /// Half open: every fact has one line.
+    static func height(_ facts: PlaceFacts?) -> CGFloat { facts.map { 118 + CGFloat($0.lines) * FactRows.line } ?? 124 }
+    /// How far the long facts are unfolded, from 0 to 1.
+    let unfolded: CGFloat
+    /// The unfolded card has no room for all its facts.
+    let scrolls: Bool
     @Binding var more: CGFloat
 
     var body: some View {
@@ -91,13 +94,11 @@ struct PointCard: View {
             .frame(height: 50, alignment: .top)
             PointKeys(session: session)
             if let facts = session.facts {
-                FactsLine(facts: facts, isOpen: session.showsFacts) { withAnimation(.settle) { session.showsFacts.toggle() } }.padding(.top, 6)
                 ScrollView {
-                    FactsList(facts: facts).padding(.bottom, 10)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { more = $0 }
+                    FactRows(facts: facts, unfolded: unfolded, more: $more) { withAnimation(.settle) { session.showsFacts.toggle() } }.padding(.top, 4)
                 }
-                .scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden)
-                .accessibilityHidden(!session.showsFacts)
+                // A scroll view that is on takes the pull at the drawer.
+                .scrollDisabled(!scrolls).scrollIndicators(.hidden)
             }
         }
         .padding(.horizontal, Look.edge)

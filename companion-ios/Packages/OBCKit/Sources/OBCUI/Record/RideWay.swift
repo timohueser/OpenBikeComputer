@@ -22,15 +22,17 @@ struct RideStop: Codable, Equatable, Identifiable, Sendable {
     let name: String
     let latitude: Double
     let longitude: Double
-    /// A `MapPlace.Kind`.
+    /// Its own kind, such as `bakery`, or a `MapPlace.Kind`.
     let kind: String
 
     init(_ place: MapPlace) {
-        id = place.id; name = place.name; kind = place.kind.rawValue
+        id = place.id; name = place.name; kind = place.ownKind ?? place.kind.rawValue
         latitude = place.coordinate.latitude; longitude = place.coordinate.longitude
     }
     var coordinate: Coordinate { Coordinate(latitude: latitude, longitude: longitude) }
-    var place: MapPlace { MapPlace(id: id, name: name, coordinate: coordinate, kind: MapPlace.Kind(rawValue: kind) ?? .town) }
+    var place: MapPlace {
+        MapPlace(id: id, name: name, coordinate: coordinate, kind: MapPlace.Kind(rawValue: kind) ?? NativePlaceKind.kind(for: kind), ownKind: NativePlaceKind.entries[kind] == nil ? nil : kind)
+    }
 }
 
 /// Where the way leaves the route, visits its stops and comes back.

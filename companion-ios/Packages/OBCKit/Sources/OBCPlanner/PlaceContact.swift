@@ -10,9 +10,10 @@ public enum PlaceContact {
         return url
     }
 
-    /// The address as a rider reads it: no scheme, no "www." and no slash at the end.
+    /// The address as a rider reads it: no scheme, no "www." and no slash at the end. Only `URLComponents` gives the letters
+    /// of a host such as "kaffeerösterei.ch"; `URL` gives its "xn--" form.
     public static func label(_ website: URL) -> String {
-        let host = website.host.map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? "", path = website.path
+        let host = URLComponents(url: website, resolvingAgainstBaseURL: false)?.host.map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 } ?? "", path = website.path
         return host + (path.hasSuffix("/") ? String(path.dropLast()) : path)
     }
 
