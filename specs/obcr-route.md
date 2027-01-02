@@ -217,7 +217,7 @@ accepted-visit producer supplies it when it has the original route's exact sourc
 
 **Category** reuses the map's place categories ([`obcm-map.md`](obcm-map.md) §7.4):
 `1` water · `2` campsites · `3` hotels and huts · `4` groceries · `5` pharmacies ·
-`6` bike repair · `7` peaks · `8` trains and ferries · `10` cafés and restaurants ·
+`6` bike repair · `7` peaks · `8` trains and ferries · `10` food ·
 `11` cable cars · `12` passes · `13` shelters · `14` toilets and showers · `15` rest stops ·
 `16` viewpoints. `0` (generic) is first-class. `9` is the map's settlements, which no waypoint has.
 Producers map their source symbols onto these ids; §4.1 is the canonical table for GPX.
@@ -249,7 +249,7 @@ waypoint is **never dropped** for its symbol.
 | `6` bike repair | bike shop · bicycle shop · bike store · cycle shop · cyclery · bike repair · bicycle repair · bike service |
 | `7` peaks | summit · peak |
 | `8` trains and ferries | train station · railway station · train · ferry · ferry terminal |
-| `10` cafés and restaurants | food · restaurant · fast food · pizza · diner · cafe · coffee · bar · pub · bakery · ice cream |
+| `10` food | food · restaurant · fast food · pizza · diner · cafe · coffee · bar · pub · bakery · ice cream |
 | `11` cable cars | cable car · cable car station · gondola |
 | `12` passes | pass · mountain pass |
 | `13` shelters | shelter |

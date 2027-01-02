@@ -137,7 +137,7 @@ fn empty_category_snapshots_empty() {
     let mut app = App::new_idle(AppState::new(POS.0, POS.1, 0.05));
     app.state.user_fix = Some(Fix::at(POS.1, POS.0));
 
-    // Row 2 is Cafés & restaurants, which the fixture leaves empty.
+    // Row 2 is Food, which the fixture leaves empty.
     open_poi_list(&mut app, 2);
     let _ = render(&mut app, &bytes);
     assert!(!app.base_needs_reader(), "an empty category still counts as snapshotted (query ran)");

@@ -373,7 +373,7 @@ phone = "Phone pairing"
 [poi_cat]
 water = "Water"
 resupply = "Groceries"
-food = "Cafés & restaurants"
+food = "Food"
 campsite = "Campsites"
 accommodation = "Hotels & huts"
 bike_shop = "Bike repair"

@@ -167,7 +167,7 @@ impl PoiCategory {
         match self {
             PoiCategory::Water => "Water",
             PoiCategory::Resupply => "Groceries",
-            PoiCategory::Food => "Cafés & restaurants",
+            PoiCategory::Food => "Food",
             PoiCategory::Campsite => "Campsites",
             PoiCategory::Accommodation => "Hotels & huts",
             PoiCategory::BikeShop => "Bike repair",

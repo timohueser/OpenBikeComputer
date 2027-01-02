@@ -450,7 +450,7 @@ mod tests {
         let of = |kind| poi(subtype_of_kind(kind), 48.0, 7.8, None, true);
         let pois = [of("spring"), of("fountain"), of("campsite"), poi(SETTLEMENT_SUBTYPE_TOWN, 48.0, 7.8, None, true)];
         let line = format_counts(&pois, 3);
-        assert!(line.starts_with("pois: water 2, groceries 0, cafés & restaurants 0, campsites 1, "), "{line}");
+        assert!(line.starts_with("pois: water 2, groceries 0, food 0, campsites 1, "), "{line}");
         assert!(line.ends_with(", viewpoints 0, settlements 1 (dedup dropped 3)"), "{line}");
     }
 

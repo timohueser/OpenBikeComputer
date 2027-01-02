@@ -355,7 +355,7 @@ phone = "Emparejamiento"
 [poi_cat]
 water = "Agua"
 resupply = "Alimentación"
-food = "Cafés y restaurantes"
+food = "Comida"
 campsite = "Campings"
 accommodation = "Hoteles y refugios"
 bike_shop = "Taller bici"

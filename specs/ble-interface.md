@@ -281,7 +281,7 @@ Config v2 (90 bytes, little-endian; a switch is 0 = off · 1 = on):
   ftp_w            u16  50..=600 W, 0 = not set
   sound            u8   0 = off · 1 = quiet · 2 = loud
   key_tones        u8   switch
-  place_kinds_more u8   bit 0 cafés and restaurants · 1 cable cars · 2 passes · 3 shelters ·
+  place_kinds_more u8   bit 0 food · 1 cable cars · 2 passes · 3 shelters ·
                         4 toilets and showers · 5 rest stops · 6 viewpoints
   [future fields append here; readers MUST ignore unknown trailing bytes]
 

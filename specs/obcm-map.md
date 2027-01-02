@@ -608,14 +608,14 @@ private to the map, so a new `Version` may number the subtypes again. Subtype `0
 | 4 | Groceries | 10 | `deli` | `shop=deli` | Deli |
 | 4 | Groceries | 11 | `marketplace` | `amenity=marketplace` | Market |
 | 4 | Groceries | 12 | `fuel` | `amenity=fuel` | Petrol station |
-| 10 | Cafés & restaurants | 13 | `restaurant` | `amenity=restaurant` | Restaurant |
-| 10 | Cafés & restaurants | 14 | `cafe` | `amenity=cafe` | Café |
-| 10 | Cafés & restaurants | 15 | `fast_food` | `amenity=fast_food` | Fast food |
-| 10 | Cafés & restaurants | 16 | `pub` | `amenity=pub` | Pub |
-| 10 | Cafés & restaurants | 17 | `biergarten` | `amenity=biergarten` | Beer garden |
-| 10 | Cafés & restaurants | 18 | `ice_cream` | `amenity=ice_cream`, `shop=ice_cream` | Ice cream |
-| 10 | Cafés & restaurants | 19 | `bakery` | `shop=bakery` | Bakery |
-| 10 | Cafés & restaurants | 20 | `pastry` | `shop=pastry` | Pastry shop |
+| 10 | Food | 13 | `restaurant` | `amenity=restaurant` | Restaurant |
+| 10 | Food | 14 | `cafe` | `amenity=cafe` | Café |
+| 10 | Food | 15 | `fast_food` | `amenity=fast_food` | Fast food |
+| 10 | Food | 16 | `pub` | `amenity=pub` | Pub |
+| 10 | Food | 17 | `biergarten` | `amenity=biergarten` | Beer garden |
+| 10 | Food | 18 | `ice_cream` | `amenity=ice_cream`, `shop=ice_cream` | Ice cream |
+| 10 | Food | 19 | `bakery` | `shop=bakery` | Bakery |
+| 10 | Food | 20 | `pastry` | `shop=pastry` | Pastry shop |
 | 2 | Campsites | 21 | `campsite` | `tourism=camp_site` | Campsite |
 | 3 | Hotels & huts | 22 | `hotel` | `tourism=hotel` | Hotel |
 | 3 | Hotels & huts | 23 | `hostel` | `tourism=hostel` | Hostel |
